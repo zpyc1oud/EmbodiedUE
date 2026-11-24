@@ -457,7 +457,6 @@ def create_phantomx_discrete_terrain_registration() -> TaskRegistration:
 
 def register_phantomx(registry: TaskRegistry) -> None:
     registry.register(create_phantomx_registration())
-    registry.register(create_phantomx_pursuit_registration())
     registry.register(create_phantomx_terrain_registration())
     registry.register(create_phantomx_discrete_terrain_registration())
 

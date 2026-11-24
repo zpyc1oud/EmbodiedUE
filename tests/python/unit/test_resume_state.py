@@ -59,8 +59,9 @@ def _save(config: ResolvedRunConfig, payload: dict[str, Any]) -> None:
     torch.save(payload, config.runner.checkpoint)
 
 
-def test_complete_legacy_cartpole_checkpoint_needs_no_recovery_flags(tmp_path: Path) -> None:
+def test_complete_cartpole_checkpoint_restores_recorded_options(tmp_path: Path) -> None:
     config, payload = _checkpoint(tmp_path, phantomx=False)
+    payload["infos"][TRAINING_OPTIONS_KEY] = TrainingOptions().to_dict()
     _save(config, payload)
     state = inspect_resume_checkpoint(config)
     assert state.options == TrainingOptions()
@@ -69,22 +70,11 @@ def test_complete_legacy_cartpole_checkpoint_needs_no_recovery_flags(tmp_path: P
     assert state.restores_decimation_rng
 
 
-def test_legacy_phantomx_requires_explicit_normalization_and_fixed_terrain(tmp_path: Path) -> None:
+def test_legacy_checkpoint_without_training_options_is_rejected(tmp_path: Path) -> None:
     config, payload = _checkpoint(tmp_path)
     _save(config, payload)
-    with pytest.raises(ConfigError, match="resume-normalization"):
+    with pytest.raises(ConfigError, match="legacy checkpoints are unsupported"):
         inspect_resume_checkpoint(config)
-    state = inspect_resume_checkpoint(config, normalization="frozen")
-    assert state.options == TrainingOptions(freeze_observation_normalization=True)
-    with pytest.raises(ConfigError, match="adaptive terrain"):
-        inspect_resume_checkpoint(config, terrain_level=2, normalization="update")
-    del payload["infos"]["uerl_curriculum"]["terrain"]
-    _save(config, payload)
-    with pytest.raises(ConfigError, match="explicit --terrain-level"):
-        inspect_resume_checkpoint(config, normalization="update")
-    state = inspect_resume_checkpoint(config, terrain_level=2, normalization="update")
-    assert state.options == TrainingOptions(terrain_level=2)
-    assert state.curriculum_terms == ("command",)
 
 
 def test_new_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: Path) -> None:
@@ -97,8 +87,6 @@ def test_new_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: 
     assert state.options_source == "checkpoint"
     with pytest.raises(ConfigError, match="differs from the recorded"):
         inspect_resume_checkpoint(config, terrain_level=3)
-    with pytest.raises(ConfigError, match="differs from the recorded"):
-        inspect_resume_checkpoint(config, normalization="update")
 
 
 @pytest.mark.parametrize(

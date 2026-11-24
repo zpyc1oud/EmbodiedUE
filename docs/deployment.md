@@ -6,7 +6,6 @@
 
 - [In-game policy deployment](#in-game-deployment-guide)
 - [Validate a static-ground policy deployment](#policy-deployment-validation)
-- [Optional Stylized Egypt demo](#optional-egypt-demo)
 
 
 <a id="in-game-deployment-guide"></a>
@@ -18,14 +17,12 @@ Use a trained robot controller as part of your Unreal game.
 Gameplay code supplies commands; the policy controls the robot through its physics setup.
 Evaluate its response in the target map before using it as a gameplay feature.
 
-Deploy a `.uerlpol2` policy on a Skeletal Mesh Actor in UE 5.8.
+Deploy a `.uerlpol` policy on a Skeletal Mesh Actor in UE 5.8.
 Inference uses the imported `UUERLPolicyArtifactAsset`, its mesh, and its PhysicsAsset.
-Editor import and reimport require the source `.uerlpol2`.
+Editor import and reimport require the source `.uerlpol`.
 The packaged game does not need that source as a loose file.
 
-After [optional Fab installation and setup](deployment.md#optional-egypt-demo), `Stylized_Egypt_Demo` gameplay spawns PhantomX to pursue the player.
-For another game, use `BP_UERLPolicyRobot` or `UUERLPolicyComponent`.
-The host GameMode is demonstration code.
+Use `BP_UERLPolicyRobot` or `UUERLPolicyComponent` to integrate a trained policy in any UE 5.8 map.
 
 <a id="in-game-deployment-guide-before-you-deploy"></a>
 ### Before you deploy
@@ -78,10 +75,8 @@ uv run uerl deploy --project '<target-project-directory>' --check
 uv run uerl deploy --project '<target-project-directory>' --check --task UERL-PhantomX-ContinuousTerrain-v0 --artifact latest
 ```
 
-The option `--artifact` accepts a `.uerlpol2` file, Run directory, or `latest` for the selected Task.
+The option `--artifact` accepts a `.uerlpol` file, Run directory, or `latest` for the selected Task.
 For objective comparisons, select an explicit Run.
-Before copying assets into a distributed project, examine redistribution rights.
-See [release readiness](release-readiness.md).
 
 <a id="in-game-deployment-guide-import-an-artifact"></a>
 ### Import an artifact
@@ -101,7 +96,7 @@ The generated command has this form:
 ```powershell
 & '<UE-root>\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' '<target-project-directory>\<Project>.uproject' `
   -run=UERLPolicyImport `
-  '-artifact=<RunDir>\exported\<task>.uerlpol2' `
+  '-artifact=<RunDir>\exported\<task>.uerlpol' `
   -asset=/Game/UERLEngine/Policies/<PolicyName> `
   -robotmesh=/Game/Robots/PhantomX/SK_PhantomX `
   -unattended -nop4
@@ -145,9 +140,9 @@ Make sure that RobotMesh resolves in the artifact editor.
 Save and cook validation also reject a missing mesh.
 The identity value `robot_id` cannot infer or replace RobotMesh.
 
-Format 2 policies carry their resolved numeric input contract. The game validates
+All `.uerlpol` policies carry their resolved numeric input contract (empty when no extra inputs are declared). The game validates
 provider versions and field metadata before inference, then uses the same input
-runtime as the Worker. Format 1 policies keep their original state collection.
+runtime as the Worker.
 For a declared `uerl.ray_ground` input, assign the level's ground actors to the
 Policy component's **Input Ground Actors** list before `StartPolicy`. This is the
 explicit logical `ground` binding; the policy stores its name, not actor paths.
@@ -210,7 +205,7 @@ Startup project checks do not run in cook or command-line mode.
 <a id="in-game-deployment-guide-place-the-demonstration-blueprint"></a>
 ### Place the demonstration Blueprint
 
-If necessary, import an exported `.uerlpol2` through Content Browser.
+If necessary, import an exported `.uerlpol` through Content Browser.
 Examine its Summary, dimensions, timing, command channels, and RobotMesh.
 Make sure that a cook reference includes the imported asset.
 
@@ -227,7 +222,7 @@ Use these documented settings:
 
 BeginPlay binds the four diagnostic events and calls `GetRequiredCommandChannels`.
 It sets `velocity` to `[0,0,0]`, then calls `StartPolicy`.
-Tick uses `GetPlayerPawn(0)` and `GetRobotTransform` for Pursuit commands.
+Tick uses `GetPlayerPawn(0)` and `GetRobotTransform` to compute target-tracking commands.
 It commands zero inside 1.25 m.
 The generic API is `SetCommand`.
 There is no `SetCommandVelocity` node.
@@ -252,8 +247,6 @@ With the game viewport focused, the sample Blueprint exposes:
 
 Alternatively, `bAutoStart=true` starts the component on its first tick.
 Set commands in Actor BeginPlay before that tick.
-The Egypt host uses this path through `AUERLEgyptChaseGameMode`.
-This is host gameplay, not a required plugin interface.
 
 <a id="in-game-deployment-guide-commands-diagnostics-and-reset"></a>
 ### Commands, diagnostics, and reset
@@ -307,7 +300,7 @@ An installed monolithic engine without a Game Target can fail with `UERLInterfac
 The command `UERL.CheckProject` detects this setup before packaging.
 
 Make sure that cook references include the map, Blueprint, game-side mesh, PhysicsAsset, imported policy, and ORT runtime.
-Make sure that runtime does not read the original loose `.uerlpol2`.
+Make sure that runtime does not read the original loose `.uerlpol`.
 Expected startup messages have this form:
 
 ```text
@@ -316,8 +309,7 @@ Expected startup messages have this form:
 ```
 
 The host defaults to the empty `/Engine/Maps/Entry`.
-For Egypt Play, install the optional content and explicitly open `Stylized_Egypt_Demo`.
-Do not change the Editor startup map to the large demo solely for this procedure.
+Do not change the Editor startup map to a large level solely for this procedure.
 Automation also loads the project.
 
 <a id="in-game-deployment-guide-limitations"></a>
@@ -327,7 +319,6 @@ These runtime and packaging instructions target the repository's UE 5.8 Windows 
 Window-end contact samples cannot recover force peaks that ended earlier.
 The demo uses static ground and cached terrain queries.
 Moving ground, dynamic obstacles, and new command channels require Task/artifact design and validation.
-Demo assets and third-party maps require redistribution review before release.
 
 <a id="policy-deployment-validation"></a>
 
@@ -367,9 +358,7 @@ $map = '/Game/Maps/UERLPolicyDemo'
 Set `UE_ROOT` to the local UE 5.8 install directory and replace
 `<run-directory>` with the saved Run folder selected for evaluation.
 
-LFS pointers are not loadable map, mesh, PhysicsAsset, or policy assets. The
-Egypt Fab scene is optional external content and is not required for this
-static-ground procedure.
+LFS pointers are not loadable map, mesh, PhysicsAsset, or policy assets.
 
 Run a read-only deployment preflight against the selected Run:
 
@@ -462,7 +451,7 @@ return from each call and `GetLastError` on failure. StartTrace writes to
 `engine/Saved/UERLPolicyTraces/target-scene-ue.yaml` and refuses to overwrite an
 existing file. Stop the trace explicitly after the final sample.
 
-`--trace` also exports the loaded policy to a temporary UERLPOL2 artifact and
+`--trace` also exports the loaded policy to a temporary `.uerlpol` artifact and
 records the SHA-1 of its ONNX payload. The UE recorder hashes the imported
 artifact's ONNX bytes the same way. The comparator requires these fingerprints
 to match before it reports a frame pair as comparable. The temporary artifact
@@ -704,101 +693,3 @@ establish a held-out target-scene result. Record a target-scene run separately;
 if the map, Robot assets, or Windows UE host is unavailable, mark that result
 blocked and keep the behavioral release gate open. This procedure covers
 static ground only.
-
-<a id="optional-egypt-demo"></a>
-
-<a id="optional-egypt-demo-optional-stylized-egypt-demo"></a>
-## Optional Stylized Egypt demo
-
-The Egypt integration is optional.
-The current tree excludes Fab meshes, materials, textures, map, built data, and text map export.
-Original host GameMode and Pursuit Task code remain available.
-
-The default game map is the empty engine map `/Engine/Maps/Entry`.
-Open the optional Egypt map explicitly in the Editor.
-The setting `GameDefaultMap` does not configure Editor startup.
-
-<a id="optional-egypt-demo-acquire-and-install-your-copy"></a>
-### Acquire and install your copy
-
-1. Open the official [Stylized Egypt listing by AleksandrIvanov](https://www.fab.com/listings/c935ca3e-dbb1-4b7d-a080-65de129c60bd).
-   It displayed **Free** on 2026-10-03. Review and accept the applicable terms yourself;
-   the displayed price is not public redistribution permission. The inspected page
-   did not expose a specific license value and displayed “Allows usage with AI: No”.
-   Confirm that the terms cover your intended use, including any RL experiment.
-2. Acquire the content through your own Fab account.
-   Add it to `engine/UERLHost.uproject` through the supported Fab/Epic procedure.
-   If the package requires a supported-version staging project, migrate its assets through Unreal's asset migration procedure.
-   Keep the content root name and all map dependencies.
-3. Make sure that this file contains an actual map package:
-   `engine/Content/Stylized_Egypt/Maps/Stylized_Egypt_Demo.umap`.
-   Its Unreal package path must be `/Game/Stylized_Egypt/Maps/Stylized_Egypt_Demo`.
-   An LFS pointer is not sufficient.
-4. Examine materials, textures, and collisions in the Editor.
-5. Open the map explicitly.
-   Keep local vendor-map changes private.
-
-The repository ignores `engine/Content/Stylized_Egypt/` to keep installed content private.
-UE 5.8 compatibility is not established here.
-This checkout does not supply a modified vendor map.
-It does not guarantee that the current Fab package matches the historical revision.
-
-<a id="optional-egypt-demo-restore-the-integration-settings-locally"></a>
-### Restore the integration settings locally
-
-The original integration remains in
-[`UERLEgyptChaseGameMode.cpp`](../engine/Source/UERLHost/UERLEgyptChaseGameMode.cpp)
-and [`registration.py`](../src/uerl/tasks/phantomx/registration.py).
-
-<a id="optional-egypt-demo-gameplay-demo"></a>
-#### Gameplay demo
-
-1. If the map overrides the project GameMode, select `UERLEgyptChaseGameMode` for the local map.
-2. Make sure that Player 0 possesses a Pawn and has a usable PlayerStart.
-3. Make sure that the separate Robot and policy assets are available.
-
-The project keeps this global GameMode.
-Its chase logic activates only on map names that contain `Stylized_Egypt`.
-It loads `/Game/UERLEngine/Policies/PhantomXContinuousTerrain` and spawns the policy Robot near the player.
-See [deployment](deployment.md#in-game-deployment-guide).
-
-<a id="optional-egypt-demo-worker-pursuit"></a>
-#### Worker Pursuit
-
-The optional `UERL-PhantomX-Pursuit-v0` Task selects the Egypt map.
-It requires one Slot, Player 0, and an authored actor with the configured PhantomX Skeletal Mesh.
-It also requires WorldStatic ground below **(-9.4, 1.6) metres**.
-The ground trace extends from z=10 m to z=-10 m.
-The original coordinates and `robot.claim_authored_actor=1` remain unchanged.
-
-1. Select a local non-chase GameMode with a Player 0 Pawn.
-2. Add one authored actor with the configured PhantomX Skeletal Mesh.
-3. Disable the chase GameMode's separate policy Robot and any other automatic policy component.
-4. Launch with `--presentation gameplay` to keep the map's player setup.
-
-A fresh Fab package does not include this project's authored Robot integration.
-Keep gameplay-demo and Worker-task GameMode settings separate.
-
-For another pack revision, examine each integration assumption.
-Do not silently change ground origin, Robot topology, policy contracts, or Task semantics to obtain a successful launch.
-Native map loading, gameplay, and Pursuit validation remain outstanding in this guide.
-
-<a id="optional-egypt-demo-missing-content-behavior-and-non-fab-workflows"></a>
-### Missing-content behavior and non-Fab workflows
-
-Before training, playback, or export starts UE, Python examines the selected Egypt map file.
-An absent, empty, or LFS-pointer `.umap` causes rejection with the Fab link and this guide.
-This is a presence check only.
-It does not establish asset dependencies, map customization, license rights, or package compatibility.
-
-Attach mode uses an existing host and cannot inspect its remote map locally.
-The command `uerl check task` validates declarations only.
-
-CartPole and continuous/discrete PhantomX terrain keep `/Engine/Maps/Entry`.
-They do not substitute another map for Egypt.
-Flat walking keeps `/Game/Maps/NewMap`.
-Its binary dependency closure still requires an Editor inspection.
-Robot asset provenance and LFS availability remain separate prerequisites.
-
-The exclusion did not purge historical assets.
-Before a repository visibility change, read [publication status and recovery](release-readiness.md#remaining-publication-decisions).

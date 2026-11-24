@@ -79,7 +79,7 @@ class UERLPOLICY_API FUERLPolicyController
 {
 public:
 	bool Initialize(UWorld& World, const FUERLPolicyControllerConfig& Config, FString& OutError);
-	/** Initialize from cooked asset bytes; no source .uerlpol2 file is required. */
+	/** Initialize from cooked asset bytes; no source .uerlpol file is required. */
 	bool InitializeFromBytes(
 		UWorld& World,
 		TConstArrayView<uint8> ArtifactBytes,

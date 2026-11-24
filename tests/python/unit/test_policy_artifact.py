@@ -1,4 +1,4 @@
-"""Verify UERLPOL2 policy artifact container read/write and validation."""
+"""Verify .uerlpol policy artifact container read/write and validation."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from uerl.policy.artifact import (
 )
 
 _PARITY_DIR = Path(__file__).resolve().parents[2] / "parity" / "cases" / "artifact"
-_CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol2"
+_CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol"
 
 
 def _make_onnx(input_width: int, output_width: int) -> bytes:
@@ -137,8 +137,8 @@ def test_ac_py_unit_artifact_001_write_read_round_trip_is_bitwise_equal(tmp_path
 
     # Arrange
     original = _make_artifact()
-    path = tmp_path / "policy.uerlpol2"
-    second = tmp_path / "policy_rewritten.uerlpol2"
+    path = tmp_path / "policy.uerlpol"
+    second = tmp_path / "policy_rewritten.uerlpol"
 
     # Act
     original.write(path)
@@ -182,7 +182,7 @@ def test_ac_py_unit_artifact_003_corrupt_containers_do_not_produce_instances(tmp
 
     # Arrange
     good = _make_artifact()
-    good_path = tmp_path / "good.uerlpol2"
+    good_path = tmp_path / "good.uerlpol"
     good.write(good_path)
     good_bytes = good_path.read_bytes()
 
@@ -209,7 +209,7 @@ def test_ac_py_unit_artifact_003_corrupt_containers_do_not_produce_instances(tmp
 
     # Act / Assert
     for label, payload, code in cases:
-        path = tmp_path / f"{label}.uerlpol2"
+        path = tmp_path / f"{label}.uerlpol"
         path.write_bytes(payload)
         with pytest.raises(ConfigError) as exc_info:
             PolicyArtifact.read(path)
@@ -221,7 +221,7 @@ def test_ac_py_unit_artifact_004_rejects_non_onnx_bytes(tmp_path: Path) -> None:
 
     # Arrange — build a structurally valid container whose ONNX segment is garbage.
     artifact = _make_artifact()
-    path = tmp_path / "fake_onnx.uerlpol2"
+    path = tmp_path / "fake_onnx.uerlpol"
     artifact.write(path)
     data = bytearray(path.read_bytes())
     json_length = struct.unpack_from("<I", data, 12)[0]
@@ -318,7 +318,7 @@ def _rewrite_json_payload(artifact: PolicyArtifact, payload: dict[str, object]) 
 
     json_bytes = canonical_json(payload).encode("utf-8")
     return (
-        struct.pack("<8sII", b"UERLPOL2", ARTIFACT_FORMAT_VERSION, len(json_bytes))
+        struct.pack("<8sII", b"UERLPOL\x00", ARTIFACT_FORMAT_VERSION, len(json_bytes))
         + json_bytes
         + struct.pack("<Q", len(artifact.onnx))
         + artifact.onnx

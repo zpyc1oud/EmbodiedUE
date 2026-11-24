@@ -5,7 +5,7 @@
 #include "UERLPolicyArtifact.h"
 
 /**
- * Load an ONNX policy from a UERLPOL2 artifact and evaluate it via NNE.
+ * Load an ONNX policy from a .uerlpol artifact and evaluate it via NNE.
  *
  * Input/output widths come from the model tensor descriptors — never from
  * config constants. Observation normalization lives inside the ONNX graph;

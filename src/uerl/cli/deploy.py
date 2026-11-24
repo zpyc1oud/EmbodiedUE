@@ -28,7 +28,7 @@ _ASSET_NAME = re.compile(r"[^A-Za-z0-9_]+")
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Install UERLEngine into a UE project and prepare one .uerlpol2 import."
+        description="Install UERLEngine into a UE project and prepare one .uerlpol import."
     )
     parser.add_argument("--project", required=True, type=Path, help="Target project directory or .uproject.")
     parser.add_argument("--demo", choices=("phantomx",), help="Also install the PhantomX demo assets.")
@@ -37,7 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--check", action="store_true", help="Read-only preflight; does not modify the project.")
     parser.add_argument(
         "--artifact",
-        help="A .uerlpol2 file, a Run directory, or 'latest'. 'latest' requires --task.",
+        help="A .uerlpol file, a Run directory, or 'latest'. 'latest' requires --task.",
     )
     parser.add_argument("--task", help="Task ID used to resolve 'latest' and the default RobotMesh.")
     parser.add_argument("--asset", help="UE package for the imported policy. Defaults from --task.")
@@ -82,16 +82,16 @@ def _resolve_artifact(reference: str, task_id: str | None) -> tuple[Path, Path |
 def _artifact_in_run(run_directory: Path, task_id: str | None) -> Path:
     exported = run_directory / "exported"
     if task_id:
-        preferred = exported / f"{task_id}.uerlpol2"
+        preferred = exported / f"{task_id}.uerlpol"
         if preferred.is_file():
             return preferred
-    files = sorted(exported.glob("*.uerlpol2")) if exported.is_dir() else []
+    files = sorted(exported.glob("*.uerlpol")) if exported.is_dir() else []
     if len(files) == 1:
         return files[0]
     if len(files) > 1:
         names = ", ".join(path.name for path in files)
         raise FileNotFoundError(f"multiple artifacts in {exported}: {names}; pass --task or the file")
-    raise FileNotFoundError(f"no .uerlpol2 under {exported}")
+    raise FileNotFoundError(f"no .uerlpol under {exported}")
 
 
 def _package_path(asset_path: str) -> str:

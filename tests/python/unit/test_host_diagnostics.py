@@ -33,19 +33,31 @@ def test_complete_fixture_passes_static_checks_only(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("contents", [None, b"", b"version https://git-lfs.github.com/spec/v1\noid sha256:123\n"])
-def test_missing_empty_and_lfs_assets_fail_with_download_action(tmp_path: Path, contents: bytes | None) -> None:
+def test_missing_empty_and_lfs_assets_fail_when_robot_is_requested(tmp_path: Path, contents: bytes | None) -> None:
     selected = make_host(tmp_path)
     asset = selected.project.parent / "Content/Robots/CartPole/SKM_CartPole.uasset"
     if contents is None:
         asset.unlink()
     else:
         asset.write_bytes(contents)
-    report = check_host(selected)
+    # Default host check is robot-agnostic.
+    assert check_host(selected).ok
+    # Explicit --robot cartpole dynamically validates the registered robot asset.
+    report = check_host(selected, robot_ids=("cartpole",))
     failures = [check for check in report.checks if not check.ok]
     assert len(failures) == 1
     assert failures[0].path == str(asset)
-    assert failures[0].code == "CARTPOLE_CONTENT_MISSING"
+    assert failures[0].code == "ROBOT_CONTENT_MISSING"
     assert "git lfs pull" in failures[0].action
+
+
+def test_unknown_robot_name_reports_actionable_failure(tmp_path: Path) -> None:
+    selected = make_host(tmp_path)
+    report = check_host(selected, robot_ids=("nonexistent_robot",))
+    failures = [check for check in report.checks if not check.ok]
+    assert len(failures) == 1
+    assert failures[0].code == "ROBOT_UNKNOWN"
+    assert "--robot" in failures[0].action
 
 
 @pytest.mark.parametrize(

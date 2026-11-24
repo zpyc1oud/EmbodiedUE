@@ -28,6 +28,8 @@ from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.training import build_launch_overrides, build_run_config
 
+pytestmark = pytest.mark.heavy_memory
+
 TRAIN_MAP = "/Engine/Maps/Entry"
 
 

@@ -212,9 +212,48 @@ def check_command(tokens: list[str]) -> str | None:
     return None
 
 
+def check_embodied_skill(path: Path, text: str) -> list[str]:
+    """Validate repository-owned .agents/skills/embodied-*/SKILL.md conventions."""
+
+    errors: list[str] = []
+    lines = text.splitlines()
+    if len(lines) >= 500:
+        errors.append(f"skill exceeds 500-line limit ({len(lines)} lines)")
+    frontmatter = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n", text, re.DOTALL)
+    if not frontmatter:
+        errors.append("line 1: missing YAML frontmatter")
+    else:
+        import yaml
+
+        meta = yaml.safe_load(frontmatter.group(1))
+        if not isinstance(meta, dict):
+            errors.append("line 1: YAML frontmatter must be a mapping")
+        else:
+            expected_name = path.parent.name
+            if meta.get("name") != expected_name:
+                errors.append(f"line 1: frontmatter name must equal '{expected_name}'")
+            description = meta.get("description")
+            if not isinstance(description, str) or not description.strip():
+                errors.append("line 1: frontmatter missing non-empty description")
+    if not re.search(r"(?m)^\s*1\.\s+\S", text):
+        errors.append("missing numbered procedure steps (e.g. '1. ...')")
+    if not re.search(r"(?m)^\s*```(?:powershell|bash|sh|shell|console)\b", text):
+        errors.append("missing fenced executable command block")
+    if not re.search(r"(?im)^##\s+.*(?:error recovery|错误恢复)", text):
+        errors.append("missing Error Recovery section")
+    return errors
+
+
 def check_document(root: Path, path: Path) -> tuple[list[str], int]:
-    document = split_markdown(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    document = split_markdown(text)
     errors = document.errors + check_links(root, path, document.prose)
+    try:
+        rel_parts = path.relative_to(root).parts
+    except ValueError:
+        rel_parts = ()
+    if len(rel_parts) >= 4 and rel_parts[:2] == (".agents", "skills") and rel_parts[2].startswith("embodied-"):
+        errors.extend(check_embodied_skill(path, text))
     try:
         commands = documented_commands(document.blocks)
     except ValueError as exc:
@@ -226,8 +265,24 @@ def check_document(root: Path, path: Path) -> tuple[list[str], int]:
 
 
 def project_documents(root: Path) -> list[Path]:
-    output = subprocess.check_output(["git", "ls-files", "-z", "--", "*.md"], cwd=root)
-    return [root / name for name in output.decode().split("\0") if name and not name.startswith(".agents/")]
+    output = subprocess.check_output(
+        ["git", "-c", f"safe.directory={root.as_posix()}", "ls-files", "-z", "--", "*.md"],
+        cwd=root,
+    )
+    tracked = [
+        root / name
+        for name in output.decode().split("\0")
+        if name and (not name.startswith(".agents/") or name.startswith(".agents/skills/embodied-"))
+    ]
+    # Also include newly authored repo-native embodied-* skills before git add.
+    skills_root = root / ".agents/skills"
+    seen = {p.resolve() for p in tracked}
+    if skills_root.is_dir():
+        for skill_md in sorted(skills_root.glob("embodied-*/SKILL.md")):
+            if skill_md.resolve() not in seen:
+                tracked.append(skill_md)
+                seen.add(skill_md.resolve())
+    return tracked
 
 
 def main() -> int:

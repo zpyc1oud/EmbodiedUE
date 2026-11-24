@@ -97,7 +97,7 @@ bool UUERLPolicyArtifactAsset::ValidateForDeployment(FString& OutError) const
 	FUERLPolicyArtifact Parsed;
 	if (!LoadArtifact(Parsed, OutError))
 	{
-		OutError += TEXT("; reimport the .uerlpol2 source to repair the asset");
+		OutError += TEXT("; reimport the .uerlpol source to repair the asset");
 		return false;
 	}
 	if (!RobotMesh)

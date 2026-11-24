@@ -15,7 +15,7 @@ GAME_CASE = "UERL.E2E.Policy.FreshExport"
 
 def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: Path) -> None:
     run = tmp_path / "run"
-    artifact = tmp_path / "fresh.uerlpol2"
+    artifact = tmp_path / "fresh.uerlpol"
     fields = [f"robot.joint.{joint}.joint_{kind}" for joint in ("pole", "cart") for kind in ("position", "velocity")]
     inputs = json.dumps([{
         "name": "state", "provider_id": "uerl.state", "provider_version": 1,
@@ -30,11 +30,11 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
     assert train.returncode == 0, train.stdout + train.stderr
     assert (run / "model_final.pt").is_file()
     export = run_owned_command([
-        sys.executable, "-m", "uerl.cli.export", *host, "--run", str(run), "--output", str(artifact),
+        sys.executable, "-m", "uerl.cli.export", "--run", str(run), "--output", str(artifact),
     ], cwd=REPO, timeout=480)
     assert export.returncode == 0, export.stdout + export.stderr
     policy = PolicyArtifact.read(artifact)
-    assert policy.format_version == 2
+    assert policy.format_version == 1
     assert len(policy.input_requirements) == 1
     assert [f.name for f in policy.input_requirements[0].fields] == fields
     validation = TestRun(tmp_path / "game", ["fresh policy game inference"], 180)

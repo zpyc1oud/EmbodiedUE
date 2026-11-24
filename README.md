@@ -52,22 +52,13 @@ APIs, artifact formats, and procedures can change without backward compatibility
 Production readiness requires measured policy quality, target-scene behavior, and clean-host build and packaging results.
 See [release readiness](docs/release-readiness.md) for the remaining release requirements.
 
-The Egypt gameplay scene is an [optional Fab installation](docs/deployment.md#optional-egypt-demo).
-Acquire [Stylized Egypt](https://www.fab.com/listings/c935ca3e-dbb1-4b7d-a080-65de129c60bd)
-through your own account.
-The listing displayed Free on 2026-10-03.
-Its source assets are not in this tree.
-The default game map is the empty Engine Entry map.
-For gameplay, open the installed Egypt map explicitly.
-CartPole and procedural-terrain Task maps are unchanged.
-
 ## What is included
 
 - Request-driven physics stepping and batched robot instances in a UE world.
-- CartPole balancing and PhantomX walking, terrain, and pursuit tasks.
+- CartPole balancing and PhantomX walking and terrain tasks.
 - Fixed physics steps with variable control intervals for PhantomX: 5 ms physics steps and 1–7 steps per action.
 - Training, checkpoint inspection, playback, recording, export, and deployment through `uerl`.
-- `.uerlpol2` artifacts containing observation/action plans, timing, robot metadata, and an ONNX policy for UE NNE inference.
+- `.uerlpol` artifacts containing observation/action plans, timing, robot metadata, and an ONNX policy for UE NNE inference.
 - Python, protocol, cross-language parity, UE Automation, and end-to-end tests.
 
 ## Getting started
@@ -85,13 +76,13 @@ Before you use these commands, install the required tools:
 | Git and Git LFS | Check out source and retrieve `.uasset` / `.umap` content |
 | Unreal Engine 5.8 and its Windows C++ build toolchain | Build `UERLHostEditor Win64 Development` and run the Chaos Worker |
 | Python 3.11 and `uv` | Install the Python package and locked dependencies |
-| NVIDIA GPU with a driver compatible with the pinned CUDA 12.8 PyTorch build | Default PhantomX policy training on `cuda:0`; `--device cpu` selects CPU policy execution |
+| NVIDIA GPU with a CUDA 12.8 compatible driver (optional) | Optional `--extra cu128` GPU training on `cuda:0`; `--extra cpu` and `--device cpu` run without CUDA |
 
 Chaos simulation runs in UE.
 CPU policy execution still requires UE.
 Use the C++ compiler and Windows SDK accepted by your UE 5.8 installation.
 This repository does not pin their versions.
-The project pins `torch==2.11.0+cu128`, `torchvision==0.26.0+cu128`, and `rsl-rl-lib==5.4.2`.
+The project pins `rsl-rl-lib==5.4.2` and offers mutually exclusive PyTorch extras `--extra cpu` (`torch==2.11.0`) and `--extra cu128` (`torch==2.11.0+cu128`).
 The project has no established minimum RAM, GPU memory, or throughput guarantee.
 
 The training host enables the bundled `UERLEngine` and `UERLTraining` plugins alongside the engine dependencies `ProceduralMeshComponent` and `NNERuntimeORT`.
@@ -107,7 +98,7 @@ From the checkout root, run these commands in **PowerShell**.
 ```powershell
 git lfs install
 git lfs pull
-uv sync --locked
+uv sync --locked --extra cpu   # or: uv sync --locked --extra cu128
 
 $ueRoot = 'C:\Program Files\Epic Games\UE_5.8'
 $project = (Resolve-Path 'engine/UERLHost.uproject').Path
@@ -130,7 +121,7 @@ uv run uerl check task UERL-PhantomX-ContinuousTerrain-v0
 
 The Task check validates Python declarations.
 It does not validate the installed UE binary, content loading, or GPU readiness.
-Use `uv run uerl check host` for static CartPole host file checks.
+Use `uv run uerl check host` for static host/plugin/build file checks (add `--robot cartpole` or `--robot phantomx` to verify registered robot assets).
 Use a [host profile](docs/training.md#ue-host-profile) to save reusable paths.
 
 ### Run a small training smoke test
@@ -142,7 +133,7 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 ```
 
 Save custom engine and project paths in the [host profile](docs/training.md#ue-host-profile).
-The commands `train`, `play`, and `export` use these paths in launch mode.
+The commands `train` and `play` use these paths in launch mode.
 The options `--ue-executable` and `--project` replace individual profile fields.
 These commands do not automatically read `UE_ROOT`.
 This smoke test starts UE and trains a policy.
@@ -180,8 +171,7 @@ uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
 uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task UERL-PhantomX-ContinuousTerrain-v0 --artifact $runDir
 ```
 
-Export uses `export_contract.yaml` recorded during training to build `.uerlpol2` offline when present.
-Pass `--online` (or export an older Run without a contract) to open a UE Session instead.
+Export runs offline using `export_contract.yaml` recorded during training to build `.uerlpol` without starting UE.
 Deployment copies the runtime, changes target project settings, and prints an import command.
 After the target Editor build succeeds, add `--import` to execute that import.
 Use `deploy --check` for read-only preflight.
@@ -195,7 +185,6 @@ Use the [deployment guide](docs/deployment.md#in-game-deployment-guide) for Blue
 | `UERL-PhantomX-Walk-v0` | Flat-ground locomotion | 512 |
 | `UERL-PhantomX-ContinuousTerrain-v0` | Eight levels of continuous terrain | 64 |
 | `UERL-PhantomX-DiscreteTerrain-v0` | Six levels of discrete obstacles | 64 |
-| `UERL-PhantomX-Pursuit-v0` | Pursuit in an optional locally installed Egypt map | 1 |
 
 Use `uerl config --task <TaskID>` for resolved defaults.
 Robot declarations are in `src/uerl/assets/robots/`.
@@ -230,12 +219,6 @@ See [Security](SECURITY.md), [Changelog](CHANGELOG.md), and [release readiness](
 ## License
 
 Original EmbodiedUE project code, documentation, and configuration are licensed under
-[Apache-2.0](LICENSE). Third-party code and content retain their respective rights;
-this license does not cover Unreal Engine, Fab/Epic assets, or robot assets, policy
-artifacts, and media without an explicit project licensing statement. See
-[Third-party notices and asset inventory](THIRD_PARTY_NOTICES.md).
-
-Unreal Engine is obtained separately under Epic's applicable agreements. The owner
-has confirmed that `Stylized_Egypt` comes from Fab. Its raw assets are excluded from
-the current tree; historical Git/LFS copies remain a publication blocker. Other
-content provenance is still under review. See [release readiness](docs/release-readiness.md).
+[Apache-2.0](LICENSE). Third-party software and Unreal Engine retain their respective
+licenses; Unreal Engine 5.8 is obtained separately under Epic's applicable agreements.
+See [Third-party notices](THIRD_PARTY_NOTICES.md).

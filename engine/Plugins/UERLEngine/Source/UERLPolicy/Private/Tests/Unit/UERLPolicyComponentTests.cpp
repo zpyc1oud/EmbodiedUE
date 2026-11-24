@@ -69,7 +69,7 @@ bool FUERLInputGroundComponentTest::RunTest(const FString&)
 	using namespace UERLPolicyComponentTestsPrivate;
 	FDeployPhysicsSettingsGuard Settings;
 	FString Error;
-	UUERLPolicyArtifactAsset* Asset = MakeTransientAsset(Error, TEXT("../inputs/controller_inputs.uerlpol2"));
+	UUERLPolicyArtifactAsset* Asset = MakeTransientAsset(Error, TEXT("../inputs/controller_inputs.uerlpol"));
 	if (!TestNotNull(TEXT("input artifact asset"), Asset)) { AddError(Error); return false; }
 	FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreateDefaultLighting(false)
 		.SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));

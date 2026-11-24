@@ -81,7 +81,7 @@ namespace
 		if (!Mesh)
 		{
 			OutError = FString::Printf(
-				TEXT("could not load SkeletalMesh '%s'; pass a package or object path such as /Game/Robots/PhantomX/SK_PhantomX"),
+				TEXT("could not load SkeletalMesh '%s'; pass a package or object path such as /Game/Robots/MyRobot/SK_MyRobot"),
 				*Input);
 		}
 		return Mesh;
@@ -93,8 +93,8 @@ namespace
 			LogUERLPolicyImportCommandlet,
 			Display,
 			TEXT("Usage: UnrealEditor.exe <Project.uproject> -run=UERLPolicyImport "
-			"-artifact=<file.uerlpol2> -asset=/Game/UERLEngine/Policies/Policy "
-			"-robotmesh=/Game/Robots/PhantomX/SK_PhantomX [-replaceexisting]"));
+			"-artifact=<file.uerlpol> -asset=/Game/UERLEngine/Policies/Policy "
+			"-robotmesh=/Game/Robots/MyRobot/SK_MyRobot [-replaceexisting]"));
 		UE_LOG(
 			LogUERLPolicyImportCommandlet,
 			Display,
@@ -106,7 +106,7 @@ namespace
 UUERLPolicyImportCommandlet::UUERLPolicyImportCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	HelpDescription = TEXT("Import one UERL .uerlpol2 artifact, bind its RobotMesh, validate it, and save a UE asset.");
+	HelpDescription = TEXT("Import one UERL .uerlpol artifact, bind its RobotMesh, validate it, and save a UE asset.");
 	HelpUsage = TEXT("-artifact=<file> -asset=/Game/Package/Asset -robotmesh=/Game/Robots/Mesh [-replaceexisting]");
 	IsClient = false;
 	IsServer = false;

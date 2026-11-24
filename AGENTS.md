@@ -1,80 +1,47 @@
 # EmbodiedUE
 
-Build a robot training and deployment platform for Unreal Engine game developers.
-Train control policies in UE 5.8 Chaos and deploy them on physics-driven robots in games.
-Use `README.md` for audience, scope, and design priorities.
-Keep implemented capabilities separate from intended adaptive behavior.
+Build a zero-code physics-driven robot AI plugin and training platform for Unreal Engine 5.8 game developers.
+Train control policies in UE 5.8 Chaos and deploy them via `UERLEngine` + `NNERuntimeORT` with zero Python runtime dependency.
+Keep implemented capabilities strictly separate from intended behavior.
 
-## Read the applicable guide
+## Guide routing
 
-- For installation, commands, and directory layout, read `README.md`.
-- For domain contracts or timing changes, read `docs/architecture.md`.
-- For system boundaries and design decisions, read `docs/architecture.md`.
-- For topic-specific documentation, use `README.md`.
-- Before implementation, use `CONTRIBUTING.md` to find or open the GitHub Issue. Use the same guide for validation, review, merge, and release.
-- For shared UE validation, use `CONTRIBUTING.md`.
-- For robot integration, video, and deployment, use `docs/training.md` and `docs/deployment.md`.
-- Before you add or change tests, read `tests/README.md`.
+- Setup, commands, and layout: `README.md`
+- Domain contracts, timing, and plan operators: `docs/architecture.md`
+- Training, evaluation, and video: `docs/training.md`
+- Deployment and Blueprint integration: `docs/deployment.md`
+- Contribution workflow, batch validation, and release: `CONTRIBUTING.md`
+- Test layers and conventions: `tests/README.md`
+
+Native skills (`.agents/skills/embodied-*`):
+- `embodied-operator-admission` — dual Python/C++ plan operator admission & negative self-check
+- `embodied-ue-validation` — Windows/UE batch validation & 16 GB RAM sharding
+- `embodied-pr-evidence` — automated `summary.yaml` -> PR evidence Markdown & review gate
 
 The contribution workflow does not extend the user's action authorization.
 
-## Product contracts
+## Architecture & product contracts
 
-A robot integration adds UE assets, Python Robot and Task declarations, and a policy artifact.
-It does not add robot-specific UE runtime code.
-The product robots are CartPole and PhantomX.
-Training, evaluation, export, and deployment use `uerl`.
+- `UERLEngine` must never hardcode robot-specific logic (`PhantomX`, `CartPole`, `Go2`, etc.) or depend on `UERLTraining`. Enforced mechanically by `scripts/check_arch_boundaries.py --strict`.
+- Training and deployment couple only through the policy artifact contract; high-frequency physics observations and actuation stay in native C++.
+- A `Session` owns `physics_dt` and an inclusive `decimation` range; each `Step` carries `step_decimation` in that range.
+- Contact observations are geometric support values (`0` or `1`) at the final completed solver step of the control window.
 
-A Session owns `physics_dt` and an inclusive `decimation` range.
-Each Step carries a `step_decimation` within that range.
-Contact observations are geometric support values of 0 or 1.
-They describe the final completed solver step at the end of the control window.
+## Workflow routing rules
+
+1. **Superpowers 3-tier trigger**:
+   - **Docs / copy / single-file config**: skip Superpowers ceremony; edit directly and run `scripts/check_docs.py`.
+   - **Routine Python / tooling / single-layer fix**: execute in one session with targeted tests and static checks.
+   - **Cross-layer (Python + C++), protocol/artifact/physics contract, or new operator**: run design -> plan -> implement -> verify; cap automated review loops at **2 rounds** before escalating to the user.
+2. **UE Worktree rule**:
+   - Never create a new UE compile worktree for small C++ edits. Reuse the active checkout or the single persistent validation worktree (`embodied-ue-validation`).
+3. **Pre-1.0 zero-compatibility iron law**:
+   - Before `v0.1.0`, delete obsolete formats, dual export/checkpoint paths, and legacy scripts outright. Never add compatibility shims, migration wrappers, or feature flags for unreleased local artifacts.
 
 ## Scope limits
 
-Report actual defects, including rare cases that the project can produce.
-These limits control proposed changes, not the search for defects.
-
-1. Assume a cooperating operator on their own machine, unless the project specifies an adversary.
-   Use the stated threat model when one exists.
-   Add verification where necessary, without unrelated defensive infrastructure.
-2. Add a hash, checksum, or fingerprint only if it replaces a materially more expensive operation.
-   Its result must also change the next action.
-3. Add no feature flags, migration frameworks, compatibility layers, or wrappers for cases that do not occur here.
-4. Include unusual inputs only when supported project use can reach them.
-   Documented inputs, published interfaces, and real project data establish reachability.
-   A reproduction is not required for a reachable case.
-   A theoretically constructible case alone is insufficient.
-5. Use judgment where judgment is necessary.
-   Do not replace a settled decision with a scoring table, checklist, or repeated verification loop.
-6. Obey security, migration, verification, and review requirements requested by the user, project conventions, or higher-priority instructions.
-   Those requirements remain in scope.
-7. State deliverable facts directly.
-   Put applicable caveats together under Limitations or Known Issues.
-   Do not repeat a prohibition as product text.
-   If the user excludes a topic, omit that topic from the deliverable.
-
-## Examples for scope decisions
-
-These examples explain the limits.
-They do not justify dismissal of a real defect.
-
-Usually unnecessary:
-
-- A hash for every spreadsheet row when a direct cell comparison gives the required answer
-- A checksum file that no operation reads
-- Account hardening for an application with no users or deployment
-- Repeated patch reviews that prevent delivery
-- A reviewer that rejects every result
-- A guard required only by another unnecessary guard
-
-Potentially necessary:
-
-- A digest that avoids another read of a large file already available
-- An unusual input produced by the project's own documented example
-
-Before each check, identify the specific failure it can detect.
-Identify the action that would change after that failure.
-If neither answer is available, omit the check.
-State when the result is correct.
-Do not invent findings.
+- Assume a cooperating operator on their own machine unless an adversary is explicitly stated.
+- Add hashes/fingerprints only when they replace a materially more expensive operation and change the next action.
+- Handle unusual inputs only when supported project interfaces or real project data can reach them.
+- Before adding any check, identify the concrete failure it catches and the action that changes; otherwise omit it.
+- Report verified facts directly; group caveats under Limitations; do not invent findings.

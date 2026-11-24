@@ -34,7 +34,7 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	Mesh->SetCollisionObjectType(ECC_WorldStatic);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	FUERLPolicyControllerConfig Config;
-	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol2"));
+	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"));
 	Config.AssetPath = TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole");
 	Config.bClaimAuthoredActor = false;
 	Config.TerrainQueryActors.Add(Ground);
@@ -102,14 +102,14 @@ namespace UERLPolicyControllerTestsPrivate
 			TEXT("parity"),
 			TEXT("cases"),
 			TEXT("controller"),
-			TEXT("cartpole_controller.uerlpol2"))));
+			TEXT("cartpole_controller.uerlpol"))));
 		Candidates.Add(FPaths::ConvertRelativePathToFull(FPaths::Combine(
 			FPaths::ProjectDir(),
 			TEXT("tests"),
 			TEXT("parity"),
 			TEXT("cases"),
 			TEXT("controller"),
-			TEXT("cartpole_controller.uerlpol2"))));
+			TEXT("cartpole_controller.uerlpol"))));
 
 		for (const FString& Candidate : Candidates)
 		{
@@ -402,7 +402,7 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
 
 	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol2"));
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
 	TestTrue(TEXT("PhantomX deploy artifact exists"), FPaths::FileExists(ArtifactPath));
 	if (!FPaths::FileExists(ArtifactPath))
 	{

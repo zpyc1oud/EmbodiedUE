@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYTEST_TARGETS = {
     "all": ("tests/e2e",),
-    "p1": ("tests/e2e/test_p1_session.py",),
-    "p2": ("tests/e2e/test_p2_direct_env.py",),
-    "ue": (
+    "session": ("tests/e2e/test_session_lifecycle.py",),
+    "direct-env": ("tests/e2e/test_direct_env_stepping.py",),
+    "worker": (
         "tests/e2e/test_cartpole_worker.py",
         "tests/e2e/test_phantomx_worker.py",
         "tests/e2e/test_phantomx_physical_response.py",
@@ -19,9 +20,8 @@ PYTEST_TARGETS = {
     ),
 }
 
-# Coarse runtime/resource weights so greedy sharding balances slow suites and keeps
-# 64-slot procedural terrain workers serialized within one bucket (~3 GB peak RAM each).
-_HEAVY_TERRAIN_FILES = frozenset({"test_event_manager.py", "test_terrain_curriculum.py"})
+# Coarse runtime hints so greedy sharding balances makespan; heavy-memory serialization
+# is driven declaratively by @pytest.mark.heavy_memory / pytestmark in each test module.
 _E2E_WEIGHT_HINTS: dict[str, int] = {
     "test_phantomx_variants_composed.py": 300,
     "test_cartpole_worker.py": 250,
@@ -30,14 +30,27 @@ _E2E_WEIGHT_HINTS: dict[str, int] = {
     "test_terrain_curriculum.py": 120,
     "test_fresh_policy_game.py": 120,
     "test_event_manager.py": 80,
-    "test_p2_direct_env.py": 60,
-    "test_p1_session.py": 40,
+    "test_direct_env_stepping.py": 60,
+    "test_session_lifecycle.py": 40,
 }
 
 
 # Support direct script execution without an editable package install.
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "src"))
+
+
+def _has_heavy_memory_marker(relative_path: str) -> bool:
+    """Detect ``pytest.mark.heavy_memory`` declarations without importing the test module."""
+
+    file_path = REPO_ROOT / relative_path
+    if not file_path.is_file():
+        return False
+    tree = ast.parse(file_path.read_text(encoding="utf-8-sig"), filename=str(file_path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "heavy_memory":
+            return True
+    return False
 
 
 def _expand_e2e_targets(suite: str) -> list[str]:
@@ -61,13 +74,14 @@ def plan_e2e_shards(suite: str, jobs: int) -> list[list[str]]:
     if len(files) <= 1:
         return [files]
 
-    terrain_group = [path for path in files if Path(path).name in _HEAVY_TERRAIN_FILES]
+    heavy_files = {path for path in files if _has_heavy_memory_marker(path)}
+    terrain_group = [path for path in files if path in heavy_files]
     units: list[tuple[int, list[str]]] = []
     if terrain_group:
         weight = sum(_E2E_WEIGHT_HINTS.get(Path(path).name, 80) for path in terrain_group)
         units.append((weight, terrain_group))
     for path in files:
-        if Path(path).name in _HEAVY_TERRAIN_FILES:
+        if path in heavy_files:
             continue
         units.append((_E2E_WEIGHT_HINTS.get(Path(path).name, 80), [path]))
 

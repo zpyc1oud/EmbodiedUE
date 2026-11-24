@@ -102,8 +102,8 @@ def test_automation_requires_current_log_and_completion(tmp_path: Path, content:
 
 
 def test_e2e_command_preserves_selection() -> None:
-    assert run_e2e.pytest_command("p1", "timeout") == [
-        sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e/test_p1_session.py", "-k", "timeout",
+    assert run_e2e.pytest_command("session", "timeout") == [
+        sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e/test_session_lifecycle.py", "-k", "timeout",
     ]
 
 

@@ -1,4 +1,4 @@
-"""Verify policy export binds DirectTask plans with RSL-RL ONNX into UERLPOL2."""
+"""Verify policy export binds DirectTask plans with RSL-RL ONNX into .uerlpol."""
 
 from __future__ import annotations
 
@@ -290,7 +290,7 @@ def test_ac_py_unit_export_001_artifact_read_validate_matches_plan_widths(tmp_pa
     act_width = action_plan.policy_width
     onnx_bytes = _make_onnx(obs_width, act_width)
     runner = _FakeOnnxRunner(onnx_bytes)
-    output = tmp_path / "policy.uerlpol2"
+    output = tmp_path / "policy.uerlpol"
 
     # Act
     written = export_policy(
@@ -340,7 +340,7 @@ def test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild(tmp_path: P
     observation_plan = task.observation_plan
     action_plan = task.action_plan
     runner = _FakeOnnxRunner(_make_onnx(observation_plan.group_widths["policy"], action_plan.policy_width))
-    output = tmp_path / "policy.uerlpol2"
+    output = tmp_path / "policy.uerlpol"
 
     # Act
     artifact = export_policy(
@@ -391,8 +391,8 @@ def test_ac_py_unit_export_003_same_checkpoint_yields_identical_artifact_bytes(
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     metadata = _metadata()
-    first_out = tmp_path / "a.uerlpol2"
-    second_out = tmp_path / "b.uerlpol2"
+    first_out = tmp_path / "a.uerlpol"
+    second_out = tmp_path / "b.uerlpol"
 
     # Act
     _export_policy_artifact(
@@ -434,7 +434,7 @@ def test_ac_py_unit_export_004_onnx_segment_matches_runner_file_bytes(tmp_path: 
     runner = _FakeOnnxRunner(onnx_bytes)
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
-    output = tmp_path / "policy.uerlpol2"
+    output = tmp_path / "policy.uerlpol"
 
     # Act
     artifact = _export_policy_artifact(
@@ -480,8 +480,8 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     onnx_bytes = _make_onnx(4, 2)
-    success_out = tmp_path / "ok.uerlpol2"
-    fail_out = tmp_path / "fail.uerlpol2"
+    success_out = tmp_path / "ok.uerlpol"
+    fail_out = tmp_path / "fail.uerlpol"
 
     # Act — success path
     _export_policy_artifact(
@@ -527,7 +527,7 @@ def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path:
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "unsupported.uerlpol2",
+            output=tmp_path / "unsupported.uerlpol",
             metadata=_metadata(),
             robot_runtime=_robot_runtime(actuator_count=1),
             timing=_timing(),
@@ -539,7 +539,7 @@ def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path:
     assert raised.value.path == "task.capabilities.export"
     assert "Manager-generated" in str(raised.value)
     assert runner.export_calls == 0
-    assert not (tmp_path / "unsupported.uerlpol2").exists()
+    assert not (tmp_path / "unsupported.uerlpol").exists()
 
 
 def test_export_capability_rejects_unknown_before_onnx_export(
@@ -557,7 +557,7 @@ def test_export_capability_rejects_unknown_before_onnx_export(
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "unknown.uerlpol2",
+            output=tmp_path / "unknown.uerlpol",
             metadata=_metadata(),
             robot_runtime=_robot_runtime(actuator_count=1),
             timing=_timing(),
@@ -570,7 +570,7 @@ def test_export_capability_rejects_unknown_before_onnx_export(
     assert "after binding" in str(raised.value)
     assert "export=unknown" in capsys.readouterr().out
     assert runner.export_calls == 0
-    assert not (tmp_path / "unknown.uerlpol2").exists()
+    assert not (tmp_path / "unknown.uerlpol").exists()
 
 
 def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) -> None:
@@ -692,7 +692,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
         observation_group_widths={"policy": 4},
         num_actions=2,
     )
-    output = tmp_path / "offline.uerlpol2"
+    output = tmp_path / "offline.uerlpol"
     export_cfg = build_run_config(
         "UERL-CartPole-Direct-v0",
         overrides={

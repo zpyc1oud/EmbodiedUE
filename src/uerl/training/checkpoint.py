@@ -44,12 +44,9 @@ def inspect_resume_checkpoint(
     config: ResolvedRunConfig,
     *,
     terrain_level: int | None = None,
-    normalization: str | None = None,
 ) -> ResumeState:
-    """Validate saved state and recover runtime options, including explicit legacy input."""
+    """Validate saved continuation state before starting UE."""
 
-    if normalization not in (None, "update", "frozen"):
-        _fail("expected update or frozen", "normalization")
     checkpoint = config.runner.checkpoint
     if checkpoint is None or not checkpoint.is_file():
         raise ConfigError("continuation checkpoint not found", code="INVALID_CHECKPOINT", path=str(checkpoint))
@@ -95,41 +92,26 @@ def inspect_resume_checkpoint(
     if not isinstance(curriculum, Mapping):
         _fail("expected a mapping", "uerl_curriculum")
     saved_options = infos.get(TRAINING_OPTIONS_KEY)
-    if saved_options is not None:
-        if not isinstance(saved_options, Mapping) or set(saved_options) != {
-            "terrain_level",
-            "freeze_observation_normalization",
-        }:
-            _fail("invalid training options", TRAINING_OPTIONS_KEY)
-        level = saved_options["terrain_level"]
-        frozen = saved_options["freeze_observation_normalization"]
-        if level is not None and (type(level) is not int or level < 0):
-            _fail("expected a non-negative terrain level or null", "terrain_level")
-        if type(frozen) is not bool:
-            _fail("expected a boolean", "freeze_observation_normalization")
-        if terrain_level is not None and terrain_level != level:
-            _fail("--terrain-level differs from the recorded training mode", "terrain_level")
-        if normalization is not None and (normalization == "frozen") != frozen:
-            _fail("--resume-normalization differs from the recorded policy", "freeze_observation_normalization")
-        options_source = "checkpoint"
-    else:
-        # Adaptive terrain is identifiable by its saved term. A fixed level is
-        # not: command.txt is not a portable authoritative configuration file.
-        if "terrain" in curriculum:
-            if terrain_level is not None:
-                _fail("adaptive terrain checkpoint cannot continue as fixed terrain", "terrain_level")
-            level = None
-        elif config.worker.terrain_config:
-            if terrain_level is None:
-                _fail("old fixed-terrain Run requires explicit --terrain-level", "terrain_level")
-            level = terrain_level
-        else:
-            level = terrain_level
-        if config.runner.parameters.get("obs_normalization") and normalization is None:
-            _fail("old Run requires --resume-normalization update or frozen", "freeze_observation_normalization")
-        frozen = normalization == "frozen"
-        options_source = "legacy state and explicit recovery inputs"
-    options = TrainingOptions(cast(int | None, level), frozen)
+    if saved_options is None:
+        _fail(
+            "checkpoint is missing recorded training options; legacy checkpoints are unsupported",
+            TRAINING_OPTIONS_KEY,
+        )
+    if not isinstance(saved_options, Mapping) or set(saved_options) != {
+        "terrain_level",
+        "freeze_observation_normalization",
+    }:
+        _fail("invalid training options", TRAINING_OPTIONS_KEY)
+    level = saved_options["terrain_level"]
+    frozen = saved_options["freeze_observation_normalization"]
+    if level is not None and (type(level) is not int or level < 0):
+        _fail("expected a non-negative terrain level or null", "terrain_level")
+    if type(frozen) is not bool:
+        _fail("expected a boolean", "freeze_observation_normalization")
+    if terrain_level is not None and terrain_level != level:
+        _fail("--terrain-level differs from the recorded training mode", "terrain_level")
+    options_source = "checkpoint"
+    options = TrainingOptions(level, frozen)
     _validate_curriculum(config, options, curriculum)
     random_state = infos.get("uerl_direct_env_random")
     if random_state is None:

@@ -9,8 +9,8 @@ namespace
 {
 	constexpr int32 GUERLPolicyArtifactMagicSize = 8;
 	constexpr ANSICHAR GUERLPolicyArtifactMagic[GUERLPolicyArtifactMagicSize] = {
-		'U', 'E', 'R', 'L', 'P', 'O', 'L', '2'};
-	constexpr uint32 GUERLPolicyArtifactFormatVersion = 2;
+		'U', 'E', 'R', 'L', 'P', 'O', 'L', '\0'};
+	constexpr uint32 GUERLPolicyArtifactFormatVersion = 1;
 
 	bool ArtifactFail(FString& OutError, const FString& Message)
 	{
@@ -105,7 +105,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	}
 	if (FMemory::Memcmp(Magic, GUERLPolicyArtifactMagic, GUERLPolicyArtifactMagicSize) != 0)
 	{
-		return ArtifactFail(OutError, TEXT("artifact magic does not match UERLPOL2"));
+		return ArtifactFail(OutError, TEXT("artifact magic does not match UERLPOL"));
 	}
 
 	uint32 FormatVersion = 0;
@@ -114,7 +114,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	{
 		return ArtifactFail(OutError, TEXT("artifact header is truncated"));
 	}
-	if (FormatVersion != 1 && FormatVersion != GUERLPolicyArtifactFormatVersion)
+	if (FormatVersion != GUERLPolicyArtifactFormatVersion)
 	{
 		return ArtifactFail(
 			OutError,
@@ -156,15 +156,15 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return ArtifactFail(OutError, TEXT("JSON segment is truncated or invalid"));
 	}
 
-	if (FormatVersion == 2)
+	const TSharedPtr<FJsonObject>* Contract = nullptr;
+	if (!Root->TryGetObjectField(TEXT("input_contract"), Contract))
 	{
-		const TSharedPtr<FJsonObject>* Contract = nullptr;
-		if (!Root->TryGetObjectField(TEXT("input_contract"), Contract))
-		{ return ArtifactFail(OutError, TEXT("format 2 requires input_contract")); }
-		if (!ParseUERLInputContract(*Contract, Inputs, true, OutError)) { return false; }
+		return ArtifactFail(OutError, TEXT("missing required field 'input_contract'"));
 	}
-	else if (Root->HasField(TEXT("input_contract")))
-	{ return ArtifactFail(OutError, TEXT("format 1 cannot carry input_contract")); }
+	if (!ParseUERLInputContract(*Contract, Inputs, true, OutError))
+	{
+		return false;
+	}
 	FString TaskText;
 	FString RobotText;
 	if (!Root->TryGetStringField(TEXT("task_id"), TaskText) || TaskText.IsEmpty())

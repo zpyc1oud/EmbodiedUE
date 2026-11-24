@@ -25,26 +25,15 @@ PYTHON_TEST_ROOTS: tuple[str, ...] = (
 # Automation state.
 UE_AUTOMATION_GROUPS: tuple[tuple[str, str], ...] = (
     (
-        "unit and core integration",
+        "unit and core policy/worker integration",
         "UERL.Unit+"
+        "UERL.Integration.Policy+"
         "UERL.Integration.Worker.SlotCollision+"
-        "UERL.Integration.Worker.SharedWorldCollision+"
-        "UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_003+"
-        "UERL.Integration.Policy.Contact+"
-        "UERL.Integration.Policy.Ground+"
-        "UERL.Integration.Policy.Clock+"
-        "UERL.Integration.Policy.Controller+"
-        "UERL.Integration.Policy.DeclaredInputs+"
-        "UERL.Integration.Policy.Component",
+        "UERL.Integration.Worker.SharedWorldCollision",
     ),
     (
-        "additional robot, environment-pool, and terrain integration",
-        "UERL.Integration.Robot.GenericDrive+"
-        "UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_001+"
-        "UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_002+"
-        "UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_004+"
-        "UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_005+"
-        "UERL.Integration.Robot.TopologyReflector+"
+        "robot, environment-pool, and terrain integration",
+        "UERL.Integration.Robot+"
         "UERL.Integration.Worker.EnvironmentPool+"
         "UERL.Integration.Worker.Terrain",
     ),

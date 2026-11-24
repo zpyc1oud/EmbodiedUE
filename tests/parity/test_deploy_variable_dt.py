@@ -121,7 +121,7 @@ def test_variable_dt_generator_preserves_reviewed_historical_probe(
     from tests.parity.cases.deploy_variable_dt import generate_fixture
 
     monkeypatch.setattr(generate_fixture, "OUT", tmp_path)
-    monkeypatch.setattr(generate_fixture, "ARTIFACT_PATH", tmp_path / "probe.uerlpol2")
+    monkeypatch.setattr(generate_fixture, "ARTIFACT_PATH", tmp_path / "probe.uerlpol")
     monkeypatch.setattr(generate_fixture, "CASE_PATH", tmp_path / "probe.json")
     # The fixture stores a repository-relative artifact path. Keep output isolated
     # while making that path relative to this test's temporary root.
@@ -129,7 +129,7 @@ def test_variable_dt_generator_preserves_reviewed_historical_probe(
     with torch.random.fork_rng(devices=[]):
         generate_fixture.main()
     reviewed, artifact = _load()
-    regenerated = PolicyArtifact.read(tmp_path / "probe.uerlpol2")
+    regenerated = PolicyArtifact.read(tmp_path / "probe.uerlpol")
     assert regenerated.observation_plan.to_json() == artifact.observation_plan.to_json()
     assert regenerated.action_plan.to_json() == artifact.action_plan.to_json()
     assert regenerated.timing.to_json() == artifact.timing.to_json()

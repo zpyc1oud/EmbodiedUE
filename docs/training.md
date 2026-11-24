@@ -173,7 +173,7 @@ Startup probes, process cleanup, and independent Windows first-use validation re
 
 Use `uerl config` to examine resolved configuration for a registered Task.
 Base YAML alone is insufficient.
-Terrain and Pursuit factories replace parts of the base PhantomX configuration.
+Terrain factories replace parts of the base PhantomX configuration.
 
 ```powershell
 uv run uerl tasks --filter PhantomX
@@ -350,13 +350,8 @@ Continuation never fills those gaps with current defaults.
 
 For saved runtime options:
 
-- A saved terrain-curriculum term identifies adaptive terrain.
-  Without it, a terrain Run requires its original explicit `--terrain-level N`.
-- A Run with normalization but no saved update policy requires `--resume-normalization update` or `--resume-normalization frozen`.
-  Supply the policy actually used.
-  Statistics alone do not show whether updates were frozen.
-- Explicit recovery inputs must match recorded options when those exist.
-  The next checkpoint saves recovered options.
+- Checkpoints must carry `infos.uerl_training_options` (legacy checkpoints missing recorded options are rejected before Session startup).
+- Explicit `--terrain-level` values must match the recorded training mode when provided.
 - Variable decimation requires its saved generator state.
   Fixed decimation accepts an absent unused sampler state and reports that condition.
 
@@ -390,7 +385,7 @@ Each Step selects one value within that range.
 This changes action duration, not the physics solver timestep.
 
 Flat walking defaults to 512 Slots.
-Continuous and discrete terrain default to 64, and Pursuit defaults to one.
+Continuous and discrete terrain default to 64 Slots.
 A larger count can require different placement or terrain coverage.
 See [PhantomX training](training.md#phantomx-robust-training) for objective scaling and curriculum behavior.
 
@@ -400,7 +395,7 @@ See [PhantomX training](training.md#phantomx-robust-training) for objective scal
 ## PhantomX terrain training and evaluation
 
 This guide describes the current objective for `UERL-PhantomX-ContinuousTerrain-v0`.
-Flat-ground, discrete-terrain, and Pursuit Tasks use the same physical-time reward and episode rules.
+Flat-ground and discrete-terrain Tasks use the same physical-time reward and episode rules.
 The terrain-level curriculum applies to Tasks with procedural terrain.
 
 <a id="phantomx-robust-training-before-you-train"></a>

@@ -632,7 +632,7 @@ def _export_policy_onnx_sha1(
         artifact = export_policy(
             task=task,
             runner=runner,
-            output=Path(temporary_directory) / "trace-policy.uerlpol2",
+            output=Path(temporary_directory) / "trace-policy.uerlpol",
             metadata=ArtifactMetadata(
                 run_hash=config.normalized_hash,
                 git_identity=dict(capture_git_identity()),

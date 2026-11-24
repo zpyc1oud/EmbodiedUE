@@ -201,12 +201,12 @@ def test_training_scalar_report_reads_real_events_with_separate_tag_windows(tmp_
 
 
 def test_script_emits_yaml_and_preserves_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from scripts.diagnose_training_trace import main
+    from uerl.cli.diagnose import main
 
     _report(tmp_path, [_row(0, 0)])
     path = tmp_path / "trace.yaml"
     original = path.read_bytes()
-    assert main([str(path)]) == 0
+    assert main(["training-trace", str(path)]) == 0
     payload = yaml.safe_load(capsys.readouterr().out)
     assert payload["steps"] == 1
     assert payload["linear_velocity_rmse_m_s"] == pytest.approx(0.4)
@@ -214,7 +214,7 @@ def test_script_emits_yaml_and_preserves_input(tmp_path: Path, capsys: pytest.Ca
     assert payload["command_groups"]["standing"]["linear_velocity_rmse_m_s"] is None
     assert path.read_bytes() == original
     path.write_text("records: [")
-    assert main([str(path)]) == 2
+    assert main(["training-trace", str(path)]) == 2
     assert "Trace diagnosis failed" in capsys.readouterr().err
 
 

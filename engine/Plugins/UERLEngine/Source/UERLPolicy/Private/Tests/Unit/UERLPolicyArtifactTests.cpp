@@ -43,7 +43,7 @@ namespace UERLPolicyArtifactTestsPrivate
 	{
 		// Traverse the corpus directory — do not hard-code case names (testing.md §5.2).
 		TArray<FString> Names;
-		IFileManager::Get().FindFiles(Names, *FPaths::Combine(CorpusDir, TEXT("*.uerlpol2")), true, false);
+		IFileManager::Get().FindFiles(Names, *FPaths::Combine(CorpusDir, TEXT("*.uerlpol")), true, false);
 		Names.Sort();
 		OutArtifactPaths.Reset();
 		for (const FString& Name : Names)
@@ -52,7 +52,7 @@ namespace UERLPolicyArtifactTestsPrivate
 		}
 		if (OutArtifactPaths.Num() == 0)
 		{
-			OutError = FString::Printf(TEXT("no *.uerlpol2 cases under '%s'"), *CorpusDir);
+			OutError = FString::Printf(TEXT("no *.uerlpol cases under '%s'"), *CorpusDir);
 			return false;
 		}
 		return true;
@@ -219,7 +219,7 @@ bool FUERLPolicyArtifactLoadCorpusTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol2 cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty())
 	{
 		AddError(Error);
@@ -474,7 +474,7 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol2 cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty())
 	{
 		AddError(Error);
@@ -510,20 +510,20 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 	// These are the same format/segment mismatches rejected by the Python reader.
 	{
 		TArray<uint8> InputBytes;
-		if (!TestTrue(TEXT("read v2 declared-input artifact"), FFileHelper::LoadFileToArray(InputBytes,
-			*FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol2"))))) { return false; }
+		if (!TestTrue(TEXT("read declared-input artifact"), FFileHelper::LoadFileToArray(InputBytes,
+			*FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"))))) { return false; }
 		FUERLPolicyArtifact InputBaseline;
-		if (!TestTrue(TEXT("valid v2 baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
+		if (!TestTrue(TEXT("valid v1 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
 		TArray<uint8> WrongVersion = InputBytes;
-		const uint32 LegacyVersion = 1;
-		FMemory::Memcpy(WrongVersion.GetData() + 8, &LegacyVersion, sizeof(LegacyVersion));
-		ExpectLoadFails(WrongVersion, TEXT("v1_with_contract"), TEXT("input_contract"));
+		const uint32 UnsupportedVersion = 2;
+		FMemory::Memcpy(WrongVersion.GetData() + 8, &UnsupportedVersion, sizeof(UnsupportedVersion));
+		ExpectLoadFails(WrongVersion, TEXT("bad_version_2"), TEXT("version"));
 		TSharedPtr<FJsonObject> Root;
-		if (!TestTrue(TEXT("read v2 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
+		if (!TestTrue(TEXT("read v1 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
 		Root->RemoveField(TEXT("input_contract"));
 		TArray<uint8> Missing;
 		if (!TestTrue(TEXT("rewrite missing contract"), RewriteArtifactJson(InputBytes, Root.ToSharedRef(), Missing, Error))) { return false; }
-		ExpectLoadFails(Missing, TEXT("v2_without_contract"), TEXT("input_contract"));
+		ExpectLoadFails(Missing, TEXT("missing_contract"), TEXT("input_contract"));
 	}
 
 	{
@@ -578,7 +578,7 @@ bool FUERLPolicyArtifactTimingTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol2 cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty() || ArtifactPaths.Num() == 0)
 	{
 		AddError(Error.IsEmpty() ? TEXT("artifact corpus is empty") : Error);
@@ -696,7 +696,7 @@ bool FUERLPolicyArtifactIgnoresOnnxGraphTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol2 cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty())
 	{
 		AddError(Error);

@@ -9,7 +9,7 @@ Stable ``ConfigError.code`` values:
 +----------------------------------+----------------------------------------------+
 | code                             | meaning                                      |
 +==================================+==============================================+
-| ``ARTIFACT_BAD_MAGIC``           | leading 8 bytes are not ``UERLPOL2``         |
+| ``ARTIFACT_BAD_MAGIC``           | leading 8 bytes are not ``UERLPOL\x00``      |
 | ``ARTIFACT_VERSION_MISMATCH``    | ``format_version`` missing or unsupported    |
 | ``ARTIFACT_JSON_TRUNCATED``      | JSON segment shorter than ``json_length``    |
 | ``ARTIFACT_ONNX_LENGTH_OOB``     | ``onnx_length`` exceeds remaining bytes      |
@@ -30,7 +30,7 @@ Binary layout (little-endian):
 =======  ============================================
 offset   content
 =======  ============================================
-0        magic ``UERLPOL2`` (8 ASCII bytes)
+0        magic ``UERLPOL\x00`` (8 bytes)
 8        format_ver ``uint32``
 12       json_length ``uint32``
 16       json_bytes (UTF-8)
@@ -61,8 +61,8 @@ from uerl.core.inputs.serialization import input_contract, parse_input_contract
 from uerl.core.mdp.plan import ActionPlan, ObservationPlan
 from uerl.errors import ConfigError
 
-ARTIFACT_MAGIC: Final[bytes] = b"UERLPOL2"
-ARTIFACT_FORMAT_VERSION: Final[int] = 2
+ARTIFACT_MAGIC: Final[bytes] = b"UERLPOL\x00"
+ARTIFACT_FORMAT_VERSION: Final[int] = 1
 
 _HEADER = struct.Struct("<8sII")  # magic, format_ver, json_length
 _ONNX_LEN = struct.Struct("<Q")
@@ -418,7 +418,7 @@ class PolicyArtifact:
                 code="ARTIFACT_VERSION_MISMATCH",
                 path="format_version",
             )
-        if self.format_version not in (1, ARTIFACT_FORMAT_VERSION):
+        if self.format_version != ARTIFACT_FORMAT_VERSION:
             raise ConfigError(
                 f"unsupported format_version {self.format_version}; "
                 f"expected {ARTIFACT_FORMAT_VERSION}",
@@ -451,8 +451,6 @@ class PolicyArtifact:
             )
         object.__setattr__(self, "onnx", bytes(self.onnx))
         object.__setattr__(self, "input_requirements", parse_input_contract(input_contract(self.input_requirements)))
-        if self.format_version == 1 and self.input_requirements:
-            raise ConfigError("format 1 cannot carry declared inputs", code="ARTIFACT_VERSION_MISMATCH")
 
     def write(self, path: Path) -> None:
         """Atomically write the binary artifact to ``path``."""
@@ -512,7 +510,7 @@ class PolicyArtifact:
                 code="ARTIFACT_BAD_MAGIC",
                 path="magic",
             )
-        if format_version not in (1, ARTIFACT_FORMAT_VERSION):
+        if format_version != ARTIFACT_FORMAT_VERSION:
             raise ConfigError(
                 f"unsupported format_version {format_version}; "
                 f"expected {ARTIFACT_FORMAT_VERSION}",
@@ -561,11 +559,9 @@ class PolicyArtifact:
 
         mapping = _require_mapping(payload, path="")
         _reject_unknown_keys(mapping, _JSON_KEYS, path="")
-        if format_version == 2 and "input_contract" not in mapping:
+        if "input_contract" not in mapping:
             raise ConfigError("missing input_contract", code="ARTIFACT_MISSING_FIELD", path="input_contract")
-        if format_version == 1 and "input_contract" in mapping:
-            raise ConfigError("format 1 cannot carry input_contract", code="ARTIFACT_VERSION_MISMATCH")
-        requirements = parse_input_contract(mapping["input_contract"]) if format_version == 2 else ()
+        requirements = parse_input_contract(mapping["input_contract"])
         task_id = _require_nonempty_str(mapping.get("task_id"), path="task_id")
         robot_id = _require_nonempty_str(mapping.get("robot_id"), path="robot_id")
         if "observation_plan" not in mapping:
@@ -667,7 +663,7 @@ class PolicyArtifact:
             "robot_runtime": to_jsonable(self.robot_runtime.to_json()),
             "timing": self.timing.to_json(),
             "metadata": to_jsonable(self.metadata.to_json()),
-            **({"input_contract": input_contract(self.input_requirements)} if self.format_version == 2 else {}),
+            "input_contract": input_contract(self.input_requirements),
         }
 
 

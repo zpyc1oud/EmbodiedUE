@@ -30,7 +30,7 @@ Record the exact combined revision; a different subset does not inherit its acce
 |---|---|
 | `python/unit/` | Task mathematics, configuration, and Python components |
 | `python/integration/` | Session boundaries and component composition |
-| `protocol/unit/` | U4 frames, strict JSON/JCS, and layout golden vectors |
+| `protocol/unit/` | Binary framing, strict JSON/JCS, and layout golden vectors |
 | `protocol/integration/` | Python IPC client with a mock Worker |
 | `protocol/support/` | Independent test-only wire oracle and socket client |
 | `parity/` | Reviewed operator, action-plan, artifact, and deployment cases |
@@ -89,17 +89,17 @@ The runner prints the selected paths and their sources.
 # Python, UE Automation, and real UE E2E.
 uv run python scripts/run_all_tests.py
 
-# Real U4/U5 Worker tests.
-uv run python scripts/run_e2e.py --suite ue
+# Real Worker tests.
+uv run python scripts/run_e2e.py --suite worker
 
 # All real UE suites; missing UE dependencies fail rather than silently skip.
 uv run python scripts/run_e2e.py --suite all
 
-# Typed Session / DirectEnv lifecycle.
-uv run python scripts/run_e2e.py --suite p2
+# Typed DirectEnv stepping lifecycle.
+uv run python scripts/run_e2e.py --suite direct-env
 
-# P1 Session lifecycle.
-uv run python scripts/run_e2e.py --suite p1
+# Session lifecycle.
+uv run python scripts/run_e2e.py --suite session
 
 # One-iteration CartPole training smoke test; this starts UE and trains.
 uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
@@ -109,16 +109,16 @@ uv run python -m tests.e2e.support.worker_runner
 uv run python -m tests.e2e.support.phase1 all
 
 # Protocol rejection cases.
-uv run python scripts/run_e2e.py --suite ue -k "u4_005 or u4_006"
+uv run python scripts/run_e2e.py --suite worker -k "u4_005 or u4_006"
 
 # Presentation, ownership, failure cleanup, and PIE attach.
-uv run python scripts/run_e2e.py --suite ue -k "u5_007 or u5_008 or u5_009 or u5_010"
+uv run python scripts/run_e2e.py --suite worker -k "u5_007 or u5_008 or u5_009 or u5_010"
 ```
 
 For a custom host, use the same profile as the product CLI:
 
 ```powershell
-uv run python scripts/run_e2e.py --suite ue --host-profile E:/uerl/host.toml
+uv run python scripts/run_e2e.py --suite worker --host-profile E:/uerl/host.toml
 uv run python scripts/run_all_tests.py --host-profile E:/uerl/host.toml --timeout 2400 --output-dir E:/uerl/test-results
 
 # Live progress is enabled by default; add --fast to run E2E across 2 shards.
@@ -142,7 +142,7 @@ Optional concurrency flags (`--fast`, `--e2e-jobs N`, `--python-jobs N`, `--auto
 
 - **`--fast` preset (`--e2e-jobs 2`, Python and Automation serial):** On a 16 GB RAM Windows host, UE E2E accounts for most of the runtime and speeds up cleanly with 2 parallel shards. Keep `--python-jobs 1` and `--automation-jobs 1` on 16 GB hosts: multiple concurrent `pytest` processes repeat `torch+cu128` DLL cold loads, and running 3 concurrent UE Editor Automation processes causes RAM, Chaos thread, and AssetRegistry contention that slows both stages down compared to serial runs. Higher-memory workstations (32–64 GB+) can override `--python-jobs` and `--automation-jobs` explicitly.
 - **Process isolation in parallel E2E:** E2E tests do not share or reuse one long-lived UE 5.8 process across cases because cases validate distinct launch flags, maps, viewport/PIE modes, and fresh-session determinism. Parallel E2E instead overlaps UE cold starts across separate `pytest` shard processes with staggered launches (2 s), `-p no:cacheprovider`, and per-shard `--basetemp` directories.
-- **Heavy terrain co-location:** The E2E shard planner keeps the 64-slot procedural terrain tests (`test_event_manager.py` and `test_terrain_curriculum.py`, ~3 GB peak working set each) in the same shard so two large procedural terrain worlds do not allocate memory simultaneously.
+- **Heavy-memory co-location:** The E2E shard planner detects modules marked with `pytest.mark.heavy_memory` (such as 64-slot procedural terrain workers) and serializes them in one shard to bound peak RAM usage.
 - **Headless trace disabled:** Headless UE Automation and E2E Worker launches pass `-notraceserver -trace=none -traceautostart=false` to avoid Unreal Trace Server port-1985 contention across concurrent workers.
 
 The summary records commands, return codes, durations, host paths, and result states.
@@ -167,8 +167,8 @@ The command `scripts/run_e2e.py --suite all` includes `PIEAttach` and supplies i
 
 ```powershell
 $automationGroups = @(
-  'UERL.Unit+UERL.Integration.Worker.SlotCollision+UERL.Integration.Worker.SharedWorldCollision+UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_003+UERL.Integration.Policy.Contact+UERL.Integration.Policy.Ground+UERL.Integration.Policy.Clock+UERL.Integration.Policy.Controller+UERL.Integration.Policy.Component',
-  'UERL.Integration.Robot.GenericDrive+UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_001+UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_002+UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_004+UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_005+UERL.Integration.Robot.TopologyReflector+UERL.Integration.Worker.EnvironmentPool+UERL.Integration.Worker.Terrain',
+  'UERL.Unit+UERL.Integration.Policy+UERL.Integration.Worker.SlotCollision+UERL.Integration.Worker.SharedWorldCollision',
+  'UERL.Integration.Robot+UERL.Integration.Worker.EnvironmentPool+UERL.Integration.Worker.Terrain',
   'UERL.Integration.PhysicsResponse'
 )
 foreach ($group in $automationGroups) {
@@ -250,7 +250,7 @@ These unit cases establish oracle sensitivity, not physical correctness.
 Run only these real-process cases with:
 
 ```powershell
-uv run python scripts/run_e2e.py --suite ue -k physical
+uv run python scripts/run_e2e.py --suite worker -k physical
 ```
 
 Keep measured contact impulse, mean support, and the published final-step force separate.
@@ -644,7 +644,7 @@ They do not replace them.
 ### Write real UE E2E cases
 
 Start with [test_cartpole_worker.py](e2e/test_cartpole_worker.py)
-and [test_p2_direct_env.py](e2e/test_p2_direct_env.py).
+and [test_direct_env_stepping.py](e2e/test_direct_env_stepping.py).
 Use the existing process and Session helpers.
 
 Give the case a bounded timeout.
@@ -669,7 +669,7 @@ Run commands from the repository root.
 1. Install the locked development dependencies.
 
    ```powershell
-   uv sync --locked --group dev
+   uv sync --locked --extra cpu --group dev
    ```
 
 2. Run the affected case.
@@ -702,8 +702,8 @@ A green static check is not runtime evidence.
 On a built Windows/UE host, select the applicable engine scope:
 
 ```powershell
-uv run python scripts/run_e2e.py --suite ue
-uv run python scripts/run_e2e.py --suite p2
+uv run python scripts/run_e2e.py --suite worker
+uv run python scripts/run_e2e.py --suite direct-env
 uv run python scripts/run_e2e.py --suite all
 uv run python scripts/run_all_tests.py
 ```
@@ -944,26 +944,25 @@ physical collection and Worker/game selection require separate runtime evidence.
 `UERL.Unit.InputProvider.Host.RoutingResetFault` reads the paired input contract
 in `parity/cases/inputs/contract.json`. It checks scalar metadata, selected output
 order, immutable repeated reads, sparse reset isolation and recovery from faults.
-`python/unit/test_input_persistence.py` checks the same contract, format 1/2
-container rules and saved Run restoration. Session integration tests reject a
+`python/unit/test_input_persistence.py` checks the same contract, v1 container rules (mandatory `input_contract`), and saved Run restoration. Session integration tests reject a
 missing or changed contract before persisting the Manifest.
 
-The `p2` E2E suite runs both legacy CartPole and declared state/ground-ray inputs
+The `direct-env` E2E suite runs both legacy CartPole and declared state/ground-ray inputs
 through 64-Slot Describe, Commit, physical Step, sparse Reset and shutdown.
 Declared rays are compared with independent body-height telemetry before and
 after Step and Reset. The PhantomX physical-response E2E checks distinct root
 heights, falling motion, sparse height reset, and continued motion on the other Slot.
-`UERL.Integration.Policy.DeclaredInputs` loads the paired format 2 artifact,
+`UERL.Integration.Policy.DeclaredInputs` loads the paired `.uerlpol` artifact,
 checks a literal 0.25 metre ground clearance and matching ONNX output, resets
 the controller and verifies explicit component ground binding.
 `e2e/test_fresh_policy_game.py` trains one CPU iteration, exports the saved Run,
 and supplies its artifact to `UERL.E2E.Policy.FreshExport` through
-`-uerlinputartifact=<fresh-export.uerlpol2>`. That native case requires the argument.
+`-uerlinputartifact=<fresh-export.uerlpol>`. That native case requires the argument.
 This one-iteration path establishes pipeline behavior,
 not learning quality. External plugin installation still needs its own UE result.
 
 The full runner maps each registered native Automation case to one execution
 group or a dedicated E2E owner, and requires every selected name in the completed
 results. The shared `parity/cases/inputs/invalid_contracts.json` corpus is rejected
-by both Python and native readers. Native artifact tests also reject version 1
-with an input contract and version 2 without one.
+by both Python and native readers. Native artifact tests also reject unsupported container versions
+and missing `input_contract` fields.

@@ -1,6 +1,6 @@
 {
   "notes": "AC_PARITY_DEPLOY_005/006/007: 116-wide PhantomX plan, explicit dt/history contract probe",
-  "artifact": "tests/parity/cases/deploy_variable_dt/phantomx_variable_dt.uerlpol2",
+  "artifact": "tests/parity/cases/deploy_variable_dt/phantomx_variable_dt.uerlpol",
   "tolerance": 2e-05,
   "required_dt_values": [
     0.005,

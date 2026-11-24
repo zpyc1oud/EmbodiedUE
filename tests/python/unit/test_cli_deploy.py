@@ -13,7 +13,7 @@ from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
 def _artifact_tree(root: Path) -> tuple[Path, Path]:
     run_directory = root / "runs" / PHANTOMX_TASK_ID / "20260923-150000-walk"
-    artifact = run_directory / "exported" / f"{PHANTOMX_TASK_ID}.uerlpol2"
+    artifact = run_directory / "exported" / f"{PHANTOMX_TASK_ID}.uerlpol"
     artifact.parent.mkdir(parents=True)
     artifact.write_bytes(b"artifact")
     (run_directory / "command.txt").write_text("train\n", encoding="utf-8")
@@ -145,4 +145,4 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
 
 def test_deploy_check_rejects_import() -> None:
     with pytest.raises(SystemExit):
-        deploy.main(["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol2", "--import"])
+        deploy.main(["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol", "--import"])

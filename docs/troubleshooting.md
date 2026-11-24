@@ -217,7 +217,7 @@ or compare them directly with physical-time-weighted evaluation RMSE.
 ```powershell
 uv run uerl check task UERL-PhantomX-Walk-v0 --yaml --worker.physics_dt 0.005 --worker.decimation "[4, 4]"
 uv run uerl check task UERL-PhantomX-Walk-v0 --run runs/example --yaml
-uv run uerl check task UERL-PhantomX-Walk-v0 --run runs/example --artifact runs/example/exported/policy.uerlpol2 --yaml
+uv run uerl check task UERL-PhantomX-Walk-v0 --run runs/example --artifact runs/example/exported/policy.uerlpol --yaml
 ```
 
 The first command checks resolved defaults plus typed overrides. A saved-Run check

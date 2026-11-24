@@ -11,12 +11,12 @@ UUERLPolicyArtifactFactory::UUERLPolicyArtifactFactory()
 	SupportedClass = UUERLPolicyArtifactAsset::StaticClass();
 	bEditorImport = true;
 	bText = false;
-	Formats.Add(TEXT("uerlpol2;UERL policy artifact"));
+	Formats.Add(TEXT("uerlpol;UERL policy artifact"));
 }
 
 bool UUERLPolicyArtifactFactory::FactoryCanImport(const FString& Filename)
 {
-	return FPaths::GetExtension(Filename, false) == TEXT("uerlpol2");
+	return FPaths::GetExtension(Filename, false) == TEXT("uerlpol");
 }
 
 UObject* UUERLPolicyArtifactFactory::FactoryCreateFile(

@@ -1114,7 +1114,7 @@ bool FUERLPolicyTraceRecorderEmptyCommandsTest::RunTest(const FString& Parameter
 {
 	using namespace UERLPolicyComponentTestsPrivate;
 	FString Error;
-	UUERLPolicyArtifactAsset* Asset = MakeTransientAsset(Error, TEXT("cartpole_no_commands.uerlpol2"));
+	UUERLPolicyArtifactAsset* Asset = MakeTransientAsset(Error, TEXT("cartpole_no_commands.uerlpol"));
 	if (!Asset)
 	{
 		AddError(Error);

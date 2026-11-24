@@ -9,12 +9,12 @@ import pytest
 import torch
 
 from tests.python.run_config_files import write_resolved_config
-from uerl.cli import export, play, train
+from uerl.cli import play, train
 from uerl.core.config import ResolvedRunConfig
 from uerl.runtime.session import UERLSession
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 
-COMMANDS = {"train": train.main, "play": play.main, "export": export.main}
+COMMANDS = {"train": train.main, "play": play.main}
 
 
 def _write_checkpoint(path: Path) -> None:
@@ -40,8 +40,6 @@ def command_args(command: str, root: Path) -> list[str]:
     payload["runner"]["parameters"]["hidden_dims"] = [64, 64]
     write_resolved_config(root, payload)
     args += ["--checkpoint", str(checkpoint)]
-    if command == "export":
-        args += ["--output", str(root / "output.uerlpol2")]
     return args
 
 
@@ -213,12 +211,11 @@ def test_invalid_launch_profile_fails_before_session(
     assert "Cannot read host profile" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("command", ["play", "export"])
+@pytest.mark.parametrize("command", ["play"])
 def test_machine_paths_do_not_replace_saved_task_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     command: str,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
 
     from uerl.core.config.canonical import to_jsonable
@@ -248,8 +245,6 @@ def test_machine_paths_do_not_replace_saved_task_semantics(
     assert to_jsonable(config.task)["rew_scale_alive"] == 0.75
     assert config.runner.parameters["hidden_dims"] == (64, 64)
     assert snapshot.read_bytes() == before
-    if command == "export":
-        assert f"run_hash={payload['normalized_hash']}" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("command", COMMANDS)

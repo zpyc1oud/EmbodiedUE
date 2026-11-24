@@ -11,7 +11,7 @@ from uerl.policy.artifact import PolicyArtifact
 
 
 def generate(directory: Path) -> None:
-    source = PolicyArtifact.read(directory.parent / "controller/cartpole_controller.uerlpol2")
+    source = PolicyArtifact.read(directory.parent / "controller/cartpole_controller.uerlpol")
     contract = json.loads((directory / "contract.json").read_text(encoding="utf-8"))
     observation = ObservationPlan(
         state_requirements=("input.ground.clearance", "robot.joint.pole.joint_position"),
@@ -22,8 +22,8 @@ def generate(directory: Path) -> None:
         groups=source.observation_plan.groups,
         group_widths=source.observation_plan.group_widths,
     )
-    replace(source, format_version=2, observation_plan=observation,
-            input_requirements=parse_input_contract(contract)).write(directory / "controller_inputs.uerlpol2")
+    replace(source, format_version=1, observation_plan=observation,
+            input_requirements=parse_input_contract(contract)).write(directory / "controller_inputs.uerlpol")
 
 
 if __name__ == "__main__":

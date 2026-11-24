@@ -49,19 +49,13 @@ https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3
 发布前还需要验证策略质量、目标场景表现，以及独立环境下的构建和打包。
 详见[发布准备](docs/release-readiness.md)。
 
-Egypt 游戏场景需要自行完成[可选 Fab 内容安装](docs/deployment.md#optional-egypt-demo)。
-请通过自己的账号获取 [Stylized Egypt](https://www.fab.com/listings/c935ca3e-dbb1-4b7d-a080-65de129c60bd)，以页面实际条款为准。
-该场景的源资产不在当前源码树中。
-默认游戏地图是空的 Engine Entry 地图；使用 Egypt 演示时，需要明确打开已安装的地图。
-CartPole 与程序化地形任务不依赖这份可选内容。
-
 ## 当前包含的能力
 
 - UE 世界中的按请求推进物理与批量机器人实例。
-- CartPole 平衡，以及 PhantomX 步行、地形和追踪任务。
+- CartPole 平衡，以及 PhantomX 步行与地形任务。
 - PhantomX 固定 5 ms 物理步长，每次动作保持 1–7 个物理步。
 - 通过 `uerl` 完成训练、检查 checkpoint、回放、录制、导出与部署。
-- `.uerlpol2` 策略包：包含观测与动作计划、时序、机器人元数据，以及供 UE NNE 推理的 ONNX 网络。
+- `.uerlpol` 策略包：包含观测与动作计划、时序、机器人元数据，以及供 UE NNE 推理的 ONNX 网络。
 - Python、协议、跨语言数值一致性、UE Automation 和端到端测试。
 
 ## 快速开始
@@ -77,11 +71,11 @@ CartPole 与程序化地形任务不依赖这份可选内容。
 | Git、Git LFS | 获取源码及 `.uasset`、`.umap` 资产 |
 | UE 5.8 及对应 Windows C++ 工具链 | 构建 `UERLHostEditor Win64 Development`，运行 Chaos Worker |
 | Python 3.11、`uv` | 安装 Python 包及锁定依赖 |
-| NVIDIA GPU 与兼容 CUDA 12.8 PyTorch 的驱动 | 默认在 `cuda:0` 训练 PhantomX；`--device cpu` 可选择 CPU 策略执行 |
+| NVIDIA GPU 与兼容 CUDA 12.8 的驱动（可选） | 可选 `--extra cu128` 在 `cuda:0` 训练；`--extra cpu` 与 `--device cpu` 无需 CUDA |
 
 Chaos 仿真在 UE 中运行。选择 CPU 策略执行仍然需要 UE。
 使用 UE 5.8 支持的 C++ 编译器和 Windows SDK。
-项目锁定 `torch==2.11.0+cu128`、`torchvision==0.26.0+cu128` 和 `rsl-rl-lib==5.4.2`。
+项目锁定 `rsl-rl-lib==5.4.2`，并提供互斥的 PyTorch 扩展 `--extra cpu`（`torch==2.11.0`）与 `--extra cu128`（`torch==2.11.0+cu128`）。
 目前没有已验证的最低内存、显存或吞吐保证。
 
 训练宿主项目启用 `UERLEngine`、`UERLTraining`、`ProceduralMeshComponent` 和 `NNERuntimeORT`。
@@ -95,7 +89,7 @@ Chaos 仿真在 UE 中运行。选择 CPU 策略执行仍然需要 UE。
 ```powershell
 git lfs install
 git lfs pull
-uv sync --locked
+uv sync --locked --extra cpu   # 或：uv sync --locked --extra cu128
 
 $ueRoot = 'C:\Program Files\Epic Games\UE_5.8'
 $project = (Resolve-Path 'engine/UERLHost.uproject').Path
@@ -114,7 +108,7 @@ uv run uerl check task UERL-PhantomX-ContinuousTerrain-v0
 ```
 
 Task 检查验证 Python 声明，不验证 UE 二进制、内容加载或 GPU 可用性。
-`uv run uerl check host` 提供静态 CartPole 宿主文件检查。
+`uv run uerl check host` 提供静态宿主、插件与构建产物检查（可附加 `--robot cartpole` 或 `--robot phantomx` 检查指定机器人资产）。
 使用[宿主配置](docs/training.md#ue-host-profile)保存引擎与项目路径。
 
 ### 运行最小训练验证
@@ -128,7 +122,7 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 该命令会启动 UE 并运行一轮训练，用于检查基本流程。
 它不用于证明策略已经学会任务。
 
-`train`、`play` 和 `export` 的启动模式使用宿主配置中的路径。
+`train` 和 `play` 的启动模式使用宿主配置中的路径。
 `--ue-executable` 和 `--project` 可以分别覆盖相应路径。
 这些命令不会自动读取 `UE_ROOT`。
 
@@ -170,7 +164,7 @@ uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
 uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task UERL-PhantomX-ContinuousTerrain-v0 --artifact $runDir
 ```
 
-若训练 Run 目录中包含 `export_contract.yaml`，导出默认离线完成；仅在传入 `--online` 或导出旧版 Run 时才会启动 UE Session。
+导出统一根据训练 Run 目录中记录的 `export_contract.yaml` 离线生成 `.uerlpol`，不启动 UE Session。
 部署会复制运行时、修改目标项目设置，并输出导入命令。操作前保留目标项目备份。
 目标 Editor 构建成功后，可以添加 `--import` 执行导入；只读检查使用 `deploy --check`。
 
@@ -186,7 +180,6 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task
 | `UERL-PhantomX-Walk-v0` | 平地运动控制 | 512 |
 | `UERL-PhantomX-ContinuousTerrain-v0` | 八级连续地形 | 64 |
 | `UERL-PhantomX-DiscreteTerrain-v0` | 六级离散障碍 | 64 |
-| `UERL-PhantomX-Pursuit-v0` | 在本地安装的可选 Egypt 地图中追踪目标 | 1 |
 
 用 `uerl config --task <TaskID>` 查看实际解析后的默认配置。
 机器人声明位于 `src/uerl/assets/robots/`。Task 工厂可以覆盖基础 YAML 设置。
@@ -220,10 +213,5 @@ UE Automation、端到端训练、录制和打包需要 Windows/UE 宿主环境�
 ## 许可证与资产
 
 项目原创代码、文档与配置采用 [Apache-2.0](LICENSE)。
-第三方代码和内容保留各自权利。
-此许可证不自动覆盖 Unreal Engine、Fab/Epic 资产，以及没有明确项目授权声明的机器人资产、策略文件和媒体。
-详见[第三方声明与资产清单](THIRD_PARTY_NOTICES.md)。
-
-Unreal Engine 需按 Epic 的适用协议单独获取。
-`Stylized_Egypt` 来自 Fab，其原始资产已排除在当前源码树之外；历史 Git/LFS 副本仍是公开发布前需要处理的问题。
-其他内容的来源与分发权利也仍在审查中，详见[发布准备](docs/release-readiness.md)。
+第三方依赖与 Unreal Engine 保留各自协议，Unreal Engine 5.8 需按 Epic 的适用协议单独获取。
+详见[第三方声明](THIRD_PARTY_NOTICES.md)。

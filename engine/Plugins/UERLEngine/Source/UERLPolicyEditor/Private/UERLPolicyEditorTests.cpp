@@ -22,10 +22,10 @@ namespace
 		const TArray<FString> Candidates = {
 			FPaths::ConvertRelativePathToFull(FPaths::Combine(
 				FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"),
-				TEXT("cartpole_controller.uerlpol2"))),
+				TEXT("cartpole_controller.uerlpol"))),
 			FPaths::ConvertRelativePathToFull(FPaths::Combine(
 				FPaths::ProjectDir(), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"),
-				TEXT("cartpole_controller.uerlpol2"))),
+				TEXT("cartpole_controller.uerlpol"))),
 		};
 		for (const FString& Candidate : Candidates)
 		{
@@ -47,7 +47,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 {
 	UUERLPolicyArtifactFactory* Factory = NewObject<UUERLPolicyArtifactFactory>(GetTransientPackageAsObject());
-	TestTrue(TEXT("factory accepts .uerlpol2"), Factory->FactoryCanImport(TEXT("policy.uerlpol2")));
+	TestTrue(TEXT("factory accepts .uerlpol"), Factory->FactoryCanImport(TEXT("policy.uerlpol")));
 	TestFalse(TEXT("factory rejects unrelated files"), Factory->FactoryCanImport(TEXT("policy.json")));
 	FString SourcePath;
 	TestTrue(TEXT("resolve editor artifact source"), ResolveEditorArtifact(SourcePath));
@@ -106,8 +106,8 @@ bool FUERLPolicyEditorPackagingReadinessTest::RunTest(const FString& Parameters)
 		UERLPolicyEditorChecks::EvaluatePackagingReadiness(false, false, Message));
 	TestTrue(TEXT("failure message offers the C++ class remedy"),
 		Message.Contains(TEXT("New C++ Class")));
-	TestTrue(TEXT("failure message offers the install script"),
-		Message.Contains(TEXT("install_into_project.py")));
+	TestTrue(TEXT("failure message offers the deploy command"),
+		Message.Contains(TEXT("uerl deploy")));
 	TestTrue(TEXT("failure message does not treat editor plugin binaries as a packaged game"),
 		Message.Contains(TEXT("does not replace a C++ Game Target")));
 

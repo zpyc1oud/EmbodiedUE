@@ -40,7 +40,7 @@ struct UERLPOLICY_API FUERLPolicyArtifactSummary
 	void ReadFrom(const FUERLPolicyArtifact& Artifact);
 };
 
-/** Runtime policy asset: the UERLPOL2 bytes plus the mesh selected for deployment. */
+/** Runtime policy asset: the .uerlpol bytes plus the mesh selected for deployment. */
 UCLASS(BlueprintType)
 class UERLPOLICY_API UUERLPolicyArtifactAsset final : public UObject
 {

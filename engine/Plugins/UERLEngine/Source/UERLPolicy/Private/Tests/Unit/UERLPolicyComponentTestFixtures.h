@@ -82,7 +82,7 @@ namespace UERLPolicyComponentTestsPrivate
 	}
 
 	inline UUERLPolicyArtifactAsset* MakeTransientAsset(
-		FString& OutError, const TCHAR* FileName = TEXT("cartpole_controller.uerlpol2"))
+		FString& OutError, const TCHAR* FileName = TEXT("cartpole_controller.uerlpol"))
 	{
 		TArray<uint8> Bytes;
 		if (!ResolveComponentArtifact(Bytes, OutError, FileName))
@@ -202,13 +202,24 @@ namespace UERLPolicyComponentTestsPrivate
 	/** The floating-root PhantomX policy (DtMin=5ms, DtMax=35ms at 5ms physics_dt). */
 	inline UUERLPolicyArtifactAsset* RequirePhantomXAsset(FAutomationTestBase& Test)
 	{
-		UUERLPolicyArtifactAsset* Asset = LoadObject<UUERLPolicyArtifactAsset>(
-			nullptr,
-			TEXT("/UERLEngine/Policies/PhantomXContinuousTerrain116.PhantomXContinuousTerrain116"));
-		Test.TestNotNull(TEXT("PhantomX policy asset loads"), Asset);
-		if (!Asset || !Asset->RobotMesh)
+		const FString ArtifactPath = FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol");
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *ArtifactPath))
 		{
-			Test.AddError(TEXT("PhantomX policy asset or its RobotMesh is unavailable"));
+			Test.AddError(FString::Printf(TEXT("PhantomX policy artifact not found: %s"), *ArtifactPath));
+			return nullptr;
+		}
+		UUERLPolicyArtifactAsset* Asset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
+		FString Error;
+		if (!Asset->SetImportedBytes(Bytes, Error))
+		{
+			Test.AddError(FString::Printf(TEXT("PhantomX policy artifact failed to parse: %s"), *Error));
+			return nullptr;
+		}
+		Asset->RobotMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"));
+		if (!Asset->RobotMesh)
+		{
+			Test.AddError(TEXT("PhantomX RobotMesh is unavailable"));
 			return nullptr;
 		}
 		return Asset;

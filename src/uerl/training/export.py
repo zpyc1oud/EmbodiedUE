@@ -1,4 +1,4 @@
-"""Bind RSL-RL ONNX export output with a DirectTask into a UERLPOL2 artifact.
+"""Bind RSL-RL ONNX export output with a DirectTask into a .uerlpol artifact.
 
 Uses ``OnPolicyRunner.export_policy_to_onnx`` directly. Does not traverse weights,
 describe topology, or apply observation normalization (normalization is already
@@ -80,7 +80,7 @@ def export_policy(
     robot_id: str,
     input_requirements: tuple[ResolvedInput, ...] = (),
 ) -> PolicyArtifact:
-    """Bind plans from a DirectTask with RSL-RL ONNX bytes into a UERLPOL2 artifact.
+    """Bind plans from a DirectTask with RSL-RL ONNX bytes into a .uerlpol artifact.
 
     Key invariant: ``observation_plan`` / ``action_plan`` are taken as the
     **objects** held by ``task`` — not rebuilt from config. That object identity
@@ -238,7 +238,7 @@ def export_policy_offline(
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
 ) -> PolicyArtifact:
-    """Export one checkpoint to ``UERLPOL2`` using a persisted ``ExportContract`` without starting UE."""
+    """Export one checkpoint to ``.uerlpol`` using a persisted ``ExportContract`` without starting UE."""
 
     from uerl.training.rsl_rl import UERLOnPolicyRunner
     from uerl.training.runner import build_rsl_rl_train_config
