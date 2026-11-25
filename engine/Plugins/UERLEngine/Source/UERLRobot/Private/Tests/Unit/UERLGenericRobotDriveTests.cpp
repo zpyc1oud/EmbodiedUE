@@ -19,6 +19,7 @@
 #include "PreviewScene.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
 
 #include "UERLBatchBinding.h"
 #include "UERLGenericRobotCommandApplier.h"

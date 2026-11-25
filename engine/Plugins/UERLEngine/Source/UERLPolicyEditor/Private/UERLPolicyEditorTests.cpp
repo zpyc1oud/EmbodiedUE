@@ -1,8 +1,17 @@
 #include "Misc/AutomationTest.h"
 
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SkeletalMesh.h"
 #include "Factories/Factory.h"
+#include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include "K2Node_CallFunction.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/App.h"
 #include "Misc/DataValidation.h"
 #include "Misc/FileHelper.h"
@@ -11,6 +20,8 @@
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "UObject/Package.h"
 #include "UERLPolicyArtifactFactory.h"
+#include "UERLPolicyBlueprintValidator.h"
+#include "UERLPolicyComponent.h"
 #include "UERLPolicyEditorChecks.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -158,8 +169,8 @@ bool FUERLPolicyEditorArtifactValidationTest::RunTest(const FString& Parameters)
 
 	UUERLPolicyArtifactAsset* DemoAsset = LoadObject<UUERLPolicyArtifactAsset>(
 		nullptr,
-		TEXT("/UERLEngine/Policies/PhantomXContinuousTerrain116.PhantomXContinuousTerrain116"));
-	TestNotNull(TEXT("shipped PhantomX policy asset loads"), DemoAsset);
+		TEXT("/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk.DA_PhantomX_FlatWalk"));
+	TestNotNull(TEXT("shipped self-contained PhantomX policy asset loads"), DemoAsset);
 	if (DemoAsset)
 	{
 		FDataValidationContext DemoContext;
@@ -243,6 +254,114 @@ bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 			Issues[0].Message.Contains(TEXT("MaxSubsteps")));
 	}
 	AddInfo(TEXT("[VERIFY] AC_UE_EDITOR_CHECK_020/021: deploy physics check passes here and catches broken settings with ini remedies"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyEditorBlueprintValidatorTest,
+	"UERL.Unit.Policy.Editor.BlueprintValidatorCatchesChannelAndWidthMismatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
+{
+	FString SourcePath;
+	if (!TestTrue(TEXT("resolve editor artifact source"), ResolveEditorArtifact(SourcePath)))
+	{
+		return false;
+	}
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("load artifact source"), FFileHelper::LoadFileToArray(Bytes, *SourcePath)))
+	{
+		return false;
+	}
+	UUERLPolicyArtifactAsset* Asset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
+	FString Error;
+	if (!TestTrue(TEXT("import bytes"), Asset->SetImportedBytes(Bytes, Error)))
+	{
+		return false;
+	}
+	Asset->RobotMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
+	if (!TestNotNull(TEXT("CartPole mesh loads"), Asset->RobotMesh.Get()))
+	{
+		return false;
+	}
+	// CartPole artifact requires channel "velocity" with width 1.
+	TestTrue(TEXT("CartPole mesh matches CartPole artifact topology"), Asset->ValidateRobotMesh(Error));
+
+	// Mismatched mesh must be rejected by ValidateCandidateMesh.
+	if (USkeletalMesh* PhantomMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX")))
+	{
+		FUERLPolicyArtifact Parsed;
+		TestTrue(TEXT("parse artifact"), Asset->LoadArtifact(Parsed, Error));
+		TestFalse(TEXT("mismatched mesh fails ValidateCandidateMesh"),
+			UUERLPolicyArtifactAsset::ValidateCandidateMesh(Parsed, PhantomMesh, Error));
+	}
+
+	// Build a transient Actor Blueprint containing a UUERLPolicyComponent with invalid SetCommandVector2D & unknown channel calls.
+	UBlueprint* TestBP = FKismetEditorUtilities::CreateBlueprint(
+		AActor::StaticClass(),
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_UERLValidatorTest")),
+		BPTYPE_Normal,
+		UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass());
+	if (!TestNotNull(TEXT("transient Blueprint created"), TestBP) || !TestBP->SimpleConstructionScript)
+	{
+		return false;
+	}
+	USCS_Node* CompNode = TestBP->SimpleConstructionScript->CreateNode(UUERLPolicyComponent::StaticClass(), TEXT("PolicyComp"));
+	TestBP->SimpleConstructionScript->AddNode(CompNode);
+	UUERLPolicyComponent* TemplateComp = Cast<UUERLPolicyComponent>(CompNode->ComponentTemplate);
+	TemplateComp->Artifact = Asset;
+	TemplateComp->bClaimOwnerMesh = false;
+
+	UEdGraph* Graph = TestBP->UbergraphPages.IsEmpty() ? nullptr : TestBP->UbergraphPages[0];
+	if (!TestNotNull(TEXT("Blueprint has ubergraph"), Graph))
+	{
+		return false;
+	}
+
+	// Node 1: width mismatch — SetCommandVector2D (width 2) on CartPole velocity (width 1).
+	UK2Node_CallFunction* WrongWidthNode = NewObject<UK2Node_CallFunction>(Graph);
+	WrongWidthNode->SetFromFunction(UUERLPolicyComponent::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandVector2D)));
+	Graph->AddNode(WrongWidthNode, false, false);
+	WrongWidthNode->AllocateDefaultPins();
+	if (UEdGraphPin* ChannelPin = WrongWidthNode->FindPin(TEXT("Channel"), EGPD_Input))
+	{
+		ChannelPin->DefaultValue = TEXT("velocity");
+	}
+
+	// Node 2: unknown channel name — SetCommandScalar("bogus_channel").
+	UK2Node_CallFunction* UnknownChannelNode = NewObject<UK2Node_CallFunction>(Graph);
+	UnknownChannelNode->SetFromFunction(UUERLPolicyComponent::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandScalar)));
+	Graph->AddNode(UnknownChannelNode, false, false);
+	UnknownChannelNode->AllocateDefaultPins();
+	if (UEdGraphPin* ChannelPin = UnknownChannelNode->FindPin(TEXT("Channel"), EGPD_Input))
+	{
+		ChannelPin->DefaultValue = TEXT("bogus_channel");
+	}
+
+	FCompilerResultsLog Results;
+	Results.bSilentMode = true;
+	FUERLPolicyBlueprintValidator::ValidateBlueprint(TestBP, Results);
+	TestEqual(TEXT("validator reports 2 compile errors (width mismatch + unknown channel)"), Results.NumErrors, 2);
+
+	// AutoMatchRobotMesh should succeed and bind SKM_CartPole on a meshless transient asset.
+	UUERLPolicyArtifactAsset* UnboundAsset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
+	TestTrue(TEXT("import bytes for auto-match"), UnboundAsset->SetImportedBytes(Bytes, Error));
+	FString MatchStatus;
+	TestTrue(TEXT("AutoMatchRobotMesh binds matching SkeletalMesh"),
+		UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UnboundAsset, MatchStatus));
+	TestEqual(TEXT("AutoMatchRobotMesh picked CartPole mesh"), UnboundAsset->RobotMesh.Get(), Asset->RobotMesh.Get());
+
+	// Check runtime helper checks.
+	TestTrue(TEXT("host project reports C++ Game Target"), UERLPolicyEditorChecks::HasProjectCppGameTarget());
+	FString OrtMsg;
+	TestTrue(TEXT("NNERuntimeORT check passes"), UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtMsg));
+
+	AddInfo(TEXT("[VERIFY] BlueprintValidator catches invalid channels/widths, ValidateCandidateMesh rejects wrong mesh, and AutoMatchRobotMesh binds exact match"));
 	return true;
 }
 

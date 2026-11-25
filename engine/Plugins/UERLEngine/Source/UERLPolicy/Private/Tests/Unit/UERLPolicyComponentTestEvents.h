@@ -158,4 +158,100 @@ public:
 			}
 		}
 	}
+
+	int32 StartedCount = 0;
+	int32 StoppedCount = 0;
+	int32 HotSwappedCount = 0;
+	TWeakObjectPtr<UUERLPolicyArtifactAsset> LastHotSwapOld;
+	TWeakObjectPtr<UUERLPolicyArtifactAsset> LastHotSwapNew;
+	int32 FallenCount = 0;
+	FString LastFallReason;
+	int32 ContactChangedCount = 0;
+	FName LastContactSource = NAME_None;
+	bool bLastInContact = false;
+
+	UFUNCTION()
+	void OnStarted()
+	{
+		++StartedCount;
+	}
+
+	UFUNCTION()
+	void OnStopped()
+	{
+		++StoppedCount;
+	}
+
+	UFUNCTION()
+	void OnHotSwapped(UUERLPolicyArtifactAsset* OldArtifact, UUERLPolicyArtifactAsset* NewArtifact)
+	{
+		++HotSwappedCount;
+		LastHotSwapOld = OldArtifact;
+		LastHotSwapNew = NewArtifact;
+	}
+
+	UFUNCTION()
+	void OnFallen(const FString& Reason, float TiltDegrees, float GroundClearanceMeters)
+	{
+		(void)TiltDegrees;
+		(void)GroundClearanceMeters;
+		++FallenCount;
+		LastFallReason = Reason;
+	}
+
+	UFUNCTION()
+	void OnContactChanged(FName ContactSourceName, bool bInContact, float ForceNewtons)
+	{
+		(void)ForceNewtons;
+		++ContactChangedCount;
+		LastContactSource = ContactSourceName;
+		bLastInContact = bInContact;
+	}
+};
+
+/** Native C++ subclass verifying non-final UUERLPolicyComponent hook overrides. */
+UCLASS()
+class UUERLTestCustomPolicyComponent : public UUERLPolicyComponent
+{
+	GENERATED_BODY()
+
+public:
+	bool bForceFall = false;
+	bool bInjectNaNTarget = false;
+	float TargetOffset = 0.0f;
+	int32 PostProcessCallCount = 0;
+	int32 FallEvalCallCount = 0;
+
+	virtual bool EvaluateFallCondition_Implementation(
+		const FUERLPolicyTelemetrySummary& Telemetry,
+		FString& OutReason) const override
+	{
+		const_cast<UUERLTestCustomPolicyComponent*>(this)->FallEvalCallCount++;
+		if (bForceFall)
+		{
+			OutReason = TEXT("custom_subclass_fall");
+			return true;
+		}
+		return Super::EvaluateFallCondition_Implementation(Telemetry, OutReason);
+	}
+
+	virtual void PostProcessActionTargets_Implementation(
+		const FUERLPolicyTelemetrySummary& Telemetry,
+		TArray<float>& InOutTargets) override
+	{
+		(void)Telemetry;
+		++PostProcessCallCount;
+		if (bInjectNaNTarget && !InOutTargets.IsEmpty())
+		{
+			InOutTargets[0] = NAN;
+			return;
+		}
+		if (TargetOffset != 0.0f)
+		{
+			for (float& Value : InOutTargets)
+			{
+				Value += TargetOffset;
+			}
+		}
+	}
 };

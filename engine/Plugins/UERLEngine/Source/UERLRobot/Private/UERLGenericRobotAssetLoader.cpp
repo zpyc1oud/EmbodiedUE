@@ -126,6 +126,32 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 					else { Constraint->DisableProjection(); }
 				}
 			}
+			for (const FUERLGenericRobotClaimedAngularDrive& SavedDrive : Slot.ClaimedAngularDrives)
+			{
+				if (FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(SavedDrive.ConstraintIndex))
+				{
+					const FAngularDriveConstraint& Drive = SavedDrive.AngularDrive;
+					Constraint->ProfileInstance.AngularDrive = Drive;
+					Constraint->SetAngularDriveMode(Drive.AngularDriveMode);
+					Constraint->SetOrientationDriveTwistAndSwing(
+						Drive.TwistDrive.bEnablePositionDrive,
+						Drive.SwingDrive.bEnablePositionDrive);
+					Constraint->SetOrientationDriveSLERP(Drive.SlerpDrive.bEnablePositionDrive);
+					Constraint->SetAngularVelocityDriveTwistAndSwing(
+						Drive.TwistDrive.bEnableVelocityDrive,
+						Drive.SwingDrive.bEnableVelocityDrive);
+					Constraint->SetAngularVelocityDriveSLERP(Drive.SlerpDrive.bEnableVelocityDrive);
+					const FConstraintDrive& ParamsSource = Drive.AngularDriveMode == EAngularDriveMode::SLERP
+						? Drive.SlerpDrive
+						: (Drive.TwistDrive.bEnablePositionDrive || Drive.TwistDrive.bEnableVelocityDrive
+							? Drive.TwistDrive
+							: Drive.SwingDrive);
+					Constraint->SetAngularDriveParams(
+						ParamsSource.Stiffness,
+						ParamsSource.Damping,
+						ParamsSource.MaxForce);
+				}
+			}
 			if (Slot.ClaimedAttachParent.IsValid())
 			{
 				Component->AttachToComponent(
@@ -422,6 +448,9 @@ bool SpawnGenericRobotSlots(
 			if (!bOwnsActor)
 			{
 				Slot.ClaimedProjection.Emplace(ConstraintIndex, Constraint->IsProjectionEnabled());
+				FUERLGenericRobotClaimedAngularDrive& SavedDrive = Slot.ClaimedAngularDrives.AddDefaulted_GetRef();
+				SavedDrive.ConstraintIndex = ConstraintIndex;
+				SavedDrive.AngularDrive = Constraint->ProfileInstance.AngularDrive;
 			}
 			// Projection changes joint poses outside the velocity solve. Robot
 			// feedback must describe one physical trajectory in train and deploy.

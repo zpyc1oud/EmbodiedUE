@@ -380,6 +380,22 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
     vec_env.close.assert_called_once_with("training_complete")
 
 
+def test_resolve_runner_device_handles_auto_and_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve auto to cuda:0 when CUDA is available, else cpu; preserve explicit devices."""
+
+    import torch
+
+    from uerl.training.runner import resolve_runner_device
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert resolve_runner_device("auto") == "cuda:0"
+    assert resolve_runner_device("cpu") == "cpu"
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert resolve_runner_device("auto") == "cpu"
+    assert resolve_runner_device("cuda:0") == "cuda:0"
+
+
 def test_run_training_can_fix_all_slots_to_one_terrain_level(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

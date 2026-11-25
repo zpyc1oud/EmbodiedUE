@@ -17,12 +17,24 @@ namespace UERLPolicyEditorChecks
 	/** Pure packaging readiness decision for projects on installed engine builds. */
 	bool EvaluatePackagingReadiness(bool bHasGameModule, bool bHasPrebuiltGameBinaries, FString& OutMessage);
 
+	/** Whether the current project declares a C++ Game Target / project module. */
+	bool HasProjectCppGameTarget();
+
 	/** Whether any prebuilt game-target UERL binary exists in the project or plugin Binaries. */
 	bool HasPrebuiltGameBinaries(FString& OutFoundPath);
+
+	/** Verify that NNERuntimeORT is enabled and available in the editor session. */
+	bool CheckNNEOrtRuntime(FString& OutMessage);
 
 	/** Report artifact integrity issues (bytes/mesh) for every policy artifact asset. */
 	int32 CollectArtifactIssues(TArray<FUERLProjectCheckIssue>& OutIssues);
 
 	/** Report deploy-physics gate failures for every policy artifact asset in the project. */
 	int32 CollectDeployPhysicsIssues(UWorld& World, TArray<FUERLProjectCheckIssue>& OutIssues);
+
+	/**
+	 * Apply recommended synchronous Chaos substepping settings to UPhysicsSettings and
+	 * persist them to Config/DefaultEngine.ini. Must only be invoked by an explicit user action.
+	 */
+	bool ApplyRecommendedDeployPhysicsSettings(FString& OutSummary);
 }

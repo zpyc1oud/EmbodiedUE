@@ -241,18 +241,19 @@ def export_policy_offline(
     """Export one checkpoint to ``.uerlpol`` using a persisted ``ExportContract`` without starting UE."""
 
     from uerl.training.rsl_rl import UERLOnPolicyRunner
-    from uerl.training.runner import build_rsl_rl_train_config
+    from uerl.training.runner import build_rsl_rl_train_config, resolve_runner_device
 
     vec_env = _build_offline_export_vec_env(contract, config)
+    runner_device = resolve_runner_device(config.runner.device)
     runner = UERLOnPolicyRunner(
         vec_env,
         build_rsl_rl_train_config(config),
         log_dir=None,
-        device=config.runner.device,
+        device=runner_device,
     )
     runner.load(
         str(checkpoint),
-        map_location=config.runner.device,
+        map_location=runner_device,
         restore_curriculum=False,
     )
     return _export_policy_artifact(

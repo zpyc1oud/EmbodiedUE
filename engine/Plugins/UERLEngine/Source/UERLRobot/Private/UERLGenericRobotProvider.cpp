@@ -85,6 +85,7 @@ namespace
 			bool bClaimedSimulatePhysics = false;
 			TArray<TPair<FName, Chaos::ESleepType>> ClaimedSleepTypes;
 			TArray<TPair<int32, bool>> ClaimedProjection;
+			TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
 			TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;
 			TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
 		};
@@ -244,6 +245,7 @@ namespace
 				Slot.ClaimedRelativeTransform = Item.ClaimedRelativeTransform;
 				Slot.ClaimedSleepTypes = MoveTemp(Item.ClaimedSleepTypes);
 				Slot.ClaimedProjection = MoveTemp(Item.ClaimedProjection);
+				Slot.ClaimedAngularDrives = MoveTemp(Item.ClaimedAngularDrives);
 				Slot.ClaimedIterations = MoveTemp(Item.ClaimedIterations);
 				Slot.ClaimedPhysMaterialOverride = MoveTemp(Item.ClaimedPhysMaterialOverride);
 			}
@@ -291,17 +293,135 @@ namespace
 				}
 				if (Slot.SolverStepCommands)
 				{
-					if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, DriveActuators, OutError))
+					if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, DriveActuators, OutError, CurrentTorqueScale))
 					{
 						return false;
 					}
-					Slot.SolverStepCommands->PublishTargets(Slot.Targets);
+					Slot.SolverStepCommands->PublishTargets(Slot.Targets, CurrentTorqueScale);
 				}
-				else if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, Actuators, OutError))
+				else if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, Actuators, OutError, CurrentTorqueScale))
 				{
 					return false;
 				}
 			}
+			return true;
+		}
+
+		virtual bool SetTorqueScale(float Scale, FString& OutError) override
+		{
+			OutError.Reset();
+			if (!FMath::IsFinite(Scale))
+			{
+				OutError = TEXT("generic SkeletalMesh Robot TorqueScale must be finite");
+				return false;
+			}
+			const float Clamped = FMath::Clamp(Scale, 0.0f, 2.0f);
+			CurrentTorqueScale = Clamped;
+			for (FSlot& Slot : Slots)
+			{
+				if (Slot.Component.IsValid())
+				{
+					ConfigureGenericRobotRevoluteAngularDrives(
+						*Slot.Component.Get(), Slot.ConstraintIndices, DriveActuators, CurrentTorqueScale);
+				}
+				for (float& CachedTarget : Slot.LastAppliedDriveTargets)
+				{
+					CachedTarget = std::numeric_limits<float>::quiet_NaN();
+				}
+				if (Slot.SolverStepCommands)
+				{
+					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
+				}
+			}
+			return true;
+		}
+
+		virtual bool ReconfigureInPlace(
+			const TArray<FUERLFieldDescriptor>& SelectedStateFields,
+			TConstArrayView<FUERLActuatorConfig> NewActuators,
+			FString& OutError) override
+		{
+			OutError.Reset();
+			if (NewActuators.IsEmpty())
+			{
+				OutError = TEXT("in-place reconfiguration requires at least one actuator");
+				return false;
+			}
+			TArray<FUERLFieldDescriptor> SelectedRobotFields;
+			SelectRobotObservationFields(AvailableStateFields, SelectedStateFields, SelectedRobotFields);
+			TArray<FUERLRobotObservationPlanEntry> NewPlan;
+			if (!CompileRobotObservationPlan(Topology, SelectedRobotFields, NewPlan, OutError))
+			{
+				return false;
+			}
+			TArray<int32> NewContactSupportBodyIndices;
+			TArray<int32> NewContactForceBodyIndices;
+			for (const FUERLRobotObservationPlanEntry& Entry : NewPlan)
+			{
+				if (Entry.Type == EUERLObservationType::Contact)
+				{
+					NewContactSupportBodyIndices.AddUnique(Entry.BodyIndex);
+				}
+				else if (Entry.Type == EUERLObservationType::ContactForce)
+				{
+					NewContactForceBodyIndices.AddUnique(Entry.BodyIndex);
+				}
+			}
+			TArray<FUERLActuatorConfig> NewDriveActuators;
+			for (const FUERLActuatorConfig& Actuator : NewActuators)
+			{
+				if (IsGenericRobotDriveActuator(Actuator))
+				{
+					NewDriveActuators.Add(Actuator);
+				}
+			}
+			for (FSlot& Slot : Slots)
+			{
+				if (!Slot.Component.IsValid() || !Slot.Component->GetWorld())
+				{
+					OutError = TEXT("in-place reconfiguration lost the live Robot component or World");
+					return false;
+				}
+			}
+			const bool bNeedSolverStep = bSolverStepCommands && NewDriveActuators.Num() != NewActuators.Num();
+			for (FSlot& Slot : Slots)
+			{
+				UWorld* World = Slot.Component->GetWorld();
+				Slot.Targets.SetNum(NewActuators.Num());
+				for (int32 Index = 0; Index < NewActuators.Num(); ++Index)
+				{
+					Slot.Targets[Index] = NewActuators[Index].TargetMode == TEXT("position")
+						? static_cast<float>(NewActuators[Index].DefaultPosition) : 0.0f;
+				}
+				Slot.LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), NewActuators.Num());
+				if (bNeedSolverStep)
+				{
+					if (!Slot.SolverStepCommands)
+					{
+						Slot.SolverStepCommands = MakeUnique<FUERLGenericRobotSolverStepCommands>();
+					}
+					if (!Slot.SolverStepCommands->UpdateActuators(
+						*World, MakeCommandSlotView(Slot), Topology, NewActuators, OutError))
+					{
+						return false;
+					}
+					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
+				}
+				else if (Slot.SolverStepCommands)
+				{
+					Slot.SolverStepCommands->UpdateActuators(
+						*World, MakeCommandSlotView(Slot), Topology, NewActuators, OutError);
+				}
+				ConfigureGenericRobotRevoluteAngularDrives(
+					*Slot.Component.Get(), Slot.ConstraintIndices, NewDriveActuators, CurrentTorqueScale);
+			}
+
+			Plan = MoveTemp(NewPlan);
+			ContactSupportBodyIndices = MoveTemp(NewContactSupportBodyIndices);
+			ContactForceBodyIndices = MoveTemp(NewContactForceBodyIndices);
+			Actuators.Reset(NewActuators.Num());
+			Actuators.Append(NewActuators.GetData(), NewActuators.Num());
+			DriveActuators = MoveTemp(NewDriveActuators);
 			return true;
 		}
 
@@ -731,6 +851,7 @@ namespace
 				Item.ClaimedRelativeTransform = Slot.ClaimedRelativeTransform;
 				Item.ClaimedSleepTypes = MoveTemp(Slot.ClaimedSleepTypes);
 				Item.ClaimedProjection = MoveTemp(Slot.ClaimedProjection);
+				Item.ClaimedAngularDrives = MoveTemp(Slot.ClaimedAngularDrives);
 				Item.ClaimedIterations = MoveTemp(Slot.ClaimedIterations);
 				Item.ClaimedPhysMaterialOverride = MoveTemp(Slot.ClaimedPhysMaterialOverride);
 			}
@@ -845,6 +966,7 @@ namespace
 		bool bFloatingRoot = false;
 		bool bClaimAuthoredActor = false;
 		bool bSolverStepCommands = false;
+		float CurrentTorqueScale = 1.0f;
 		USkeletalMeshComponent* ClaimedComponent = nullptr;
 		FTransform PlacementTransform = FTransform::Identity;
 		bool bHasPlacementTransform = false;

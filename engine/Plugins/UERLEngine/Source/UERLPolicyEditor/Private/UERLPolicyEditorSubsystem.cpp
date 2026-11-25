@@ -1,12 +1,11 @@
 #include "UERLPolicyEditorSubsystem.h"
 
+#include "Editor.h"
 #include "Engine/Engine.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/MessageLog.h"
-#include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
-#include "Modules/ModuleManager.h"
 #include "UERLPolicyEditorChecks.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -17,16 +16,20 @@ void UUERLPolicyEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	Super::Initialize(Collection);
 	CheckProjectCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("UERL.CheckProject"),
-		TEXT("Run the UERL project health checks (packaging readiness, policy artifact integrity, deploy physics settings) and report to the UERL message log"),
+		TEXT("Run the UERL project health checks (packaging readiness, NNERuntimeORT, policy artifact integrity, deploy physics settings) and report to the UERL message log"),
 		FConsoleCommandDelegate::CreateUObject(this, &UUERLPolicyEditorSubsystem::RunProjectChecks),
 		ECVF_Default);
 	if (IsRunningCommandlet())
 	{
 		return;
 	}
-	FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]()
+	TWeakObjectPtr<UUERLPolicyEditorSubsystem> WeakThis(this);
+	FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([WeakThis]()
 	{
-		RunProjectChecks();
+		if (UUERLPolicyEditorSubsystem* Self = WeakThis.Get())
+		{
+			Self->RunProjectChecks();
+		}
 	});
 }
 
@@ -44,10 +47,18 @@ void UUERLPolicyEditorSubsystem::RunProjectChecks()
 {
 	TArray<FUERLProjectCheckIssue> Issues;
 
+	FString OrtMessage;
+	if (!UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtMessage))
+	{
+		FUERLProjectCheckIssue& Issue = Issues.AddDefaulted_GetRef();
+		Issue.Category = FName(TEXT("Runtime"));
+		Issue.Message = OrtMessage;
+	}
+
 	FString FoundBinary;
 	FString PackagingMessage;
 	if (!UERLPolicyEditorChecks::EvaluatePackagingReadiness(
-		FModuleManager::Get().ModuleExists(FApp::GetProjectName()),
+		UERLPolicyEditorChecks::HasProjectCppGameTarget(),
 		UERLPolicyEditorChecks::HasPrebuiltGameBinaries(FoundBinary),
 		PackagingMessage))
 	{
@@ -65,8 +76,8 @@ void UUERLPolicyEditorSubsystem::RunProjectChecks()
 	FMessageLog Log(TEXT("UERL"));
 	if (Issues.IsEmpty())
 	{
-		UE_LOG(LogUERLPolicyEditor, Display, TEXT("UERL project check: no issues (packaging, artifacts, deploy physics)"));
-		Log.Info(FText::FromString(TEXT("UERL project check passed: packaging, artifacts and deploy physics are ready")));
+		UE_LOG(LogUERLPolicyEditor, Display, TEXT("UERL project check: no issues (runtime, packaging, artifacts, deploy physics)"));
+		Log.Info(FText::FromString(TEXT("UERL project check passed: runtime, packaging, artifacts and deploy physics are ready")));
 		return;
 	}
 	for (const FUERLProjectCheckIssue& Issue : Issues)

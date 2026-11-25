@@ -98,8 +98,8 @@ worker:
 runner:
   rollout_length: 40
   max_iterations: 1000
-  # PhantomX PPO trains on the GPU; the UE-facing environment stays on CPU.
-  device: cuda:0
+  # Use GPU when CUDA-enabled PyTorch is available, else CPU; UE stays on CPU.
+  device: auto
   parameters:
     experiment_name: phantomx_walk
     run_name: phantomx_flat

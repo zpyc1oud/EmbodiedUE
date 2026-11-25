@@ -14,6 +14,7 @@ from ..application.project_installer import (
     default_repo_root,
     install,
     resolve_project,
+    scaffold_game_module,
 )
 from ..application.run_config import RESOLVED_CONFIG_FILENAME
 from ..core.config.snapshot import resolved_config_from_yaml
@@ -35,6 +36,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--force", action="store_true", help="Overwrite an existing plugin copy and demo assets.")
     parser.add_argument("--from-package", type=Path, help="Prebuilt plugin directory instead of this repo's plugin.")
     parser.add_argument("--check", action="store_true", help="Read-only preflight; does not modify the project.")
+    parser.add_argument(
+        "--init-cpp-target",
+        action="store_true",
+        help="Scaffold a minimal C++ Game/Editor Target for standalone packaging without copying the plugin.",
+    )
     parser.add_argument(
         "--artifact",
         help="A .uerlpol file, a Run directory, or 'latest'. 'latest' requires --task.",
@@ -156,8 +162,18 @@ def _import_command(
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.check and (args.force or args.demo is not None or args.from_package is not None or args.import_artifact):
-        parser.error("--check cannot be combined with install or --import")
+    if args.check and (
+        args.force
+        or args.demo is not None
+        or args.from_package is not None
+        or args.import_artifact
+        or args.init_cpp_target
+    ):
+        parser.error("--check cannot be combined with install, --init-cpp-target, or --import")
+    if args.init_cpp_target and (
+        args.force or args.demo is not None or args.from_package is not None or args.import_artifact or args.artifact
+    ):
+        parser.error("--init-cpp-target cannot be combined with install or --artifact/--import")
     if args.import_artifact and args.artifact is None:
         parser.error("--import requires --artifact")
     artifact: Path | None = None
@@ -177,6 +193,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     try:
+        if args.init_cpp_target:
+            project_root, uproject = resolve_project(args.project)
+            print(scaffold_game_module(project_root, uproject))
+            print("[NEXT] regenerate Visual Studio project files or build the project target before Win64 packaging")
+            return 0
         if args.check:
             checks = check_project(project_dir=args.project, artifact=artifact)
             for check in checks:

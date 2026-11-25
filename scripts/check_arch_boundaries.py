@@ -23,6 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 RULE_UE_PLUGIN_SPLIT = "UE_PLUGIN_SPLIT"
 RULE_UE_BUILD_CLOSURE = "UE_BUILD_CLOSURE"
 RULE_CPP_ROBOT_HARDCODE = "CPP_ROBOT_HARDCODE"
+RULE_PLUGIN_GAME_REF = "PLUGIN_GAME_REF"
 RULE_PY_PACKAGE_DIRECTION = "PY_PACKAGE_DIRECTION"
 RULE_STALE_SURFACE_BAN = "STALE_SURFACE_BAN"
 
@@ -30,6 +31,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
     RULE_UE_BUILD_CLOSURE,
     RULE_CPP_ROBOT_HARDCODE,
+    RULE_PLUGIN_GAME_REF,
     RULE_PY_PACKAGE_DIRECTION,
     RULE_STALE_SURFACE_BAN,
 )
@@ -74,6 +76,12 @@ _CPP_ROBOT_LITERAL_RE = re.compile(
 _CPP_TRAINING_REF_RE = re.compile(
     r"\b(?:UERLTraining\w*|UERLWorker\w*|UERLTransport\w*|UERLTERRAIN_API)\b|"
     r'#\s*include\s*["<][^">\n]*UERLTerrain[^">\n]*[">]'
+)
+_LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/"
+_UE_ASSET_MAGIC = b"\xc1\x83\x2a\x9e"
+_PLUGIN_FORBIDDEN_REF_ASCII_RE = re.compile(rb"/(?:Game|UERLTraining)/[A-Za-z0-9_./-]+")
+_PLUGIN_FORBIDDEN_REF_UTF16_RE = re.compile(
+    rb"/\x00(?:G\x00a\x00m\x00e\x00|U\x00E\x00R\x00L\x00T\x00r\x00a\x00i\x00n\x00i\x00n\x00g\x00)/\x00(?:[A-Za-z0-9_./-]\x00)+"
 )
 _STALE_SURFACE_RE = re.compile(
     r"\.uerlpol2\b|"
@@ -350,6 +358,52 @@ def _check_cpp_robot_hardcode(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
+def _check_plugin_game_refs(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    engine_content = repo_root / "engine/Plugins/UERLEngine/Content"
+    if not engine_content.is_dir():
+        return violations
+
+    asset_files = sorted(
+        p for p in engine_content.rglob("*") if p.is_file() and p.suffix.lower() in {".uasset", ".umap"}
+    )
+    for path in asset_files:
+        rel = _rel(repo_root, path)
+        data = path.read_bytes()
+        if data.startswith(_LFS_POINTER_PREFIX):
+            violations.append(
+                BoundaryViolation(
+                    RULE_PLUGIN_GAME_REF,
+                    "warning",
+                    rel,
+                    None,
+                    "Plugin content asset is an unpulled Git LFS pointer.",
+                    "Run 'git lfs pull' before validating or packaging UERLEngine plugin content.",
+                )
+            )
+            continue
+        if len(data) < 4 or data[:4] != _UE_ASSET_MAGIC:
+            continue
+        refs: set[str] = set()
+        for match in _PLUGIN_FORBIDDEN_REF_ASCII_RE.finditer(data):
+            refs.add(match.group(0).decode("ascii", errors="ignore"))
+        for match in _PLUGIN_FORBIDDEN_REF_UTF16_RE.finditer(data):
+            refs.add(match.group(0).decode("utf-16-le", errors="ignore"))
+        for ref in sorted(refs):
+            violations.append(
+                BoundaryViolation(
+                    RULE_PLUGIN_GAME_REF,
+                    "error",
+                    rel,
+                    None,
+                    f"Self-contained UERLEngine content references external package '{ref}'.",
+                    "Keep all UERLEngine plugin content self-contained under /UERLEngine/ "
+                    "with zero /Game/ or /UERLTraining/ refs.",
+                )
+            )
+    return violations
+
+
 def _imported_modules(path: Path) -> list[tuple[int, str]]:
     tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
     imports: list[tuple[int, str]] = []
@@ -452,6 +506,7 @@ def run_boundary_checks(
         RULE_UE_PLUGIN_SPLIT: _check_plugin_split,
         RULE_UE_BUILD_CLOSURE: _check_build_closure,
         RULE_CPP_ROBOT_HARDCODE: _check_cpp_robot_hardcode,
+        RULE_PLUGIN_GAME_REF: _check_plugin_game_refs,
         RULE_PY_PACKAGE_DIRECTION: _check_python_package_direction,
         RULE_STALE_SURFACE_BAN: _check_stale_surface_ban,
     }

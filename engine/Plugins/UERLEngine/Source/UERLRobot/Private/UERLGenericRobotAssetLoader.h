@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PhysicsEngine/ConstraintDrives.h"
 #include "UERLGenericRobotContactListener.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
@@ -35,6 +36,13 @@ struct FUERLGenericRobotClaimedIterations
 	uint8 Velocity = 0;
 	uint8 Projection = 0;
 	bool bOverride = false;
+};
+
+/** Per-constraint authored angular drive settings restored after a component claim. */
+struct FUERLGenericRobotClaimedAngularDrive
+{
+	int32 ConstraintIndex = INDEX_NONE;
+	FAngularDriveConstraint AngularDrive;
 };
 
 /** One successfully spawned Slot owned by the AssetLoader until absorbed by the provider. */
@@ -77,6 +85,7 @@ struct FUERLGenericRobotSpawnedSlot
 	bool bClaimedSimulatePhysics = false;
 	TArray<TPair<FName, Chaos::ESleepType>> ClaimedSleepTypes;
 	TArray<TPair<int32, bool>> ClaimedProjection;
+	TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
 	TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;
 	TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
 };

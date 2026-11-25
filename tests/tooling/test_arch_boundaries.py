@@ -8,6 +8,7 @@ from pathlib import Path
 from scripts.check_arch_boundaries import (
     REPO_ROOT,
     RULE_CPP_ROBOT_HARDCODE,
+    RULE_PLUGIN_GAME_REF,
     RULE_PY_PACKAGE_DIRECTION,
     RULE_STALE_SURFACE_BAN,
     RULE_UE_BUILD_CLOSURE,
@@ -114,3 +115,23 @@ def test_stale_surface_ban_rejects_retired_format_and_scripts(tmp_path: Path) ->
     assert not report.ok
     assert all(item.path == "docs/stale.md" for item in report.violations)
     assert {item.line for item in report.violations} == {1, 2}
+
+
+def test_plugin_game_ref_catches_ascii_utf16_and_lfs_pointers_but_allows_plugin_self_refs(tmp_path: Path) -> None:
+    content = tmp_path / "engine/Plugins/UERLEngine/Content"
+    content.mkdir(parents=True)
+    magic = b"\xc1\x83\x2a\x9e"
+    (content / "Clean.uasset").write_bytes(magic + b"\x00/UERLEngine/Samples/Robot/SK_Robot\x00")
+    (content / "BadAscii.uasset").write_bytes(magic + b"\x00/Game/Robots/PhantomX/SK_PhantomX\x00")
+    (content / "BadUtf16.uasset").write_bytes(magic + "/UERLTraining/Maps/Train".encode("utf-16-le"))
+    (content / "Pointer.uasset").write_bytes(b"version https://git-lfs.github.com/spec/v1\noid sha256:abc\n")
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PLUGIN_GAME_REF}))
+    assert not report.ok
+    by_name = {Path(item.path).name: item for item in report.violations}
+    assert "Clean.uasset" not in by_name
+    assert by_name["BadAscii.uasset"].severity == "error"
+    assert "/Game/Robots/PhantomX/SK_PhantomX" in by_name["BadAscii.uasset"].message
+    assert by_name["BadUtf16.uasset"].severity == "error"
+    assert "/UERLTraining/Maps/Train" in by_name["BadUtf16.uasset"].message
+    assert by_name["Pointer.uasset"].severity == "warning"

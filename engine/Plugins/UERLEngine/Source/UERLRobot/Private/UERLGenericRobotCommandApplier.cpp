@@ -36,11 +36,13 @@ namespace
 	{
 		TArray<FSolverStepActuator> Actuators;
 		TArray<float> Targets;
+		float TorqueScale = 1.0f;
 
 		void Reset()
 		{
 			Actuators.Reset();
 			Targets.Reset();
+			TorqueScale = 1.0f;
 		}
 	};
 
@@ -51,8 +53,12 @@ namespace
 	}
 
 	/** Mirror ApplyGenericRobotActuatorForces for one effort actuator on the physics thread. */
-	void ApplySolverStepActuator(const FSolverStepActuator& Actuator, float Target)
+	void ApplySolverStepActuator(const FSolverStepActuator& Actuator, float Target, float TorqueScale)
 	{
+		if (TorqueScale <= 0.0f)
+		{
+			return;
+		}
 		Chaos::FRigidBodyHandle_Internal* Child = Actuator.Child->GetPhysicsThreadAPI();
 		Chaos::FRigidBodyHandle_Internal* Parent = Actuator.Parent->GetPhysicsThreadAPI();
 		if (!Child || !Parent)
@@ -77,8 +83,12 @@ namespace
 				- FChaosEngineInterface::GetWorldVelocityAtPoint_AssumesLocked(Parent, ParentFrame.GetLocation()),
 				AxisWorld) / 100.0)
 			: static_cast<float>(FVector::DotProduct(Child->W() - Parent->W(), AxisWorld));
-		const double Effort = UERLRobot::ComputeUnifiedActuatorEffort(
+		double Effort = UERLRobot::ComputeUnifiedActuatorEffort(
 			Actuator.Law, Target, Position, Velocity);
+		if (TorqueScale != 1.0f)
+		{
+			Effort *= static_cast<double>(TorqueScale);
+		}
 		const FVector Vector = AxisWorld * static_cast<float>(
 			ConvertGenericJointEffortToChaos(Effort, Actuator.Coordinate));
 		const bool bApplyParent = Actuator.bParentSimulated && IsDynamicBody(*Parent);
@@ -127,18 +137,24 @@ namespace
 			{
 				Actuators = Input->Actuators;
 				Targets = Input->Targets;
+				TorqueScale = Input->TorqueScale;
+			}
+			if (TorqueScale <= 0.0f)
+			{
+				return;
 			}
 			for (const FSolverStepActuator& Actuator : Actuators)
 			{
 				if (Targets.IsValidIndex(Actuator.TargetIndex))
 				{
-					ApplySolverStepActuator(Actuator, Targets[Actuator.TargetIndex]);
+					ApplySolverStepActuator(Actuator, Targets[Actuator.TargetIndex], TorqueScale);
 				}
 			}
 		}
 
 		TArray<FSolverStepActuator> Actuators;
 		TArray<float> Targets;
+		float TorqueScale = 1.0f;
 	};
 
 	Chaos::FPhysicsSolver* WorldSolver(UWorld* World)
@@ -155,12 +171,21 @@ bool IsGenericRobotDriveActuator(const FUERLActuatorConfig& Actuator)
 
 void ConfigureGenericRobotRevoluteAngularDrive(
 	FConstraintInstance& Constraint,
-	const FUERLActuatorConfig& Actuator)
+	const FUERLActuatorConfig& Actuator,
+	float TorqueScale)
 {
 	// TwistAndSwing drives only the unlocked swing axis, so one swing flag
 	// serves both swing1 (Z) and swing2 (Y) coordinates.
 	const bool bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
 	Constraint.SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
+	if (TorqueScale <= 0.0f)
+	{
+		Constraint.SetOrientationDriveTwistAndSwing(false, false);
+		Constraint.SetAngularVelocityDriveTwistAndSwing(false, false);
+		Constraint.SetAngularDriveParams(0.0f, 0.0f, 0.0f);
+		Constraint.SetAngularDriveAccelerationMode(false);
+		return;
+	}
 	Constraint.SetOrientationDriveTwistAndSwing(bTwist, !bTwist);
 	Constraint.SetAngularVelocityDriveTwistAndSwing(bTwist, !bTwist);
 	// UE scales angular drive gains when it builds the Chaos constraint.
@@ -171,17 +196,29 @@ void ConfigureGenericRobotRevoluteAngularDrive(
 	checkf(FMath::IsFinite(StiffnessScale) && StiffnessScale > 0.0
 		&& FMath::IsFinite(DampingScale) && DampingScale > 0.0,
 		TEXT("generic Robot SI angular drive gains require positive finite Chaos gain scales"));
-	Constraint.SetAngularDriveParams(
-		static_cast<float>(Actuator.Stiffness * 10000.0 / StiffnessScale),
-		static_cast<float>(Actuator.Damping * 10000.0 / DampingScale),
-		static_cast<float>(Actuator.EffortLimit * 10000.0));
+	if (TorqueScale == 1.0f)
+	{
+		Constraint.SetAngularDriveParams(
+			static_cast<float>(Actuator.Stiffness * 10000.0 / StiffnessScale),
+			static_cast<float>(Actuator.Damping * 10000.0 / DampingScale),
+			static_cast<float>(Actuator.EffortLimit * 10000.0));
+	}
+	else
+	{
+		const double Scale = static_cast<double>(TorqueScale);
+		Constraint.SetAngularDriveParams(
+			static_cast<float>((Actuator.Stiffness * Scale) * 10000.0 / StiffnessScale),
+			static_cast<float>((Actuator.Damping * Scale) * 10000.0 / DampingScale),
+			static_cast<float>((Actuator.EffortLimit * Scale) * 10000.0));
+	}
 	Constraint.SetAngularDriveAccelerationMode(false);
 }
 
 void ConfigureGenericRobotRevoluteAngularDrives(
 	USkeletalMeshComponent& Component,
 	const TArray<int32>& ConstraintIndices,
-	TConstArrayView<FUERLActuatorConfig> Actuators)
+	TConstArrayView<FUERLActuatorConfig> Actuators,
+	float TorqueScale)
 {
 	for (const FUERLActuatorConfig& Actuator : Actuators)
 	{
@@ -195,7 +232,7 @@ void ConfigureGenericRobotRevoluteAngularDrives(
 		FConstraintInstance* Constraint = Component.GetConstraintInstanceByIndex(
 			ConstraintIndices[Actuator.JointIndex]);
 		checkf(Constraint, TEXT("generic Robot revolute drive has no runtime constraint"));
-		ConfigureGenericRobotRevoluteAngularDrive(*Constraint, Actuator);
+		ConfigureGenericRobotRevoluteAngularDrive(*Constraint, Actuator, TorqueScale);
 	}
 }
 
@@ -203,7 +240,8 @@ bool ApplyGenericRobotActuatorForces(
 	const FUERLRobotCommandSlotView& Slot,
 	const FUERLRobotTopology& Topology,
 	TConstArrayView<FUERLActuatorConfig> Actuators,
-	FString& OutError)
+	FString& OutError,
+	float TorqueScale)
 {
 	if (!Slot.Component || !Slot.ConstraintIndices || !Slot.Targets
 		|| Slot.Targets->Num() < Actuators.Num())
@@ -313,8 +351,16 @@ bool ApplyGenericRobotActuatorForces(
 		}
 		const UERLRobot::FUERLActuatorLawConfig Law = {
 			Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit };
-		const double Effort = UERLRobot::ComputeUnifiedActuatorEffort(
+		if (TorqueScale <= 0.0f)
+		{
+			continue;
+		}
+		double Effort = UERLRobot::ComputeUnifiedActuatorEffort(
 			Law, (*Slot.Targets)[Actuator.Index], Position, Velocity);
+		if (TorqueScale != 1.0f)
+		{
+			Effort *= static_cast<double>(TorqueScale);
+		}
 		const FVector Anchor = (ChildFrame.GetLocation() + ParentFrame.GetLocation()) * 0.5;
 		const bool bParentSimulated = Topology.BodyMotionTypes.IsValidIndex(Joint.ParentBodyIndex)
 			&& Topology.BodyMotionTypes[Joint.ParentBodyIndex] == EUERLBodyMotionType::Simulated;
@@ -356,6 +402,71 @@ public:
 	TWeakObjectPtr<UWorld> World;
 	FSolverStepCallback* Callback = nullptr;
 	TArray<FSolverStepActuator> Actuators;
+	TArray<float> LastTargets;
+	float CurrentTorqueScale = 1.0f;
+
+	bool BuildActuators(
+		const FUERLRobotCommandSlotView& Slot,
+		const FUERLRobotTopology& Topology,
+		TConstArrayView<FUERLActuatorConfig> InActuators,
+		TArray<FSolverStepActuator>& OutSolverActuators,
+		FString& OutError) const
+	{
+		OutSolverActuators.Reset();
+		if (!Slot.Component || !Slot.ConstraintIndices)
+		{
+			OutError = TEXT("generic Robot solver-step commands have no Slot component");
+			return false;
+		}
+		for (const FUERLActuatorConfig& Actuator : InActuators)
+		{
+			if (IsGenericRobotDriveActuator(Actuator))
+			{
+				continue;
+			}
+			const FUERLJointTopology* Joint = Topology.Joints.IsValidIndex(Actuator.JointIndex)
+				? &Topology.Joints[Actuator.JointIndex] : nullptr;
+			FConstraintInstance* Constraint = Joint && Slot.ConstraintIndices->IsValidIndex(Actuator.JointIndex)
+				? Slot.Component->GetConstraintInstanceByIndex((*Slot.ConstraintIndices)[Actuator.JointIndex])
+				: nullptr;
+			FBodyInstance* ChildInstance = Joint && Topology.BodyNames.IsValidIndex(Joint->ChildBodyIndex)
+				? Slot.Component->GetBodyInstance(Topology.BodyNames[Joint->ChildBodyIndex]) : nullptr;
+			FBodyInstance* ParentInstance = Joint && Topology.BodyNames.IsValidIndex(Joint->ParentBodyIndex)
+				? Slot.Component->GetBodyInstance(Topology.BodyNames[Joint->ParentBodyIndex]) : nullptr;
+			if (!Constraint || !ChildInstance || !ParentInstance
+				|| !ChildInstance->GetPhysicsActorHandle() || !ParentInstance->GetPhysicsActorHandle())
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot actuator '%s' has no runtime constraint or physics bodies"),
+					*Actuator.JointName.ToString());
+				return false;
+			}
+			FSolverStepActuator& SolverActuator = OutSolverActuators.AddDefaulted_GetRef();
+			SolverActuator.Child = ChildInstance->GetPhysicsActorHandle();
+			SolverActuator.Parent = ParentInstance->GetPhysicsActorHandle();
+			SolverActuator.bParentSimulated = Topology.BodyMotionTypes.IsValidIndex(Joint->ParentBodyIndex)
+				&& Topology.BodyMotionTypes[Joint->ParentBodyIndex] == EUERLBodyMotionType::Simulated;
+			SolverActuator.bPrismatic = Actuator.CoordinateType == TEXT("prismatic");
+			SolverActuator.ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
+			SolverActuator.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+			SolverActuator.Coordinate = Joint->Coordinate;
+			SolverActuator.Law = { Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit };
+			SolverActuator.TargetIndex = Actuator.Index;
+		}
+		return true;
+	}
+
+	void PushInput()
+	{
+		if (!Callback)
+		{
+			return;
+		}
+		FSolverStepInput* Input = Callback->GetProducerInputData_External();
+		Input->Actuators = Actuators;
+		Input->Targets = LastTargets;
+		Input->TorqueScale = CurrentTorqueScale;
+	}
 };
 
 FUERLGenericRobotSolverStepCommands::FUERLGenericRobotSolverStepCommands()
@@ -376,46 +487,10 @@ bool FUERLGenericRobotSolverStepCommands::Register(
 	FString& OutError)
 {
 	Unregister();
-	if (!Slot.Component || !Slot.ConstraintIndices)
-	{
-		OutError = TEXT("generic Robot solver-step commands have no Slot component");
-		return false;
-	}
 	TArray<FSolverStepActuator> SolverActuators;
-	for (const FUERLActuatorConfig& Actuator : Actuators)
+	if (!Impl->BuildActuators(Slot, Topology, Actuators, SolverActuators, OutError))
 	{
-		if (IsGenericRobotDriveActuator(Actuator))
-		{
-			continue;
-		}
-		const FUERLJointTopology* Joint = Topology.Joints.IsValidIndex(Actuator.JointIndex)
-			? &Topology.Joints[Actuator.JointIndex] : nullptr;
-		FConstraintInstance* Constraint = Joint && Slot.ConstraintIndices->IsValidIndex(Actuator.JointIndex)
-			? Slot.Component->GetConstraintInstanceByIndex((*Slot.ConstraintIndices)[Actuator.JointIndex])
-			: nullptr;
-		FBodyInstance* ChildInstance = Joint && Topology.BodyNames.IsValidIndex(Joint->ChildBodyIndex)
-			? Slot.Component->GetBodyInstance(Topology.BodyNames[Joint->ChildBodyIndex]) : nullptr;
-		FBodyInstance* ParentInstance = Joint && Topology.BodyNames.IsValidIndex(Joint->ParentBodyIndex)
-			? Slot.Component->GetBodyInstance(Topology.BodyNames[Joint->ParentBodyIndex]) : nullptr;
-		if (!Constraint || !ChildInstance || !ParentInstance
-			|| !ChildInstance->GetPhysicsActorHandle() || !ParentInstance->GetPhysicsActorHandle())
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' has no runtime constraint or physics bodies"),
-				*Actuator.JointName.ToString());
-			return false;
-		}
-		FSolverStepActuator& SolverActuator = SolverActuators.AddDefaulted_GetRef();
-		SolverActuator.Child = ChildInstance->GetPhysicsActorHandle();
-		SolverActuator.Parent = ParentInstance->GetPhysicsActorHandle();
-		SolverActuator.bParentSimulated = Topology.BodyMotionTypes.IsValidIndex(Joint->ParentBodyIndex)
-			&& Topology.BodyMotionTypes[Joint->ParentBodyIndex] == EUERLBodyMotionType::Simulated;
-		SolverActuator.bPrismatic = Actuator.CoordinateType == TEXT("prismatic");
-		SolverActuator.ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
-		SolverActuator.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
-		SolverActuator.Coordinate = Joint->Coordinate;
-		SolverActuator.Law = { Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit };
-		SolverActuator.TargetIndex = Actuator.Index;
+		return false;
 	}
 	if (SolverActuators.IsEmpty())
 	{
@@ -429,24 +504,74 @@ bool FUERLGenericRobotSolverStepCommands::Register(
 	}
 	Impl->World = &World;
 	Impl->Actuators = MoveTemp(SolverActuators);
+	Impl->CurrentTorqueScale = 1.0f;
 	Impl->Callback = Solver->CreateAndRegisterSimCallbackObject_External<FSolverStepCallback>();
 	if (Slot.Targets)
 	{
-		PublishTargets(*Slot.Targets);
+		PublishTargets(*Slot.Targets, Impl->CurrentTorqueScale);
 	}
+	return true;
+}
+
+bool FUERLGenericRobotSolverStepCommands::UpdateActuators(
+	UWorld& World,
+	const FUERLRobotCommandSlotView& Slot,
+	const FUERLRobotTopology& Topology,
+	TConstArrayView<FUERLActuatorConfig> Actuators,
+	FString& OutError)
+{
+	TArray<FSolverStepActuator> SolverActuators;
+	if (!Impl->BuildActuators(Slot, Topology, Actuators, SolverActuators, OutError))
+	{
+		return false;
+	}
+	if (SolverActuators.IsEmpty())
+	{
+		Impl->Actuators.Reset();
+		if (Impl->Callback)
+		{
+			Impl->PushInput();
+		}
+		return true;
+	}
+	if (!Impl->Callback)
+	{
+		Chaos::FPhysicsSolver* Solver = WorldSolver(&World);
+		if (!Solver)
+		{
+			OutError = TEXT("generic Robot solver-step commands require a World Chaos solver");
+			return false;
+		}
+		Impl->World = &World;
+		Impl->Callback = Solver->CreateAndRegisterSimCallbackObject_External<FSolverStepCallback>();
+	}
+	Impl->Actuators = MoveTemp(SolverActuators);
+	if (Slot.Targets)
+	{
+		Impl->LastTargets.Reset(Slot.Targets->Num());
+		Impl->LastTargets.Append(Slot.Targets->GetData(), Slot.Targets->Num());
+	}
+	Impl->PushInput();
 	return true;
 }
 
 void FUERLGenericRobotSolverStepCommands::PublishTargets(TConstArrayView<float> Targets)
 {
-	if (!Impl->Callback)
-	{
-		return;
-	}
-	FSolverStepInput* Input = Impl->Callback->GetProducerInputData_External();
-	Input->Actuators = Impl->Actuators;
-	Input->Targets.Reset(Targets.Num());
-	Input->Targets.Append(Targets.GetData(), Targets.Num());
+	PublishTargets(Targets, Impl->CurrentTorqueScale);
+}
+
+void FUERLGenericRobotSolverStepCommands::PublishTargets(TConstArrayView<float> Targets, float TorqueScale)
+{
+	Impl->LastTargets.Reset(Targets.Num());
+	Impl->LastTargets.Append(Targets.GetData(), Targets.Num());
+	Impl->CurrentTorqueScale = TorqueScale;
+	Impl->PushInput();
+}
+
+void FUERLGenericRobotSolverStepCommands::SetTorqueScale(float TorqueScale)
+{
+	Impl->CurrentTorqueScale = TorqueScale;
+	Impl->PushInput();
 }
 
 void FUERLGenericRobotSolverStepCommands::Unregister()
@@ -461,4 +586,6 @@ void FUERLGenericRobotSolverStepCommands::Unregister()
 	Impl->Callback = nullptr;
 	Impl->World.Reset();
 	Impl->Actuators.Reset();
+	Impl->LastTargets.Reset();
+	Impl->CurrentTorqueScale = 1.0f;
 }

@@ -112,33 +112,38 @@ Run `UERL.CheckProject`, then validate Play and cook.
 The default asset name keeps only letters, digits, and underscores from the Task ID.
 Use `--asset` for another package name.
 
-To distribute **Editor precompiled binaries**:
+To distribute **Editor & static Game precompiled plugin packages**:
 
 ```powershell
-uv run python scripts/package_plugin.py --output '<output-directory>'
+uv run python scripts/package_plugin.py --output '<output-directory>' --zip
 ```
 
-Copy the generated `UERLEngine` into the target's `Plugins/`, or use `uerl deploy --from-package`.
-This package does not supply a game DLL for an installed `UnrealGame.exe`.
-Game packaging still requires a C++ Game Target.
-Deployment can generate it, or you can add it through **Tools → New C++ Class**.
+Copy the generated `UERLEngine` folder into the target project's `Plugins/` directory (or unzip `UERLEngine-UE5.8-Win64.zip`, or run `uerl deploy --from-package`).
+Editor and PIE run with zero Python, CUDA, or Visual Studio installation.
+Standalone Win64 game packaging on an installed UE 5.8 engine still requires a minimal C++ Game Target so UAT links the plugin static libraries into the executable:
+add any empty C++ class via **Tools → New C++ Class**, or run:
+
+```powershell
+uv run uerl deploy --project '<target-project-directory>' --init-cpp-target
+```
 
 <a id="in-game-deployment-guide-artifact-and-mesh-contract"></a>
 ### Artifact and mesh contract
 
-The repository includes these demonstration plugin assets:
+The `UERLEngine` plugin ships self-contained sample content under `/UERLEngine/` (with zero `/Game/` dependencies, enforced by `scripts/check_arch_boundaries.py --rule PLUGIN_GAME_REF`):
 
 ```text
-/UERLEngine/Policies/PhantomXContinuousTerrain116
 /UERLEngine/Blueprints/BP_UERLPolicyRobot
+/UERLEngine/Maps/L_UERLQuickStart
+/UERLEngine/Samples/PhantomX/SK_PhantomX
+/UERLEngine/Samples/PhantomX/SK_PhantomX_Skeleton
+/UERLEngine/Samples/PhantomX/PA_PhantomX
+/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk
 ```
 
-The policy references `/Game/Robots/PhantomX/SK_PhantomX` in game content.
-The plugin does not include the mesh, Skeleton, or PhysicsAsset.
-Keep that object path during migration.
-Make sure that RobotMesh resolves in the artifact editor.
-Save and cook validation also reject a missing mesh.
-The identity value `robot_id` cannot infer or replace RobotMesh.
+Dropping a `.uerlpol` file into the Content Browser triggers `UUERLPolicyArtifactFactory`, which automatically scans `/UERLEngine` and `/Game` for a unique topology-compatible `USkeletalMesh` via `ValidateCandidateMesh` (fail-closed on zero or ambiguous matches, with a Slate notification).
+Reimporting preserves a still-valid `RobotMesh` and clears it with a warning if the new policy topology is incompatible.
+Save and cook validation (`IsDataValid`) reject missing or topology-mismatched meshes.
 
 All `.uerlpol` policies carry their resolved numeric input contract (empty when no extra inputs are declared). The game validates
 provider versions and field metadata before inference, then uses the same input
@@ -196,29 +201,47 @@ Errors open the log and show a notification.
 
 | Check | Meaning |
 |---|---|
-| Packaging | A Blueprint-only project without suitable game binaries needs a C++ Game Target. Editor-only plugin packaging is insufficient. |
-| Artifact | Artifact bytes must parse and RobotMesh must resolve. Set the mesh in the asset editor or migrate content to its referenced path. Save/cook uses the same asset validation. |
-| DeployPhysics | Project settings must satisfy each artifact's timing. The report names relevant PhysicsSettings keys. `StartPolicy` additionally validates the actual live solver. |
+| Runtime | `NNERuntimeORT` must be enabled in the project so ONNX policy inference can initialize. |
+| Packaging | A Blueprint-only project without suitable game binaries needs a C++ Game Target (`Tools → New C++ Class` or `uerl deploy --project <dir> --init-cpp-target`). |
+| Artifact | Artifact bytes must parse and `RobotMesh` must satisfy every actuator joint and observation body required by the policy plans. Save/cook uses the same asset validation. |
+| DeployPhysics | Project settings must satisfy each artifact's timing. Use the inline **Fix Physics Settings** button in Details or the Viewport preflight overlay to apply recommended `Config/DefaultEngine.ini` settings cleanly. `StartPolicy` additionally validates the live solver. |
+
+In addition to `UERL.CheckProject`, `UERLPolicyEditor` provides:
+
+- **Details customization (`FUERLPolicyComponentDetails` & `FUERLPolicyArtifactAssetDetails`)**: Hides raw `ArtifactBytes`, shows live `[READY]` / `[ACTION REQUIRED]` / `[ERROR]` status, lists required command channels and recommended Blueprint nodes, provides **Auto-Match RobotMesh**, **Reimport .uerlpol**, **Fix Physics Settings**, **Auto-Pick Owner Mesh**, and PIE runtime controls.
+- **Viewport preflight overlay**: Appears in the top-right corner of the Level Viewport only when the active map contains a `UUERLPolicyComponent` and a prerequisite fails, with one-click physics repair and session-hide controls.
+- **Blueprint compile-time validation**: Validates `UUERLPolicyComponent` templates and literal channel names/widths on `SetCommandScalar`, `SetCommandVector2D`, `SetCommandVector`, `SetPlanarVelocityCommand`, and `SetCommand` nodes during Blueprint compilation.
 
 Startup project checks do not run in cook or command-line mode.
 
 <a id="in-game-deployment-guide-place-the-demonstration-blueprint"></a>
 ### Place the demonstration Blueprint
 
-If necessary, import an exported `.uerlpol` through Content Browser.
-Examine its Summary, dimensions, timing, command channels, and RobotMesh.
-Make sure that a cook reference includes the imported asset.
+If necessary, import an exported `.uerlpol` through Content Browser (auto-binding `RobotMesh` when a unique topology match exists).
+Open `/UERLEngine/Maps/L_UERLQuickStart` for a ready-to-run graybox scene, or place `BP_UERLPolicyRobot` in any map with `WorldStatic` ground and a `PlayerStart`.
+Default settings on `BP_UERLPolicyRobot`:
 
-Place `BP_UERLPolicyRobot` in a map with ground and a PlayerStart.
-Use these documented settings:
-
-- `Artifact`: `PhantomXContinuousTerrain116`.
+- `Artifact`: `/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk`.
 - `bClaimOwnerMesh`: true.
-  The `OwnerMesh` field identifies its Skeletal Mesh component.
+  The `OwnerMesh` field identifies its Skeletal Mesh component (`/UERLEngine/Samples/PhantomX/SK_PhantomX`).
   If the Owner has multiple matching meshes, select one explicitly.
   Class-default references resolve by component name on the live Owner.
 - `bAutoStart`: false, because BeginPlay performs explicit startup.
 - `AutoReceiveInput`: Player 0 for keyboard diagnostics.
+
+### Blueprint three-tier customization API
+
+`UUERLPolicyComponent` is Blueprintable (non-`final`) and exposes three customization tiers while staying strictly robot-agnostic:
+
+1. **Tier 1 — Declarative command setters**: `SetCommandScalar` (width 1), `SetCommandVector2D` (width 2), `SetCommandVector` (width 3), `SetCommand` (arbitrary float array), `SetPlanarVelocityCommand(ForwardMps, LateralMps, YawRateRadPerSec, Channel)` (respects `MaxLinearSpeedMps` when `> 0`; raw `SetCommand*` calls are never modified), and `SetPendingCommand(TargetArtifact, Channel, Values)` for pre-latching channels before a hot-swap.
+2. **Tier 2 — Blending, torque scaling, hot-swap, and O(1) telemetry**:
+   - `SetActionWeight(NewWeight, BlendDurationSeconds)`: Interpolates decoded physical targets between baseline reference pose (`0`) and policy output (`1`) without perturbing `PreviousAction`. Exact `1.0` bypasses interpolation for bitwise train/deploy parity.
+   - `SetTorqueScale(NewScale, BlendDurationSeconds)`: Scales Chaos revolute drive gains/effort and physics-thread explicit effort in `[0, 2]`. Exact `1.0` bypasses scaling; `0.0` releases joints into free ragdoll; `StopPolicy()` restores claimed mesh drive settings.
+   - `HotSwapPolicy(NewArtifact, CrossfadeSeconds, bPreserveLatchedCommands)`: Reconfigures observations and actuators in-place on the live robot runtime without teleporting pose or registering duplicate solver callbacks, smoothstep-crossfading decoded targets and broadcasting `OnPolicyHotSwapped(OldArtifact, NewArtifact)`.
+   - `GetRuntimeState()` (`Stopped`, `Bootstrapping`, `Active`, `Blending`, `Crossfading`, `Faulted`) and zero-allocation `GetTelemetrySummary(OutSummary)`.
+3. **Tier 3 — Events & overridable Blueprint/C++ hooks**:
+   - Delegates: `OnPolicyStarted`, `OnPolicyStopped`, `OnPolicyHotSwapped`, `OnRobotFallen(Reason, TiltDegrees, GroundClearanceMeters)`, `OnFootContactChanged(ContactSourceName, bInContact, ForceNewtons)`.
+   - `BlueprintNativeEvent` hooks: `EvaluateFallCondition(Telemetry, OutReason)` and `PostProcessActionTargets(Telemetry, InOutTargets)` (validated for finiteness before applying to Chaos; bypassed with zero overhead when not overridden).
 
 BeginPlay binds the four diagnostic events and calls `GetRequiredCommandChannels`.
 It sets `velocity` to `[0,0,0]`, then calls `StartPolicy`.

@@ -61,3 +61,24 @@ def test_dry_run_prints_uat_command_without_running_it(tmp_path: Path) -> None:
     assert command[0] == str(uat)
     assert command[1] == "BuildPlugin"
     assert command[-1] == "-TargetPlatforms=Win64"
+
+
+def test_create_plugin_zip_omits_intermediate_and_prefixes_plugin_name(tmp_path: Path) -> None:
+    import zipfile
+
+    module = _load()
+    pkg = tmp_path / "built"
+    (pkg / "Binaries" / "Win64").mkdir(parents=True)
+    (pkg / "Intermediate" / "Build").mkdir(parents=True)
+    (pkg / "Saved" / "Logs").mkdir(parents=True)
+    (pkg / "UERLEngine.uplugin").write_text('{"Installed": true}\n', encoding="utf-8")
+    (pkg / "Binaries" / "Win64" / "UnrealEditor-UERLPolicy.dll").write_bytes(b"dll")
+    (pkg / "Intermediate" / "Build" / "temp.obj").write_bytes(b"obj")
+    (pkg / "Saved" / "Logs" / "build.log").write_text("log", encoding="utf-8")
+
+    zip_path = module.create_plugin_zip(package_dir=pkg, zip_path=tmp_path / "UERLEngine-UE5.8-Win64.zip")
+    with zipfile.ZipFile(zip_path) as archive:
+        names = set(archive.namelist())
+    assert "UERLEngine/UERLEngine.uplugin" in names
+    assert "UERLEngine/Binaries/Win64/UnrealEditor-UERLPolicy.dll" in names
+    assert not any("Intermediate" in name or "Saved" in name for name in names)

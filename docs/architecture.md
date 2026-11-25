@@ -121,10 +121,10 @@ Dependency tests enforce these boundaries.
 | `UERLProvider` | Robot/Environment interfaces and factories, Slot context, reset batches, faults, collision plans |
 | `UERLRobot` | Generic Skeletal Mesh reflection, actuation, kinematics, observations, contact, reset, deployment adapter |
 | `UERLTerrain` | Planes, heightfields, box arrays, and terrain atlases |
-| `UERLPolicy` | Artifact loading, C++ plan execution, NNE inference, control loop |
+| `UERLPolicy` | Artifact loading, C++ plan execution, NNE inference, single-runtime dual-pipeline hot-swap, 3-tier Blueprint policy component |
 | `UERLTransport` | Framing, sockets, JSON/canonical identities, binary layout compilation |
 | `UERLWorker` | Lifecycle, stepping, Slot pool, Environments, safety monitoring, viewport/recording |
-| `UERLPolicyEditor` | Editor-only import, reimport, asset checks, and project checks |
+| `UERLPolicyEditor` | Editor-only `.uerlpol` import/auto-match, Details customization, Viewport preflight overlay, Blueprint compile-time validator, and project checks |
 
 The host owns global physics settings that must be active before physics-scene creation.
 The plugin reads and validates those settings.

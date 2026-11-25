@@ -6,6 +6,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
+#include "UObject/Package.h"
 #include "UERLPolicyLog.h"
 
 namespace

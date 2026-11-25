@@ -46,7 +46,7 @@ def _inject(document: str, *, original: str, replacement: str) -> str:
         ),
         (
             "device: cpu",
-            "device: cuda:0",
+            "device: auto",
             "device: ''",
             "runner.device",
             "CONFIG_OUT_OF_RANGE",

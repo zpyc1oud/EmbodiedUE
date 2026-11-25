@@ -146,3 +146,25 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
 def test_deploy_check_rejects_import() -> None:
     with pytest.raises(SystemExit):
         deploy.main(["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol", "--import"])
+
+
+def test_deploy_init_cpp_target_scaffolds_minimal_game_module(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_dir = tmp_path / "MyBPGame"
+    project_dir.mkdir()
+    uproject = project_dir / "MyBPGame.uproject"
+    uproject.write_text('{"FileVersion": 3, "EngineAssociation": "5.8"}\n', encoding="utf-8")
+
+    assert deploy.main(["--project", str(project_dir), "--init-cpp-target"]) == 0
+    output = capsys.readouterr().out
+    assert "scaffolded empty C++ game module MyBPGame" in output
+    assert (project_dir / "Source" / "MyBPGame.Target.cs").is_file()
+    assert not (project_dir / "Plugins").exists()
+    assert not (project_dir / "Config").exists()
+
+
+def test_deploy_init_cpp_target_rejects_check() -> None:
+    with pytest.raises(SystemExit):
+        deploy.main(["--project", "Game.uproject", "--check", "--init-cpp-target"])

@@ -196,6 +196,24 @@ public:
 	}
 	/** Apply the selected physical command fields to the Robot Slots. */
 	virtual bool ApplyCommands(const FUERLNamedActionReader& Reader, FString& OutError) = 0;
+	/** Scale actuator gains/effort limits in [0, 2]; 1.0 bypasses, 0.0 is free ragdoll. */
+	virtual bool SetTorqueScale(float Scale, FString& OutError)
+	{
+		(void)Scale;
+		OutError = TEXT("Robot does not support runtime TorqueScale");
+		return false;
+	}
+	/** Reconfigure observations and actuators on the live physics actor without resetting pose. */
+	virtual bool ReconfigureInPlace(
+		const TArray<FUERLFieldDescriptor>& SelectedStateFields,
+		TConstArrayView<FUERLActuatorConfig> NewActuators,
+		FString& OutError)
+	{
+		(void)SelectedStateFields;
+		(void)NewActuators;
+		OutError = TEXT("Robot does not support in-place reconfiguration");
+		return false;
+	}
 	/** Return whether this Robot requires the same command to be applied before every physics frame. */
 	virtual bool RequiresCommandsEveryPhysicsFrame() const { return true; }
 	/** Sample terminal support and the latest completed solver-step force. */

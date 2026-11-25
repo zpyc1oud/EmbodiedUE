@@ -17,12 +17,19 @@ public class UERLPolicyEditor : ModuleRules
 		{
 			"AssetRegistry",
 			"AssetTools",
+			"BlueprintGraph",
 			"EditorFramework",
 			"EditorSubsystem",
+			"InputCore",
+			"Kismet",
+			"KismetCompiler",
+			"LevelEditor",
 			"MessageLog",
 			"Projects",
+			"PropertyEditor",
 			"Slate",
 			"SlateCore",
+			"ToolMenus",
 			"UnrealEd",
 		});
 	}

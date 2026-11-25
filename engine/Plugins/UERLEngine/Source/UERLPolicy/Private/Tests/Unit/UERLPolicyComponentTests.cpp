@@ -16,6 +16,7 @@
 #include "PreviewScene.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/StringConv.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UERLPolicyArtifactAsset.h"
 #include "UERLPolicyComponent.h"

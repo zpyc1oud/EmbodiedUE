@@ -74,6 +74,12 @@ public:
 	/** Validate the selected mesh against the artifact's reflected plans. */
 	bool ValidateRobotMesh(FString& OutError) const;
 
+	/** Validate an arbitrary candidate mesh against a parsed artifact without mutating the asset. */
+	static bool ValidateCandidateMesh(
+		const FUERLPolicyArtifact& ParsedArtifact,
+		USkeletalMesh* CandidateMesh,
+		FString& OutError);
+
 	/** Validate bytes and mesh together with editor-actionable error text. */
 	bool ValidateForDeployment(FString& OutError) const;
 
