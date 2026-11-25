@@ -729,6 +729,7 @@ bool FUERLPolicyController::EvaluatePipeline(
 	ObsInputs.RawState = Pipeline.RawState;
 	ObsInputs.PreviousAction = Pipeline.PreviousAction;
 	ObsInputs.ControlFrameDtSeconds = static_cast<float>(ObservationDtSeconds);
+	ObsInputs.EpisodeElapsedSeconds = EpisodeElapsedSeconds;
 	for (const FUERLPolicyCommandChannel& Channel : Pipeline.RequiredCommandChannels)
 	{
 		const TArray<float>* Values = Commands.Find(Channel.Name);
@@ -810,6 +811,7 @@ bool FUERLPolicyController::Step(
 	if (!bBootstrap)
 	{
 		Robot.SamplePhysicsContacts(Timing.LastSolverStepSeconds);
+		EpisodeElapsedSeconds += Timing.ObservationDtSeconds;
 	}
 
 	double StepInferenceMs = 0.0;
@@ -1100,6 +1102,7 @@ void FUERLPolicyController::Reset()
 	for (float& Value : UnionRawState) { Value = 0.0f; }
 	for (float& Value : AppliedTargets) { Value = 0.0f; }
 	bUseAppliedTargets = false;
+	EpisodeElapsedSeconds = 0.0;
 	LastTiming = FUERLControlTiming();
 }
 
@@ -1120,6 +1123,7 @@ void FUERLPolicyController::Shutdown()
 	bUseAppliedTargets = false;
 	LastPreviousActionInput.Reset();
 	LastStepCommands.Reset();
+	EpisodeElapsedSeconds = 0.0;
 	LastTiming = FUERLControlTiming();
 }
 

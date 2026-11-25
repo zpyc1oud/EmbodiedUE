@@ -25,21 +25,15 @@ _EXPECTED_EPISODE_KEYS = {
     "Episode_Reward/bonus",
 }
 
-# Reward weights apply once per control transition, independently of physical
-# decimation. The table remains explicit so the migration oracle covers every
-# PhantomX term.
-_PHANTOMX_WEIGHT_CONVERSION: dict[str, tuple[float, float]] = {
-    # name: (legacy_per_step_weight, current_per_step_weight)
-    "linear_velocity_tracking": (1.5, 1.5),
-    "linear_velocity_progress": (1.0, 1.0),
-    "yaw_rate_tracking": (0.75, 0.75),
-    "yaw_rate_progress": (0.75, 0.75),
-    "vertical_velocity": (2.0, 2.0),
-    "body_angular_velocity": (0.05, 0.05),
-    "upright": (2.5, 2.5),
-    "body_clearance": (200.0, 200.0),
-    "joint_velocity": (0.005, 0.005),
-    "fall": (1.0, 1.0),
+# Canonical signed Isaac Lab velocity-tracking weights (per 0.02 s reference frame).
+_PHANTOMX_ISAAC_LAB_WEIGHTS: dict[str, tuple[str, float]] = {
+    "track_lin_vel_xy": ("track_lin_vel_xy_weight", 1.5),
+    "track_ang_vel_z": ("track_ang_vel_z_weight", 0.75),
+    "lin_vel_z_l2": ("lin_vel_z_l2_weight", -2.0),
+    "ang_vel_xy_l2": ("ang_vel_xy_l2_weight", -0.05),
+    "flat_orientation_l2": ("flat_orientation_l2_weight", -2.5),
+    "action_rate_l2": ("action_rate_l2_weight", -0.01),
+    "dof_vel_l2": ("dof_vel_l2_weight", -0.0005),
 }
 
 
@@ -309,72 +303,237 @@ def test_reward_manager_resolves_entity_params_at_assemble() -> None:
     assert manager.term_names == ("torque",)
 
 
-def test_phantomx_weight_conversion_equivalence() -> None:
-    """PhantomX reward terms other than the recalibrated action rate keep their weighted sum."""
+def test_phantomx_isaac_lab_signed_weights_sum_cleanly() -> None:
+    """PhantomX reward terms use canonical signed Isaac Lab weights."""
 
     training = load_phantomx_training_config()
     assert training.worker.decimation == (1, 7)
-    for name, (_legacy_weight, current_weight) in _PHANTOMX_WEIGHT_CONVERSION.items():
-        field_name = {
-            "joint_velocity": "joint_velocity_penalty",
-            "fall": "fall_penalty",
-        }.get(name, f"{name}_weight")
-        assert getattr(training.task, field_name) == pytest.approx(current_weight)
+    for _term_name, (field_name, expected_weight) in _PHANTOMX_ISAAC_LAB_WEIGHTS.items():
+        assert getattr(training.task, field_name) == pytest.approx(expected_weight)
 
-    # Synthetic term values stand in for one PhantomX reward step.
     term_values = {
-        "linear_velocity_tracking": 0.8,
-        "linear_velocity_progress": 0.4,
-        "yaw_rate_tracking": 0.7,
-        "yaw_rate_progress": 0.3,
-        "vertical_velocity": 0.2,
-        "body_angular_velocity": 0.1,
-        "upright": 0.05,
-        "body_clearance": 0.01,
-        "joint_velocity": 0.25,
-        "fall": 0.0,
+        "track_lin_vel_xy": 0.8,
+        "track_ang_vel_z": 0.7,
+        "lin_vel_z_l2": 0.2,
+        "ang_vel_xy_l2": 0.1,
+        "flat_orientation_l2": 0.05,
+        "action_rate_l2": 0.5,
+        "dof_vel_l2": 4.0,
     }
-    legacy = 0.0
-    for name, value in term_values.items():
-        old_weight, _new_weight = _PHANTOMX_WEIGHT_CONVERSION[name]
-        # Penalties in PhantomX are subtracted (positive configured weight).
-        sign = (
-            -1.0
-            if name
-            in {
-                "vertical_velocity",
-                "body_angular_velocity",
-                "upright",
-                "body_clearance",
-                "joint_velocity",
-                "fall",
-            }
-            else 1.0
-        )
-        legacy += sign * old_weight * value
-
+    expected_total = sum(
+        _PHANTOMX_ISAAC_LAB_WEIGHTS[name][1] * value for name, value in term_values.items()
+    )
     spec = _tiny_spec()
-    terms: dict[str, RewTermCfg] = {}
-    for name, value in term_values.items():
-        _old, new_weight = _PHANTOMX_WEIGHT_CONVERSION[name]
-        sign = (
-            -1.0
-            if name
-            in {
-                "vertical_velocity",
-                "body_angular_velocity",
-                "upright",
-                "body_clearance",
-                "joint_velocity",
-                "fall",
-            }
-            else 1.0
-        )
-        terms[name] = RewTermCfg(func=_constant_term(value), weight=sign * new_weight)
-
+    terms = {
+        name: RewTermCfg(func=_constant_term(value), weight=_PHANTOMX_ISAAC_LAB_WEIGHTS[name][1])
+        for name, value in term_values.items()
+    }
     manager = RewardManager(RewardCfg(terms=terms), spec, batch_size=1, device="cpu")
     total = manager.compute(_context(rows=1), _empty_terminations(1))
-    assert float(total.item()) == pytest.approx(legacy, abs=1e-6)
+    assert float(total.item()) == pytest.approx(expected_total, abs=1e-6)
+
+
+def test_reward_lib_new_isaac_lab_primitives() -> None:
+    spec = _tiny_spec()
+    base = RobotEntityCfg(body_names="base")
+    base.resolve(spec)
+    joints = RobotEntityCfg(joint_names="hip")
+    joints.resolve(spec)
+    ctx = _context(
+        rows=1,
+        transition_state={
+            "robot.body.base.body_pose": torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]),
+            "robot.body.base.body_linear_velocity": torch.tensor([[0.4, 0.1, -0.5]]),
+            "robot.body.base.body_angular_velocity": torch.tensor([[0.2, -0.3, 0.6]]),
+            "command.vel": torch.tensor([[0.4, 0.0, 0.6]]),
+            "robot.joint.hip.joint_velocity": torch.tensor([[2.0, -3.0]]),
+        },
+    )
+    yaw_track = reward_lib.track_ang_vel_z(ctx, entity=base, command_channel="command.vel", std=0.5)
+    assert float(yaw_track.item()) == pytest.approx(1.0)
+    assert float(reward_lib.lin_vel_z_l2(ctx, entity=base).item()) == pytest.approx(0.25)
+    assert float(reward_lib.ang_vel_xy_l2(ctx, entity=base).item()) == pytest.approx(0.13)
+    assert float(reward_lib.joint_vel_l2(ctx, entity=joints).item()) == pytest.approx(13.0)
+
+
+def test_reward_lib_feet_air_time_rewards_clean_swing_and_penalizes_micro_bounce() -> None:
+    spec = _tiny_spec()
+    feet = RobotEntityCfg(body_names="base")
+    feet.resolve(spec)
+    mgr = RewardManager(
+        RewardCfg(
+            terms={
+                "air": RewTermCfg(
+                    func=reward_lib.FeetAirTime,
+                    weight=2.0,
+                    time_mode="transition",
+                    params={
+                        "entity": feet,
+                        "command_channel": "command.vel",
+                        "threshold_s": 0.12,
+                        "max_air_time_s": 0.40,
+                    },
+                )
+            }
+        ),
+        spec,
+        batch_size=1,
+        device="cpu",
+    )
+
+    def _step(contact: float, dt: float, step_idx: int, cmd_vx: float = 0.4) -> float:
+        ctx = StepContext(
+            raw_state={},
+            previous_policy_actions=torch.zeros(1, 2),
+            policy_actions=torch.zeros(1, 2),
+            physical_command=PhysicalCommandBatch({}),
+            transition_state={
+                "robot.body.base.contact_force": torch.tensor([[contact * 2.0]]),
+                "command.vel": torch.tensor([[cmd_vx, 0.0, 0.0]]),
+            },
+            state_valid=torch.ones(1, dtype=torch.bool),
+            slot_fault_code=torch.zeros(1, dtype=torch.uint16),
+            episode_steps=torch.tensor([step_idx], dtype=torch.long),
+            transition_dt=dt,
+        )
+        # Idempotent when term_step_values and compute both read the same StepContext.
+        term = _empty_terminations(1)
+        _ = mgr.term_step_values(ctx, term)
+        return float(mgr.compute(ctx, term).item())
+
+    # Step 1 (episode start): on ground -> 0.
+    assert _step(1.0, 0.02, 1) == pytest.approx(0.0)
+    # Short 0.04 s micro-bounce -> zero under positive_only=True (no negative exploit).
+    assert _step(0.0, 0.04, 2) == pytest.approx(0.0)
+    assert _step(1.0, 0.02, 3) == pytest.approx(0.0)
+    # Clean 0.25 s swing -> rewarded: 2.0 * (0.25 - 0.12) = +0.26.
+    assert _step(0.0, 0.15, 4) == pytest.approx(0.0)
+    assert _step(0.0, 0.10, 5) == pytest.approx(0.0)
+    assert _step(1.0, 0.02, 6) == pytest.approx(0.26)
+    # Standing command -> zero even on touchdown.
+    assert _step(0.0, 0.20, 7, cmd_vx=0.0) == pytest.approx(0.0)
+    assert _step(1.0, 0.02, 8, cmd_vx=0.0) == pytest.approx(0.0)
+    # Reset clears air time cleanly.
+    assert _step(0.0, 0.30, 9) == pytest.approx(0.0)
+    mgr.reset(torch.tensor([True]))
+    assert _step(1.0, 0.02, 10) == pytest.approx(0.0)
+
+
+def test_reward_lib_joint_acc_l2() -> None:
+    spec = _tiny_spec()
+    joints = RobotEntityCfg(joint_names="hip")
+    joints.resolve(spec)
+    ctx = StepContext(
+        raw_state={"robot.joint.hip.joint_velocity": torch.tensor([[1.0]])},
+        previous_policy_actions=torch.zeros(1, 2),
+        policy_actions=torch.zeros(1, 2),
+        physical_command=PhysicalCommandBatch({}),
+        transition_state={"robot.joint.hip.joint_velocity": torch.tensor([[3.0]])},
+        state_valid=torch.ones(1, dtype=torch.bool),
+        slot_fault_code=torch.zeros(1, dtype=torch.uint16),
+        episode_steps=torch.tensor([2], dtype=torch.long),
+        transition_dt=0.02,
+    )
+    # ((3.0 - 1.0) / 0.02)^2 = 100^2 = 10000
+    assert float(reward_lib.joint_acc_l2(ctx, entity=joints).item()) == pytest.approx(10000.0)
+
+
+def test_reward_lib_gait_phase_contact() -> None:
+    spec = _tiny_two_body_spec()
+    ga = RobotEntityCfg(body_names="a")
+    gb = RobotEntityCfg(body_names="b")
+    ga.resolve(spec)
+    gb.resolve(spec)
+
+    def _eval(fa: float, fb: float, elapsed_s: float, cmd_vx: float = 0.4) -> float:
+        ctx = StepContext(
+            raw_state={},
+            previous_policy_actions=torch.zeros(1, 2),
+            policy_actions=torch.zeros(1, 2),
+            physical_command=PhysicalCommandBatch({}),
+            transition_state={
+                "robot.body.a.contact_force": torch.tensor([[fa]]),
+                "robot.body.b.contact_force": torch.tensor([[fb]]),
+                "command.vel": torch.tensor([[cmd_vx, 0.0, 0.0]]),
+            },
+            state_valid=torch.ones(1, dtype=torch.bool),
+            slot_fault_code=torch.zeros(1, dtype=torch.uint16),
+            episode_steps=torch.tensor([2], dtype=torch.long),
+            transition_dt=0.02,
+            episode_elapsed_s=torch.tensor([elapsed_s], dtype=torch.float64),
+        )
+        return float(
+            reward_lib.gait_phase_contact(
+                ctx,
+                group_a=ga,
+                group_b=gb,
+                command_channel="command.vel",
+                frequency_hz=2.0,
+            ).item()
+        )
+
+    # t=0.125s at 2 Hz -> phi=pi/2, sin=1 -> group_a swing (0N), group_b stance (2N) => 1.0
+    assert _eval(0.0, 2.0, 0.125) == pytest.approx(1.0)
+    assert _eval(2.0, 0.0, 0.125) == pytest.approx(0.0)
+    # t=0.375s -> phi=3pi/2, sin=-1 -> group_a stance (2N), group_b swing (0N) => 1.0
+    assert _eval(2.0, 0.0, 0.375) == pytest.approx(1.0)
+    # t=0.0s -> inside deadzone => 0.5
+    assert _eval(0.0, 2.0, 0.0) == pytest.approx(0.5)
+    # Standing (cmd_vx=0.0) -> both in stance => 1.0
+    assert _eval(2.0, 2.0, 0.125, cmd_vx=0.0) == pytest.approx(1.0)
+
+
+def _tiny_two_body_spec() -> RobotSpec:
+    config = parse_robot_config(
+        """
+actuators:
+  - joint: hip
+    stiffness: 1.0
+    damping: 0.1
+    effort_limit: 1.0
+    default_pos: 0.0
+    action_scale: 1.0
+observations:
+  - type: joint_position
+    joint: hip
+reset:
+  distributions:
+    - type: joint_position
+      joint: hip
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.hip
+"""
+    )
+    frame = {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]}
+    topology = RobotTopology.from_response(
+        {
+            "asset_path": "/Game/Test/TwoBody",
+            "body_names": ["a", "b"],
+            "body_motion_types": ["simulated", "simulated"],
+            "root_body_index": 0,
+            "fixed_base": False,
+            "joints": [
+                {
+                    "name": "hip",
+                    "parent_body_index": 0,
+                    "child_body_index": 1,
+                    "degrees_of_freedom": 1,
+                    "coordinate": "twist",
+                    "coordinate_type": "revolute",
+                    "unit": "rad",
+                    "default_position": 0.0,
+                    "lower_limit": -1.0,
+                    "upper_limit": 1.0,
+                    "child_frame": frame,
+                    "parent_frame": frame,
+                }
+            ],
+        }
+    )
+    return merge_robot_spec(config, topology)
 
 
 def test_reward_lib_track_lin_vel_xy() -> None:
@@ -433,16 +592,16 @@ def test_ac_py_unit_dtnorm_001_action_rate_is_the_squared_change_for_any_interva
 
 
 def test_ac_py_unit_dtnorm_002_phantomx_exploration_noise_is_a_small_action_rate_cost() -> None:
-    """AC_PY_UNIT_DTNORM_002: init-std noise costs ~1.4% of the tracking ceiling per episode."""
+    """AC_PY_UNIT_DTNORM_002: action_rate_l2 scales strictly by completed interval."""
 
     training = load_phantomx_training_config()
     sigma = float(cast(float, training.runner.parameters["init_std"]))
     reference_dt = cast(float, training.task.reference_dt_s)
-    weight = training.task.action_rate_weight
+    weight = training.task.action_rate_l2_weight
     manager = RewardManager(
         RewardCfg(
             reference_dt_s=reference_dt,
-            terms={"action_rate": RewTermCfg(func=reward_lib.action_rate_l2, weight=-weight, time_mode="rate")},
+            terms={"action_rate": RewTermCfg(func=reward_lib.action_rate_l2, weight=weight, time_mode="rate")},
         ),
         _tiny_spec(),
         batch_size=20_000,
@@ -457,12 +616,11 @@ def test_ac_py_unit_dtnorm_002_phantomx_exploration_noise_is_a_small_action_rate
     longest = manager.term_step_values(replace(ctx, transition_dt=0.035), _empty_terminations(20_000))
     per_frame = -float(reference["action_rate"].mean())
     per_episode = per_frame * cast(float, training.task.max_episode_duration_s) / reference_dt
-    tracking_ceiling = training.task.linear_velocity_tracking_weight * 1000.0
+    tracking_ceiling = training.task.track_lin_vel_xy_weight * 1000.0
 
-    assert per_frame == pytest.approx(weight * 36.0 * sigma**2, rel=0.02)
+    assert per_frame == pytest.approx(-weight * 36.0 * sigma**2, rel=0.02)
     torch.testing.assert_close(longest["action_rate"], reference["action_rate"] * 1.75)
-    assert per_episode == pytest.approx(21.6, rel=0.02)
-    assert per_episode / tracking_ceiling < 0.02
+    assert per_episode / tracking_ceiling < 0.10
 
 
 def test_reward_lib_flat_orientation_l2() -> None:

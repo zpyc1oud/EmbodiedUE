@@ -52,7 +52,7 @@ def test_phantomx_50hz_training_uses_time_equivalent_runner_and_action_smoothing
     assert config.runner.rollout_length == 40
     assert config.runner.parameters["gamma"] == pytest.approx(0.99 ** (30 / 50))
     assert config.runner.parameters["lam"] == pytest.approx(0.95 ** (30 / 50))
-    assert config.task.action_rate_weight == pytest.approx(2.4e-3)
+    assert config.task.action_rate_l2_weight == pytest.approx(-0.01)
 
 
 def test_phantomx_preserves_episode_horizon_without_a_stall_gate() -> None:

@@ -350,7 +350,9 @@
       0.0,
       0.0,
       0.0,
-      2.0
+      2.0,
+      0.0,
+      1.0
     ],
     "action": [
       0.0,
@@ -373,41 +375,35 @@
       -0.30000001192092896
     ],
     "reward": [
-      2.256646156311035
+      2.6911840438842773
     ],
     "reward_terms": {
-      "lin_vel_tracking": [
-        1.3816460371017456
+      "track_lin_vel_xy": [
+        1.441184163093567
       ],
-      "lin_vel_progress": [
-        0.8749998807907104
+      "track_ang_vel_z": [
+        0.75
       ],
-      "yaw_rate_tracking": [
-        0.0
-      ],
-      "yaw_rate_progress": [
-        0.0
-      ],
-      "vertical_velocity": [
+      "lin_vel_z_l2": [
         -0.0
       ],
-      "body_angular_velocity": [
+      "ang_vel_xy_l2": [
         -0.0
       ],
-      "upright": [
+      "flat_orientation_l2": [
         -0.0
       ],
-      "body_clearance": [
+      "action_rate_l2": [
         -0.0
       ],
-      "action_rate": [
+      "dof_vel_l2": [
         -0.0
       ],
-      "joint_velocity": [
+      "dof_acc_l2": [
         -0.0
       ],
-      "fall": [
-        -0.0
+      "gait_phase_contact": [
+        0.5
       ]
     },
     "terminated": [
@@ -430,7 +426,6 @@
       "phantomx/forward_velocity",
       "phantomx/lateral_velocity",
       "phantomx/linear_velocity_error",
-      "phantomx/linear_velocity_progress",
       "phantomx/reset_age_steps",
       "phantomx/reset_event",
       "phantomx/reset_joint_error_max",
@@ -440,8 +435,7 @@
       "phantomx/torque_over_limit",
       "phantomx/upright",
       "phantomx/yaw_rate",
-      "phantomx/yaw_rate_error",
-      "phantomx/yaw_rate_progress"
+      "phantomx/yaw_rate_error"
     ]
   },
   "notes": "walk/terrain: policy/action/termination/reward terms from manager-owned DirectTask",

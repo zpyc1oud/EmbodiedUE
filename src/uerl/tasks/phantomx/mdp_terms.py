@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import cast
 
 import torch
 
@@ -18,8 +17,6 @@ from uerl.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS, PHANTOMX_FEET, P
 
 # Ticket 28 metric ownership. Keys stay ``phantomx/*`` (AC_003 / evaluator).
 # ``lib`` — computed via ``core.mdp.lib.metrics``.
-# ``reward_manager`` — mirrors a reward term; ``Episode_Reward/{term}`` is the
-#   episode aggregate from RewardManager (per-step ``phantomx/*`` kept for eval).
 # ``task`` — PhantomX-exclusive command / actuator / reset diagnostics.
 PHANTOMX_METRIC_OWNERSHIP: Mapping[str, str] = {
     "phantomx/forward_velocity": "lib",
@@ -35,9 +32,7 @@ PHANTOMX_METRIC_OWNERSHIP: Mapping[str, str] = {
     "phantomx/upright": "lib",
     "phantomx/displacement": "lib",
     "phantomx/action_clip_fraction": "lib",
-    "phantomx/linear_velocity_progress": "reward_manager",
-    "phantomx/yaw_rate_progress": "reward_manager",
-    "phantomx/action_rate": "reward_manager",
+    "phantomx/action_rate": "task",
     "phantomx/command_vx": "task",
     "phantomx/command_speed": "task",
     "phantomx/linear_velocity_error": "task",
@@ -58,156 +53,8 @@ def base_contact_force_exceeds(
 ) -> torch.Tensor:
     """Fail when scalar base contact force exceeds threshold (legacy PhantomX)."""
 
-    forces = _ctx_transition_concat(ctx, entity.body_field_names, "contact_force")
+    forces = _concat_fields(ctx.transition_state, entity.body_field_names, "contact_force")
     return forces[:, 0] > threshold_n
-
-
-def lin_vel_tracking(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    command_channel: str,
-    std: float,
-) -> torch.Tensor:
-    velocity, command = _body_planar(ctx, entity=entity, command_channel=command_channel)
-    return torch.exp(
-        -(velocity[:, :2] - command[:, :2]).pow(2).sum(dim=1) / std**2
-    ) - torch.exp(-torch.linalg.vector_norm(command[:, :2], dim=1).pow(2) / std**2)
-
-
-def lin_vel_progress(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    command_channel: str,
-    moving_threshold: float,
-) -> torch.Tensor:
-    cache_key = ("lin_vel_progress", entity.body_field_names, command_channel, moving_threshold)
-    cached = ctx._cache.get(cache_key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
-    velocity, command = _body_planar(ctx, entity=entity, command_channel=command_channel)
-    command_speed = torch.linalg.vector_norm(command[:, :2], dim=1)
-    moving = command_speed >= moving_threshold
-    result = torch.where(
-        moving,
-        torch.clamp(
-            (velocity[:, :2] * command[:, :2]).sum(dim=1)
-            / command_speed.pow(2).clamp_min(moving_threshold**2),
-            -1.0,
-            1.0,
-        ),
-        0.0,
-    )
-    ctx._cache[cache_key] = result
-    return result
-
-
-def yaw_rate_tracking(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    command_channel: str,
-    std: float,
-) -> torch.Tensor:
-    _, angular_velocity, command = _body_rates(ctx, entity=entity, command_channel=command_channel)
-    return torch.exp(-(angular_velocity[:, 2] - command[:, 2]).pow(2) / std**2) - torch.exp(
-        -command[:, 2].pow(2) / std**2
-    )
-
-
-def yaw_rate_progress(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    command_channel: str,
-    moving_threshold: float,
-) -> torch.Tensor:
-    cache_key = ("yaw_rate_progress", entity.body_field_names, command_channel, moving_threshold)
-    cached = ctx._cache.get(cache_key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
-    _, angular_velocity, command = _body_rates(ctx, entity=entity, command_channel=command_channel)
-    turning = command[:, 2].abs() >= moving_threshold
-    result = torch.where(
-        turning,
-        torch.clamp(
-            angular_velocity[:, 2]
-            * command[:, 2]
-            / command[:, 2].pow(2).clamp_min(moving_threshold**2),
-            -1.0,
-            1.0,
-        ),
-        0.0,
-    )
-    ctx._cache[cache_key] = result
-    return result
-
-
-def vertical_velocity_l2(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    config: PhantomXTaskConfig,
-) -> torch.Tensor:
-    del config
-    velocity = mdp_metrics.body_lin_vel_b(ctx, entity=entity)
-    return velocity[:, 2].pow(2)
-
-
-def body_angular_xy_l2(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    config: PhantomXTaskConfig,
-) -> torch.Tensor:
-    angular_velocity = mdp_metrics.body_ang_vel_b(ctx, entity=entity)
-    del config
-    return angular_velocity[:, :2].pow(2).sum(dim=1)
-
-
-def upright_penalty(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    config: PhantomXTaskConfig,
-) -> torch.Tensor:
-    del config
-    pose = _ctx_body_pose(ctx, entity)
-    upright = _ctx_upright(ctx, entity, pose)
-    return 1.0 - upright.pow(2)
-
-
-def body_clearance_penalty(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    config: PhantomXTaskConfig,
-) -> torch.Tensor:
-    clearance = _ctx_body_scalar(ctx, entity, "ground_clearance")
-    return torch.relu(config.body_clearance_penalty_threshold - clearance).pow(2)
-
-
-def joint_velocity_mean_l2(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    config: PhantomXTaskConfig,
-) -> torch.Tensor:
-    del config
-    velocities = _ctx_transition_concat(ctx, entity.joint_field_names, "joint_velocity")
-    return velocities.pow(2).mean(dim=1)
-
-
-def fall_contact(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    config: PhantomXTaskConfig,
-) -> torch.Tensor:
-    return base_contact_force_exceeds(
-        ctx, entity=entity, threshold_n=config.base_contact_force_threshold
-    ).float()
 
 
 def collect_phantomx_metrics(
@@ -219,8 +66,8 @@ def collect_phantomx_metrics(
 ) -> Mapping[str, torch.Tensor | float]:
     """Assemble the pre-migration ``phantomx/*`` key set (AC_003).
 
-    Ownership is recorded in ``PHANTOMX_METRIC_OWNERSHIP``: lib helpers,
-    reward-term mirrors, and task-exclusive diagnostics.
+    Ownership is recorded in ``PHANTOMX_METRIC_OWNERSHIP``: lib helpers
+    and task-exclusive diagnostics.
     """
 
     del terminations
@@ -230,21 +77,21 @@ def collect_phantomx_metrics(
     feet = spec_assets.feet_entity
     joints = spec_assets.joints_entity
 
-    pose = _ctx_body_pose(ctx, entity)
+    pose = mdp_metrics.body_pose(ctx.transition_state, entity)
     velocity = mdp_metrics.body_lin_vel_b(ctx, entity=entity)
     angular_velocity = mdp_metrics.body_ang_vel_b(ctx, entity=entity)
     command = _velocity_from_state(ctx.transition_state, pose, config)
     body_height = pose[:, 2]
-    clearance = _ctx_body_scalar(ctx, entity, "ground_clearance")
+    clearance = mdp_metrics.body_scalar_field(ctx.transition_state, entity, "ground_clearance")
     terrain_max, terrain_min = mdp_metrics.terrain_height_extrema(
         ctx.transition_state, entity
     )
-    base_contact_force = _ctx_body_scalar(ctx, entity, "contact_force")
+    base_contact_force = mdp_metrics.body_scalar_field(ctx.transition_state, entity, "contact_force")
     base_contact = base_contact_force > config.base_contact_force_threshold
     foot_contact_fraction = mdp_metrics.body_field_mean(
         ctx.transition_state, feet, "contact"
     )
-    upright = _ctx_upright(ctx, entity, pose)
+    upright = mdp_metrics.upright_from_pose(pose)
     command_speed = torch.linalg.vector_norm(command[:, :2], dim=1)
     displacement = mdp_metrics.planar_displacement(pose)
     defaults = spec_assets.defaults_tensor(ctx.policy_actions)
@@ -262,20 +109,8 @@ def collect_phantomx_metrics(
         "phantomx/linear_velocity_error": torch.linalg.vector_norm(
             velocity[:, :2] - command[:, :2], dim=1
         ),
-        "phantomx/linear_velocity_progress": lin_vel_progress(
-            ctx,
-            entity=entity,
-            command_channel="velocity",
-            moving_threshold=config.moving_command_threshold,
-        ),
         "phantomx/yaw_rate": angular_velocity[:, 2],
         "phantomx/yaw_rate_error": (angular_velocity[:, 2] - command[:, 2]).abs(),
-        "phantomx/yaw_rate_progress": yaw_rate_progress(
-            ctx,
-            entity=entity,
-            command_channel="velocity",
-            moving_threshold=config.moving_command_threshold,
-        ),
         "phantomx/body_height": body_height,
         "phantomx/body_clearance": clearance,
         "phantomx/terrain_height_max": terrain_max,
@@ -308,40 +143,6 @@ def collect_phantomx_metrics(
     return metrics
 
 
-def _body_planar(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    command_channel: str,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    velocity = mdp_metrics.body_lin_vel_b(ctx, entity=entity)
-    command = _published_or_latched_command(ctx, command_channel)
-    return velocity, command
-
-
-def _body_rates(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    command_channel: str,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    velocity = mdp_metrics.body_lin_vel_b(ctx, entity=entity)
-    angular_velocity = mdp_metrics.body_ang_vel_b(ctx, entity=entity)
-    command = _published_or_latched_command(ctx, command_channel)
-    return velocity, angular_velocity, command
-
-
-def _published_or_latched_command(ctx: StepContext, channel: str) -> torch.Tensor:
-    if channel not in ctx.transition_state:
-        raise ConfigError(
-            f"missing published command channel {channel!r}",
-            code="CONFIG_MISSING_FIELD",
-            path=channel,
-        )
-    value = ctx.transition_state[channel]
-    return value.reshape(value.shape[0], -1)
-
-
 def _velocity_from_state(
     state: Mapping[str, torch.Tensor],
     pose: torch.Tensor,
@@ -351,9 +152,6 @@ def _velocity_from_state(
         return state["velocity"].reshape(pose.shape[0], 3)
     missing = [name for name in PHANTOMX_COMMAND_FIELDS if name not in state]
     if missing:
-        # Prefer explicit velocity channel when curriculum fields are absent.
-        if "velocity" in state:
-            return state["velocity"].reshape(pose.shape[0], 3)
         raise ConfigError(
             f"missing PhantomX command fields {missing!r}",
             code="CONFIG_MISSING_FIELD",
@@ -451,50 +249,6 @@ def _resolve_phantomx_spec_assets(robot_spec: RobotSpec) -> _PhantomXSpecAssets:
     return entry
 
 
-def _ctx_body_pose(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
-    key = ("body_pose", entity.body_field_names)
-    cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
-    value = mdp_metrics.body_pose(ctx.transition_state, entity)
-    ctx._cache[key] = value
-    return value
-
-
-def _ctx_upright(ctx: StepContext, entity: RobotEntityCfg, pose: torch.Tensor) -> torch.Tensor:
-    key = ("upright", entity.body_field_names)
-    cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
-    value = mdp_metrics.upright_from_pose(pose)
-    ctx._cache[key] = value
-    return value
-
-
-def _ctx_body_scalar(
-    ctx: StepContext, entity: RobotEntityCfg, semantic: str
-) -> torch.Tensor:
-    key = ("body_scalar_field", entity.body_field_names, semantic)
-    cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
-    value = mdp_metrics.body_scalar_field(ctx.transition_state, entity, semantic)
-    ctx._cache[key] = value
-    return value
-
-
-def _ctx_transition_concat(
-    ctx: StepContext, prefixes: tuple[str, ...], semantic: str
-) -> torch.Tensor:
-    key = ("transition_concat", prefixes, semantic)
-    cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
-    value = _concat_fields(ctx.transition_state, prefixes, semantic)
-    ctx._cache[key] = value
-    return value
-
-
 def _concat_fields(
     state: Mapping[str, torch.Tensor],
     prefixes: tuple[str, ...],
@@ -533,15 +287,5 @@ def _concat_fields(
 __all__ = [
     "PHANTOMX_METRIC_OWNERSHIP",
     "base_contact_force_exceeds",
-    "body_angular_xy_l2",
-    "body_clearance_penalty",
     "collect_phantomx_metrics",
-    "fall_contact",
-    "joint_velocity_mean_l2",
-    "lin_vel_progress",
-    "lin_vel_tracking",
-    "upright_penalty",
-    "vertical_velocity_l2",
-    "yaw_rate_progress",
-    "yaw_rate_tracking",
 ]

@@ -228,6 +228,7 @@ private:
 	double LastInferenceMilliseconds = 0.0;
 	float CrossfadeDurationSeconds = 0.0f;
 	float CrossfadeElapsedSeconds = 0.0f;
+	double EpisodeElapsedSeconds = 0.0;
 	FUERLControlTiming LastTiming;
 
 	FUERLSkeletalMeshRobotRuntime Robot;

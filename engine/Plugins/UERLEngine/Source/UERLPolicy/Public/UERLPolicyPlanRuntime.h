@@ -28,6 +28,7 @@ struct FUERLPlanInputs
 	TConstArrayView<float> PreviousAction;
 	TConstArrayView<float> PolicyAction;
 	float ControlFrameDtSeconds = 0.0f;
+	double EpisodeElapsedSeconds = -1.0;
 };
 
 /**
@@ -83,6 +84,7 @@ private:
 		Select,
 		Command,
 		ControlFrameDt,
+		PhaseClock,
 		PreviousAction,
 		PolicyAction,
 	};

@@ -59,7 +59,7 @@ def test_phantomx_yaml_rejection_paths(replacement: str, path: str, code: str) -
     originals = {
         "learning_rate: -1": "learning_rate: 0.0003",
         "rollout_length: 0": "rollout_length: 40",
-        "init_std: 0": "init_std: 0.5",
+        "init_std: 0": "init_std: 0.25",
         "device: ''": "device: auto",
         "initial_speed_min: -0.1": "initial_speed_min: 0.4",
         "promotion_success_rate: 1.5": "promotion_success_rate: 0.6",

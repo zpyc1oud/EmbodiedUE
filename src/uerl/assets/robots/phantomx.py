@@ -49,10 +49,10 @@ PHANTOMX_CFG = RobotAssetCfg(
         ActuatorGroupCfg(
             joint_names=".*",
             target_mode="position",
-            stiffness=25.0,
-            damping=0.5,
+            stiffness=18.0,
+            damping=0.45,
             effort_limit=2.8,
-            action_scale=0.20,
+            action_scale=0.45,
         ),
     ),
     observations=(

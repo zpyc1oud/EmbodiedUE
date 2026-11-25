@@ -13,8 +13,9 @@ task:
   reference_dt_s: 0.02
   slot_fault_reward: -10.0
   action_clip: 1.0
-  velocity_tracking_std: 0.20
+  velocity_tracking_std: 0.25
   yaw_rate_tracking_std: 0.5
+  gait_frequency_hz: 2.0
   heading_control_stiffness: 0.5
   max_yaw_rate: 1.0
   turn_start_distance: 0.5
@@ -56,28 +57,18 @@ task:
     push_velocity_max_mps: 0.2
     push_interval_min_s: 1.0
     push_interval_max_s: 1.5
-  moving_command_threshold: 0.1
-  body_clearance_penalty_threshold: 0.12
   base_contact_force_threshold: 1.0
+  # Canonical Isaac Lab velocity-tracking locomotion recipe (signed weights).
   reward:
-    linear_velocity_tracking: 1.5
-    linear_velocity_progress: 1.0
-    yaw_rate_tracking: 0.75
-    yaw_rate_progress: 0.75
-    vertical_velocity: 2.0
-    body_angular_velocity: 0.05
-    upright: 2.5
-    body_clearance: 200.0
-    # Penalizes ||a_k-a_(k-1)||² over the 18 normalized actions per 0.02 s
-    # reference frame. Isaac Lab velocity tasks weigh it 0.01 against 1.0
-    # linear tracking at action scale 0.5, i.e. 0.04 per rad² of joint-target
-    # change; at PhantomX scale 0.2 and tracking 1.5 that is
-    # 1.5*0.04*0.2² = 2.4e-3. Exploration noise sigma costs 2.4e-3*36*sigma²
-    # per frame: 21.6 per 20 s episode at sigma=0.5, about 1.4% of the
-    # 1500 lin_vel_tracking ceiling.
-    action_rate: 2.4e-3
-    joint_velocity: 0.005
-    fall: 1.0
+    track_lin_vel_xy: 1.5
+    track_ang_vel_z: 0.75
+    lin_vel_z_l2: -2.0
+    ang_vel_xy_l2: -0.05
+    flat_orientation_l2: -2.5
+    action_rate_l2: -0.01
+    dof_vel_l2: -0.0005
+    dof_acc_l2: -2.5e-7
+    gait_phase_contact: 1.0
 
 worker:
   slot_count: 512
@@ -109,7 +100,7 @@ runner:
     gamma: 0.993987975909269
     lam: 0.969692783213135
     save_interval: 50
-    init_std: 0.5
+    init_std: 0.25
     num_learning_epochs: 5
     num_mini_batches: 4
     clip_param: 0.2

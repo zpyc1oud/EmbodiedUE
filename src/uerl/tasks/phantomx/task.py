@@ -154,6 +154,7 @@ class PhantomXTask(DirectTask):
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         # Direct task callers (unit tests and offline plan probes) historically
         # omitted dt.  The environment supplies the actual completed interval;
@@ -165,9 +166,19 @@ class PhantomXTask(DirectTask):
                 dtype=previous_policy_actions.dtype,
                 device=previous_policy_actions.device,
             )
+        if episode_elapsed_s is None:
+            episode_elapsed_s = torch.zeros(
+                (previous_policy_actions.shape[0],),
+                dtype=torch.float64,
+                device=previous_policy_actions.device,
+            )
         groups = dict(
             super().build_observations(
-                raw_state, state_valid, previous_policy_actions, control_frame_dt
+                raw_state,
+                state_valid,
+                previous_policy_actions,
+                control_frame_dt,
+                episode_elapsed_s,
             )
         )
         policy = groups["policy"]

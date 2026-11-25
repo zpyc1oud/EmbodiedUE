@@ -321,7 +321,7 @@ def test_ac_py_unit_phantomx_001_obs_reward_termination_parity(case_stem: str) -
 
     expected_terms = cast(Mapping[str, list[float]], expected["reward_terms"])
     assert set(term_vals) == set(expected_terms)
-    assert len(expected_terms) == 11
+    assert len(expected_terms) == 9
     for name, values in expected_terms.items():
         assert torch.allclose(
             term_vals[name].reshape(-1),

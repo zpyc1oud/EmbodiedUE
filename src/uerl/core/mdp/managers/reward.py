@@ -184,11 +184,16 @@ class RewardManager:
             )
         for sums in self._episode_sums.values():
             sums[mask] = 0.0
+        for term in self._terms:
+            reset_fn = getattr(term.func, "reset", None)
+            if callable(reset_fn):
+                reset_fn(mask)
 
 
 def _prepare_term(name: str, term_cfg: RewTermCfg, spec: RobotSpec) -> _PreparedRewardTerm:
     params = prepare_term_params(dict(term_cfg.params), spec)
-    func = cast(Callable[..., torch.Tensor], term_cfg.func)
+    raw_func = term_cfg.func
+    func = cast(Callable[..., torch.Tensor], raw_func() if isinstance(raw_func, type) else raw_func)
     return _PreparedRewardTerm(
         name=name,
         func=func,

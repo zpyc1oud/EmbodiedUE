@@ -36,6 +36,7 @@ Error timing for action ``command_fields``:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -52,6 +53,7 @@ from uerl.core.mdp.operators import (
     check_control_frame_dt,
     check_joint_pos_rel,
     check_offset,
+    check_phase_clock,
     check_scale,
     check_slice,
     require_operator,
@@ -81,6 +83,7 @@ class _CompiledOp:
     source_kind: str
     source_key: str | None
     control_dt_scale: float
+    phase_frequency_hz: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +95,7 @@ class PlanInputs:
     previous_action: torch.Tensor | None = None
     policy_action: torch.Tensor | None = None
     control_frame_dt: torch.Tensor | None = None
+    episode_elapsed_s: torch.Tensor | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.raw_state, MappingProxyType):
@@ -142,6 +146,7 @@ class PlanExecutor:
             inputs.previous_action,
             inputs.policy_action,
             inputs.control_frame_dt,
+            inputs.episode_elapsed_s,
         )
         batch_size = slots[0].shape[0] if slots else None
 
@@ -270,6 +275,8 @@ def _check_widths(
                 continue
             if op.op == "control_frame_dt":
                 check_control_frame_dt(op, path=path)
+            elif op.op == "phase_clock":
+                check_phase_clock(op, path=path)
             derived = spec.output_width([], op.params)
             if derived != op.width:
                 raise ConfigError(
@@ -330,6 +337,7 @@ def _compile_ops(
         source_kind = op.op if spec.is_source else ""
         source_key: str | None = None
         control_dt_scale = 1.0
+        phase_frequency_hz = 0.0
         if source_kind == "select":
             field_name = op.params["field"]
             assert isinstance(field_name, str)
@@ -342,6 +350,10 @@ def _compile_ops(
             scale = op.params["scale"]
             assert isinstance(scale, (int, float)) and not isinstance(scale, bool)
             control_dt_scale = float(scale)
+        elif source_kind == "phase_clock":
+            freq = op.params["frequency_hz"]
+            assert isinstance(freq, (int, float)) and not isinstance(freq, bool)
+            phase_frequency_hz = float(freq)
         compiled.append(
             _CompiledOp(
                 op=op,
@@ -351,6 +363,7 @@ def _compile_ops(
                 source_kind=source_kind,
                 source_key=source_key,
                 control_dt_scale=control_dt_scale,
+                phase_frequency_hz=phase_frequency_hz,
             )
         )
         name_to_idx[op.output] = index
@@ -364,6 +377,7 @@ def _execute_compiled_ops(
     previous_action: torch.Tensor | None,
     policy_action: torch.Tensor | None,
     control_frame_dt: torch.Tensor | None,
+    episode_elapsed_s: torch.Tensor | None = None,
 ) -> list[torch.Tensor]:
     """Evaluate pre-compiled ops with flat slot indexing."""
 
@@ -422,6 +436,34 @@ def _execute_compiled_ops(
                         path=f"{path}.input",
                     )
                 value = control_frame_dt * item.control_dt_scale
+            elif source_kind == "phase_clock":
+                if episode_elapsed_s is None:
+                    raise ConfigError(
+                        "plan requires episode_elapsed_s for phase_clock but none was supplied",
+                        code="OP_MISSING_DT",
+                        path=f"{path}.op",
+                    )
+                if episode_elapsed_s.ndim != 2 or episode_elapsed_s.shape[-1] != 1:
+                    raise ConfigError(
+                        f"episode_elapsed_s must have shape (batch, 1), got {tuple(episode_elapsed_s.shape)}",
+                        code="OP_WIDTH",
+                        path=f"{path}.input",
+                    )
+                if not bool(torch.isfinite(episode_elapsed_s).all()) or not bool(
+                    (episode_elapsed_s >= 0).all()
+                ):
+                    raise ConfigError(
+                        "phase_clock requires finite non-negative episode_elapsed_s",
+                        code="OP_INVALID_DT",
+                        path=f"{path}.input",
+                    )
+                cycles = torch.remainder(
+                    episode_elapsed_s.to(dtype=torch.float64) * item.phase_frequency_hz, 1.0
+                )
+                angle = cycles * (2.0 * math.pi)
+                value = torch.cat((torch.sin(angle), torch.cos(angle)), dim=-1).to(
+                    dtype=torch.float32
+                )
             elif source_kind == "previous_action":
                 if previous_action is None:
                     raise ConfigError(

@@ -145,7 +145,7 @@ def test_phantomx_walk_export_produces_valid_uerlpol(tmp_path: Path) -> None:
     assert artifact_path.is_file()
     artifact = PolicyArtifact.read(artifact_path)
     artifact.validate()
-    assert artifact.observation_plan.group_widths["policy"] == 109
+    assert artifact.observation_plan.group_widths["policy"] == 111
     assert not any(
         "contact_force" in name for name in artifact.observation_plan.state_requirements
     )

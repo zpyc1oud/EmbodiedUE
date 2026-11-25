@@ -272,6 +272,11 @@ namespace UERLPolicyParityTestsPrivate
 		{
 			Inputs.ControlFrameDtSeconds = static_cast<float>(ControlFrameDtSeconds);
 		}
+		double EpisodeElapsedSeconds = -1.0;
+		if (Root->TryGetNumberField(TEXT("episode_elapsed_s"), EpisodeElapsedSeconds))
+		{
+			Inputs.EpisodeElapsedSeconds = EpisodeElapsedSeconds;
+		}
 		const TSharedPtr<FJsonObject>* CommandsObject = nullptr;
 		if (Root->TryGetObjectField(TEXT("commands"), CommandsObject) && CommandsObject && CommandsObject->IsValid())
 		{

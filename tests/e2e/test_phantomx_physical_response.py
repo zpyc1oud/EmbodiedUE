@@ -165,7 +165,7 @@ def _direct_trace(
                 q = [float(state[f"robot.joint.{joint}.joint_position"][0, 0]) for joint in JOINTS]
                 qd = [float(state[f"robot.joint.{joint}.joint_velocity"][0, 0]) for joint in JOINTS]
                 policy = transition["observation_groups"]["policy"]
-                assert len(policy) == 109
+                assert len(policy) == 111
                 np.testing.assert_allclose(policy[54:72], np.asarray(q) - DEFAULTS, atol=1e-7, rtol=0)
                 np.testing.assert_array_equal(policy[72:90], qd)
                 for joint, target, position, velocity in zip(JOINTS, expected_targets, q, qd, strict=True):

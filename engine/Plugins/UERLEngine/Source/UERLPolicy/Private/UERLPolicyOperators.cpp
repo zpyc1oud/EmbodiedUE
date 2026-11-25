@@ -49,6 +49,11 @@ namespace
 		return 1;
 	}
 
+	int32 Fixed2OutputWidth(TConstArrayView<int32> /*InputWidths*/, const FUERLPlanParams& /*Params*/)
+	{
+		return 2;
+	}
+
 	/** Plan quaternions are xyzw — FQuat(X,Y,Z,W) matches that layout. */
 	FQuat QuatFromPlanXyzw(TConstArrayView<float> Q)
 	{
@@ -250,6 +255,13 @@ void RegisterBuiltinPlanOperators()
 	ControlFrameDt.OutputWidth = &Fixed1OutputWidth;
 	ControlFrameDt.Evaluate = nullptr;
 	RegisterPlanOperator(ControlFrameDt);
+
+	FUERLPlanOperator PhaseClock;
+	PhaseClock.Name = TEXT("phase_clock");
+	PhaseClock.Arity = 0;
+	PhaseClock.OutputWidth = &Fixed2OutputWidth;
+	PhaseClock.Evaluate = nullptr;
+	RegisterPlanOperator(PhaseClock);
 
 	FUERLPlanOperator PreviousAction;
 	PreviousAction.Name = TEXT("previous_action");

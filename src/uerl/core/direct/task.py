@@ -296,6 +296,7 @@ class DirectTask:
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         """Build named observation groups from state, validity, and previous actions.
 
@@ -328,6 +329,9 @@ class DirectTask:
                 commands=dict(self._command_source.current()),
                 control_frame_dt=(
                     None if control_frame_dt is None else control_frame_dt.reshape(-1, 1)
+                ),
+                episode_elapsed_s=(
+                    None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)
                 ),
                 previous_action=previous_policy_actions,
             )
