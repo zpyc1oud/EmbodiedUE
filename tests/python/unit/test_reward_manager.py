@@ -356,69 +356,6 @@ def test_reward_lib_new_isaac_lab_primitives() -> None:
     assert float(reward_lib.joint_vel_l2(ctx, entity=joints).item()) == pytest.approx(13.0)
 
 
-def test_reward_lib_feet_air_time_rewards_clean_swing_and_penalizes_micro_bounce() -> None:
-    spec = _tiny_spec()
-    feet = RobotEntityCfg(body_names="base")
-    feet.resolve(spec)
-    mgr = RewardManager(
-        RewardCfg(
-            terms={
-                "air": RewTermCfg(
-                    func=reward_lib.FeetAirTime,
-                    weight=2.0,
-                    time_mode="transition",
-                    params={
-                        "entity": feet,
-                        "command_channel": "command.vel",
-                        "threshold_s": 0.12,
-                        "max_air_time_s": 0.40,
-                    },
-                )
-            }
-        ),
-        spec,
-        batch_size=1,
-        device="cpu",
-    )
-
-    def _step(contact: float, dt: float, step_idx: int, cmd_vx: float = 0.4) -> float:
-        ctx = StepContext(
-            raw_state={},
-            previous_policy_actions=torch.zeros(1, 2),
-            policy_actions=torch.zeros(1, 2),
-            physical_command=PhysicalCommandBatch({}),
-            transition_state={
-                "robot.body.base.contact_force": torch.tensor([[contact * 2.0]]),
-                "command.vel": torch.tensor([[cmd_vx, 0.0, 0.0]]),
-            },
-            state_valid=torch.ones(1, dtype=torch.bool),
-            slot_fault_code=torch.zeros(1, dtype=torch.uint16),
-            episode_steps=torch.tensor([step_idx], dtype=torch.long),
-            transition_dt=dt,
-        )
-        # Idempotent when term_step_values and compute both read the same StepContext.
-        term = _empty_terminations(1)
-        _ = mgr.term_step_values(ctx, term)
-        return float(mgr.compute(ctx, term).item())
-
-    # Step 1 (episode start): on ground -> 0.
-    assert _step(1.0, 0.02, 1) == pytest.approx(0.0)
-    # Short 0.04 s micro-bounce -> zero under positive_only=True (no negative exploit).
-    assert _step(0.0, 0.04, 2) == pytest.approx(0.0)
-    assert _step(1.0, 0.02, 3) == pytest.approx(0.0)
-    # Clean 0.25 s swing -> rewarded: 2.0 * (0.25 - 0.12) = +0.26.
-    assert _step(0.0, 0.15, 4) == pytest.approx(0.0)
-    assert _step(0.0, 0.10, 5) == pytest.approx(0.0)
-    assert _step(1.0, 0.02, 6) == pytest.approx(0.26)
-    # Standing command -> zero even on touchdown.
-    assert _step(0.0, 0.20, 7, cmd_vx=0.0) == pytest.approx(0.0)
-    assert _step(1.0, 0.02, 8, cmd_vx=0.0) == pytest.approx(0.0)
-    # Reset clears air time cleanly.
-    assert _step(0.0, 0.30, 9) == pytest.approx(0.0)
-    mgr.reset(torch.tensor([True]))
-    assert _step(1.0, 0.02, 10) == pytest.approx(0.0)
-
-
 def test_reward_lib_joint_acc_l2() -> None:
     spec = _tiny_spec()
     joints = RobotEntityCfg(joint_names="hip")

@@ -71,7 +71,7 @@ task:
     gait_phase_contact: 1.0
 
 worker:
-  slot_count: 512
+  slot_count: 256
   physics_dt: 0.005
   decimation: [1, 7]
   environment:
@@ -88,7 +88,7 @@ worker:
 
 runner:
   rollout_length: 40
-  max_iterations: 1000
+  max_iterations: 600
   # Use GPU when CUDA-enabled PyTorch is available, else CPU; UE stays on CPU.
   device: auto
   parameters:

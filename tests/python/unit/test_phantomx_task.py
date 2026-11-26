@@ -230,7 +230,7 @@ def test_phantomx_config_rejects_duplicate_yaml_keys() -> None:
     text = TRAINING_PATH.read_text(encoding="utf-8")
 
     with pytest.raises(ConfigError) as raised:
-        parse_phantomx_training_config(text.replace("  slot_count: 512", "  slot_count: 512\n  slot_count: 32"))
+        parse_phantomx_training_config(text.replace("  slot_count: 256", "  slot_count: 256\n  slot_count: 32"))
 
     assert raised.value.code == "CONFIG_INVALID_YAML"
 

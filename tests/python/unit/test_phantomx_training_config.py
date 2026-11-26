@@ -228,10 +228,10 @@ def test_phantomx_discrete_terrain_keeps_explicit_slot_isolated_route() -> None:
     }
 
 
-def test_flat_phantomx_registration_remains_a_512_slot_shared_map() -> None:
+def test_flat_phantomx_registration_uses_256_slot_shared_map() -> None:
     config = load_phantomx_training_config()
 
-    assert config.worker.slot_count == 512
+    assert config.worker.slot_count == 256
     assert config.worker.environment_id == "uerl.environment.shared_world"
     assert config.worker.terrain_config == {}
 
