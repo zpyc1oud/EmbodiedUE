@@ -5,7 +5,7 @@ from __future__ import annotations
 from ...core.config.robot import ObsType, ResetTargetType
 from .base import ActuatorGroupCfg, ObsSelectorCfg, ResetTargetCfg, RobotAssetCfg, RobotInitStateCfg
 
-CARTPOLE_ASSET_REF = "robots/cartpole/robot.yaml"
+CARTPOLE_ASSET_REF = "cartpole"
 CARTPOLE_ASSET_PATH = "/Game/Robots/CartPole/SKM_CartPole"
 
 CARTPOLE_CFG = RobotAssetCfg(

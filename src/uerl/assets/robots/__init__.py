@@ -34,7 +34,7 @@ def get_robot_asset(reference: str) -> RobotAssetCfg:
         raise ConfigError(
             f"unknown robot asset declaration {reference!r}; available: {available}",
             code="ROBOT_ASSET_NOT_FOUND",
-            path="robot.config_path",
+            path="robot.asset",
         )
     return asset
 

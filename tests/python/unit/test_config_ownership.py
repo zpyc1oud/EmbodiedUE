@@ -49,7 +49,7 @@ def test_cartpole_config_loads_explicit_robot_reference_and_semantics() -> None:
     worker = config.worker
 
     assert config.robot_asset_path == "/Game/Robots/CartPole/SKM_CartPole"
-    assert config.robot_config_path == Path("robots/cartpole/robot.yaml")
+    assert config.robot_config_path == Path("cartpole")
     assert config.robot_config.actuators[0].action_scale == 100.0
     assert worker.robot_asset_path == config.robot_asset_path
     assert worker.robot_config_path == config.robot_config_path
@@ -65,7 +65,7 @@ def test_robot_projection_is_included_in_canonical_config() -> None:
     canonical = canonical_json(resolved)
 
     assert '"robot_asset_path":"/Game/Robots/CartPole/SKM_CartPole"' in canonical
-    assert '"robot_config_path":"robots/cartpole/robot.yaml"' in canonical
+    assert '"robot_config_path":"cartpole"' in canonical
     assert '"robot_semantics"' in canonical
 
 
@@ -87,7 +87,7 @@ def test_robot_reference_is_projected_to_ue_without_training_semantics() -> None
 def test_missing_robot_asset_declaration_fails_at_training_config_boundary(tmp_path: Path) -> None:
     """Fail loudly when the Robot asset declaration key is not registered."""
     text = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "config_path: robots/cartpole/robot.yaml", "config_path: robots/cartpole/missing-robot.yaml"
+        "asset: cartpole", "asset: missing-robot"
     )
     training_path = tmp_path / "training.yaml"
     training_path.write_text(text, encoding="utf-8")
@@ -96,7 +96,7 @@ def test_missing_robot_asset_declaration_fails_at_training_config_boundary(tmp_p
         load_cartpole_training_config(training_path)
 
     assert raised.value.code == "ROBOT_ASSET_NOT_FOUND"
-    assert raised.value.path == "robot.config_path"
+    assert raised.value.path == "robot.asset"
 
 
 def test_old_task_action_scale_is_not_a_training_yaml_field() -> None:
@@ -125,18 +125,18 @@ def test_old_worker_robot_block_is_not_a_training_yaml_field() -> None:
     assert raised.value.path == "worker.robot"
 
 
-@pytest.mark.parametrize("config_path", ["../robot.yaml", "C:/outside/robot.yaml", "/outside/robot.yaml"])
-def test_robot_asset_reference_must_be_registered(config_path: str) -> None:
+@pytest.mark.parametrize("asset_ref", ["../robot.yaml", "C:/outside/robot.yaml", "/outside/robot.yaml"])
+def test_robot_asset_reference_must_be_registered(asset_ref: str) -> None:
     """Path-like values remain inert identities and cannot select an asset."""
     text = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "config_path: robots/cartpole/robot.yaml", f"config_path: '{config_path}'"
+        "asset: cartpole", f"asset: '{asset_ref}'"
     )
 
     with pytest.raises(ConfigError) as raised:
         parse_cartpole_training_config(text, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
 
     assert raised.value.code == "ROBOT_ASSET_NOT_FOUND"
-    assert raised.value.path == "robot.config_path"
+    assert raised.value.path == "robot.asset"
 
 
 def test_ac_py_unit_generic_003_resolver_rejects_removed_task_action_scale_override() -> None:

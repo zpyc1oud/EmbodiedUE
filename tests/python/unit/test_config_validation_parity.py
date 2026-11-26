@@ -52,9 +52,9 @@ def _inject(document: str, *, original: str, replacement: str) -> str:
             "CONFIG_OUT_OF_RANGE",
         ),
         (
-            "check_for_nan: true",
-            "check_for_nan: true",
-            "bogus_key: 1\n    check_for_nan: true",
+            "activation: elu",
+            "activation: elu",
+            "bogus_key: 1\n    activation: elu",
             "runner.parameters.bogus_key",
             "CONFIG_UNKNOWN_KEY",
         ),

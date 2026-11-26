@@ -5,7 +5,7 @@ from __future__ import annotations
 from ...core.config.robot import ObsType, ResetTargetType
 from .base import ActuatorGroupCfg, ObsSelectorCfg, ResetTargetCfg, RobotAssetCfg, RobotInitStateCfg
 
-PHANTOMX_ASSET_REF = "robots/phantomx/robot.yaml"
+PHANTOMX_ASSET_REF = "phantomx"
 PHANTOMX_ASSET_PATH = "/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"
 PHANTOMX_JOINTS = (
     "c1_rf",

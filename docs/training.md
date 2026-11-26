@@ -203,9 +203,9 @@ For a new physical robot, follow [add a robot](extending.md#add-a-robot).
 |---|---|
 | UE Skeletal Mesh / Skeleton / PhysicsAsset | Bodies, joints, hierarchy, mass, inertia, geometry, and limits |
 | `src/uerl/assets/robots/*.py` | Asset references, actuator semantics, gains, reference poses, observation selection, and reset distributions |
-| `src/uerl/configs/tasks/*/training.yaml` | Base task, Worker, and runner settings |
+| `src/uerl/configs/*/flat.yaml` | Base task, Worker, and runner settings |
 | `src/uerl/tasks/*/registration.py` | Task-specific factories and defaults |
-| `src/uerl/configs/environments/terrains/phantomx/*.yaml` | Terrain tiers and generation parameters |
+| `src/uerl/configs/phantomx/terrain_*.yaml` | Terrain tiers and generation parameters |
 | Run `resolved_config.yaml` and `manifest.yaml` | The configuration and identities recorded for an actual run |
 
 Robot declarations support derivation and regular-expression joint selection.
@@ -384,7 +384,7 @@ The range is fixed within a Session.
 Each Step selects one value within that range.
 This changes action duration, not the physics solver timestep.
 
-Flat walking defaults to 512 Slots.
+Flat walking defaults to 256 Slots.
 Continuous and discrete terrain default to 64 Slots.
 A larger count can require different placement or terrain coverage.
 See [PhantomX training](training.md#phantomx-robust-training) for objective scaling and curriculum behavior.
@@ -431,7 +431,7 @@ that a policy has learned the selected command range.
 <a id="phantomx-robust-training-terrain-configuration-and-parallel-slots"></a>
 ### Terrain configuration and parallel Slots
 
-[continuous.yaml](../src/uerl/configs/environments/terrains/phantomx/continuous.yaml) defines eight difficulty levels and their generation parameters.
+[terrain_continuous.yaml](../src/uerl/configs/phantomx/terrain_continuous.yaml) defines eight difficulty levels and their generation parameters.
 The Task factory expands patch dimensions for episode travel and scan reach.
 The file `resolved_config.yaml` records the terrain definition and `worker.slot_count`.
 A count of 64 Slots does not mean 64 independently maintained terrain configurations.

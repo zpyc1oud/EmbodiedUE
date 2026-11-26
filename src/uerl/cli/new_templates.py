@@ -66,7 +66,7 @@ def build_robot_files(root: Path, slug: str, asset_path: str) -> dict[Path, str]
     """Build files for ``uerl new robot``."""
 
     class_name = class_name_from_slug(slug)
-    asset_ref = f"robots/{slug}/robot.yaml"
+    asset_ref = slug
     declaration = dedent(
         f'''\
         """Robot declaration scaffold for {class_name}.
@@ -157,7 +157,7 @@ def build_task_files(
 
     class_name = class_name_from_slug(slug)
     constant_prefix = slug.upper()
-    robot_ref = f"robots/{robot_slug}/robot.yaml"
+    robot_ref = robot_slug
     package = dedent(
         f'''\
         """Scaffold package for the `{task_id}` DirectTask."""
@@ -279,15 +279,9 @@ def build_task_files(
         f'''\
         # Draft training contract for `{task_id}`.
         # TODO: make the typed loader for this Task consume this document.
-        identity:
-          task_id: {task_id}
-          task_version: 1.0.0
-          environment_id: {environment_id}
-          robot_id: {robot_id}
-
         robot:
+          asset: {robot_ref}
           asset_path: TODO_REPLACE_WITH_UE_ROBOT_ASSET_PATH
-          config_path: {robot_ref}
 
         task:
           max_episode_steps: 1000
@@ -299,8 +293,6 @@ def build_task_files(
           slot_count: 1
           physics_dt: 0.0166666666666667
           decimation: [1, 1]
-          environment:
-            id: {environment_id}
           run_seed: 0
 
         runner:
@@ -337,7 +329,7 @@ def build_task_files(
         root / "src" / "uerl" / "tasks" / slug / "__init__.py": package,
         root / "src" / "uerl" / "tasks" / slug / "config.py": config,
         root / "src" / "uerl" / "tasks" / slug / "registration.py": registration,
-        root / "src" / "uerl" / "configs" / "tasks" / slug / "training.yaml": yaml,
+        root / "src" / "uerl" / "configs" / slug / "flat.yaml": yaml,
         root / "src" / "uerl" / "tasks" / slug / "README.md": readme,
     }
 

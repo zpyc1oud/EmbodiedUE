@@ -352,4 +352,4 @@ def test_robot_asset_registry_resolves_only_registered_declaration_keys() -> Non
         load_robot_asset("C:/outside/robot.yaml")
 
     assert raised.value.code == "ROBOT_ASSET_NOT_FOUND"
-    assert raised.value.path == "robot.config_path"
+    assert raised.value.path == "robot.asset"

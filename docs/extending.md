@@ -254,7 +254,7 @@ intend to ship.
 Built-in training and terrain YAML files are under `src/uerl/configs/`.
 Wheels and source distributions include these files.
 The existing loaders read this installed location.
-Logical resource IDs, such as `environments/terrains/cartpole/flat.yaml`, remain unchanged.
+Logical resource IDs, such as `cartpole/terrain_flat.yaml`, remain unchanged.
 
 Use Task loaders instead of the old checkout path `configs/tasks/...`.
 The function `repository_config_root()` now returns the package resource root for standard wheel and editable installations.

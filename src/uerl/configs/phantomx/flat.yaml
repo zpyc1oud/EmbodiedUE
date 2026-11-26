@@ -1,12 +1,7 @@
-identity:
-  task_id: UERL-PhantomX-Walk-v0
-  task_version: 2.0.0
-  environment_id: uerl.environment.shared_world
-  robot_id: uerl.robot.skeletal_mesh
-
+# Canonical Python training configuration for UERL PhantomX flat locomotion (v0.1.0 recipe).
 robot:
+  asset: phantomx
   asset_path: /Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX
-  config_path: robots/phantomx/robot.yaml
 
 task:
   max_episode_duration_s: 20.0
@@ -74,16 +69,12 @@ worker:
   slot_count: 256
   physics_dt: 0.005
   decimation: [1, 7]
-  environment:
-    id: uerl.environment.shared_world
-    scalars:
-      environment.spacing_x_m: 1.5
-      environment.spacing_y_m: 1.5
-      environment.columns: 32
-      environment.origin_x_m: -23.25
-      environment.origin_y_m: -11.25
-      environment.trace_start_z_m: 10.0
-      environment.trace_depth_m: 20.0
+  layout:
+    spacing_x_m: 1.5
+    spacing_y_m: 1.5
+    columns: 32
+    origin_x_m: -23.25
+    origin_y_m: -11.25
   run_seed: 0
 
 runner:
@@ -99,19 +90,5 @@ runner:
     learning_rate: 0.0003
     gamma: 0.993987975909269
     lam: 0.969692783213135
-    save_interval: 50
     init_std: 0.25
-    num_learning_epochs: 5
-    num_mini_batches: 4
-    clip_param: 0.2
-    entropy_coef: 0.001
-    obs_normalization: true
-    obs_groups:
-      actor: [policy]
-      critic: [critic]
-    actor_class_name: rsl_rl.models.mlp_model:MLPModel
-    critic_class_name: rsl_rl.models.mlp_model:MLPModel
     algorithm_class_name: uerl.training.rsl_rl.time_aware_ppo:TimeAwarePPO
-    check_for_nan: true
-    rnd_cfg: null
-    symmetry_cfg: null
