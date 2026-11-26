@@ -67,9 +67,10 @@ class _SparseResetCartPoleTask(DirectTask):
     def build_observations(
         self, raw_state: Mapping[str, torch.Tensor], state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor, control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         observations = dict(super().build_observations(
-            raw_state, state_valid, previous_policy_actions, control_frame_dt,
+            raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s,
         ))
         if self.declared_inputs:
             observations["rays"] = raw_state["input.ground_probe.height"].clone()

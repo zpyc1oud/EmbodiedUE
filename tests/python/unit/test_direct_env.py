@@ -111,10 +111,11 @@ class _LifecycleTask(DirectTask):
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         """Clone the scalar state group."""
 
-        del state_valid
+        del state_valid, episode_elapsed_s
         self.observed_previous_actions.append(previous_policy_actions.clone())
         self.observation_control_frame_dts.append(
             None if control_frame_dt is None else control_frame_dt.clone()
@@ -539,8 +540,9 @@ def test_ac_py_unit_env_003_resampled_command_scores_only_the_next_action() -> N
         def build_observations(
             self, raw_state: Mapping[str, torch.Tensor], state_valid: torch.Tensor,
             previous_policy_actions: torch.Tensor, control_frame_dt: torch.Tensor | None = None,
+            episode_elapsed_s: torch.Tensor | None = None,
         ) -> Mapping[str, torch.Tensor]:
-            del raw_state, state_valid, previous_policy_actions, control_frame_dt
+            del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
             velocity = self.published_velocity()
             assert velocity is not None
             return {"policy": velocity[:, :1].clone()}
@@ -602,8 +604,9 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
         def build_observations(
             self, raw_state: Mapping[str, torch.Tensor], state_valid: torch.Tensor,
             previous_policy_actions: torch.Tensor, control_frame_dt: torch.Tensor | None = None,
+            episode_elapsed_s: torch.Tensor | None = None,
         ) -> Mapping[str, torch.Tensor]:
-            del raw_state, state_valid, previous_policy_actions, control_frame_dt
+            del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
             velocity = self.published_velocity()
             assert velocity is not None
             return {"policy": velocity[:, :1].clone()}

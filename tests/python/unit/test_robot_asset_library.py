@@ -73,24 +73,24 @@ reset:
 
 _LEGACY_PHANTOMX_YAML = """
 actuators:
-  - {joint: c1_rf, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.20}
-  - {joint: thigh_rf, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.20}
-  - {joint: tibia_rf, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.20}
-  - {joint: c1_rm, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.20}
-  - {joint: thigh_rm, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.20}
-  - {joint: tibia_rm, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.20}
-  - {joint: c1_rr, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.20}
-  - {joint: thigh_rr, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.20}
-  - {joint: tibia_rr, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.20}
-  - {joint: c1_lf, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.20}
-  - {joint: thigh_lf, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.20}
-  - {joint: tibia_lf, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.20}
-  - {joint: c1_lm, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.20}
-  - {joint: thigh_lm, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.20}
-  - {joint: tibia_lm, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.20}
-  - {joint: c1_lr, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.20}
-  - {joint: thigh_lr, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.20}
-  - {joint: tibia_lr, stiffness: 25.0, damping: 0.5, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.20}
+  - {joint: c1_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
 observations:
   - {type: joint_position, joint: c1_rf}
   - {type: joint_position, joint: thigh_rf}
@@ -335,12 +335,12 @@ def test_replace_actuators_derives_without_mutating_the_builtin_asset() -> None:
 
     assert derived is not PHANTOMX_CFG
     assert derived.actuators[0].stiffness == 40.0
-    assert PHANTOMX_CFG.actuators[0].stiffness == 25.0
+    assert PHANTOMX_CFG.actuators[0].stiffness == 18.0
     assert derived.init_state == PHANTOMX_CFG.init_state
     assert derived.observations == PHANTOMX_CFG.observations
     assert derived.reset == PHANTOMX_CFG.reset
     assert derived.to_robot_config().actuators[0].stiffness == 40.0
-    assert PHANTOMX_CFG.to_robot_config().actuators[0].stiffness == 25.0
+    assert PHANTOMX_CFG.to_robot_config().actuators[0].stiffness == 18.0
 
 
 def test_robot_asset_registry_resolves_only_registered_declaration_keys() -> None:

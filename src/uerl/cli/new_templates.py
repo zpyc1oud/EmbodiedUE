@@ -594,8 +594,9 @@ def build_direct_cartpole_files(root: Path, slug: str, task_id: str) -> dict[Pat
                 state_valid: torch.Tensor,
                 previous_policy_actions: torch.Tensor,
                 control_frame_dt: torch.Tensor | None = None,
+                episode_elapsed_s: torch.Tensor | None = None,
             ) -> Mapping[str, torch.Tensor]:
-                del previous_policy_actions, control_frame_dt
+                del previous_policy_actions, control_frame_dt, episode_elapsed_s
                 observations = torch.cat([raw_state[name].reshape(-1, 1) for name in _OBSERVATION_FIELDS], dim=1)
                 valid = state_valid.to(device=observations.device, dtype=torch.bool).unsqueeze(1)
                 return {"policy": torch.where(valid, observations, torch.zeros_like(observations))}
