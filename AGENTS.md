@@ -8,8 +8,9 @@ Keep implemented capabilities strictly separate from intended behavior.
 
 - Setup, commands, and layout: `README.md`
 - Domain contracts, timing, and plan operators: `docs/architecture.md`
+- Target UE 5.8 native product form & deployment refactor: `docs/ue58-native-architecture.md`
 - Training, evaluation, and video: `docs/training.md`
-- Deployment and Blueprint integration: `docs/deployment.md`
+- Deployment and Blueprint integration (current baseline): `docs/deployment.md`
 - Contribution workflow, batch validation, and release: `CONTRIBUTING.md`
 - Test layers and conventions: `tests/README.md`
 
@@ -24,6 +25,7 @@ The contribution workflow does not extend the user's action authorization.
 
 - `UERLEngine` must never hardcode robot-specific logic (`PhantomX`, `CartPole`, `Go2`, etc.) or depend on `UERLTraining`. Enforced mechanically by `scripts/check_arch_boundaries.py --strict`.
 - Training and deployment couple only through the policy artifact contract; high-frequency physics observations and actuation stay in native C++.
+- Game-developer surfaces in `UERLEngine` must isolate RL/training internals and follow UE 5.8 native asset/component/workflow conventions (non-intrusive physics, `UPawnMovementComponent` locomotion target, UE-native units on game-facing Details/APIs; see `docs/ue58-native-architecture.md`).
 - A `Session` owns `physics_dt` and an inclusive `decimation` range; each `Step` carries `step_decimation` in that range.
 - Contact observations are geometric support values (`0` or `1`) at the final completed solver step of the control window.
 

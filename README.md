@@ -20,6 +20,7 @@ Game code decides what the robot should do.
 The policy handles the trained physical control task.
 The game runs the exported network; training uses Python and **rsl-rl**.
 Training and deployment share observation and action plans and use the same physics backend.
+By design, RL authoring stays on the training side while `UERLEngine` evolves toward a non-intrusive UE 5.8 native asset and `UPawnMovementComponent` workflow configured through Editor reflection rather than RL boilerplate (see [target UE 5.8 native architecture](docs/ue58-native-architecture.md)).
 
 CartPole provides a small starting example.
 PhantomX provides the current locomotion and game-deployment example.
@@ -200,6 +201,7 @@ See [configuration](docs/training.md#configuration).
 | Troubleshoot, diagnose runs, and debug rollouts | [Troubleshooting and diagnostics](docs/troubleshooting.md) |
 | Import a policy, connect gameplay commands, validate, and package | [Deployment guide](docs/deployment.md) |
 | Understand interfaces, units, timing, and extension contracts | [Architecture](docs/architecture.md) |
+| Review the approved UE 5.8 native component/asset target design | [UE 5.8 native architecture](docs/ue58-native-architecture.md) |
 | Write tests, run checks, or measure runtime cost | [Testing](tests/README.md) |
 | Propose, review, validate, or merge a contribution | [Contributing](CONTRIBUTING.md) |
 

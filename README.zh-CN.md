@@ -19,6 +19,7 @@
 游戏逻辑决定机器人要做什么，策略负责已经训练过的物理控制任务。
 训练使用 Python 和 **rsl-rl**；游戏运行导出的网络。
 训练与部署共享观测和动作执行计划，并使用同一种物理后端。
+产品形态上将 RL 训练专家侧与游戏开发者侧彻底分离：`UERLEngine` 正演进为对传统 UE 5.8 工作流零侵入的原生资产与 `UPawnMovementComponent` 形态，游戏侧优先通过编辑器 Details 反射面板配置而非编写 RL 胶水代码（详见[UE 5.8 原生目标架构](docs/ue58-native-architecture.md)）。
 
 CartPole 是入门示例，PhantomX 六足机器人是当前的运动控制与游戏部署示例。
 平台希望让其他机器人也能复用这些接口。
@@ -194,6 +195,7 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task
 | 故障排查、运行诊断与逐 Slot 调试 | [故障排查与诊断](docs/troubleshooting.md) |
 | 导入策略、接入游戏指令、验证与打包 | [部署指南](docs/deployment.md) |
 | 理解接口、单位、时序与扩展约定 | [架构说明](docs/architecture.md) |
+| 查看已批准的 UE 5.8 原生组件与资产目标形态 | [UE 5.8 原生目标架构](docs/ue58-native-architecture.md) |
 | 编写测试、执行检查或测量运行开销 | [测试指南](tests/README.md) |
 | 提出、审阅、验证与合并改动 | [贡献指南](CONTRIBUTING.md) |
 

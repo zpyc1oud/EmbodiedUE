@@ -3,6 +3,7 @@ temp/ue_rl_engine_architecture.layout.json
 
 # ===== Agent workflow state (local only)=====
 .agenticdoc/
+.worktrees/
 
 # ===== Python =====
 __pycache__/
@@ -28,6 +29,7 @@ DerivedDataCache/
 Saved/
 Build/
 .dist/
+demos/BossArena/Plugins/
 *.VC.db
 *.opensdf
 *.sdf

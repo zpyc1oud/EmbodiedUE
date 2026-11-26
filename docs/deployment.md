@@ -2,6 +2,8 @@
 
 [Project home](../README.md)
 
+> **Baseline vs. target architecture**: This guide documents the **currently implemented** deployment workflow (`UUERLPolicyComponent`, `UUERLPolicyArtifactAsset`, and synchronous substep settings). For the approved Layer 1 refactor toward native UE 5.8 `UPawnMovementComponent`, `UUERLPolicyAsset`, non-intrusive Chaos Async/Sync physics, and reflection-driven Details panels, see [UE 5.8 native product form & deployment architecture](ue58-native-architecture.md). This guide will switch to those APIs as Phases 1–4 land.
+
 ## Contents
 
 - [In-game policy deployment](#in-game-deployment-guide)

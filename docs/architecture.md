@@ -5,6 +5,7 @@
 ## Contents
 
 - [Architecture and design rationale](#architecture)
+- [Target UE 5.8 native deployment evolution](#target-ue-58-native-deployment-evolution)
 - [EmbodiedUE Context](#context)
 - [Operator admission (UERLPolicy)](#operators)
 
@@ -462,6 +463,13 @@ Use the [README](../README.md), [configuration guide](training.md#configuration)
 | Policy artifact | Observation/action plans bound to an exported network and runtime contract |
 | Scene randomization | Training variation in ground friction and disturbances; terrain tiers are selected at reset |
 | Authored-map baseline | Repeatable evaluation on a fixed map/start/seed, compared metric by metric |
+
+<a id="target-ue-58-native-deployment-evolution"></a>
+## Target UE 5.8 native deployment evolution
+
+The sections above document the **currently implemented baseline** (including `UUERLPolicyComponent`, `UUERLPolicyArtifactAsset`, mesh claiming, and synchronous substep physics checks).
+
+The approved Layer 1 refactor toward an idiomatic, zero-intrusion UE 5.8 game-developer product form — covering `UUERLPolicyAsset` (`UDataAsset`), `UUERLRobotMovementComponent` (`UPawnMovementComponent`), `AUERLRobotPawn` (root SkeletalMesh without detaching), PT/GT Chaos Async & Sync physics compatibility, `GroundTraceChannel`, `.uerlpol` `control_interface`, UE-native unit boundaries (`cm/s`, `deg/s`, `cm`, `deg`), and reflection-driven Details panels — is specified separately in [UE 5.8 native product form & deployment architecture](ue58-native-architecture.md).
 
 <a id="context"></a>
 
