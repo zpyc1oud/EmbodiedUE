@@ -17,9 +17,10 @@ from ..core.inputs import ResolvedInput
 from ..core.inputs.serialization import input_contract, parse_input_contract
 from ..core.mdp.plan import ActionPlan, ObservationPlan
 from ..errors import ConfigError
+from ..policy.artifact import ControlInterface
 
 EXPORT_CONTRACT_FILENAME: Final[str] = "export_contract.yaml"
-EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 1
+EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 2
 _CONTRACT_KEYS: Final[frozenset[str]] = frozenset(
     {
         "schema_version",
@@ -30,6 +31,7 @@ _CONTRACT_KEYS: Final[frozenset[str]] = frozenset(
         "input_contract",
         "observation_group_widths",
         "num_actions",
+        "control_interface",
     }
 )
 
@@ -61,6 +63,7 @@ class ExportContract:
     input_requirements: tuple[ResolvedInput, ...]
     observation_group_widths: Mapping[str, int]
     num_actions: int
+    control_interface: ControlInterface
     schema_version: int = EXPORT_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -100,6 +103,11 @@ class ExportContract:
                     path=f"observation_group_widths.{group_name}",
                 )
         object.__setattr__(self, "observation_group_widths", MappingProxyType(widths))
+        if not isinstance(self.control_interface, ControlInterface):
+            raise _contract_error(
+                "control_interface must be a ControlInterface",
+                path="control_interface",
+            )
 
 
 def export_contract_to_yaml(contract: ExportContract) -> str:
@@ -114,6 +122,7 @@ def export_contract_to_yaml(contract: ExportContract) -> str:
         "input_contract": input_contract(contract.input_requirements),
         "observation_group_widths": dict(contract.observation_group_widths),
         "num_actions": contract.num_actions,
+        "control_interface": contract.control_interface.to_json(),
     }
     try:
         return cast(str, yaml.safe_dump(payload, allow_unicode=True, default_flow_style=False, sort_keys=False))
@@ -178,6 +187,10 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
         )
 
     num_actions = _require_positive_int(payload["num_actions"], path=f"{path}.num_actions")
+    ci_raw = payload["control_interface"]
+    if not isinstance(ci_raw, Mapping):
+        raise _contract_error("control_interface must be a mapping", path=f"{path}.control_interface")
+    control_interface = ControlInterface.from_json(ci_raw, path=f"{path}.control_interface")
     return ExportContract(
         task_id=task_id,
         robot_id=robot_id,
@@ -186,6 +199,7 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
         input_requirements=input_requirements,
         observation_group_widths=observation_group_widths,
         num_actions=num_actions,
+        control_interface=control_interface,
         schema_version=schema_version,
     )
 

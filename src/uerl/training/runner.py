@@ -588,6 +588,7 @@ def _maybe_write_export_contract(
     action_plan = getattr(plan_task, "action_plan", None)
     if not isinstance(observation_plan, ObservationPlan) or not isinstance(action_plan, ActionPlan):
         return None
+    control_interface = plan_task.control_interface
     raw_inputs = getattr(raw_session, "input_requirements", None)
     if not isinstance(raw_inputs, Sequence) or isinstance(raw_inputs, (str, bytes)):
         return None
@@ -621,6 +622,7 @@ def _maybe_write_export_contract(
         input_requirements=input_requirements,
         observation_group_widths=group_widths,
         num_actions=action_plan.policy_width,
+        control_interface=control_interface,
     )
     return write_export_contract(config.logging.run_directory / EXPORT_CONTRACT_FILENAME, contract)
 

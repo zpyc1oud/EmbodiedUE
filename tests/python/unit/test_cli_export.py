@@ -51,7 +51,7 @@ def _prepare_saved_run_with_contract(
     write_contract: bool = True,
 ) -> tuple[Path, Path, Path]:
     from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-    from uerl.policy.artifact import RobotRuntime, RobotRuntimeActuator
+    from uerl.policy.artifact import ControlInterface, RobotRuntime, RobotRuntimeActuator
     from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_export_contract
 
     run_dir = tmp_path / "run"
@@ -97,6 +97,7 @@ def _prepare_saved_run_with_contract(
             input_requirements=(),
             observation_group_widths={"policy": 4},
             num_actions=1,
+            control_interface=ControlInterface(kind="custom", channels=()),
         )
         write_export_contract(run_dir / EXPORT_CONTRACT_FILENAME, contract)
     source = _RunConfigSource(config)

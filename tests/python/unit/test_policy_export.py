@@ -25,6 +25,9 @@ from uerl.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
+    ControlChannelSpec,
+    ControlInterface,
+    LocomotionMapping,
     PolicyArtifact,
     RobotRuntime,
     RobotRuntimeActuator,
@@ -32,6 +35,7 @@ from uerl.policy.artifact import (
 from uerl.training.configuration import build_run_config
 from uerl.training.export import _export_policy_artifact, export_policy, export_policy_offline
 from uerl.training.export_contract import (
+    EXPORT_CONTRACT_SCHEMA_VERSION,
     ExportContract,
     export_contract_from_yaml,
     load_export_contract,
@@ -405,6 +409,7 @@ def test_ac_py_unit_export_003_same_checkpoint_yields_identical_artifact_bytes(
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
     _export_policy_artifact(
         observation_plan=observation_plan,
@@ -416,6 +421,7 @@ def test_ac_py_unit_export_003_same_checkpoint_yields_identical_artifact_bytes(
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
 
     # Assert
@@ -447,6 +453,7 @@ def test_ac_py_unit_export_004_onnx_segment_matches_runner_file_bytes(tmp_path: 
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
 
     # Assert — byte identity with what the runner wrote (captured before cleanup).
@@ -494,6 +501,7 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
     # Act — failure path (runner writes then raises)
     with pytest.raises(RuntimeError, match="forced export failure"):
@@ -507,6 +515,7 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
             timing=_timing(),
             task_id="cartpole.balance",
             robot_id="cartpole",
+            control_interface=ControlInterface(kind="custom", channels=()),
         )
 
     # Assert
@@ -600,6 +609,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
         ),
         observation_group_widths={"policy": 4},
         num_actions=2,
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
     path = tmp_path / "export_contract.yaml"
     write_export_contract(path, contract)
@@ -615,7 +625,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
         export_contract_from_yaml(tampered, path=str(path))
     assert raised.value.code == "EXPORT_CONTRACT_INVALID"
 
-    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 1", "schema_version: 99")
+    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 2", "schema_version: 99")
     with pytest.raises(ConfigError) as schema_err:
         export_contract_from_yaml(bad_schema, path=str(path))
     assert schema_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
@@ -691,6 +701,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
         input_requirements=(),
         observation_group_widths={"policy": 4},
         num_actions=2,
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
     output = tmp_path / "offline.uerlpol"
     export_cfg = build_run_config(
@@ -747,3 +758,163 @@ def test_direct_submodule_imports_have_no_circular_import() -> None:
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(path for path in sys.path if path)}
     result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() -> None:
+    """PhantomX composed configs declare planar_locomotion bounds in SI units."""
+
+    from tests.python.unit.test_phantomx_variants import CONTROL_DT, _robot_spec
+    from uerl.tasks.phantomx.composed import (
+        build_phantomx_continuous_terrain_cfg,
+        build_phantomx_discrete_terrain_cfg,
+        build_phantomx_walk_cfg,
+    )
+    from uerl.tasks.phantomx.config import PhantomXCommandConfig, PhantomXTaskConfig
+
+    spec = _robot_spec()
+    default_cfg = build_phantomx_walk_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT)
+    expected_default = ControlInterface(
+        kind="planar_locomotion",
+        coordinate_frame="ue_left_handed_z_up",
+        channels=(
+            ControlChannelSpec(
+                name="velocity",
+                width=3,
+                default_values=(0.0, 0.0, 0.0),
+                recommended_min=(-0.5, 0.0, -1.0),
+                recommended_max=(0.5, 0.0, 1.0),
+                units=("m/s", "m/s", "rad/s"),
+            ),
+        ),
+        locomotion=LocomotionMapping(
+            channel="velocity",
+            forward_index=0,
+            lateral_index=1,
+            yaw_rate_index=2,
+        ),
+    )
+    assert default_cfg.control_interface == expected_default
+    assert build_phantomx_continuous_terrain_cfg(
+        PhantomXTaskConfig(), spec, control_dt=CONTROL_DT
+    ).control_interface == expected_default
+    assert build_phantomx_discrete_terrain_cfg(
+        PhantomXTaskConfig(), spec, control_dt=CONTROL_DT
+    ).control_interface == expected_default
+
+    custom_params = PhantomXTaskConfig(
+        max_yaw_rate=1.0,
+        command=PhantomXCommandConfig(
+            initial_speed_max=0.4,
+            post_turn_speed_max=0.8,
+            lateral_speed_min=-0.3,
+            lateral_speed_max=0.2,
+            yaw_rate_min=-1.5,
+            yaw_rate_max=0.5,
+        ),
+    )
+    custom_cfg = build_phantomx_walk_cfg(custom_params, spec, control_dt=CONTROL_DT)
+    assert custom_cfg.control_interface is not None
+    assert custom_cfg.control_interface.channels[0].recommended_min == (-0.8, -0.3, -1.5)
+    assert custom_cfg.control_interface.channels[0].recommended_max == (0.8, 0.3, 1.5)
+
+
+def test_cartpole_composed_cfg_declares_custom_empty_control_interface() -> None:
+    """CartPole composed config explicitly declares a zero-channel custom ControlInterface."""
+
+    from tests.python.unit.test_cartpole_product_task import _robot_spec
+    from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
+
+    cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), _robot_spec())
+    assert cfg.control_interface == ControlInterface(kind="custom", channels=())
+
+
+def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> None:
+    """ExportContract schema v2 round-trips control_interface and rejects schema v1."""
+
+    assert EXPORT_CONTRACT_SCHEMA_VERSION == 2
+    control_interface = ControlInterface(
+        kind="planar_locomotion",
+        channels=(
+            ControlChannelSpec(
+                name="velocity",
+                width=3,
+                default_values=(0.0, 0.0, 0.0),
+                recommended_min=(-0.5, 0.0, -1.0),
+                recommended_max=(0.5, 0.0, 1.0),
+                units=("m/s", "m/s", "rad/s"),
+            ),
+        ),
+        locomotion=LocomotionMapping(
+            channel="velocity",
+            forward_index=0,
+            lateral_index=1,
+            yaw_rate_index=2,
+        ),
+    )
+    contract = ExportContract(
+        task_id="UERL-PhantomX-Walk-v0",
+        robot_id="uerl.robot.skeletal_mesh",
+        observation_plan=_observation_plan(4),
+        action_plan=_action_plan(2),
+        input_requirements=(),
+        observation_group_widths={"policy": 4},
+        num_actions=2,
+        control_interface=control_interface,
+    )
+    path = tmp_path / "export_contract.yaml"
+    write_export_contract(path, contract)
+    loaded = load_export_contract(path)
+    assert loaded == contract
+    assert loaded.control_interface == control_interface
+
+    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 2", "schema_version: 1", 1)
+    with pytest.raises(ConfigError) as v1_err:
+        export_contract_from_yaml(v1_yaml, path=str(path))
+    assert v1_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
+
+
+def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Path) -> None:
+    """Tasks without DirectTaskCfg.control_interface fail export unless explicitly provided."""
+
+    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
+    from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
+
+    spec = _robot_spec()
+    cfg = replace(build_cartpole_composed_cfg(CartPoleTaskConfig(), spec), control_interface=None)
+    task = DirectTask(cfg, robot_spec=spec, observation_shapes=CARTPOLE_SHAPES)
+
+    with pytest.raises(ConfigError) as prop_err:
+        _ = task.control_interface
+    assert prop_err.value.code == "MISSING_CONTROL_INTERFACE"
+    assert prop_err.value.path == "control_interface"
+
+    runner = _FakeOnnxRunner(_make_onnx(task.observation_plan.group_widths["policy"], task.action_plan.policy_width))
+    with pytest.raises(ConfigError) as export_err:
+        export_policy(
+            task=task,
+            runner=runner,
+            output=tmp_path / "missing_ci.uerlpol",
+            metadata=_metadata(),
+            robot_runtime=_robot_runtime(actuator_count=len(spec.actuators)),
+            timing=_timing(),
+            task_id="cartpole.balance",
+            robot_id="cartpole",
+        )
+    assert export_err.value.code == "MISSING_CONTROL_INTERFACE"
+    assert export_err.value.path == "control_interface"
+    assert runner.export_calls == 0
+
+    explicit_ci = ControlInterface(kind="custom", channels=())
+    artifact = export_policy(
+        task=task,
+        runner=runner,
+        output=tmp_path / "explicit_ci.uerlpol",
+        metadata=_metadata(),
+        robot_runtime=_robot_runtime(actuator_count=len(spec.actuators)),
+        timing=_timing(),
+        task_id="cartpole.balance",
+        robot_id="cartpole",
+        control_interface=explicit_ci,
+    )
+    assert artifact.control_interface == explicit_ci
+    assert PolicyArtifact.read(tmp_path / "explicit_ci.uerlpol").control_interface == explicit_ci

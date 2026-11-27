@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from uerl.core.mdp.plan import PlanOp
-from uerl.policy.artifact import PolicyArtifact
+from uerl.policy.artifact import ControlInterface, PolicyArtifact
 
 
 def main() -> None:
@@ -23,7 +23,11 @@ def main() -> None:
         ops=ops,
         state_requirements=(*source.observation_plan.state_requirements, field),
     )
-    replace(source, observation_plan=plan).write(directory / "cartpole_no_commands.uerlpol")
+    replace(
+        source,
+        observation_plan=plan,
+        control_interface=ControlInterface(kind="custom", channels=()),
+    ).write(directory / "cartpole_no_commands.uerlpol")
 
 
 if __name__ == "__main__":
