@@ -17,6 +17,7 @@ from uerl.core.mdp.managers.termination import TerminationManager
 from uerl.core.mdp.plan import ActionPlan, ObservationPlan
 from uerl.core.mdp.terms import ActionCfg, CurriculumCfg, ObservationCfg, RewardCfg, TerminationCfg
 from uerl.errors import ConfigError
+from uerl.policy.artifact import ControlInterface
 
 from ..config import DirectTaskConfig
 from ..config.robot import RobotSpec
@@ -73,6 +74,7 @@ class DirectTaskCfg:
     rewards: RewardCfg
     curriculum: CurriculumCfg | None = None
     terrain_config_path: str | None = None
+    control_interface: ControlInterface | None = None
 
 
 class DirectTask:
@@ -738,6 +740,18 @@ class DirectTask:
         """Return the assembled physical action plan."""
 
         return self._require_actions().plan
+
+    @property
+    def control_interface(self) -> ControlInterface:
+        """Return the declarative game-facing control interface for export."""
+
+        if self._cfg is not None and self._cfg.control_interface is not None:
+            return self._cfg.control_interface
+        raise ConfigError(
+            "DirectTask must declare DirectTaskCfg.control_interface before export",
+            code="MISSING_CONTROL_INTERFACE",
+            path="control_interface",
+        )
 
 
 __all__ = [

@@ -65,6 +65,7 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert len(artifact.onnx) == expected["onnx_nbytes"]
     assert hashlib.sha256(artifact.onnx).hexdigest() == expected["onnx_sha256"]
     assert artifact.timing.to_json() == expected["timing"]
+    assert artifact.control_interface.to_json() == expected["control_interface"]
     artifact.validate()
 
     # Exercise the writer at a separate temporary path, then read what it saved.
@@ -76,6 +77,7 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert rewritten.action_plan.to_json() == artifact.action_plan.to_json()
     assert rewritten.robot_runtime.to_json() == expected["robot_runtime"]
     assert rewritten.timing.to_json() == expected["timing"]
+    assert rewritten.control_interface.to_json() == expected["control_interface"]
     assert rewritten.metadata.to_json() == artifact.metadata.to_json()
     assert (rewritten.task_id, rewritten.robot_id) == (expected["task_id"], expected["robot_id"])
 

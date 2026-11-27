@@ -15,12 +15,14 @@ public class UERLPolicyEditor : ModuleRules
 		});
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
+			"AssetDefinition",
 			"AssetRegistry",
 			"AssetTools",
 			"BlueprintGraph",
 			"EditorFramework",
 			"EditorSubsystem",
 			"InputCore",
+			"Json",
 			"Kismet",
 			"KismetCompiler",
 			"LevelEditor",

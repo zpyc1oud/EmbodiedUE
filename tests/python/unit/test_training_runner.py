@@ -923,6 +923,12 @@ reset:
             return act_plan
 
         @property
+        def control_interface(self) -> Any:
+            from uerl.policy.artifact import ControlInterface
+
+            return ControlInterface(kind="custom", channels=())
+
+        @property
         def capabilities(self) -> TaskCapabilities:
             export_cap = (
                 TaskCapability(CapabilityStatus.UNKNOWN, "observation corruption disables export check")

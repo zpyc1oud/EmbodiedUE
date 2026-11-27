@@ -14,8 +14,13 @@ from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from uerl.errors import ConfigError
 from uerl.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
+    CONTROL_COORDINATE_FRAME,
+    SUPPORTED_CONTROL_UNITS,
     ArtifactMetadata,
     ArtifactTiming,
+    ControlChannelSpec,
+    ControlInterface,
+    LocomotionMapping,
     PolicyArtifact,
     RobotRuntime,
     RobotRuntimeActuator,
@@ -118,14 +123,19 @@ def _make_artifact(
     obs_width: int = 4,
     act_width: int = 2,
     onnx_bytes: bytes | None = None,
+    control_interface: ControlInterface | None = None,
+    observation_plan: ObservationPlan | None = None,
 ) -> PolicyArtifact:
     return PolicyArtifact(
         format_version=ARTIFACT_FORMAT_VERSION,
         task_id="cartpole.balance",
         robot_id="cartpole",
-        observation_plan=_observation_plan(obs_width),
+        observation_plan=observation_plan if observation_plan is not None else _observation_plan(obs_width),
         action_plan=_action_plan(act_width),
         robot_runtime=_robot_runtime(actuator_count=act_width),
+        control_interface=(
+            control_interface if control_interface is not None else ControlInterface(kind="custom", channels=())
+        ),
         onnx=onnx_bytes if onnx_bytes is not None else _make_onnx(obs_width, act_width),
         metadata=_metadata(),
         timing=ArtifactTiming(1.0 / 60.0, 1, 1),
@@ -152,6 +162,7 @@ def test_ac_py_unit_artifact_001_write_read_round_trip_is_bitwise_equal(tmp_path
     assert restored.observation_plan == original.observation_plan
     assert restored.action_plan == original.action_plan
     assert restored.robot_runtime == original.robot_runtime
+    assert restored.control_interface == original.control_interface
     assert restored.timing == original.timing
     assert restored.metadata == original.metadata
     assert restored.onnx == original.onnx
@@ -256,6 +267,7 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
         "observation_plan",
         "action_plan",
         "robot_runtime",
+        "control_interface",
         "timing",
         "metadata",
         "input_contract",
@@ -323,6 +335,239 @@ def _rewrite_json_payload(artifact: PolicyArtifact, payload: dict[str, object]) 
         + struct.pack("<Q", len(artifact.onnx))
         + artifact.onnx
     )
+
+
+def _observation_plan_with_command(channel: str, cmd_width: int, total_width: int = 4) -> ObservationPlan:
+    select_width = total_width - cmd_width
+    ops: list[PlanOp] = [
+        PlanOp(
+            op="command",
+            inputs=(),
+            output="cmd",
+            width=cmd_width,
+            params={"channel": channel, "width": cmd_width},
+        )
+    ]
+    members = ["cmd"]
+    if select_width > 0:
+        ops.append(
+            PlanOp(
+                op="select",
+                inputs=(),
+                output="joint",
+                width=select_width,
+                params={"field": "robot.joint.left_c1.joint_position"},
+            )
+        )
+        members.append("joint")
+    return ObservationPlan(
+        state_requirements=("robot.joint.left_c1.joint_position",) if select_width > 0 else (),
+        ops=tuple(ops),
+        groups={"policy": tuple(members)},
+        group_widths={"policy": total_width},
+        plan_version=PLAN_VERSION,
+    )
+
+
+def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path) -> None:
+    """ControlInterface round-trips 3-DOF planar, 2-DOF non-holonomic planar, and 0-channel custom."""
+
+    assert CONTROL_COORDINATE_FRAME == "ue_left_handed_z_up"
+    assert SUPPORTED_CONTROL_UNITS == frozenset({"m/s", "rad/s", "m", "rad", "scalar"})
+
+    planar_3dof = ControlInterface(
+        kind="planar_locomotion",
+        channels=(
+            ControlChannelSpec(
+                name="velocity",
+                width=3,
+                default_values=(0.0, 0.0, 0.0),
+                recommended_min=(-0.5, -0.3, -1.0),
+                recommended_max=(0.5, 0.3, 1.0),
+                units=("m/s", "m/s", "rad/s"),
+            ),
+        ),
+        locomotion=LocomotionMapping(
+            channel="velocity",
+            forward_index=0,
+            yaw_rate_index=2,
+            lateral_index=1,
+        ),
+    )
+    planar_2dof = ControlInterface(
+        kind="planar_locomotion",
+        channels=(
+            ControlChannelSpec(
+                name="velocity",
+                width=2,
+                default_values=(0.0, 0.0),
+                recommended_min=(-0.5, -1.0),
+                recommended_max=(0.5, 1.0),
+                units=("m/s", "rad/s"),
+            ),
+        ),
+        locomotion=LocomotionMapping(
+            channel="velocity",
+            forward_index=0,
+            yaw_rate_index=1,
+            lateral_index=None,
+        ),
+    )
+    custom_empty = ControlInterface(kind="custom", channels=())
+
+    cases = [
+        ("planar_3dof", planar_3dof, _observation_plan_with_command("velocity", 3, total_width=4)),
+        ("planar_2dof", planar_2dof, _observation_plan_with_command("velocity", 2, total_width=4)),
+        ("custom_empty", custom_empty, _observation_plan(4)),
+    ]
+    for label, ci, obs_plan in cases:
+        original = _make_artifact(obs_width=4, act_width=2, control_interface=ci, observation_plan=obs_plan)
+        path = tmp_path / f"{label}.uerlpol"
+        original.write(path)
+        restored = PolicyArtifact.read(path)
+        restored.validate()
+        assert restored.control_interface == original.control_interface, label
+        assert restored._json_payload()["control_interface"] == original._json_payload()["control_interface"], label  # noqa: SLF001
+
+
+def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
+    """Missing or malformed control_interface fields and mismatched command ops fail cleanly."""
+
+    artifact = _make_artifact()
+    payload = artifact._json_payload()  # noqa: SLF001 — intentional contract check
+    payload.pop("control_interface")
+    with pytest.raises(ConfigError) as missing:
+        PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))
+    assert missing.value.code == "ARTIFACT_MISSING_FIELD"
+
+    # Bad coordinate frame
+    with pytest.raises(ConfigError) as bad_frame:
+        ControlInterface(kind="custom", coordinate_frame="ros_right_handed", channels=())
+    assert bad_frame.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    # Unknown unit
+    with pytest.raises(ConfigError) as bad_unit:
+        ControlChannelSpec(
+            name="velocity",
+            width=1,
+            default_values=(0.0,),
+            recommended_min=(-1.0,),
+            recommended_max=(1.0,),
+            units=("km/h",),
+        )
+    assert bad_unit.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    # Inverted bounds and non-finite values
+    for bad_bounds in (
+        ((0.0,), (0.5,), (1.0,)),  # recommended_min > default_values
+        ((1.5,), (0.0,), (1.0,)),  # default_values > recommended_max
+        ((float("nan"),), (-1.0,), (1.0,)),
+        ((0.0,), (-1.0,), (float("inf"),)),
+        ((0.0, 0.0), (-1.0,), (1.0,)),  # length mismatch
+    ):
+        defaults, rmin, rmax = bad_bounds
+        with pytest.raises(ConfigError) as bound_err:
+            ControlChannelSpec(
+                name="velocity",
+                width=1,
+                default_values=defaults,
+                recommended_min=rmin,
+                recommended_max=rmax,
+                units=("m/s",),
+            )
+        assert bound_err.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    # Duplicate channel names
+    ch = ControlChannelSpec(
+        name="velocity",
+        width=1,
+        default_values=(0.0,),
+        recommended_min=(-1.0,),
+        recommended_max=(1.0,),
+        units=("m/s",),
+    )
+    with pytest.raises(ConfigError) as dup_err:
+        ControlInterface(kind="custom", channels=(ch, ch))
+    assert dup_err.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    # Planar locomotion validation failures
+    vel_3 = ControlChannelSpec(
+        name="velocity",
+        width=3,
+        default_values=(0.0, 0.0, 0.0),
+        recommended_min=(-0.5, -0.3, -1.0),
+        recommended_max=(0.5, 0.3, 1.0),
+        units=("m/s", "m/s", "rad/s"),
+    )
+    with pytest.raises(ConfigError) as missing_loco:
+        ControlInterface(kind="planar_locomotion", channels=(vel_3,), locomotion=None)
+    assert missing_loco.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    with pytest.raises(ConfigError) as dup_idx:
+        LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=0, lateral_index=None)
+    assert dup_idx.value.code in {"ARTIFACT_CONTROL_INTERFACE_INVALID", "ARTIFACT_TYPE_MISMATCH"}
+
+    with pytest.raises(ConfigError) as neg_idx:
+        LocomotionMapping(channel="velocity", forward_index=-1, yaw_rate_index=1, lateral_index=None)
+    assert neg_idx.value.code in {"ARTIFACT_CONTROL_INTERFACE_INVALID", "ARTIFACT_TYPE_MISMATCH"}
+
+    with pytest.raises(ConfigError) as oob_idx:
+        ControlInterface(
+            kind="planar_locomotion",
+            channels=(vel_3,),
+            locomotion=LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=3, lateral_index=1),
+        )
+    assert oob_idx.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    bad_unit_vel = ControlChannelSpec(
+        name="velocity",
+        width=2,
+        default_values=(0.0, 0.0),
+        recommended_min=(-1.0, -1.0),
+        recommended_max=(1.0, 1.0),
+        units=("scalar", "rad/s"),
+    )
+    with pytest.raises(ConfigError) as loco_unit_err:
+        ControlInterface(
+            kind="planar_locomotion",
+            channels=(bad_unit_vel,),
+            locomotion=LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=1),
+        )
+    assert loco_unit_err.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    # Custom with locomotion is forbidden
+    with pytest.raises(ConfigError) as custom_loco:
+        ControlInterface(
+            kind="custom",
+            channels=(vel_3,),
+            locomotion=LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=2, lateral_index=1),
+        )
+    assert custom_loco.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    # ObservationPlan command op missing channel or mismatched width fails PolicyArtifact.validate()
+    missing_cmd_channel = _make_artifact(
+        obs_width=4,
+        act_width=2,
+        control_interface=ControlInterface(kind="custom", channels=()),
+        observation_plan=_observation_plan_with_command("velocity", 3, total_width=4),
+    )
+    with pytest.raises(ConfigError) as cmd_missing:
+        missing_cmd_channel.validate()
+    assert cmd_missing.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
+
+    width_mismatch_channel = _make_artifact(
+        obs_width=4,
+        act_width=2,
+        control_interface=ControlInterface(
+            kind="planar_locomotion",
+            channels=(vel_3,),
+            locomotion=LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=2, lateral_index=1),
+        ),
+        observation_plan=_observation_plan_with_command("velocity", 2, total_width=4),
+    )
+    with pytest.raises(ConfigError) as cmd_width:
+        width_mismatch_channel.validate()
+    assert cmd_width.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
 
 def test_parity_corpus_artifact_round_trips() -> None:

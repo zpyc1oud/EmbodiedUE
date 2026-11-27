@@ -22,6 +22,7 @@ from uerl.core.mdp.terms import (
     RewTermCfg,
     TerminationCfg,
 )
+from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
 from uerl.tasks.phantomx import mdp_terms as px_mdp
 from uerl.tasks.phantomx.config import (
     PHANTOMX_CONTROL_FRAME_DT_SCALE,
@@ -255,6 +256,33 @@ def build_phantomx_walk_cfg(
         }
     )
 
+    max_lin = max(params.command.initial_speed_max, params.command.post_turn_speed_max)
+    max_lat = max(abs(params.command.lateral_speed_min), abs(params.command.lateral_speed_max))
+    max_yaw = max(params.max_yaw_rate, abs(params.command.yaw_rate_min), abs(params.command.yaw_rate_max))
+    control_interface = ControlInterface(
+        kind="planar_locomotion",
+        channels=(
+            ControlChannelSpec(
+                name="velocity",
+                width=3,
+                default_values=(0.0, 0.0, 0.0),
+                recommended_min=(
+                    -max_lin if max_lin else 0.0,
+                    -max_lat if max_lat else 0.0,
+                    -max_yaw if max_yaw else 0.0,
+                ),
+                recommended_max=(max_lin, max_lat, max_yaw),
+                units=("m/s", "m/s", "rad/s"),
+            ),
+        ),
+        locomotion=LocomotionMapping(
+            channel="velocity",
+            forward_index=0,
+            lateral_index=1,
+            yaw_rate_index=2,
+        ),
+    )
+
     return DirectTaskCfg(
         task=params,
         actions=build_phantomx_action_cfg(robot_spec, action_clip=params.action_clip),
@@ -265,6 +293,7 @@ def build_phantomx_walk_cfg(
         rewards=rewards,
         curriculum=_phantomx_command_curriculum_cfg(),
         terrain_config_path=None,
+        control_interface=control_interface,
     )
 
 

@@ -54,6 +54,12 @@
     "decimation_min": 1,
     "decimation_max": 1
   },
+  "control_interface": {
+    "kind": "custom",
+    "coordinate_frame": "ue_left_handed_z_up",
+    "channels": [],
+    "locomotion": null
+  },
   "onnx_nbytes": 313,
   "onnx_sha256": "11dd76b83ced9851f3f45888bc2eb760e4ef1a76cd2b3074fe195262ea99b933"
 }

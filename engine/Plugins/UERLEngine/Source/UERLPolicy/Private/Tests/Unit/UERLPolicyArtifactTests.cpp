@@ -749,4 +749,434 @@ bool FUERLPolicyArtifactIgnoresOnnxGraphTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyArtifactControlInterfaceValidationTest,
+	"UERL.Unit.Policy.Artifact.ControlInterfaceValidation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLPolicyArtifactTestsPrivate;
+
+	FString CorpusDir;
+	FString Error;
+	TestTrue(TEXT("resolve artifact corpus directory"), ResolveArtifactCorpusDir(CorpusDir, Error));
+	if (!Error.IsEmpty())
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TArray<FString> ArtifactPaths;
+	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	if (!Error.IsEmpty() || ArtifactPaths.Num() == 0)
+	{
+		AddError(Error.IsEmpty() ? TEXT("artifact corpus is empty") : Error);
+		return false;
+	}
+
+	// 1. Corpus tiny_mlp round-trip against expected JSON.
+	TArray<uint8> Good;
+	if (!TestTrue(TEXT("read tiny_mlp corpus"), FFileHelper::LoadFileToArray(Good, *ArtifactPaths[0])))
+	{
+		return false;
+	}
+	FUERLPolicyArtifact TinyArtifact;
+	if (!TestTrue(TEXT("tiny_mlp corpus loads"), TinyArtifact.LoadFromBytes(Good, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	const FString ExpectedPath = FPaths::Combine(CorpusDir, FPaths::GetBaseFilename(ArtifactPaths[0]) + TEXT(".expected.json"));
+	TSharedPtr<FJsonObject> ExpectedRoot;
+	TestTrue(TEXT("load tiny_mlp expected json"), LoadExpected(ExpectedPath, ExpectedRoot, Error));
+	if (!ExpectedRoot.IsValid())
+	{
+		AddError(Error);
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* ExpectedCI = nullptr;
+	TestTrue(TEXT("expected json has control_interface"), ExpectedRoot->TryGetObjectField(TEXT("control_interface"), ExpectedCI) && ExpectedCI && ExpectedCI->IsValid());
+	if (ExpectedCI && ExpectedCI->IsValid())
+	{
+		FString ExpectedKind;
+		FString ExpectedFrame;
+		(*ExpectedCI)->TryGetStringField(TEXT("kind"), ExpectedKind);
+		(*ExpectedCI)->TryGetStringField(TEXT("coordinate_frame"), ExpectedFrame);
+		const EUERLControlInterfaceKind ExpectedEnum = ExpectedKind == TEXT("planar_locomotion")
+			? EUERLControlInterfaceKind::PlanarLocomotion
+			: EUERLControlInterfaceKind::Custom;
+		TestEqual(TEXT("tiny_mlp kind"), TinyArtifact.ControlInterface().Kind, ExpectedEnum);
+		TestEqual(TEXT("tiny_mlp coordinate_frame"), TinyArtifact.ControlInterface().CoordinateFrame, FName(*ExpectedFrame));
+		TestEqual(TEXT("tiny_mlp coordinate_frame fixed"), TinyArtifact.ControlInterface().CoordinateFrame, FName(TEXT("ue_left_handed_z_up")));
+		TestFalse(TEXT("tiny_mlp is not planar locomotion"), TinyArtifact.ControlInterface().IsPlanarLocomotion());
+		TestEqual(TEXT("tiny_mlp zero channels"), TinyArtifact.ControlInterface().Channels.Num(), 0);
+		TestNull(TEXT("tiny_mlp FindChannel missing"), TinyArtifact.ControlInterface().FindChannel(TEXT("velocity")));
+	}
+
+	// 2. 3-DOF planar_locomotion corpus round-trip (phantomx_variable_dt.uerlpol).
+	{
+		const FString PlanarCorpusPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+			FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.uerlpol")));
+		FUERLPolicyArtifact PlanarArtifact;
+		if (TestTrue(TEXT("load 3-DOF planar corpus"), PlanarArtifact.Load(PlanarCorpusPath, Error)))
+		{
+			const FUERLControlInterface& CI = PlanarArtifact.ControlInterface();
+			TestEqual(TEXT("planar corpus kind"), CI.Kind, EUERLControlInterfaceKind::PlanarLocomotion);
+			TestTrue(TEXT("planar corpus IsPlanarLocomotion"), CI.IsPlanarLocomotion());
+			TestEqual(TEXT("planar corpus frame"), CI.CoordinateFrame, FName(TEXT("ue_left_handed_z_up")));
+			TestEqual(TEXT("planar corpus channels count"), CI.Channels.Num(), 1);
+			const FUERLControlChannelSpec* Vel = CI.FindChannel(TEXT("velocity"));
+			TestNotNull(TEXT("planar corpus velocity channel"), Vel);
+			if (Vel != nullptr)
+			{
+				TestEqual(TEXT("velocity width"), Vel->Width, 3);
+				TestEqual(TEXT("velocity defaults count"), Vel->DefaultValues.Num(), 3);
+				TestEqual(TEXT("velocity min count"), Vel->RecommendedMin.Num(), 3);
+				TestEqual(TEXT("velocity max count"), Vel->RecommendedMax.Num(), 3);
+				TestEqual(TEXT("velocity units count"), Vel->Units.Num(), 3);
+				if (Vel->DefaultValues.Num() == 3 && Vel->RecommendedMin.Num() == 3 && Vel->RecommendedMax.Num() == 3 && Vel->Units.Num() == 3)
+				{
+					TestTrue(TEXT("velocity default[0]"), FMath::IsNearlyEqual(Vel->DefaultValues[0], 0.0f));
+					TestTrue(TEXT("velocity min[0]"), FMath::IsNearlyEqual(Vel->RecommendedMin[0], -0.5f));
+					TestTrue(TEXT("velocity max[0]"), FMath::IsNearlyEqual(Vel->RecommendedMax[0], 0.5f));
+					TestTrue(TEXT("velocity min[2]"), FMath::IsNearlyEqual(Vel->RecommendedMin[2], -1.0f));
+					TestTrue(TEXT("velocity max[2]"), FMath::IsNearlyEqual(Vel->RecommendedMax[2], 1.0f));
+					TestEqual(TEXT("velocity unit[0]"), Vel->Units[0], FName(TEXT("m/s")));
+					TestEqual(TEXT("velocity unit[1]"), Vel->Units[1], FName(TEXT("m/s")));
+					TestEqual(TEXT("velocity unit[2]"), Vel->Units[2], FName(TEXT("rad/s")));
+				}
+			}
+			TestEqual(TEXT("locomotion channel"), CI.Locomotion.Channel, FName(TEXT("velocity")));
+			TestEqual(TEXT("locomotion forward_index"), CI.Locomotion.ForwardIndex, 0);
+			TestTrue(TEXT("locomotion bHasLateral"), CI.Locomotion.bHasLateral);
+			TestEqual(TEXT("locomotion lateral_index"), CI.Locomotion.LateralIndex, 1);
+			TestEqual(TEXT("locomotion yaw_rate_index"), CI.Locomotion.YawRateIndex, 2);
+		}
+		else
+		{
+			AddError(Error);
+		}
+	}
+
+	auto MakeChannelObj = [](
+		const TCHAR* Name,
+		int32 Width,
+		const TArray<double>& Defaults,
+		const TArray<double>& MinVals,
+		const TArray<double>& MaxVals,
+		const TArray<const TCHAR*>& Units) -> TSharedRef<FJsonObject>
+	{
+		TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetStringField(TEXT("name"), Name);
+		Obj->SetNumberField(TEXT("width"), Width);
+		auto ToNumArray = [](const TArray<double>& Src)
+		{
+			TArray<TSharedPtr<FJsonValue>> Arr;
+			for (double V : Src) { Arr.Add(MakeShared<FJsonValueNumber>(V)); }
+			return Arr;
+		};
+		TArray<TSharedPtr<FJsonValue>> UnitArr;
+		for (const TCHAR* U : Units) { UnitArr.Add(MakeShared<FJsonValueString>(U)); }
+		Obj->SetArrayField(TEXT("default_values"), ToNumArray(Defaults));
+		Obj->SetArrayField(TEXT("recommended_min"), ToNumArray(MinVals));
+		Obj->SetArrayField(TEXT("recommended_max"), ToNumArray(MaxVals));
+		Obj->SetArrayField(TEXT("units"), UnitArr);
+		return Obj;
+	};
+
+	auto MakeLocomotionObj = [](const TCHAR* Channel, int32 ForwardIdx, const int32* LateralIdx, int32 YawIdx) -> TSharedRef<FJsonObject>
+	{
+		TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetStringField(TEXT("channel"), Channel);
+		Obj->SetNumberField(TEXT("forward_index"), ForwardIdx);
+		if (LateralIdx != nullptr)
+		{
+			Obj->SetNumberField(TEXT("lateral_index"), *LateralIdx);
+		}
+		else
+		{
+			Obj->SetField(TEXT("lateral_index"), MakeShared<FJsonValueNull>());
+		}
+		Obj->SetNumberField(TEXT("yaw_rate_index"), YawIdx);
+		return Obj;
+	};
+
+	auto MakeControlInterfaceObj = [](
+		const TCHAR* Kind,
+		const TCHAR* Frame,
+		const TArray<TSharedRef<FJsonObject>>& Channels,
+		const TSharedPtr<FJsonObject>& Locomotion) -> TSharedRef<FJsonObject>
+	{
+		TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetStringField(TEXT("kind"), Kind);
+		Obj->SetStringField(TEXT("coordinate_frame"), Frame);
+		TArray<TSharedPtr<FJsonValue>> ChannelArr;
+		for (const TSharedRef<FJsonObject>& Ch : Channels)
+		{
+			ChannelArr.Add(MakeShared<FJsonValueObject>(Ch));
+		}
+		Obj->SetArrayField(TEXT("channels"), ChannelArr);
+		if (Locomotion.IsValid())
+		{
+			Obj->SetObjectField(TEXT("locomotion"), Locomotion.ToSharedRef());
+		}
+		else
+		{
+			Obj->SetField(TEXT("locomotion"), MakeShared<FJsonValueNull>());
+		}
+		return Obj;
+	};
+
+	auto ExpectRejected = [this, &Good](const TSharedRef<FJsonObject>& MutatedRoot, const TCHAR* Label, const TCHAR* ExpectedToken)
+	{
+		TArray<uint8> MutatedBytes;
+		FString RewriteError;
+		if (!TestTrue(*FString::Printf(TEXT("%s JSON rewrite"), Label), RewriteArtifactJson(Good, MutatedRoot, MutatedBytes, RewriteError)))
+		{
+			AddError(RewriteError);
+			return;
+		}
+		FUERLPolicyArtifact MutatedArtifact;
+		FString LoadError;
+		const bool bLoaded = MutatedArtifact.LoadFromBytes(MutatedBytes, LoadError);
+		TestFalse(*FString::Printf(TEXT("%s must be rejected"), Label), bLoaded);
+		TestFalse(*FString::Printf(TEXT("%s must not mark loaded"), Label), MutatedArtifact.IsLoaded());
+		TestFalse(*FString::Printf(TEXT("%s error must be non-empty"), Label), LoadError.IsEmpty());
+		if (ExpectedToken != nullptr && *ExpectedToken != TEXT('\0'))
+		{
+			TestTrue(
+				*FString::Printf(TEXT("%s error mentions '%s' (got: %s)"), Label, ExpectedToken, *LoadError),
+				LoadError.Contains(ExpectedToken, ESearchCase::IgnoreCase));
+		}
+	};
+
+	// 3. Rejection cases.
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for missing_control_interface"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			Root->RemoveField(TEXT("control_interface"));
+			ExpectRejected(Root.ToSharedRef(), TEXT("missing_control_interface"), TEXT("control_interface"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for bad_coordinate_frame"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("custom"), TEXT("ros_right_handed"), {}, nullptr));
+			ExpectRejected(Root.ToSharedRef(), TEXT("bad_coordinate_frame"), TEXT("coordinate_frame"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for unknown_unit"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 1, {0.0}, {-1.0}, {1.0}, {TEXT("km/h")});
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("custom"), TEXT("ue_left_handed_z_up"), {Ch}, nullptr));
+			ExpectRejected(Root.ToSharedRef(), TEXT("unknown_unit"), TEXT("unit"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for min_gt_default"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 1, {0.0}, {0.5}, {1.0}, {TEXT("m/s")});
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("custom"), TEXT("ue_left_handed_z_up"), {Ch}, nullptr));
+			ExpectRejected(Root.ToSharedRef(), TEXT("min_gt_default"), TEXT("recommended_min"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for default_gt_max"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 1, {1.5}, {0.0}, {1.0}, {TEXT("m/s")});
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("custom"), TEXT("ue_left_handed_z_up"), {Ch}, nullptr));
+			ExpectRejected(Root.ToSharedRef(), TEXT("default_gt_max"), TEXT("recommended_max"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for non_finite_bound"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 1, {0.0}, {-1.0}, {1.0}, {TEXT("m/s")});
+			TArray<TSharedPtr<FJsonValue>> BadMax;
+			BadMax.Add(MakeShared<FJsonValueString>(TEXT("nan")));
+			Ch->SetArrayField(TEXT("recommended_max"), BadMax);
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("custom"), TEXT("ue_left_handed_z_up"), {Ch}, nullptr));
+			ExpectRejected(Root.ToSharedRef(), TEXT("non_finite_bound"), TEXT("recommended_max"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for planar_missing_locomotion"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 2, {0.0, 0.0}, {-0.5, -1.0}, {0.5, 1.0}, {TEXT("m/s"), TEXT("rad/s")});
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("planar_locomotion"), TEXT("ue_left_handed_z_up"), {Ch}, nullptr));
+			ExpectRejected(Root.ToSharedRef(), TEXT("planar_missing_locomotion"), TEXT("locomotion"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for custom_with_locomotion"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 2, {0.0, 0.0}, {-0.5, -1.0}, {0.5, 1.0}, {TEXT("m/s"), TEXT("rad/s")});
+			const auto Loco = MakeLocomotionObj(TEXT("velocity"), 0, nullptr, 1);
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("custom"), TEXT("ue_left_handed_z_up"), {Ch}, Loco));
+			ExpectRejected(Root.ToSharedRef(), TEXT("custom_with_locomotion"), TEXT("locomotion"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for missing_command_channel"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const TSharedPtr<FJsonObject>* ObsObj = nullptr;
+			if (Root->TryGetObjectField(TEXT("observation_plan"), ObsObj) && ObsObj && ObsObj->IsValid())
+			{
+				const TArray<TSharedPtr<FJsonValue>>* ExistingOps = nullptr;
+				(*ObsObj)->TryGetArrayField(TEXT("ops"), ExistingOps);
+				TArray<TSharedPtr<FJsonValue>> Ops;
+				if (ExistingOps != nullptr) { Ops = *ExistingOps; }
+				TSharedRef<FJsonObject> CmdOp = MakeShared<FJsonObject>();
+				CmdOp->SetStringField(TEXT("op"), TEXT("command"));
+				CmdOp->SetArrayField(TEXT("inputs"), {});
+				CmdOp->SetStringField(TEXT("output"), TEXT("cmd"));
+				CmdOp->SetNumberField(TEXT("width"), 2);
+				TSharedRef<FJsonObject> CmdParams = MakeShared<FJsonObject>();
+				CmdParams->SetStringField(TEXT("channel"), TEXT("velocity"));
+				CmdOp->SetObjectField(TEXT("params"), CmdParams);
+				Ops.Add(MakeShared<FJsonValueObject>(CmdOp));
+				(*ObsObj)->SetArrayField(TEXT("ops"), Ops);
+			}
+			ExpectRejected(Root.ToSharedRef(), TEXT("missing_command_channel"), TEXT("velocity"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for command_width_mismatch"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 2, {0.0, 0.0}, {-0.5, -1.0}, {0.5, 1.0}, {TEXT("m/s"), TEXT("rad/s")});
+			const auto Loco = MakeLocomotionObj(TEXT("velocity"), 0, nullptr, 1);
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("planar_locomotion"), TEXT("ue_left_handed_z_up"), {Ch}, Loco));
+			const TSharedPtr<FJsonObject>* ObsObj = nullptr;
+			if (Root->TryGetObjectField(TEXT("observation_plan"), ObsObj) && ObsObj && ObsObj->IsValid())
+			{
+				const TArray<TSharedPtr<FJsonValue>>* ExistingOps = nullptr;
+				(*ObsObj)->TryGetArrayField(TEXT("ops"), ExistingOps);
+				TArray<TSharedPtr<FJsonValue>> Ops;
+				if (ExistingOps != nullptr) { Ops = *ExistingOps; }
+				TSharedRef<FJsonObject> CmdOp = MakeShared<FJsonObject>();
+				CmdOp->SetStringField(TEXT("op"), TEXT("command"));
+				CmdOp->SetArrayField(TEXT("inputs"), {});
+				CmdOp->SetStringField(TEXT("output"), TEXT("cmd"));
+				CmdOp->SetNumberField(TEXT("width"), 3);
+				TSharedRef<FJsonObject> CmdParams = MakeShared<FJsonObject>();
+				CmdParams->SetStringField(TEXT("channel"), TEXT("velocity"));
+				CmdOp->SetObjectField(TEXT("params"), CmdParams);
+				Ops.Add(MakeShared<FJsonValueObject>(CmdOp));
+				(*ObsObj)->SetArrayField(TEXT("ops"), Ops);
+			}
+			ExpectRejected(Root.ToSharedRef(), TEXT("command_width_mismatch"), TEXT("width"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for unknown_control_interface_key"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto CI = MakeControlInterfaceObj(TEXT("custom"), TEXT("ue_left_handed_z_up"), {}, nullptr);
+			CI->SetNumberField(TEXT("unexpected"), 1);
+			Root->SetObjectField(TEXT("control_interface"), CI);
+			ExpectRejected(Root.ToSharedRef(), TEXT("unknown_control_interface_key"), TEXT("unexpected"));
+		}
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for wrong_planar_unit"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 2, {0.0, 0.0}, {-0.5, -1.0}, {0.5, 1.0}, {TEXT("scalar"), TEXT("rad/s")});
+			const auto Loco = MakeLocomotionObj(TEXT("velocity"), 0, nullptr, 1);
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("planar_locomotion"), TEXT("ue_left_handed_z_up"), {Ch}, Loco));
+			ExpectRejected(Root.ToSharedRef(), TEXT("wrong_planar_unit"), TEXT("m/s"));
+		}
+	}
+
+	// 4. 2-DOF planar_locomotion (lateral_index: null) succeeds with bHasLateral == false.
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse baseline for 2dof_planar"), ReadArtifactJson(Good, Root, Error));
+		if (Root.IsValid())
+		{
+			const auto Ch = MakeChannelObj(TEXT("velocity"), 2, {0.0, 0.0}, {-0.5, -1.0}, {0.5, 1.0}, {TEXT("m/s"), TEXT("rad/s")});
+			const auto Loco = MakeLocomotionObj(TEXT("velocity"), 0, nullptr, 1);
+			Root->SetObjectField(TEXT("control_interface"),
+				MakeControlInterfaceObj(TEXT("planar_locomotion"), TEXT("ue_left_handed_z_up"), {Ch}, Loco));
+			const TSharedPtr<FJsonObject>* ObsObj = nullptr;
+			if (Root->TryGetObjectField(TEXT("observation_plan"), ObsObj) && ObsObj && ObsObj->IsValid())
+			{
+				const TArray<TSharedPtr<FJsonValue>>* ExistingOps = nullptr;
+				(*ObsObj)->TryGetArrayField(TEXT("ops"), ExistingOps);
+				TArray<TSharedPtr<FJsonValue>> Ops;
+				if (ExistingOps != nullptr) { Ops = *ExistingOps; }
+				TSharedRef<FJsonObject> CmdOp = MakeShared<FJsonObject>();
+				CmdOp->SetStringField(TEXT("op"), TEXT("command"));
+				CmdOp->SetArrayField(TEXT("inputs"), {});
+				CmdOp->SetStringField(TEXT("output"), TEXT("cmd"));
+				CmdOp->SetNumberField(TEXT("width"), 2);
+				TSharedRef<FJsonObject> CmdParams = MakeShared<FJsonObject>();
+				CmdParams->SetStringField(TEXT("channel"), TEXT("velocity"));
+				CmdOp->SetObjectField(TEXT("params"), CmdParams);
+				Ops.Add(MakeShared<FJsonValueObject>(CmdOp));
+				(*ObsObj)->SetArrayField(TEXT("ops"), Ops);
+			}
+			TArray<uint8> Bytes2Dof;
+			TestTrue(TEXT("2dof_planar JSON rewrite"), RewriteArtifactJson(Good, Root.ToSharedRef(), Bytes2Dof, Error));
+			FUERLPolicyArtifact Artifact2Dof;
+			TestTrue(TEXT("2dof_planar loads"), Artifact2Dof.LoadFromBytes(Bytes2Dof, Error));
+			if (!Error.IsEmpty())
+			{
+				AddError(Error);
+			}
+			const FUERLControlInterface& CI = Artifact2Dof.ControlInterface();
+			TestEqual(TEXT("2dof kind"), CI.Kind, EUERLControlInterfaceKind::PlanarLocomotion);
+			TestTrue(TEXT("2dof IsPlanarLocomotion"), CI.IsPlanarLocomotion());
+			TestEqual(TEXT("2dof forward_index"), CI.Locomotion.ForwardIndex, 0);
+			TestFalse(TEXT("2dof bHasLateral false"), CI.Locomotion.bHasLateral);
+			TestEqual(TEXT("2dof lateral_index INDEX_NONE"), CI.Locomotion.LateralIndex, INDEX_NONE);
+			TestEqual(TEXT("2dof yaw_rate_index"), CI.Locomotion.YawRateIndex, 1);
+			const FUERLControlChannelSpec* Vel = CI.FindChannel(TEXT("velocity"));
+			TestNotNull(TEXT("2dof velocity channel"), Vel);
+			if (Vel != nullptr)
+			{
+				TestEqual(TEXT("2dof velocity width"), Vel->Width, 2);
+				TestEqual(TEXT("2dof unit[0]"), Vel->Units[0], FName(TEXT("m/s")));
+				TestEqual(TEXT("2dof unit[1]"), Vel->Units[1], FName(TEXT("rad/s")));
+			}
+		}
+	}
+
+	AddInfo(TEXT("[VERIFY] ControlInterfaceValidation: round-trip, rejection cases, and 2-DOF lateral_index: null"));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -2,7 +2,7 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Misc/DataValidation.h"
-#include "UERLTopologyReflector.h"
+#include "UERLPolicyAssetValidation.h"
 
 void FUERLPolicyArtifactSummary::Reset()
 {
@@ -76,109 +76,11 @@ bool UUERLPolicyArtifactAsset::ValidateCandidateMesh(
 	USkeletalMesh* CandidateMesh,
 	FString& OutError)
 {
-	OutError.Reset();
-	if (!CandidateMesh)
-	{
-		OutError = TEXT("policy asset requires a RobotMesh reference");
-		return false;
-	}
-	if (!CandidateMesh->GetPhysicsAsset())
-	{
-		OutError = FString::Printf(TEXT("RobotMesh '%s' has no PhysicsAsset"), *CandidateMesh->GetPathName());
-		return false;
-	}
-	FUERLRobotTopology Topology;
-	if (!FUERLTopologyReflector::ReflectSkeletalMesh(CandidateMesh, Topology, OutError))
-	{
-		return false;
-	}
-	if (!ParsedArtifact.IsLoaded())
-	{
-		return true;
-	}
-
-	const FUERLPolicyRobotRuntime& Runtime = ParsedArtifact.RobotRuntime();
-	for (const FUERLPolicyRobotRuntimeActuator& Actuator : Runtime.Actuators)
-	{
-		const FUERLJointTopology* FoundJoint = Topology.Joints.FindByPredicate(
-			[&Actuator](const FUERLJointTopology& Joint)
-			{
-				return Joint.Name == Actuator.JointName;
-			});
-		if (!FoundJoint || FoundJoint->DegreesOfFreedom != 1)
-		{
-			OutError = FString::Printf(
-				TEXT("RobotMesh '%s' is missing required 1-DOF actuator joint '%s'"),
-				*CandidateMesh->GetPathName(),
-				*Actuator.JointName.ToString());
-			return false;
-		}
-	}
-
-	const TArray<FUERLResolvedInput>& Inputs = ParsedArtifact.InputRequirements();
-	TSet<FName> DeclaredInputFields;
-	for (const FUERLResolvedInput& Input : Inputs)
-	{
-		if (!Input.Spec.Attachment.IsEmpty() && Input.Spec.Attachment != TEXT("root"))
-		{
-			const FName AttachBody(*Input.Spec.Attachment);
-			if (!Topology.BodyNames.Contains(AttachBody))
-			{
-				OutError = FString::Printf(
-					TEXT("RobotMesh '%s' is missing declared input attachment body '%s'"),
-					*CandidateMesh->GetPathName(),
-					*Input.Spec.Attachment);
-				return false;
-			}
-		}
-		for (const FUERLFieldDescriptor& Field : Input.Fields)
-		{
-			DeclaredInputFields.Add(Field.Name);
-		}
-	}
-
-	for (const FName FieldName : ParsedArtifact.ObservationPlan().StateRequirements)
-	{
-		if (DeclaredInputFields.Contains(FieldName))
-		{
-			continue;
-		}
-		TArray<FString> Parts;
-		FieldName.ToString().ParseIntoArray(Parts, TEXT("."), true);
-		if (Parts.Num() != 4 || Parts[0] != TEXT("robot"))
-		{
-			continue;
-		}
-		const FName PartName(*Parts[2]);
-		if (Parts[1] == TEXT("joint"))
-		{
-			const FUERLJointTopology* FoundJoint = Topology.Joints.FindByPredicate(
-				[PartName](const FUERLJointTopology& Joint)
-				{
-					return Joint.Name == PartName;
-				});
-			if (!FoundJoint || FoundJoint->DegreesOfFreedom != 1)
-			{
-				OutError = FString::Printf(
-					TEXT("RobotMesh '%s' is missing required observation joint '%s'"),
-					*CandidateMesh->GetPathName(),
-					*Parts[2]);
-				return false;
-			}
-		}
-		else if (Parts[1] == TEXT("body"))
-		{
-			if (!Topology.BodyNames.Contains(PartName))
-			{
-				OutError = FString::Printf(
-					TEXT("RobotMesh '%s' is missing required observation body '%s'"),
-					*CandidateMesh->GetPathName(),
-					*Parts[2]);
-				return false;
-			}
-		}
-	}
-	return true;
+	return UERLPolicyAssetValidation::ValidateCandidateMeshTopology(
+		ParsedArtifact,
+		CandidateMesh,
+		TEXT("RobotMesh"),
+		OutError);
 }
 
 bool UUERLPolicyArtifactAsset::ValidateRobotMesh(FString& OutError) const
