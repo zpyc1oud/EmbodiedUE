@@ -1,6 +1,8 @@
 #include "UERLPolicyAsset.h"
 
+#if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
+#endif
 #include "Engine/SkeletalMesh.h"
 #include "Misc/DataValidation.h"
 #include "UERLPolicyAssetValidation.h"
@@ -9,38 +11,58 @@ namespace
 {
 	FName ConvertSIToUEUnitName(FName SIUnit)
 	{
-		const FString Text = SIUnit.ToString();
-		if (Text.Equals(TEXT("m/s"), ESearchCase::CaseSensitive))
+		static const FName UnitMetersPerSec(TEXT("m/s"));
+		static const FName UnitRadPerSec(TEXT("rad/s"));
+		static const FName UnitMeters(TEXT("m"));
+		static const FName UnitRadians(TEXT("rad"));
+		static const FName UnitScalar(TEXT("scalar"));
+		static const FName UnitCmPerSec(TEXT("cm/s"));
+		static const FName UnitDegPerSec(TEXT("deg/s"));
+		static const FName UnitCm(TEXT("cm"));
+		static const FName UnitDeg(TEXT("deg"));
+
+		if (SIUnit == UnitMetersPerSec)
 		{
-			return FName(TEXT("cm/s"));
+			return UnitCmPerSec;
 		}
-		if (Text.Equals(TEXT("rad/s"), ESearchCase::CaseSensitive))
+		if (SIUnit == UnitRadPerSec)
 		{
-			return FName(TEXT("deg/s"));
+			return UnitDegPerSec;
 		}
-		if (Text.Equals(TEXT("m"), ESearchCase::CaseSensitive))
+		if (SIUnit == UnitMeters)
 		{
-			return FName(TEXT("cm"));
+			return UnitCm;
 		}
-		if (Text.Equals(TEXT("rad"), ESearchCase::CaseSensitive))
+		if (SIUnit == UnitRadians)
 		{
-			return FName(TEXT("deg"));
+			return UnitDeg;
+		}
+		if (SIUnit == UnitScalar)
+		{
+			return UnitScalar;
 		}
 		return SIUnit;
 	}
 
 	float ConvertSIToUEValue(float Value, FName SIUnit)
 	{
-		const FString Text = SIUnit.ToString();
-		if (Text.Equals(TEXT("m/s"), ESearchCase::CaseSensitive)
-			|| Text.Equals(TEXT("m"), ESearchCase::CaseSensitive))
+		static const FName UnitMetersPerSec(TEXT("m/s"));
+		static const FName UnitRadPerSec(TEXT("rad/s"));
+		static const FName UnitMeters(TEXT("m"));
+		static const FName UnitRadians(TEXT("rad"));
+		static const FName UnitScalar(TEXT("scalar"));
+
+		if (SIUnit == UnitMetersPerSec || SIUnit == UnitMeters)
 		{
 			return Value * 100.0f;
 		}
-		if (Text.Equals(TEXT("rad/s"), ESearchCase::CaseSensitive)
-			|| Text.Equals(TEXT("rad"), ESearchCase::CaseSensitive))
+		if (SIUnit == UnitRadPerSec || SIUnit == UnitRadians)
 		{
 			return FMath::RadiansToDegrees(Value);
+		}
+		if (SIUnit == UnitScalar)
+		{
+			return Value;
 		}
 		return Value;
 	}
@@ -250,10 +272,9 @@ bool UUERLPolicyAsset::ValidateTargetMesh(FString& OutError) const
 		return false;
 	}
 	FUERLPolicyArtifact Parsed;
-	FString ParseError;
-	if (!ArtifactBytes.IsEmpty() && LoadArtifact(Parsed, ParseError))
+	if (!ArtifactBytes.IsEmpty() && !LoadArtifact(Parsed, OutError))
 	{
-		return ValidateCandidateMesh(Parsed, TargetMesh, OutError);
+		return false;
 	}
 	return ValidateCandidateMesh(Parsed, TargetMesh, OutError);
 }
@@ -273,7 +294,7 @@ bool UUERLPolicyAsset::ValidateForDeployment(FString& OutError) const
 			*GetPathName());
 		return false;
 	}
-	if (!ValidateTargetMesh(OutError))
+	if (!ValidateCandidateMesh(Parsed, TargetMesh, OutError))
 	{
 		return false;
 	}

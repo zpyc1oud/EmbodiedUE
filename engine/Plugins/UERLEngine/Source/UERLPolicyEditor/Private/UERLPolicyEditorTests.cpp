@@ -473,6 +473,30 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 	TestTrue(TEXT("Overview.bUsesTerrainScan is true"), PlanarAsset->Overview.bUsesTerrainScan);
 	TestTrue(TEXT("Overview.bUsesFootContact is true"), PlanarAsset->Overview.bUsesFootContact);
 	TestTrue(TEXT("Overview.bSupportsStrafe is true"), PlanarAsset->Overview.bSupportsStrafe);
+	TestTrue(TEXT("3-DOF HasPlanarLocomotion is true"), PlanarAsset->HasPlanarLocomotion());
+	TestTrue(TEXT("3-DOF HasStrafeLocomotion is true"), PlanarAsset->HasStrafeLocomotion());
+
+	const FProperty* ForwardProp = UUERLPolicyAsset::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	const FProperty* StrafeProp = UUERLPolicyAsset::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
+	const FProperty* TurnProp = UUERLPolicyAsset::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxTurnRate));
+	if (TestNotNull(TEXT("DefaultMaxForwardSpeed property exists"), ForwardProp))
+	{
+		TestEqual(TEXT("DefaultMaxForwardSpeed EditCondition"),
+			ForwardProp->GetMetaData(TEXT("EditCondition")), FString(TEXT("HasPlanarLocomotion")));
+	}
+	if (TestNotNull(TEXT("DefaultMaxStrafeSpeed property exists"), StrafeProp))
+	{
+		TestEqual(TEXT("DefaultMaxStrafeSpeed EditCondition"),
+			StrafeProp->GetMetaData(TEXT("EditCondition")), FString(TEXT("HasStrafeLocomotion")));
+	}
+	if (TestNotNull(TEXT("DefaultMaxTurnRate property exists"), TurnProp))
+	{
+		TestEqual(TEXT("DefaultMaxTurnRate EditCondition"),
+			TurnProp->GetMetaData(TEXT("EditCondition")), FString(TEXT("HasPlanarLocomotion")));
+	}
 	TestTrue(TEXT("DefaultMaxForwardSpeed converted from 0.5 m/s to 50.0 cm/s"),
 		FMath::IsNearlyEqual(PlanarAsset->DefaultMaxForwardSpeed, 50.0f, 1e-3f));
 	TestTrue(TEXT("DefaultMaxStrafeSpeed converted from 0.0 m/s to 0.0 cm/s"),
@@ -503,8 +527,9 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 	TestEqual(TEXT("IsDataValid passes with SK_PhantomX"),
 		PlanarAsset->IsDataValid(ValidMeshContext), EDataValidationResult::Valid);
 
-	if (USkeletalMesh* CartPoleMesh = LoadObject<USkeletalMesh>(
-		nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole")))
+	USkeletalMesh* CartPoleMesh = LoadObject<USkeletalMesh>(
+		nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
+	if (TestNotNull(TEXT("CartPole mesh loads"), CartPoleMesh))
 	{
 		FUERLPolicyArtifact ParsedPhantom;
 		TestTrue(TEXT("LoadArtifact succeeds"), PlanarAsset->LoadArtifact(ParsedPhantom, Error));
@@ -580,6 +605,8 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 	TestEqual(TEXT("2-DOF ControlKind is PlanarLocomotion"),
 		NonHolonomicAsset->Overview.ControlKind, EUERLControlInterfaceKind::PlanarLocomotion);
 	TestFalse(TEXT("2-DOF bSupportsStrafe is false"), NonHolonomicAsset->Overview.bSupportsStrafe);
+	TestTrue(TEXT("2-DOF HasPlanarLocomotion is true"), NonHolonomicAsset->HasPlanarLocomotion());
+	TestFalse(TEXT("2-DOF HasStrafeLocomotion is false"), NonHolonomicAsset->HasStrafeLocomotion());
 	TestTrue(TEXT("2-DOF DefaultMaxForwardSpeed == 80.0 cm/s"),
 		FMath::IsNearlyEqual(NonHolonomicAsset->DefaultMaxForwardSpeed, 80.0f, 1e-3f));
 	TestTrue(TEXT("2-DOF DefaultMaxStrafeSpeed == 0.0 cm/s"),
@@ -605,6 +632,8 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 		CustomEmptyAsset->SetImportedBytes(CartPoleNoCmdBytes, Error));
 	TestEqual(TEXT("0-channel ControlKind is Custom"),
 		CustomEmptyAsset->Overview.ControlKind, EUERLControlInterfaceKind::Custom);
+	TestFalse(TEXT("0-channel HasPlanarLocomotion is false"), CustomEmptyAsset->HasPlanarLocomotion());
+	TestFalse(TEXT("0-channel HasStrafeLocomotion is false"), CustomEmptyAsset->HasStrafeLocomotion());
 	TestTrue(TEXT("0-channel CustomChannelDefaults is empty"),
 		CustomEmptyAsset->CustomChannelDefaults.IsEmpty());
 	TestFalse(TEXT("0-channel cartpole bFloatingBase is false"),

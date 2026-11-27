@@ -139,6 +139,20 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
         raise _contract_error(f"invalid export contract YAML: {exc}", path=path) from exc
     if not isinstance(payload, Mapping):
         raise _contract_error("export contract YAML must be a mapping", path=path)
+    if "schema_version" not in payload:
+        raise _contract_error(
+            "export contract is missing fields: schema_version",
+            path=path,
+        )
+    schema_version = payload["schema_version"]
+    if type(schema_version) is not int:
+        raise _contract_error("schema_version must be an integer", path=f"{path}.schema_version")
+    if schema_version != EXPORT_CONTRACT_SCHEMA_VERSION:
+        raise _contract_error(
+            f"unsupported export contract schema version {schema_version}",
+            code="UNSUPPORTED_EXPORT_CONTRACT_SCHEMA",
+            path=f"{path}.schema_version",
+        )
     unknown = sorted(str(key) for key in (set(payload) - _CONTRACT_KEYS))
     if unknown:
         raise _contract_error(
@@ -150,15 +164,6 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
         raise _contract_error(
             f"export contract is missing fields: {', '.join(missing)}",
             path=path,
-        )
-    schema_version = payload["schema_version"]
-    if type(schema_version) is not int:
-        raise _contract_error("schema_version must be an integer", path=f"{path}.schema_version")
-    if schema_version != EXPORT_CONTRACT_SCHEMA_VERSION:
-        raise _contract_error(
-            f"unsupported export contract schema version {schema_version}",
-            code="UNSUPPORTED_EXPORT_CONTRACT_SCHEMA",
-            path=f"{path}.schema_version",
         )
     task_id = _require_nonempty_str(payload["task_id"], path=f"{path}.task_id")
     robot_id = _require_nonempty_str(payload["robot_id"], path=f"{path}.robot_id")

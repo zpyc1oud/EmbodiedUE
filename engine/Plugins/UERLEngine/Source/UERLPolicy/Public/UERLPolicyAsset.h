@@ -72,7 +72,7 @@ struct UERLPOLICY_API FUERLPolicyChannelDefault
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Commands")
 	TArray<FName> Units;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Commands")
+	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadOnly, Category = "Commands")
 	TArray<float> DefaultValues;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Commands")
@@ -97,14 +97,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Robot")
 	TObjectPtr<USkeletalMesh> TargetMesh = nullptr;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion", meta = (EditCondition = "Overview.ControlKind == EUERLControlInterfaceKind::PlanarLocomotion", Units = "cm/s", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion", meta = (EditCondition = "HasPlanarLocomotion", Units = "cm/s", ClampMin = "0.0"))
 	float DefaultMaxForwardSpeed = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion", meta = (EditCondition = "Overview.ControlKind == EUERLControlInterfaceKind::PlanarLocomotion && Overview.bSupportsStrafe", Units = "cm/s", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion", meta = (EditCondition = "HasStrafeLocomotion", Units = "cm/s", ClampMin = "0.0"))
 	float DefaultMaxStrafeSpeed = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion", meta = (EditCondition = "Overview.ControlKind == EUERLControlInterfaceKind::PlanarLocomotion", Units = "deg/s", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion", meta = (EditCondition = "HasPlanarLocomotion", Units = "deg/s", ClampMin = "0.0"))
 	float DefaultMaxTurnRate = 0.0f;
+
+	UFUNCTION()
+	bool HasPlanarLocomotion() const
+	{
+		return Overview.ControlKind == EUERLControlInterfaceKind::PlanarLocomotion;
+	}
+
+	UFUNCTION()
+	bool HasStrafeLocomotion() const
+	{
+		return HasPlanarLocomotion() && Overview.bSupportsStrafe;
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Commands")
 	TArray<FUERLPolicyChannelDefault> CustomChannelDefaults;

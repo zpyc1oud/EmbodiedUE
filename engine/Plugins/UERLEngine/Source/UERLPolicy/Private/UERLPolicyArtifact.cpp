@@ -446,16 +446,18 @@ namespace
 					*LocoChannelText,
 					TargetChannel->Width));
 		}
-		if (!TargetChannel->Units[OutControl.Locomotion.ForwardIndex].ToString().Equals(TEXT("m/s"), ESearchCase::CaseSensitive))
+		static const FName UnitMetersPerSec(TEXT("m/s"));
+		static const FName UnitRadPerSec(TEXT("rad/s"));
+		if (TargetChannel->Units[OutControl.Locomotion.ForwardIndex] != UnitMetersPerSec)
 		{
 			return ArtifactFail(OutError, TEXT("control_interface.locomotion forward_index unit must be 'm/s'"));
 		}
-		if (!TargetChannel->Units[OutControl.Locomotion.YawRateIndex].ToString().Equals(TEXT("rad/s"), ESearchCase::CaseSensitive))
+		if (TargetChannel->Units[OutControl.Locomotion.YawRateIndex] != UnitRadPerSec)
 		{
 			return ArtifactFail(OutError, TEXT("control_interface.locomotion yaw_rate_index unit must be 'rad/s'"));
 		}
 		if (OutControl.Locomotion.bHasLateral
-			&& !TargetChannel->Units[OutControl.Locomotion.LateralIndex].ToString().Equals(TEXT("m/s"), ESearchCase::CaseSensitive))
+			&& TargetChannel->Units[OutControl.Locomotion.LateralIndex] != UnitMetersPerSec)
 		{
 			return ArtifactFail(OutError, TEXT("control_interface.locomotion lateral_index unit must be 'm/s'"));
 		}

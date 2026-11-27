@@ -872,6 +872,13 @@ def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> Non
         export_contract_from_yaml(v1_yaml, path=str(path))
     assert v1_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
+    # Realistic v1 export_contract.yaml has schema_version: 1 and omits control_interface.
+    realistic_v1_yaml = v1_yaml.split("\ncontrol_interface:", 1)[0] + "\n"
+    assert "control_interface" not in realistic_v1_yaml
+    with pytest.raises(ConfigError) as realistic_v1_err:
+        export_contract_from_yaml(realistic_v1_yaml, path=str(path))
+    assert realistic_v1_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
+
 
 def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Path) -> None:
     """Tasks without DirectTaskCfg.control_interface fail export unless explicitly provided."""
