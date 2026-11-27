@@ -130,6 +130,24 @@ def flat_orientation_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Te
     return projected[:, :2].pow(2).sum(dim=1)
 
 
+def base_height_l2(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    target_height_m: float,
+) -> torch.Tensor:
+    """Squared height deviation above local terrain via ``ground_clearance``."""
+
+    if not math.isfinite(target_height_m) or target_height_m < 0.0:
+        raise ConfigError(
+            f"base_height_l2 target_height_m must be finite and non-negative, got {target_height_m}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="target_height_m",
+        )
+    clearance = _concat_fields(ctx.transition_state, entity.body_field_names, "ground_clearance")[:, 0]
+    return (clearance - float(target_height_m)).square()
+
+
 def is_alive(ctx: StepContext, *, terminations: TerminationResult) -> torch.Tensor:
     """1 where the row is not physically terminated (timeout still counts as alive)."""
 
@@ -265,6 +283,7 @@ def _concat_fields(
 __all__ = [
     "action_rate_l2",
     "ang_vel_xy_l2",
+    "base_height_l2",
     "flat_orientation_l2",
     "gait_phase_contact",
     "is_alive",

@@ -575,6 +575,30 @@ def test_reward_lib_flat_orientation_l2() -> None:
     assert float(flat.item()) == pytest.approx(0.0)
 
 
+def test_reward_lib_base_height_l2() -> None:
+    spec = _tiny_spec()
+    entity = RobotEntityCfg(body_names="base")
+    entity.resolve(spec)
+    heights = reward_lib.base_height_l2(
+        _context(
+            rows=2,
+            transition_state={"robot.body.base.ground_clearance": torch.tensor([0.48, 0.38])},
+        ),
+        entity=entity,
+        target_height_m=0.48,
+    )
+    torch.testing.assert_close(heights, torch.tensor([0.0, 0.01]))
+    with pytest.raises(ConfigError):
+        reward_lib.base_height_l2(
+            _context(
+                rows=1,
+                transition_state={"robot.body.base.ground_clearance": torch.tensor([0.48])},
+            ),
+            entity=entity,
+            target_height_m=-0.1,
+        )
+
+
 def test_reward_manager_distinct_rows_keep_weights_and_sparse_episode_sums() -> None:
     """Different compact rows retain their values at stable Slots 0 and 2."""
 

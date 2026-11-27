@@ -1,0 +1,64 @@
+num_levels: 6
+cell_size: [50.0, 50.0]
+border_width: 6.0
+tiers:
+  - level: 0
+    primitive: heightfield
+    seed: "20261100"
+    platform_width: 2.5
+    params:
+      noise_range: [-0.01, 0.01]
+      noise_step: 0.01
+      horizontal_scale: 0.6
+      vertical_scale: 0.005
+      downsampled_scale: 2.2
+  - level: 1
+    primitive: heightfield
+    seed: "20261101"
+    platform_width: 2.5
+    params:
+      noise_range: [-0.03, 0.03]
+      noise_step: 0.01
+      horizontal_scale: 0.6
+      vertical_scale: 0.005
+      downsampled_scale: 2.0
+  - level: 2
+    primitive: heightfield
+    seed: "20261102"
+    platform_width: 2.5
+    params:
+      noise_range: [-0.06, 0.06]
+      noise_step: 0.01
+      horizontal_scale: 0.6
+      vertical_scale: 0.005
+      downsampled_scale: 1.8
+  - level: 3
+    primitive: heightfield
+    seed: "20261103"
+    platform_width: 2.5
+    params:
+      noise_range: [-0.09, 0.09]
+      noise_step: 0.01
+      horizontal_scale: 0.6
+      vertical_scale: 0.005
+      downsampled_scale: 1.6
+  - level: 4
+    primitive: heightfield
+    seed: "20261104"
+    platform_width: 2.5
+    params:
+      noise_range: [-0.12, 0.12]
+      noise_step: 0.01
+      horizontal_scale: 0.6
+      vertical_scale: 0.005
+      downsampled_scale: 1.5
+  - level: 5
+    primitive: heightfield
+    seed: "20261105"
+    platform_width: 2.5
+    params:
+      noise_range: [-0.14, 0.14]
+      noise_step: 0.01
+      horizontal_scale: 0.6
+      vertical_scale: 0.005
+      downsampled_scale: 1.4

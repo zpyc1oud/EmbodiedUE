@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uerl-demo-boss-arena"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = ["ue-rl-engine==0.1.0"]
+
+[project.entry-points."uerl.tasks"]
+boss-arena-phantomx3x = "boss_arena_training:create_registration"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+boss_arena_training = ["boss_terrain.yaml"]
