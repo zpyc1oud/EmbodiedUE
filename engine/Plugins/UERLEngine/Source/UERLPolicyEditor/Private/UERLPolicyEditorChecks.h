@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "UERLPolicyPhysicsGate.h"
 
-class UUERLPolicyArtifactAsset;
+class UUERLPolicyAsset;
 class UWorld;
 
 /** One actionable project-health finding reported by the editor checks. */
@@ -28,10 +28,16 @@ namespace UERLPolicyEditorChecks
 	/** Verify that NNERuntimeORT is enabled and available in the editor session. */
 	bool CheckNNEOrtRuntime(FString& OutMessage);
 
-	/** Report artifact integrity issues (bytes/mesh) for every policy artifact asset. */
+	/** Evaluate deploy-physics compatibility tier for one policy asset against the current World/UPhysicsSettings. */
+	EUERLPhysicsCompatibilityTier EvaluateAssetDeployPhysics(
+		UWorld& World,
+		const UUERLPolicyAsset& Asset,
+		FString& OutDetail);
+
+	/** Report asset integrity issues (bytes/TargetMesh) for every UUERLPolicyAsset. */
 	int32 CollectArtifactIssues(TArray<FUERLProjectCheckIssue>& OutIssues);
 
-	/** Report deploy-physics gate failures for every policy artifact asset in the project. */
+	/** Report deploy-physics advisories/failures for every UUERLPolicyAsset in the project. */
 	int32 CollectDeployPhysicsIssues(UWorld& World, TArray<FUERLProjectCheckIssue>& OutIssues);
 
 	/**

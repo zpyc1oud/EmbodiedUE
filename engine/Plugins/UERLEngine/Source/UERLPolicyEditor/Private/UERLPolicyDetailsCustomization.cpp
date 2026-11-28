@@ -13,7 +13,7 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
-#include "UERLPolicyArtifactAsset.h"
+#include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyEditorChecks.h"
@@ -37,32 +37,141 @@ namespace
 		}
 	}
 
-	FString FormatChannelsList(const FUERLPolicyArtifactSummary& Summary)
+	const TCHAR* RobotStateToLabel(EUERLRobotState State)
 	{
-		if (Summary.CommandChannels.IsEmpty())
+		switch (State)
+		{
+		case EUERLRobotState::Idle: return TEXT("Idle");
+		case EUERLRobotState::Active: return TEXT("Active");
+		case EUERLRobotState::Fallen: return TEXT("Fallen");
+		case EUERLRobotState::Ragdoll: return TEXT("Ragdoll");
+		case EUERLRobotState::Faulted: return TEXT("Faulted");
+		default: return TEXT("Unknown");
+		}
+	}
+
+	FLinearColor ColorForPhysicsTier(EUERLPhysicsCompatibilityTier Tier)
+	{
+		switch (Tier)
+		{
+		case EUERLPhysicsCompatibilityTier::Ready:
+			return FLinearColor(0.15f, 0.75f, 0.35f);
+		case EUERLPhysicsCompatibilityTier::TimingWarning:
+			return FLinearColor(0.95f, 0.70f, 0.15f);
+		case EUERLPhysicsCompatibilityTier::InstabilityRisk:
+			return FLinearColor(0.95f, 0.45f, 0.15f);
+		case EUERLPhysicsCompatibilityTier::Unsupported:
+		default:
+			return FLinearColor(0.90f, 0.25f, 0.25f);
+		}
+	}
+
+	FString FormatCustomChannelsList(const TArray<FUERLPolicyChannelDefault>& Channels)
+	{
+		if (Channels.IsEmpty())
 		{
 			return TEXT("(none)");
 		}
-		TArray<FString> Parts;
-		for (int32 Index = 0; Index < Summary.CommandChannels.Num(); ++Index)
+		TArray<FString> Lines;
+		Lines.Reserve(Channels.Num());
+		for (const FUERLPolicyChannelDefault& Entry : Channels)
 		{
-			const int32 Width = Summary.CommandWidths.IsValidIndex(Index) ? Summary.CommandWidths[Index] : 0;
-			const TCHAR* Hint = Width == 1
-				? TEXT("SetCommandScalar")
-				: (Width == 2 ? TEXT("SetCommandVector2D")
-					: (Width == 3 ? TEXT("SetCommandVector / SetPlanarVelocityCommand") : TEXT("SetCommand")));
-			Parts.Add(FString::Printf(TEXT("%s [%d] -> %s"), *Summary.CommandChannels[Index].ToString(), Width, Hint));
+			TArray<FString> UnitStrings;
+			for (const FName Unit : Entry.Units)
+			{
+				UnitStrings.Add(Unit.ToString());
+			}
+			TArray<FString> DefaultStrings;
+			for (float Val : Entry.DefaultValues)
+			{
+				DefaultStrings.Add(FString::Printf(TEXT("%.2f"), Val));
+			}
+			Lines.Add(FString::Printf(
+				TEXT("%s [%d] | units: (%s) | default: (%s)"),
+				*Entry.Name.ToString(),
+				Entry.DefaultValues.Num(),
+				*FString::Join(UnitStrings, TEXT(", ")),
+				*FString::Join(DefaultStrings, TEXT(", "))));
 		}
-		return FString::Join(Parts, TEXT("\n"));
+		return FString::Join(Lines, TEXT("\n"));
+	}
+
+	FString FormatCapabilitySummary(const UUERLPolicyAsset& Asset)
+	{
+		const FUERLPolicyAssetOverview& O = Asset.Overview;
+		const TCHAR* KindLabel = O.ControlKind == EUERLControlInterfaceKind::PlanarLocomotion
+			? (O.bSupportsStrafe ? TEXT("Planar Locomotion (3-DOF: Forward / Strafe / Yaw)") : TEXT("Planar Locomotion (2-DOF: Forward / Yaw)"))
+			: TEXT("Custom Channels");
+
+		TArray<FString> Features;
+		Features.Add(O.bFloatingBase ? TEXT("Floating Base") : TEXT("Fixed Base"));
+		Features.Add(FString::Printf(TEXT("%d Actuated Joints"), O.JointCount));
+		if (O.bUsesTerrainScan)
+		{
+			Features.Add(TEXT("Terrain Height Scan"));
+		}
+		if (O.bUsesFootContact)
+		{
+			Features.Add(TEXT("Foot Contact Sensing"));
+		}
+
+		FString Summary = FString::Printf(
+			TEXT("Control: %s\nTopology: %s\nTiming: %.1f ms physics step | %.1f-%.1f ms control window | %.1f KB payload"),
+			KindLabel,
+			*FString::Join(Features, TEXT(", ")),
+			O.TrainingPhysicsStepMs,
+			O.ControlWindowMinMs,
+			O.ControlWindowMaxMs,
+			static_cast<double>(Asset.ArtifactBytes.Num()) / 1024.0);
+
+		if (O.ControlKind == EUERLControlInterfaceKind::PlanarLocomotion)
+		{
+			if (O.bSupportsStrafe)
+			{
+				Summary += FString::Printf(
+					TEXT("\nTrained Bounds: Forward <= %.0f cm/s | Strafe <= %.0f cm/s | Turn <= %.0f deg/s"),
+					O.RecommendedMaxForwardSpeedCmPerSec,
+					O.RecommendedMaxStrafeSpeedCmPerSec,
+					O.RecommendedMaxTurnRateDegPerSec);
+			}
+			else
+			{
+				Summary += FString::Printf(
+					TEXT("\nTrained Bounds: Forward <= %.0f cm/s | Turn <= %.0f deg/s (non-holonomic)"),
+					O.RecommendedMaxForwardSpeedCmPerSec,
+					O.RecommendedMaxTurnRateDegPerSec);
+			}
+		}
+		return Summary;
+	}
+
+	void BindRefreshOnPropertyChanged(
+		IDetailLayoutBuilder& DetailBuilder,
+		FName PropertyName,
+		TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy)
+	{
+		TSharedRef<IPropertyHandle> Handle = DetailBuilder.GetProperty(PropertyName);
+		if (Handle->IsValidHandle())
+		{
+			Handle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakBuilderCopy]()
+			{
+				if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
+				{
+					Builder->ForceRefreshDetails();
+				}
+			}));
+		}
 	}
 }
 
-TSharedRef<IDetailCustomization> FUERLPolicyArtifactAssetDetails::MakeInstance()
+// === FUERLPolicyAssetDetails ===
+
+TSharedRef<IDetailCustomization> FUERLPolicyAssetDetails::MakeInstance()
 {
-	return MakeShared<FUERLPolicyArtifactAssetDetails>();
+	return MakeShared<FUERLPolicyAssetDetails>();
 }
 
-void FUERLPolicyArtifactAssetDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FUERLPolicyAssetDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
 {
 	WeakDetailBuilder = DetailBuilder;
 	if (DetailBuilder.IsValid())
@@ -71,43 +180,72 @@ void FUERLPolicyArtifactAssetDetails::CustomizeDetails(const TSharedPtr<IDetailL
 	}
 }
 
-void FUERLPolicyArtifactAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	// Hide raw byte payload to keep Slate responsive on multi-hundred-KB policy payloads.
-	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUERLPolicyArtifactAsset, ArtifactBytes));
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, ArtifactBytes));
 
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
-	TWeakObjectPtr<UUERLPolicyArtifactAsset> WeakAsset =
-		Objects.Num() == 1 ? Cast<UUERLPolicyArtifactAsset>(Objects[0].Get()) : nullptr;
+	TWeakObjectPtr<UUERLPolicyAsset> WeakAsset =
+		Objects.Num() == 1 ? Cast<UUERLPolicyAsset>(Objects[0].Get()) : nullptr;
 	if (!WeakAsset.IsValid())
 	{
 		return;
 	}
 
-	IDetailCategoryBuilder& PolicyCategory = DetailBuilder.EditCategory(
-		TEXT("Policy"),
-		FText::GetEmpty(),
+	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxTurnRate), WeakBuilderCopy);
+
+	IDetailCategoryBuilder& StatusCategory = DetailBuilder.EditCategory(
+		TEXT("Policy Status"),
+		NSLOCTEXT("UERL", "PolicyStatusCategory", "Policy Status"),
 		ECategoryPriority::Important);
 
 	FString DeployError;
 	const bool bDeployValid = WeakAsset->ValidateForDeployment(DeployError);
-	const FLinearColor BadgeColor = bDeployValid
-		? FLinearColor(0.15f, 0.75f, 0.35f)
-		: FLinearColor(0.90f, 0.30f, 0.25f);
-	const FString StatusText = bDeployValid
-		? FString::Printf(
-			TEXT("[READY] %s (%s) | %.1f KB payload | dt=%.4fs, decimation=%d..%d"),
-			*WeakAsset->Summary.TaskId.ToString(),
-			*WeakAsset->Summary.RobotId.ToString(),
-			static_cast<double>(WeakAsset->ArtifactBytes.Num()) / 1024.0,
-			WeakAsset->Summary.PhysicsDt,
-			WeakAsset->Summary.DecimationMin,
-			WeakAsset->Summary.DecimationMax)
-		: FString::Printf(TEXT("[ACTION REQUIRED] %s"), *DeployError);
+	EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
+	FString PhysicsDetail;
+	if (bDeployValid)
+	{
+		if (UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
+		{
+			PhysicsTier = UERLPolicyEditorChecks::EvaluateAssetDeployPhysics(*EditorWorld, *WeakAsset, PhysicsDetail);
+		}
+	}
 
-	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	PolicyCategory.AddCustomRow(NSLOCTEXT("UERL", "ArtifactStatusFilter", "Policy Status"))
+	FLinearColor BadgeColor = FLinearColor(0.15f, 0.75f, 0.35f);
+	FString StatusText;
+	if (!bDeployValid)
+	{
+		BadgeColor = FLinearColor(0.90f, 0.25f, 0.25f);
+		StatusText = FString::Printf(TEXT("[ACTION REQUIRED] %s"), *DeployError);
+	}
+	else if (PhysicsTier != EUERLPhysicsCompatibilityTier::Ready)
+	{
+		BadgeColor = ColorForPhysicsTier(PhysicsTier);
+		StatusText = FString::Printf(
+			TEXT("[%s] %s (%s) — Project physics timing differs from training (%.1f ms). "
+				"Non-blocking unless Strict Physics Timing Check is enabled."),
+			FUERLPhysicsGateReport::TierToString(PhysicsTier),
+			*WeakAsset->Overview.TaskId.ToString(),
+			*WeakAsset->Overview.RobotId.ToString(),
+			WeakAsset->Overview.TrainingPhysicsStepMs);
+	}
+	else
+	{
+		BadgeColor = FLinearColor(0.15f, 0.75f, 0.35f);
+		StatusText = FString::Printf(
+			TEXT("[READY] %s (%s) | TargetMesh validated & project physics matched."),
+			*WeakAsset->Overview.TaskId.ToString(),
+			*WeakAsset->Overview.RobotId.ToString());
+	}
+
+	const bool bShowFixPhysicsButton = bDeployValid && PhysicsTier != EUERLPhysicsCompatibilityTier::Ready;
+	StatusCategory.AddCustomRow(NSLOCTEXT("UERL", "PolicyAssetStatusFilter", "Policy Status"))
 		.WholeRowContent()
 		[
 			SNew(SBorder)
@@ -133,15 +271,15 @@ void FUERLPolicyArtifactAssetDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
 						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "AutoMatchMeshBtn", "Auto-Match RobotMesh"))
+						.Text(NSLOCTEXT("UERL", "AutoMatchTargetMeshBtn", "Auto-Match TargetMesh"))
 						.OnClicked_Lambda([WeakAsset, WeakBuilderCopy]()
 						{
-							if (UUERLPolicyArtifactAsset* Asset = WeakAsset.Get())
+							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
 							{
-								const FScopedTransaction Tx(NSLOCTEXT("UERL", "AutoMatchMeshTx", "Auto-Match UERL RobotMesh"));
+								const FScopedTransaction Tx(NSLOCTEXT("UERL", "AutoMatchTargetMeshTx", "Auto-Match UERL TargetMesh"));
 								Asset->Modify();
 								FString Status;
-								const bool bOk = UUERLPolicyArtifactFactory::AutoMatchRobotMesh(Asset, Status);
+								const bool bOk = UUERLPolicyArtifactFactory::AutoMatchTargetMesh(Asset, Status);
 								if (bOk)
 								{
 									Asset->MarkPackageDirty();
@@ -162,14 +300,14 @@ void FUERLPolicyArtifactAssetDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
 						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "ReimportArtifactBtn", "Reimport .uerlpol"))
+						.Text(NSLOCTEXT("UERL", "ReimportPolicyBtn", "Reimport .uerlpol"))
 						.OnClicked_Lambda([WeakAsset, WeakBuilderCopy]()
 						{
-							if (UUERLPolicyArtifactAsset* Asset = WeakAsset.Get())
+							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
 							{
 								const bool bOk = FReimportManager::Instance()->Reimport(Asset, false, true);
 								NotifyDetailsAction(
-									bOk ? TEXT("Reimported .uerlpol artifact.") : TEXT("Failed to reimport .uerlpol artifact."),
+									bOk ? TEXT("Reimported .uerlpol policy asset.") : TEXT("Failed to reimport .uerlpol policy asset."),
 									bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 								if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
 								{
@@ -183,7 +321,8 @@ void FUERLPolicyArtifactAssetDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 					.AutoWidth()
 					[
 						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "FixPhysicsBtn", "Fix Physics Settings"))
+						.Text(NSLOCTEXT("UERL", "AssetFixPhysicsBtn", "Apply Recommended Physics Settings"))
+						.Visibility(bShowFixPhysicsButton ? EVisibility::Visible : EVisibility::Collapsed)
 						.OnClicked_Lambda([WeakBuilderCopy]()
 						{
 							FString Summary;
@@ -202,22 +341,90 @@ void FUERLPolicyArtifactAssetDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 			]
 		];
 
-	PolicyCategory.AddCustomRow(NSLOCTEXT("UERL", "ArtifactChannelsFilter", "Command Channels"))
+	StatusCategory.AddCustomRow(NSLOCTEXT("UERL", "PolicyCapabilitiesFilter", "Capabilities"))
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(NSLOCTEXT("UERL", "CommandChannelsLabel", "Command Channels"))
+			.Text(NSLOCTEXT("UERL", "PolicyCapabilitiesLabel", "Capabilities"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		.ValueContent()
-		.MinDesiredWidth(260.0f)
+		.MinDesiredWidth(280.0f)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(FormatChannelsList(WeakAsset->Summary)))
+			.Text(FText::FromString(FormatCapabilitySummary(*WeakAsset)))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.AutoWrapText(true)
 		];
+
+	// Soft warning when editable locomotion defaults exceed trained recommended bounds.
+	if (WeakAsset->HasPlanarLocomotion())
+	{
+		TArray<FString> Exceeded;
+		if (WeakAsset->Overview.RecommendedMaxForwardSpeedCmPerSec > 0.0f
+			&& WeakAsset->DefaultMaxForwardSpeed > WeakAsset->Overview.RecommendedMaxForwardSpeedCmPerSec + 0.5f)
+		{
+			Exceeded.Add(FString::Printf(
+				TEXT("Forward %.0f > trained %.0f cm/s"),
+				WeakAsset->DefaultMaxForwardSpeed,
+				WeakAsset->Overview.RecommendedMaxForwardSpeedCmPerSec));
+		}
+		if (WeakAsset->HasStrafeLocomotion()
+			&& WeakAsset->Overview.RecommendedMaxStrafeSpeedCmPerSec > 0.0f
+			&& WeakAsset->DefaultMaxStrafeSpeed > WeakAsset->Overview.RecommendedMaxStrafeSpeedCmPerSec + 0.5f)
+		{
+			Exceeded.Add(FString::Printf(
+				TEXT("Strafe %.0f > trained %.0f cm/s"),
+				WeakAsset->DefaultMaxStrafeSpeed,
+				WeakAsset->Overview.RecommendedMaxStrafeSpeedCmPerSec));
+		}
+		if (WeakAsset->Overview.RecommendedMaxTurnRateDegPerSec > 0.0f
+			&& WeakAsset->DefaultMaxTurnRate > WeakAsset->Overview.RecommendedMaxTurnRateDegPerSec + 0.5f)
+		{
+			Exceeded.Add(FString::Printf(
+				TEXT("Turn %.0f > trained %.0f deg/s"),
+				WeakAsset->DefaultMaxTurnRate,
+				WeakAsset->Overview.RecommendedMaxTurnRateDegPerSec));
+		}
+		if (!Exceeded.IsEmpty())
+		{
+			IDetailCategoryBuilder& LocoCategory = DetailBuilder.EditCategory(TEXT("Locomotion"));
+			LocoCategory.AddCustomRow(NSLOCTEXT("UERL", "LocoRangeWarnFilter", "Speed Warning"))
+				.WholeRowContent()
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(FString::Printf(
+						TEXT("[WARNING] Exceeds trained range (%s); policy may lose stability at higher speeds."),
+						*FString::Join(Exceeded, TEXT("; ")))))
+					.ColorAndOpacity(FLinearColor(0.95f, 0.70f, 0.15f))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.AutoWrapText(true)
+				];
+		}
+	}
+
+	if (!WeakAsset->CustomChannelDefaults.IsEmpty())
+	{
+		IDetailCategoryBuilder& CommandsCategory = DetailBuilder.EditCategory(TEXT("Commands"));
+		CommandsCategory.AddCustomRow(NSLOCTEXT("UERL", "CustomChannelsSummaryFilter", "Declared Channels"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(NSLOCTEXT("UERL", "CustomChannelsSummaryLabel", "Channel Summary"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			.MinDesiredWidth(280.0f)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(FormatCustomChannelsList(WeakAsset->CustomChannelDefaults)))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.AutoWrapText(true)
+			];
+	}
 }
+
+// === FUERLRobotMovementComponentDetails ===
 
 TSharedRef<IDetailCustomization> FUERLRobotMovementComponentDetails::MakeInstance()
 {
@@ -245,15 +452,8 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 
 	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	TSharedRef<IPropertyHandle> BehaviorHandle = DetailBuilder.GetProperty(
-		GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior));
-	BehaviorHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakBuilderCopy]()
-	{
-		if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-		{
-			Builder->ForceRefreshDetails();
-		}
-	}));
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, InputMode), WeakBuilderCopy);
 
 	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
 		TEXT("Behavior"),
@@ -265,9 +465,16 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	bool bHasPhysicsIssues = false;
 
 	FString OrtError;
+	const AActor* Owner = WeakComp->GetOwner();
+	const bool bHasInvalidRoot = Owner && !Cast<USkeletalMeshComponent>(Owner->GetRootComponent());
 	if (!UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtError))
 	{
 		StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *OrtError);
+		StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
+	}
+	else if (bHasInvalidRoot)
+	{
+		StatusHeader = TEXT("[ERROR] Owner RootComponent must be a USkeletalMeshComponent (inherit AUERLRobotPawn or use UUERLPhysicalControlComponent for fixed-base actors).");
 		StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
 	}
 	else if (!WeakComp->DefaultBehavior)
@@ -283,48 +490,39 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 			StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *AssetError);
 			StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
 		}
+		else if (!WeakComp->DefaultBehavior->HasPlanarLocomotion()
+			&& WeakComp->InputMode == EUERLRobotInputMode::StandardMovement)
+		{
+			StatusHeader = TEXT("[WARNING] Assigned policy uses custom channels instead of planar_locomotion. Switch InputMode to Manual or use UUERLPhysicalControlComponent.");
+			StatusColor = FLinearColor(0.95f, 0.70f, 0.15f);
+		}
 		else
 		{
-			TArray<FUERLProjectCheckIssue> PhysicsIssues;
+			EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
+			FString PhysicsDetail;
 			if (UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
 			{
-				UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*EditorWorld, PhysicsIssues);
+				PhysicsTier = UERLPolicyEditorChecks::EvaluateAssetDeployPhysics(*EditorWorld, *WeakComp->DefaultBehavior, PhysicsDetail);
 			}
-			bHasPhysicsIssues = !PhysicsIssues.IsEmpty();
+			bHasPhysicsIssues = (PhysicsTier != EUERLPhysicsCompatibilityTier::Ready);
 			if (bHasPhysicsIssues)
 			{
-				EUERLPhysicsCompatibilityTier WorstTier = EUERLPhysicsCompatibilityTier::Ready;
-				for (const FUERLProjectCheckIssue& Issue : PhysicsIssues)
-				{
-					if (static_cast<uint8>(Issue.PhysicsTier) > static_cast<uint8>(WorstTier))
-					{
-						WorstTier = Issue.PhysicsTier;
-					}
-				}
-				if (WorstTier == EUERLPhysicsCompatibilityTier::Unsupported)
-				{
-					StatusHeader = FString::Printf(
-						TEXT("[UNSUPPORTED] Deploy physics configuration unsupported (%d issue(s))."),
-						PhysicsIssues.Num());
-					StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
-				}
-				else
-				{
-					StatusHeader = FString::Printf(
-						TEXT("[%s] Deploy physics timing advisory (%d issue(s); non-blocking unless Strict Check is enabled)."),
-						FUERLPhysicsGateReport::TierToString(WorstTier),
-						PhysicsIssues.Num());
-					StatusColor = WorstTier == EUERLPhysicsCompatibilityTier::InstabilityRisk
-						? FLinearColor(0.95f, 0.45f, 0.15f)
-						: FLinearColor(0.95f, 0.70f, 0.15f);
-				}
+				StatusColor = ColorForPhysicsTier(PhysicsTier);
+				StatusHeader = FString::Printf(
+					TEXT("[%s] Deploy physics timing advisory for %s (non-blocking unless Strict Physics Timing Check is enabled)."),
+					FUERLPhysicsGateReport::TierToString(PhysicsTier),
+					*WeakComp->DefaultBehavior->Overview.TaskId.ToString());
 			}
 			else
 			{
+				const FUERLRobotTelemetry Telemetry = WeakComp->GetTelemetry();
 				StatusHeader = FString::Printf(
-					TEXT("[READY] %s (%s) | Ready for PIE / Runtime"),
+					TEXT("[READY] %s (%s) | State: %s | Max: %.0f cm/s, %.0f deg/s"),
 					*WeakComp->DefaultBehavior->Overview.TaskId.ToString(),
-					*WeakComp->DefaultBehavior->Overview.RobotId.ToString());
+					*WeakComp->DefaultBehavior->Overview.RobotId.ToString(),
+					RobotStateToLabel(Telemetry.State),
+					WeakComp->GetEffectiveMaxForwardSpeed(),
+					WeakComp->GetEffectiveMaxTurnRate());
 			}
 		}
 	}
@@ -355,7 +553,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
 						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "CompFixPhysicsBtn", "Fix Physics Settings"))
+						.Text(NSLOCTEXT("UERL", "CompFixPhysicsBtn", "Apply Recommended Physics Settings"))
 						.Visibility(bHasPhysicsIssues ? EVisibility::Visible : EVisibility::Collapsed)
 						.OnClicked_Lambda([WeakBuilderCopy]()
 						{
@@ -438,13 +636,225 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 						return FReply::Handled();
 					})
 				]
-				+ SHorizontalBox::Slot().AutoWidth()
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
 				[
 					SNew(SButton)
 					.Text(NSLOCTEXT("UERL", "PiePoseResetBtn", "Reset Pose"))
 					.OnClicked_Lambda([WeakComp]()
 					{
 						if (UUERLRobotMovementComponent* Comp = WeakComp.Get()) { Comp->ResetPose(); }
+						return FReply::Handled();
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SButton)
+					.Text(NSLOCTEXT("UERL", "PieRagdollBtn", "Ragdoll"))
+					.OnClicked_Lambda([WeakComp]()
+					{
+						if (UUERLRobotMovementComponent* Comp = WeakComp.Get()) { Comp->EnterRagdoll(0.0f); }
+						return FReply::Handled();
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton)
+					.Text(NSLOCTEXT("UERL", "PieRecoverBtn", "Recover"))
+					.OnClicked_Lambda([WeakComp]()
+					{
+						if (UUERLRobotMovementComponent* Comp = WeakComp.Get()) { Comp->RecoverFromRagdoll(0.25f); }
+						return FReply::Handled();
+					})
+				]
+			];
+	}
+}
+
+// === FUERLPhysicalControlComponentDetails ===
+
+TSharedRef<IDetailCustomization> FUERLPhysicalControlComponentDetails::MakeInstance()
+{
+	return MakeShared<FUERLPhysicalControlComponentDetails>();
+}
+
+void FUERLPhysicalControlComponentDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+{
+	WeakDetailBuilder = DetailBuilder;
+	if (DetailBuilder.IsValid())
+	{
+		CustomizeDetails(*DetailBuilder);
+	}
+}
+
+void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	TArray<TWeakObjectPtr<UObject>> Objects;
+	DetailBuilder.GetObjectsBeingCustomized(Objects);
+	TWeakObjectPtr<UUERLPhysicalControlComponent> WeakComp =
+		Objects.Num() == 1 ? Cast<UUERLPhysicalControlComponent>(Objects[0].Get()) : nullptr;
+	if (!WeakComp.IsValid())
+	{
+		return;
+	}
+
+	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset), WeakBuilderCopy);
+
+	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
+		TEXT("Behavior"),
+		FText::GetEmpty(),
+		ECategoryPriority::Important);
+
+	FString StatusHeader;
+	FLinearColor StatusColor = FLinearColor(0.15f, 0.75f, 0.35f);
+	bool bHasPhysicsIssues = false;
+
+	FString OrtError;
+	if (!UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtError))
+	{
+		StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *OrtError);
+		StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
+	}
+	else if (!WeakComp->PolicyAsset)
+	{
+		StatusHeader = TEXT("[ACTION REQUIRED] Assign a PolicyAsset (UUERLPolicyAsset) below.");
+		StatusColor = FLinearColor(0.95f, 0.70f, 0.15f);
+	}
+	else
+	{
+		FString AssetError;
+		if (!WeakComp->PolicyAsset->ValidateForDeployment(AssetError))
+		{
+			StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *AssetError);
+			StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
+		}
+		else
+		{
+			EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
+			FString PhysicsDetail;
+			if (UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
+			{
+				PhysicsTier = UERLPolicyEditorChecks::EvaluateAssetDeployPhysics(*EditorWorld, *WeakComp->PolicyAsset, PhysicsDetail);
+			}
+			bHasPhysicsIssues = (PhysicsTier != EUERLPhysicsCompatibilityTier::Ready);
+			if (bHasPhysicsIssues)
+			{
+				StatusColor = ColorForPhysicsTier(PhysicsTier);
+				StatusHeader = FString::Printf(
+					TEXT("[%s] Deploy physics timing advisory for %s (non-blocking unless Strict Physics Timing Check is enabled)."),
+					FUERLPhysicsGateReport::TierToString(PhysicsTier),
+					*WeakComp->PolicyAsset->Overview.TaskId.ToString());
+			}
+			else
+			{
+				StatusHeader = FString::Printf(
+					TEXT("[READY] %s (%s) | State: %s"),
+					*WeakComp->PolicyAsset->Overview.TaskId.ToString(),
+					*WeakComp->PolicyAsset->Overview.RobotId.ToString(),
+					RobotStateToLabel(WeakComp->GetRobotState()));
+			}
+		}
+	}
+
+	BehaviorCategory.AddCustomRow(NSLOCTEXT("UERL", "PhysControlStatusFilter", "Control Status"))
+		.WholeRowContent()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			.Padding(6.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(StatusHeader))
+					.ColorAndOpacity(StatusColor)
+					.AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 6.0f, 0.0f, 0.0f)
+				[
+					SNew(SButton)
+					.Text(NSLOCTEXT("UERL", "PhysControlFixPhysicsBtn", "Apply Recommended Physics Settings"))
+					.Visibility(bHasPhysicsIssues ? EVisibility::Visible : EVisibility::Collapsed)
+					.OnClicked_Lambda([WeakBuilderCopy]()
+					{
+						FString Summary;
+						const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
+						NotifyDetailsAction(
+							Summary,
+							bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+						if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
+						{
+							Builder->ForceRefreshDetails();
+						}
+						return FReply::Handled();
+					})
+				]
+			]
+		];
+
+	if (WeakComp->PolicyAsset && !WeakComp->PolicyAsset->CustomChannelDefaults.IsEmpty())
+	{
+		BehaviorCategory.AddCustomRow(NSLOCTEXT("UERL", "PhysControlChannelsFilter", "Declared Channels"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(NSLOCTEXT("UERL", "PhysControlChannelsLabel", "Declared Channels"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			.MinDesiredWidth(260.0f)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(FormatCustomChannelsList(WeakComp->PolicyAsset->CustomChannelDefaults)))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.AutoWrapText(true)
+			];
+	}
+
+	UWorld* CompWorld = WeakComp->GetWorld();
+	if (CompWorld && CompWorld->IsGameWorld())
+	{
+		BehaviorCategory.AddCustomRow(NSLOCTEXT("UERL", "PhysControlPieFilter", "Runtime Controls"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(NSLOCTEXT("UERL", "PhysControlPieLabel", "PIE Controls"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SButton)
+					.Text(NSLOCTEXT("UERL", "PhysPieActivateBtn", "Activate"))
+					.OnClicked_Lambda([WeakComp]()
+					{
+						if (UUERLPhysicalControlComponent* Comp = WeakComp.Get()) { Comp->Activate(false); }
+						return FReply::Handled();
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SButton)
+					.Text(NSLOCTEXT("UERL", "PhysPieDeactivateBtn", "Deactivate"))
+					.OnClicked_Lambda([WeakComp]()
+					{
+						if (UUERLPhysicalControlComponent* Comp = WeakComp.Get()) { Comp->Deactivate(); }
+						return FReply::Handled();
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton)
+					.Text(NSLOCTEXT("UERL", "PhysPieResetBtn", "Reset Pose"))
+					.OnClicked_Lambda([WeakComp]()
+					{
+						if (UUERLPhysicalControlComponent* Comp = WeakComp.Get()) { Comp->ResetPose(); }
 						return FReply::Handled();
 					})
 				]

@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "EditorReimportHandler.h"
 #include "Factories/Factory.h"
-#include "UERLPolicyArtifactAsset.h"
+#include "UERLPolicyAsset.h"
 #include "UERLPolicyArtifactFactory.generated.h"
 
 UCLASS()
@@ -27,13 +27,13 @@ public:
 
 	/**
 	 * Scan /UERLEngine and /Game for SkeletalMeshes whose reflected PhysicsAsset topology
-	 * satisfies every actuator and observation required by Asset. Assigns RobotMesh only when
+	 * satisfies every actuator and observation required by Asset. Assigns TargetMesh only when
 	 * a unique or uniquely top-scoring match exists (fail-closed on 0 or ambiguous ties).
 	 */
-	static bool AutoMatchRobotMesh(UUERLPolicyArtifactAsset* Asset, FString& OutStatusMessage);
+	static bool AutoMatchTargetMesh(UUERLPolicyAsset* Asset, FString& OutStatusMessage);
 };
 
-/** Reimport source handler; parse failure leaves the existing asset untouched. */
+/** Reimport source handler backed by UAssetImportData; parse failure leaves the existing asset untouched. */
 class FUERLPolicyArtifactReimportHandler final : public FReimportHandler
 {
 public:

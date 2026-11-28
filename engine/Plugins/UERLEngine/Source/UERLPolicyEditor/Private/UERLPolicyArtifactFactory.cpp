@@ -1,6 +1,7 @@
 #include "UERLPolicyArtifactFactory.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "EditorFramework/AssetImportData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -34,14 +35,29 @@ namespace
 		USkeletalMesh* Mesh = nullptr;
 		int32 Score = 0;
 	};
+
+#if WITH_EDITORONLY_DATA
+	UAssetImportData* EnsureAssetImportData(UUERLPolicyAsset* Asset)
+	{
+		if (!Asset)
+		{
+			return nullptr;
+		}
+		if (!Asset->AssetImportData)
+		{
+			Asset->AssetImportData = NewObject<UAssetImportData>(Asset, TEXT("AssetImportData"));
+		}
+		return Asset->AssetImportData;
+	}
+#endif
 }
 
 UUERLPolicyArtifactFactory::UUERLPolicyArtifactFactory()
 {
-	SupportedClass = UUERLPolicyArtifactAsset::StaticClass();
+	SupportedClass = UUERLPolicyAsset::StaticClass();
 	bEditorImport = true;
 	bText = false;
-	Formats.Add(TEXT("uerlpol;UERL policy artifact"));
+	Formats.Add(TEXT("uerlpol;UERL policy asset"));
 }
 
 bool UUERLPolicyArtifactFactory::FactoryCanImport(const FString& Filename)
@@ -49,19 +65,19 @@ bool UUERLPolicyArtifactFactory::FactoryCanImport(const FString& Filename)
 	return FPaths::GetExtension(Filename, false).Equals(TEXT("uerlpol"), ESearchCase::IgnoreCase);
 }
 
-bool UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UUERLPolicyArtifactAsset* Asset, FString& OutStatusMessage)
+bool UUERLPolicyArtifactFactory::AutoMatchTargetMesh(UUERLPolicyAsset* Asset, FString& OutStatusMessage)
 {
 	OutStatusMessage.Reset();
 	if (!Asset)
 	{
-		OutStatusMessage = TEXT("No policy asset supplied for RobotMesh matching.");
+		OutStatusMessage = TEXT("No policy asset supplied for TargetMesh matching.");
 		return false;
 	}
 	FUERLPolicyArtifact Parsed;
 	FString ParseError;
 	if (!Asset->LoadArtifact(Parsed, ParseError))
 	{
-		OutStatusMessage = FString::Printf(TEXT("Cannot auto-match RobotMesh: %s"), *ParseError);
+		OutStatusMessage = FString::Printf(TEXT("Cannot auto-match TargetMesh: %s"), *ParseError);
 		return false;
 	}
 
@@ -94,7 +110,7 @@ bool UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UUERLPolicyArtifactAsset* As
 			continue;
 		}
 		FString ValidateError;
-		if (!UUERLPolicyArtifactAsset::ValidateCandidateMesh(Parsed, Candidate, ValidateError))
+		if (!UUERLPolicyAsset::ValidateCandidateMesh(Parsed, Candidate, ValidateError))
 		{
 			continue;
 		}
@@ -122,16 +138,16 @@ bool UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UUERLPolicyArtifactAsset* As
 	{
 		OutStatusMessage = FString::Printf(
 			TEXT("No SkeletalMesh under /UERLEngine or /Game matched all required joints/bodies for robot '%s'. "
-				"Open the policy asset and assign RobotMesh manually."),
+				"Open the policy asset and assign TargetMesh manually."),
 			*RobotIdStr);
 		return false;
 	}
 
 	if (Matches.Num() == 1)
 	{
-		Asset->RobotMesh = Matches[0].Mesh;
+		Asset->TargetMesh = Matches[0].Mesh;
 		OutStatusMessage = FString::Printf(
-			TEXT("Auto-bound RobotMesh '%s' to policy '%s'."),
+			TEXT("Auto-bound TargetMesh '%s' to policy '%s'."),
 			*Matches[0].Mesh->GetPathName(),
 			*Asset->GetName());
 		return true;
@@ -143,9 +159,9 @@ bool UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UUERLPolicyArtifactAsset* As
 	});
 	if (Matches[0].Score > Matches[1].Score)
 	{
-		Asset->RobotMesh = Matches[0].Mesh;
+		Asset->TargetMesh = Matches[0].Mesh;
 		OutStatusMessage = FString::Printf(
-			TEXT("Auto-bound best-matching RobotMesh '%s' to policy '%s'."),
+			TEXT("Auto-bound best-matching TargetMesh '%s' to policy '%s'."),
 			*Matches[0].Mesh->GetPathName(),
 			*Asset->GetName());
 		return true;
@@ -160,7 +176,7 @@ bool UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UUERLPolicyArtifactAsset* As
 		}
 	}
 	OutStatusMessage = FString::Printf(
-		TEXT("Ambiguous RobotMesh match (%d candidates tied: %s). RobotMesh left unassigned; "
+		TEXT("Ambiguous TargetMesh match (%d candidates tied: %s). TargetMesh left unassigned; "
 			"open the policy asset and pick the intended mesh."),
 		CandidateNames.Num(),
 		*FString::Join(CandidateNames, TEXT(", ")));
@@ -188,22 +204,28 @@ UObject* UUERLPolicyArtifactFactory::FactoryCreateFile(
 		}
 		return nullptr;
 	}
-	UUERLPolicyArtifactAsset* Asset = NewObject<UUERLPolicyArtifactAsset>(InParent, InClass, InName, Flags);
+	UClass* AssetClass = (InClass && InClass->IsChildOf(UUERLPolicyAsset::StaticClass()))
+		? InClass
+		: UUERLPolicyAsset::StaticClass();
+	UUERLPolicyAsset* Asset = NewObject<UUERLPolicyAsset>(InParent, AssetClass, InName, Flags);
 	FString Error;
 	if (!Asset->SetImportedBytes(Bytes, Error))
 	{
 		if (Warn)
 		{
-			Warn->Logf(ELogVerbosity::Error, TEXT("UERL policy artifact import failed: %s"), *Error);
+			Warn->Logf(ELogVerbosity::Error, TEXT("UERL policy asset import failed: %s"), *Error);
 		}
 		Asset->MarkAsGarbage();
 		return nullptr;
 	}
 #if WITH_EDITORONLY_DATA
-	Asset->SourceFilePath = Filename;
+	if (UAssetImportData* ImportData = EnsureAssetImportData(Asset))
+	{
+		ImportData->Update(Filename);
+	}
 #endif
 	FString MatchStatus;
-	if (AutoMatchRobotMesh(Asset, MatchStatus))
+	if (AutoMatchTargetMesh(Asset, MatchStatus))
 	{
 		ShowEditorToast(MatchStatus, SNotificationItem::CS_Success);
 	}
@@ -220,12 +242,16 @@ UObject* UUERLPolicyArtifactFactory::FactoryCreateFile(
 
 bool FUERLPolicyArtifactReimportHandler::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
 {
-	UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Obj);
+	UUERLPolicyAsset* Asset = Cast<UUERLPolicyAsset>(Obj);
 #if WITH_EDITORONLY_DATA
-	if (Asset && !Asset->SourceFilePath.IsEmpty() && FPaths::FileExists(Asset->SourceFilePath))
+	if (Asset && Asset->AssetImportData)
 	{
-		OutFilenames.Add(Asset->SourceFilePath);
-		return true;
+		const FString SourcePath = Asset->AssetImportData->GetFirstFilename();
+		if (!SourcePath.IsEmpty() && FPaths::FileExists(SourcePath))
+		{
+			OutFilenames.Add(SourcePath);
+			return true;
+		}
 	}
 #else
 	(void)Asset;
@@ -238,11 +264,14 @@ void FUERLPolicyArtifactReimportHandler::SetReimportPaths(
 	const TArray<FString>& NewReimportPaths)
 {
 #if WITH_EDITORONLY_DATA
-	if (UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Obj))
+	if (UUERLPolicyAsset* Asset = Cast<UUERLPolicyAsset>(Obj))
 	{
 		if (NewReimportPaths.Num() > 0)
 		{
-			Asset->SourceFilePath = NewReimportPaths[0];
+			if (UAssetImportData* ImportData = EnsureAssetImportData(Asset))
+			{
+				ImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+			}
 		}
 	}
 #else
@@ -253,14 +282,19 @@ void FUERLPolicyArtifactReimportHandler::SetReimportPaths(
 
 EReimportResult::Type FUERLPolicyArtifactReimportHandler::Reimport(UObject* Obj)
 {
-	UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Obj);
+	UUERLPolicyAsset* Asset = Cast<UUERLPolicyAsset>(Obj);
 #if WITH_EDITORONLY_DATA
-	if (!Asset || Asset->SourceFilePath.IsEmpty())
+	if (!Asset || !Asset->AssetImportData)
+	{
+		return EReimportResult::Failed;
+	}
+	const FString SourcePath = Asset->AssetImportData->GetFirstFilename();
+	if (SourcePath.IsEmpty())
 	{
 		return EReimportResult::Failed;
 	}
 	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *Asset->SourceFilePath))
+	if (!FFileHelper::LoadFileToArray(Bytes, *SourcePath))
 	{
 		return EReimportResult::Failed;
 	}
@@ -269,21 +303,22 @@ EReimportResult::Type FUERLPolicyArtifactReimportHandler::Reimport(UObject* Obj)
 	{
 		return EReimportResult::Failed;
 	}
-	if (Asset->RobotMesh)
+	Asset->AssetImportData->Update(SourcePath);
+	if (Asset->TargetMesh)
 	{
 		FString MeshError;
-		if (!Asset->ValidateRobotMesh(MeshError))
+		if (!Asset->ValidateTargetMesh(MeshError))
 		{
-			Asset->RobotMesh = nullptr;
+			Asset->TargetMesh = nullptr;
 			ShowEditorToast(
-				FString::Printf(TEXT("Reimported '%s', cleared incompatible RobotMesh: %s"), *Asset->GetName(), *MeshError),
+				FString::Printf(TEXT("Reimported '%s', cleared incompatible TargetMesh: %s"), *Asset->GetName(), *MeshError),
 				SNotificationItem::CS_Fail);
 		}
 	}
 	else
 	{
 		FString MatchStatus;
-		if (UUERLPolicyArtifactFactory::AutoMatchRobotMesh(Asset, MatchStatus))
+		if (UUERLPolicyArtifactFactory::AutoMatchTargetMesh(Asset, MatchStatus))
 		{
 			ShowEditorToast(MatchStatus, SNotificationItem::CS_Success);
 		}

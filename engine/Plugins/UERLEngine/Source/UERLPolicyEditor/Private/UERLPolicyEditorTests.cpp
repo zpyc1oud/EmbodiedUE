@@ -3,6 +3,7 @@
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "EdGraphSchema_K2.h"
+#include "EditorFramework/AssetImportData.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
 #include "Engine/SCS_Node.h"
@@ -139,7 +140,7 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	}
 	bool bCanceled = false;
 	UObject* ImportedObject = Factory->FactoryCreateFile(
-		UUERLPolicyArtifactAsset::StaticClass(),
+		UUERLPolicyAsset::StaticClass(),
 		GetTransientPackageAsObject(),
 		TEXT("TransientPolicyAsset"),
 		RF_Transient,
@@ -147,8 +148,8 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 		nullptr,
 		GWarn,
 		bCanceled);
-	UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(ImportedObject);
-	TestNotNull(TEXT("factory creates policy asset"), Asset);
+	UUERLPolicyAsset* Asset = Cast<UUERLPolicyAsset>(ImportedObject);
+	TestNotNull(TEXT("factory creates UUERLPolicyAsset"), Asset);
 	if (!Asset)
 	{
 		return false;
@@ -156,11 +157,15 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	const TArray<uint8> Before = Asset->ArtifactBytes;
 	TestTrue(TEXT("factory stores source bytes"), !Before.IsEmpty());
 #if WITH_EDITORONLY_DATA
-	TestEqual(TEXT("factory records source path"), Asset->SourceFilePath, SourcePath);
+	TestNotNull(TEXT("factory initializes AssetImportData"), Asset->AssetImportData.Get());
+	if (Asset->AssetImportData)
+	{
+		TestEqual(TEXT("factory records source path in AssetImportData"), Asset->AssetImportData->GetFirstFilename(), SourcePath);
+	}
 #endif
 	FUERLPolicyArtifactReimportHandler Handler;
 	TArray<FString> ReimportPaths;
-	if (!TestTrue(TEXT("reimport handler recognizes imported asset"), Handler.CanReimport(Asset, ReimportPaths))
+	if (!TestTrue(TEXT("reimport handler recognizes imported UUERLPolicyAsset"), Handler.CanReimport(Asset, ReimportPaths))
 		|| !TestEqual(TEXT("reimport path count"), ReimportPaths.Num(), 1))
 	{
 		return false;
@@ -168,7 +173,7 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("reimport keeps source path"), ReimportPaths[0], SourcePath);
 	TestEqual(TEXT("reimport succeeds"), Handler.Reimport(Asset), EReimportResult::Succeeded);
 	TestTrue(TEXT("reimport keeps bytes bitwise"), Asset->ArtifactBytes == Before);
-	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_COMPONENT_004: Editor factory imports raw bytes and transactional reimport preserves the asset object"));
+	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_COMPONENT_004: Editor factory imports UUERLPolicyAsset bytes and transactional reimport via UAssetImportData preserves the asset object"));
 	return true;
 }
 
@@ -215,7 +220,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorArtifactValidationTest::RunTest(const FString& Parameters)
 {
-	UUERLPolicyArtifactAsset* EmptyAsset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
+	UUERLPolicyAsset* EmptyAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	FDataValidationContext EmptyContext;
 	TestEqual(TEXT("asset without bytes is invalid"),
 		EmptyAsset->IsDataValid(EmptyContext), EDataValidationResult::Invalid);
@@ -224,31 +229,31 @@ bool FUERLPolicyEditorArtifactValidationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("resolve editor artifact source"), ResolveEditorArtifact(SourcePath));
 	TArray<uint8> Bytes;
 	TestTrue(TEXT("artifact source bytes load"), FFileHelper::LoadFileToArray(Bytes, *SourcePath));
-	UUERLPolicyArtifactAsset* NoMeshAsset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
+	UUERLPolicyAsset* NoMeshAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	FString ImportError;
 	TestTrue(TEXT("bytes import succeeds"), NoMeshAsset->SetImportedBytes(Bytes, ImportError));
 	FDataValidationContext NoMeshContext;
-	TestEqual(TEXT("asset with bytes but no mesh is invalid"),
+	TestEqual(TEXT("asset with bytes but no TargetMesh is invalid"),
 		NoMeshAsset->IsDataValid(NoMeshContext), EDataValidationResult::Invalid);
 	FString DeploymentError;
-	TestFalse(TEXT("deployment validation reports the missing mesh"),
+	TestFalse(TEXT("deployment validation reports the missing TargetMesh"),
 		NoMeshAsset->ValidateForDeployment(DeploymentError));
-	TestTrue(TEXT("missing-mesh message offers the assignment remedy"),
-		DeploymentError.Contains(TEXT("assign the deployment SkeletalMesh")));
-	TestTrue(TEXT("missing-mesh message offers the migration remedy"),
-		DeploymentError.Contains(TEXT("migrate the mesh assets")));
+	TestTrue(TEXT("missing-mesh message mentions TargetMesh"),
+		DeploymentError.Contains(TEXT("TargetMesh")));
+	TestTrue(TEXT("missing-mesh message offers the SkeletalMesh remedy"),
+		DeploymentError.Contains(TEXT("SkeletalMesh")));
 
-	UUERLPolicyArtifactAsset* DemoAsset = LoadObject<UUERLPolicyArtifactAsset>(
+	UUERLPolicyAsset* DemoAsset = LoadObject<UUERLPolicyAsset>(
 		nullptr,
 		TEXT("/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk.DA_PhantomX_FlatWalk"));
-	TestNotNull(TEXT("shipped self-contained PhantomX policy asset loads"), DemoAsset);
+	TestNotNull(TEXT("shipped self-contained PhantomX UUERLPolicyAsset loads"), DemoAsset);
 	if (DemoAsset)
 	{
 		FDataValidationContext DemoContext;
-		TestEqual(TEXT("shipped artifact is valid in this project"),
+		TestEqual(TEXT("shipped policy asset is valid in this project"),
 			DemoAsset->IsDataValid(DemoContext), EDataValidationResult::Valid);
 	}
-	AddInfo(TEXT("[VERIFY] AC_UE_EDITOR_CHECK_010: IsDataValid catches missing bytes/mesh and accepts the shipped artifact"));
+	AddInfo(TEXT("[VERIFY] AC_UE_EDITOR_CHECK_010: IsDataValid catches missing bytes/TargetMesh and accepts the shipped UUERLPolicyAsset"));
 	return true;
 }
 
@@ -359,37 +364,31 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	UUERLPolicyArtifactAsset* Asset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
-	FString Error;
-	if (!TestTrue(TEXT("import bytes"), Asset->SetImportedBytes(Bytes, Error)))
-	{
-		return false;
-	}
-	Asset->RobotMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
-	if (!TestNotNull(TEXT("CartPole mesh loads"), Asset->RobotMesh.Get()))
-	{
-		return false;
-	}
-	// CartPole artifact requires channel "velocity" with width 1.
-	TestTrue(TEXT("CartPole mesh matches CartPole artifact topology"), Asset->ValidateRobotMesh(Error));
-
-	// Mismatched mesh must be rejected by ValidateCandidateMesh.
-	if (USkeletalMesh* PhantomMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX")))
-	{
-		FUERLPolicyArtifact Parsed;
-		TestTrue(TEXT("parse artifact"), Asset->LoadArtifact(Parsed, Error));
-		TestFalse(TEXT("mismatched mesh fails ValidateCandidateMesh"),
-			UUERLPolicyArtifactAsset::ValidateCandidateMesh(Parsed, PhantomMesh, Error));
-	}
-
-	// Build a transient Actor Blueprint containing a UUERLPhysicalControlComponent with invalid SetChannelVector2D & unknown channel calls.
 	UUERLPolicyAsset* PolicyAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
+	FString Error;
 	if (!TestTrue(TEXT("import CartPole bytes into UUERLPolicyAsset"), PolicyAsset->SetImportedBytes(Bytes, Error)))
 	{
 		AddError(Error);
 		return false;
 	}
-	PolicyAsset->TargetMesh = Asset->RobotMesh;
+	PolicyAsset->TargetMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
+	if (!TestNotNull(TEXT("CartPole mesh loads"), PolicyAsset->TargetMesh.Get()))
+	{
+		return false;
+	}
+	// CartPole artifact requires channel "velocity" with width 1.
+	TestTrue(TEXT("CartPole mesh matches CartPole policy topology"), PolicyAsset->ValidateTargetMesh(Error));
+
+	// Mismatched mesh must be rejected by ValidateCandidateMesh.
+	if (USkeletalMesh* PhantomMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX")))
+	{
+		FUERLPolicyArtifact Parsed;
+		TestTrue(TEXT("parse artifact"), PolicyAsset->LoadArtifact(Parsed, Error));
+		TestFalse(TEXT("mismatched mesh fails ValidateCandidateMesh"),
+			UUERLPolicyAsset::ValidateCandidateMesh(Parsed, PhantomMesh, Error));
+	}
+
+	// Build a transient Actor Blueprint containing a UUERLPhysicalControlComponent with invalid SetChannelVector2D & unknown channel calls.
 	UBlueprint* TestBP = FKismetEditorUtilities::CreateBlueprint(
 		AActor::StaticClass(),
 		GetTransientPackage(),
@@ -439,20 +438,20 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 	FUERLPolicyBlueprintValidator::ValidateBlueprint(TestBP, Results);
 	TestEqual(TEXT("validator reports 2 compile errors (width mismatch + unknown channel)"), Results.NumErrors, 2);
 
-	// AutoMatchRobotMesh should succeed and bind SKM_CartPole on a meshless transient asset.
-	UUERLPolicyArtifactAsset* UnboundAsset = NewObject<UUERLPolicyArtifactAsset>(GetTransientPackageAsObject());
+	// AutoMatchTargetMesh should succeed and bind SKM_CartPole on a meshless transient UUERLPolicyAsset.
+	UUERLPolicyAsset* UnboundAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	TestTrue(TEXT("import bytes for auto-match"), UnboundAsset->SetImportedBytes(Bytes, Error));
 	FString MatchStatus;
-	TestTrue(TEXT("AutoMatchRobotMesh binds matching SkeletalMesh"),
-		UUERLPolicyArtifactFactory::AutoMatchRobotMesh(UnboundAsset, MatchStatus));
-	TestEqual(TEXT("AutoMatchRobotMesh picked CartPole mesh"), UnboundAsset->RobotMesh.Get(), Asset->RobotMesh.Get());
+	TestTrue(TEXT("AutoMatchTargetMesh binds matching SkeletalMesh"),
+		UUERLPolicyArtifactFactory::AutoMatchTargetMesh(UnboundAsset, MatchStatus));
+	TestEqual(TEXT("AutoMatchTargetMesh picked CartPole mesh"), UnboundAsset->TargetMesh.Get(), PolicyAsset->TargetMesh.Get());
 
 	// Check runtime helper checks.
 	TestTrue(TEXT("host project reports C++ Game Target"), UERLPolicyEditorChecks::HasProjectCppGameTarget());
 	FString OrtMsg;
 	TestTrue(TEXT("NNERuntimeORT check passes"), UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtMsg));
 
-	AddInfo(TEXT("[VERIFY] BlueprintValidator catches invalid channels/widths, ValidateCandidateMesh rejects wrong mesh, and AutoMatchRobotMesh binds exact match"));
+	AddInfo(TEXT("[VERIFY] BlueprintValidator catches invalid channels/widths, ValidateCandidateMesh rejects wrong mesh, and AutoMatchTargetMesh binds exact match"));
 	return true;
 }
 

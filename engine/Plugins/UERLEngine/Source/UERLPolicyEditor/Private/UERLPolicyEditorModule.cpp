@@ -1,8 +1,9 @@
 #include "Modules/ModuleManager.h"
 
 #include "PropertyEditorModule.h"
-#include "UERLPolicyArtifactAsset.h"
+#include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
+#include "UERLPolicyAsset.h"
 #include "UERLPolicyBlueprintValidator.h"
 #include "UERLPolicyDetailsCustomization.h"
 #include "UERLPolicyViewportOverlay.h"
@@ -18,11 +19,14 @@ public:
 		FPropertyEditorModule& PropertyModule =
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		PropertyModule.RegisterCustomClassLayout(
+			UUERLPolicyAsset::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPolicyAssetDetails::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(
 			UUERLRobotMovementComponent::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLRobotMovementComponentDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(
-			UUERLPolicyArtifactAsset::StaticClass()->GetFName(),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPolicyArtifactAssetDetails::MakeInstance));
+			UUERLPhysicalControlComponent::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPhysicalControlComponentDetails::MakeInstance));
 		PropertyModule.NotifyCustomizationModuleChanged();
 
 		BlueprintValidator = MakeUnique<FUERLPolicyBlueprintValidator>();
@@ -48,8 +52,9 @@ public:
 		{
 			FPropertyEditorModule& PropertyModule =
 				FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+			PropertyModule.UnregisterCustomClassLayout(UUERLPolicyAsset::StaticClass()->GetFName());
 			PropertyModule.UnregisterCustomClassLayout(UUERLRobotMovementComponent::StaticClass()->GetFName());
-			PropertyModule.UnregisterCustomClassLayout(UUERLPolicyArtifactAsset::StaticClass()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(UUERLPhysicalControlComponent::StaticClass()->GetFName());
 			PropertyModule.NotifyCustomizationModuleChanged();
 		}
 		if (ReimportHandler)
