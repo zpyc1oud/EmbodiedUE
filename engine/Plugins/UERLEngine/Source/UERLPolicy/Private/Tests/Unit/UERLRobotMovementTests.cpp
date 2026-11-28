@@ -17,6 +17,10 @@
 #include "UERLPolicyAsset.h"
 #include "UERLRobotMovementComponent.h"
 #include "UERLRobotPawn.h"
+#if WITH_GAMEPLAY_DEBUGGER
+#include "GameplayDebugger.h"
+#include "UERLGameplayDebuggerCategory.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -473,5 +477,59 @@ bool FUERLRobotMovementAsyncAndStrictGateTest::RunTest(const FString& Parameters
 	AddInfo(TEXT("[VERIFY] UUERLRobotMovementComponent Option A non-strict Async 1/30s vs strict InstabilityRisk gate verified"));
 	return true;
 }
+
+#if WITH_GAMEPLAY_DEBUGGER
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLGameplayDebuggerCategoryTest,
+	"UERL.Unit.Policy.GameplayDebugger.CategoryCollectsRobotState",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLGameplayDebuggerCategoryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLRobotMovementTestsPrivate;
+	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
+
+	TestTrue(TEXT("GameplayDebugger module is loaded"), IGameplayDebugger::IsAvailable());
+
+	UUERLPolicyAsset* Asset = LoadPhantomXPolicyAsset(*this);
+	if (!Asset)
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* World = PreviewScene->GetWorld();
+	SpawnGroundBox(*World);
+
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 10.0), FRotator::ZeroRotator);
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+	Pawn->RobotMovement->DefaultBehavior = Asset;
+	Pawn->RobotMovement->Activate(false);
+	TickWorld(World, 0.010f);
+
+	TSharedRef<FGameplayDebuggerCategory> Category = FGameplayDebuggerCategory_UERL::MakeInstance();
+	Category->CollectData(nullptr, Pawn);
+	const TArray<FString> Lines = Category->GetReplicatedLinesCopy();
+	const TArray<FGameplayDebuggerShape> Shapes = Category->GetReplicatedShapesCopy();
+	const FString Joined = FString::Join(Lines, TEXT("\n"));
+
+	TestTrue(TEXT("GameplayDebugger collects multiple telemetry lines"), Lines.Num() >= 5);
+	TestTrue(TEXT("GameplayDebugger reports UERLRobotMovementComponent"),
+		Joined.Contains(TEXT("UERLRobotMovementComponent")));
+	TestTrue(TEXT("GameplayDebugger reports Active state"), Joined.Contains(TEXT("Active")));
+	TestTrue(TEXT("GameplayDebugger reports policy TaskId"), Joined.Contains(TEXT("phantomx.pursuit")));
+	TestTrue(TEXT("GameplayDebugger emits feet world marker shape"), Shapes.Num() >= 1);
+
+	Pawn->RobotMovement->Deactivate();
+	AddInfo(TEXT("[VERIFY] Runtime GameplayDebugger category 'UERL' collects robot telemetry and world markers"));
+	return true;
+}
+#endif
 
 #endif

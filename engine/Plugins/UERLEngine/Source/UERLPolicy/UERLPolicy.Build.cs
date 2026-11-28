@@ -27,5 +27,7 @@ public class UERLPolicy : ModuleRules
 			"NNE",
 			"NNERuntimeORT",
 		});
+
+		SetupGameplayDebuggerSupport(Target);
 	}
 }
