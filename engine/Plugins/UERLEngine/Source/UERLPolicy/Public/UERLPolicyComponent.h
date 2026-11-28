@@ -288,6 +288,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Policy", meta = (ClampMin = "0.0", AdvancedDisplay))
 	double CommandStalenessSeconds = 0.0;
 
+	/** When true, promote physics timing warnings/instability risks to hard StartPolicy/HotSwapPolicy failures. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Policy", meta = (AdvancedDisplay))
+	bool bStrictPhysicsTimingCheck = false;
+
 	// === Tier 2: Blending, torque scaling & hot-swap ===
 
 	/** Physical target blend weight between reference baseline (0) and policy target (1). 1.0 bypasses interpolation. */
@@ -570,6 +574,7 @@ private:
 	bool bRunning = false;
 	bool bBootstrapPending = false;
 	bool bFaulted = false;
+	bool bWarnedOwnerTimeDilation = false;
 	int32 LastSolverFrame = INDEX_NONE;
 	double LastSolverTime = 0.0;
 	double AccumulatedPhysicsSeconds = 0.0;

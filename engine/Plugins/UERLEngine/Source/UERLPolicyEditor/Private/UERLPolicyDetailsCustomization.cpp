@@ -292,10 +292,31 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			bHasPhysicsIssues = !PhysicsIssues.IsEmpty();
 			if (bHasPhysicsIssues)
 			{
-				StatusHeader = FString::Printf(
-					TEXT("[ACTION REQUIRED] Deploy physics settings mismatch (%d issue(s)). Click 'Fix Physics Settings'."),
-					PhysicsIssues.Num());
-				StatusColor = FLinearColor(0.95f, 0.70f, 0.15f);
+				EUERLPhysicsCompatibilityTier WorstTier = EUERLPhysicsCompatibilityTier::Ready;
+				for (const FUERLProjectCheckIssue& Issue : PhysicsIssues)
+				{
+					if (static_cast<uint8>(Issue.PhysicsTier) > static_cast<uint8>(WorstTier))
+					{
+						WorstTier = Issue.PhysicsTier;
+					}
+				}
+				if (WorstTier == EUERLPhysicsCompatibilityTier::Unsupported)
+				{
+					StatusHeader = FString::Printf(
+						TEXT("[UNSUPPORTED] Deploy physics configuration unsupported (%d issue(s))."),
+						PhysicsIssues.Num());
+					StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
+				}
+				else
+				{
+					StatusHeader = FString::Printf(
+						TEXT("[%s] Deploy physics timing advisory (%d issue(s); non-blocking unless Strict Check is enabled)."),
+						FUERLPhysicsGateReport::TierToString(WorstTier),
+						PhysicsIssues.Num());
+					StatusColor = WorstTier == EUERLPhysicsCompatibilityTier::InstabilityRisk
+						? FLinearColor(0.95f, 0.45f, 0.15f)
+						: FLinearColor(0.95f, 0.70f, 0.15f);
+				}
 			}
 			else
 			{

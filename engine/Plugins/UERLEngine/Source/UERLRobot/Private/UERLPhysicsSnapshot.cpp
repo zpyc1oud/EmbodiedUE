@@ -38,6 +38,7 @@ bool ReadUERLPhysicsSnapshot(
 	}
 
 	OutSnapshot.bTickPhysicsAsync = Settings->bTickPhysicsAsync;
+	OutSnapshot.AsyncFixedTimeStepSize = static_cast<double>(Settings->AsyncFixedTimeStepSize);
 	OutSnapshot.bSubsteppingAsync = Settings->bSubsteppingAsync;
 	OutSnapshot.bSubstepping = Settings->bSubstepping;
 	OutSnapshot.MaxSubstepDeltaTime = static_cast<double>(Settings->MaxSubstepDeltaTime);

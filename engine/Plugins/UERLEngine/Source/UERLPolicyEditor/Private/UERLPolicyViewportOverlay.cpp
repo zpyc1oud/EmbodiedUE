@@ -101,7 +101,26 @@ namespace
 		if (!PhysicsIssues.IsEmpty())
 		{
 			bOutHasPhysicsIssue = true;
-			OutIssues.Add(TEXT("Chaos deploy physics settings do not satisfy the policy artifact (enable synchronous substepping)."));
+			EUERLPhysicsCompatibilityTier WorstTier = EUERLPhysicsCompatibilityTier::Ready;
+			for (const FUERLProjectCheckIssue& Issue : PhysicsIssues)
+			{
+				if (static_cast<uint8>(Issue.PhysicsTier) > static_cast<uint8>(WorstTier))
+				{
+					WorstTier = Issue.PhysicsTier;
+				}
+			}
+			if (WorstTier == EUERLPhysicsCompatibilityTier::TimingWarning)
+			{
+				OutIssues.Add(TEXT("Physics timing warning: solver step exceeds training physics_dt slightly (policy will run; tune AsyncFixedTimeStepSize or Substepping for tighter parity)."));
+			}
+			else if (WorstTier == EUERLPhysicsCompatibilityTier::InstabilityRisk)
+			{
+				OutIssues.Add(TEXT("Physics instability risk: solver step is much larger than training physics_dt (policy will still run in non-strict mode, but consider tuning AsyncFixedTimeStepSize or Substepping)."));
+			}
+			else
+			{
+				OutIssues.Add(TEXT("Unsupported Chaos physics configuration for the policy artifact."));
+			}
 		}
 
 		FString FoundBinary;

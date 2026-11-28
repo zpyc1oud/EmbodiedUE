@@ -14,6 +14,7 @@
 #include "ScopedTransaction.h"
 #include "UERLPhysicsSnapshot.h"
 #include "UERLPolicyArtifactAsset.h"
+#include "UERLPolicyAsset.h"
 #include "UERLPolicyPhysicsGate.h"
 
 namespace
@@ -30,6 +31,24 @@ namespace
 		for (const FAssetData& Data : AssetData)
 		{
 			if (UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Data.GetAsset()))
+			{
+				OutAssets.Add(Asset);
+			}
+		}
+	}
+
+	void CollectPolicyAssets(TArray<UUERLPolicyAsset*>& OutAssets)
+	{
+		FAssetRegistryModule& AssetRegistryModule =
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		FARFilter Filter;
+		Filter.ClassPaths.Add(UUERLPolicyAsset::StaticClass()->GetClassPathName());
+		Filter.bRecursiveClasses = true;
+		TArray<FAssetData> AssetData;
+		AssetRegistryModule.Get().GetAssets(Filter, AssetData);
+		for (const FAssetData& Data : AssetData)
+		{
+			if (UUERLPolicyAsset* Asset = Cast<UUERLPolicyAsset>(Data.GetAsset()))
 			{
 				OutAssets.Add(Asset);
 			}
@@ -134,6 +153,18 @@ int32 UERLPolicyEditorChecks::CollectArtifactIssues(TArray<FUERLProjectCheckIssu
 			Issue.Message = FString::Printf(TEXT("%s: %s"), *Asset->GetPathName(), *Error);
 		}
 	}
+	TArray<UUERLPolicyAsset*> PolicyAssets;
+	CollectPolicyAssets(PolicyAssets);
+	for (const UUERLPolicyAsset* Asset : PolicyAssets)
+	{
+		FString Error;
+		if (!Asset->ValidateForDeployment(Error))
+		{
+			FUERLProjectCheckIssue& Issue = OutIssues.AddDefaulted_GetRef();
+			Issue.Category = FName(TEXT("Artifact"));
+			Issue.Message = FString::Printf(TEXT("%s: %s"), *Asset->GetPathName(), *Error);
+		}
+	}
 	return OutIssues.Num();
 }
 
@@ -141,7 +172,9 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 {
 	TArray<UUERLPolicyArtifactAsset*> Assets;
 	CollectArtifactAssets(Assets);
-	if (Assets.IsEmpty())
+	TArray<UUERLPolicyAsset*> PolicyAssets;
+	CollectPolicyAssets(PolicyAssets);
+	if (Assets.IsEmpty() && PolicyAssets.IsEmpty())
 	{
 		return 0;
 	}
@@ -150,6 +183,7 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 	{
 		FUERLProjectCheckIssue& Issue = OutIssues.AddDefaulted_GetRef();
 		Issue.Category = FName(TEXT("DeployPhysics"));
+		Issue.PhysicsTier = EUERLPhysicsCompatibilityTier::Unsupported;
 		Issue.Message = TEXT("UPhysicsSettings is unavailable");
 		return 1;
 	}
@@ -157,6 +191,7 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 	Snapshot.SolverPath = FName(TEXT("Chaos"));
 	Snapshot.bHasSolver = true;
 	Snapshot.bTickPhysicsAsync = Settings->bTickPhysicsAsync;
+	Snapshot.AsyncFixedTimeStepSize = static_cast<double>(Settings->AsyncFixedTimeStepSize);
 	Snapshot.bSubsteppingAsync = Settings->bSubsteppingAsync;
 	Snapshot.bSubstepping = Settings->bSubstepping;
 	Snapshot.MaxSubstepDeltaTime = Settings->MaxSubstepDeltaTime;
@@ -169,6 +204,28 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 	Snapshot.OwnerTimeDilation = 1.0;
 	Snapshot.bOwnerTimeDilationKnown = true;
 	Snapshot.GravityZ = Settings->DefaultGravityZ;
+
+	auto EvaluateAssetTiming = [&Snapshot, &OutIssues](const FString& AssetPath, const FUERLPolicyArtifactTiming& Timing)
+	{
+		// Evaluate in strict diagnostic mode in Editor so TimingWarning/InstabilityRisk/Unsupported are surfaced honestly.
+		const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(Snapshot, Timing, true);
+		if (Gate.Tier == EUERLPhysicsCompatibilityTier::Ready)
+		{
+			return;
+		}
+		FUERLProjectCheckIssue& Issue = OutIssues.AddDefaulted_GetRef();
+		Issue.Category = FName(TEXT("DeployPhysics"));
+		Issue.PhysicsTier = Gate.Tier;
+		Issue.Message = FString::Printf(
+			TEXT("[%s] %s: %s. Optional project tuning in Config/DefaultEngine.ini under [/Script/Engine.PhysicsSettings]: "
+				"either Async Physics (bTickPhysicsAsync=True, AsyncFixedTimeStepSize <= artifact physics_dt) "
+				"or Synchronous Substepping (bSubstepping=True, MaxSubstepDeltaTime <= artifact physics_dt, MaxSubsteps covering artifact DtMax). "
+				"Policies still run in non-strict mode when tier is TimingWarning or InstabilityRisk."),
+			FUERLPhysicsGateReport::TierToString(Gate.Tier),
+			*AssetPath,
+			*Gate.ToString());
+	};
+
 	for (const UUERLPolicyArtifactAsset* Asset : Assets)
 	{
 		FUERLPolicyArtifact Parsed;
@@ -177,19 +234,17 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 		{
 			continue; // bytes issues are reported by the artifact check
 		}
-		const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(Snapshot, Parsed.Timing());
-		if (Gate.bPassed)
+		EvaluateAssetTiming(Asset->GetPathName(), Parsed.Timing());
+	}
+	for (const UUERLPolicyAsset* Asset : PolicyAssets)
+	{
+		FUERLPolicyArtifact Parsed;
+		FString Error;
+		if (!Asset->LoadArtifact(Parsed, Error))
 		{
 			continue;
 		}
-		FUERLProjectCheckIssue& Issue = OutIssues.AddDefaulted_GetRef();
-		Issue.Category = FName(TEXT("DeployPhysics"));
-		Issue.Message = FString::Printf(
-			TEXT("%s: %s. Fix in Config/DefaultEngine.ini under [/Script/Engine.PhysicsSettings]: "
-				"bTickPhysicsAsync=False, bSubstepping=True, bSubsteppingAsync=False, "
-				"MaxSubstepDeltaTime <= artifact physics_dt, MaxSubsteps covering artifact DtMax. "
-				"Worker training processes lock physics via launch arguments and are unaffected"),
-			*Asset->GetPathName(), *Gate.ToString());
+		EvaluateAssetTiming(Asset->GetPathName(), Parsed.Timing());
 	}
 	return OutIssues.Num();
 }
@@ -206,21 +261,35 @@ bool UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(FString& OutS
 	double MinPhysicsDt = 0.005;
 	double MaxDtMax = 0.035;
 	double MinDtMin = 0.005;
+	auto AccumulateTiming = [&MinPhysicsDt, &MaxDtMax, &MinDtMin](const FUERLPolicyArtifactTiming& Timing)
+	{
+		if (Timing.PhysicsDt > 0.0)
+		{
+			MinPhysicsDt = FMath::Min(MinPhysicsDt, Timing.PhysicsDt);
+			MaxDtMax = FMath::Max(MaxDtMax, Timing.DtMax());
+			MinDtMin = FMath::Min(MinDtMin, Timing.DtMin());
+		}
+	};
 	TArray<UUERLPolicyArtifactAsset*> Assets;
 	CollectArtifactAssets(Assets);
 	for (const UUERLPolicyArtifactAsset* Asset : Assets)
 	{
 		FUERLPolicyArtifact Parsed;
 		FString Error;
-		if (!Asset || !Asset->LoadArtifact(Parsed, Error))
+		if (Asset && Asset->LoadArtifact(Parsed, Error))
 		{
-			continue;
+			AccumulateTiming(Parsed.Timing());
 		}
-		if (Parsed.Timing().PhysicsDt > 0.0)
+	}
+	TArray<UUERLPolicyAsset*> PolicyAssets;
+	CollectPolicyAssets(PolicyAssets);
+	for (const UUERLPolicyAsset* Asset : PolicyAssets)
+	{
+		FUERLPolicyArtifact Parsed;
+		FString Error;
+		if (Asset && Asset->LoadArtifact(Parsed, Error))
 		{
-			MinPhysicsDt = FMath::Min(MinPhysicsDt, Parsed.Timing().PhysicsDt);
-			MaxDtMax = FMath::Max(MaxDtMax, Parsed.Timing().DtMax());
-			MinDtMin = FMath::Min(MinDtMin, Parsed.Timing().DtMin());
+			AccumulateTiming(Parsed.Timing());
 		}
 	}
 

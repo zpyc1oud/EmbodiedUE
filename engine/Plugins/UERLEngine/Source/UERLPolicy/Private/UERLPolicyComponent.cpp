@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
 #include "UERLPhysicsSnapshot.h"
 #include "UERLPolicyLog.h"
 #include "UERLPolicyPhysicsGate.h"
@@ -719,10 +720,20 @@ bool UUERLPolicyComponent::StartPolicy()
 	{
 		return StartFailure(Error, true);
 	}
-	const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(Snapshot, ParsedArtifact.Timing());
+	const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(
+		Snapshot, ParsedArtifact.Timing(), bStrictPhysicsTimingCheck);
 	if (!Gate.bPassed)
 	{
 		return StartFailure(Gate.ToString(), true);
+	}
+	bWarnedOwnerTimeDilation = false;
+	if (!Gate.Warnings.IsEmpty())
+	{
+		UE_LOG(LogUERLPolicy, Warning, TEXT("[UERLPolicyComponent] %s"), *Gate.ToString());
+		if (Gate.FindWarning(TEXT("owner_time_dilation")) != nullptr)
+		{
+			bWarnedOwnerTimeDilation = true;
+		}
 	}
 
 	const ECollisionChannel TraceChannel = UEngineTypes::ConvertToCollisionChannel(GroundTraceChannel);
@@ -1099,11 +1110,16 @@ bool UUERLPolicyComponent::HotSwapPolicy(
 		LastError = Error;
 		return false;
 	}
-	const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(Snapshot, NewParsed.Timing());
+	const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(
+		Snapshot, NewParsed.Timing(), bStrictPhysicsTimingCheck);
 	if (!Gate.bPassed)
 	{
 		LastError = Gate.ToString();
 		return false;
+	}
+	if (!Gate.Warnings.IsEmpty())
+	{
+		UE_LOG(LogUERLPolicy, Warning, TEXT("[UERLPolicyComponent] HotSwapPolicy %s"), *Gate.ToString());
 	}
 
 	// Verify all channels required by NewArtifact are latched with matching widths.
@@ -1275,6 +1291,31 @@ void UUERLPolicyComponent::TickComponent(
 	if (USkeletalMeshComponent* Mesh = Controller.GetControlledMeshComponent())
 	{
 		Mesh->SyncComponentToRBPhysics();
+	}
+
+	if (!bBootstrapTick)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const AWorldSettings* WorldSettings = World->GetWorldSettings();
+			if (World->IsPaused() || (WorldSettings && WorldSettings->GetEffectiveTimeDilation() <= 0.0f))
+			{
+				return;
+			}
+		}
+		if (!bWarnedOwnerTimeDilation)
+		{
+			if (const AActor* OwnerActor = GetOwner())
+			{
+				if (!FMath::IsNearlyEqual(OwnerActor->CustomTimeDilation, 1.0f, 1.0e-5f))
+				{
+					bWarnedOwnerTimeDilation = true;
+					UE_LOG(LogUERLPolicy, Warning,
+						TEXT("[UERLPolicyComponent] Owner '%s' CustomTimeDilation=%.4f != 1.0; Chaos solver is unaffected by Actor CustomTimeDilation, so policy control remains anchored to SolverTime."),
+						*OwnerActor->GetName(), OwnerActor->CustomTimeDilation);
+				}
+			}
+		}
 	}
 
 	const double GameDeltaSeconds = bBootstrapTick

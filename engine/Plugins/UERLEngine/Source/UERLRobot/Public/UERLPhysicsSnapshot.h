@@ -14,6 +14,7 @@ struct UERLROBOT_API FUERLPhysicsSnapshot
 	/** Whether the supplied World currently owns a physics solver. */
 	bool bHasSolver = false;
 	bool bTickPhysicsAsync = false;
+	double AsyncFixedTimeStepSize = 0.0;
 	bool bSubsteppingAsync = false;
 	bool bSubstepping = false;
 	double MaxSubstepDeltaTime = 0.0;

@@ -291,11 +291,13 @@ bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 	{
 		UPhysicsSettings* S = GetMutableDefault<UPhysicsSettings>();
 		bool A = S->bTickPhysicsAsync, B = S->bSubstepping, C = S->bSubsteppingAsync;
+		float AsyncDt = S->AsyncFixedTimeStepSize;
 		float H = S->MaxSubstepDeltaTime;
 		int32 N = S->MaxSubsteps;
 		~FPhysicsRestoreGuard()
 		{
 			S->bTickPhysicsAsync = A; S->bSubstepping = B; S->bSubsteppingAsync = C;
+			S->AsyncFixedTimeStepSize = AsyncDt;
 			S->MaxSubstepDeltaTime = H; S->MaxSubsteps = N;
 		}
 	} Restore;
@@ -309,12 +311,24 @@ bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
 	TestEqual(TEXT("deploy baseline settings satisfy the shipped artifact"), Issues.Num(), 0);
 
+	// Async Physics with matching fixed dt is also Ready with zero issues.
+	Settings->bTickPhysicsAsync = true;
+	Settings->AsyncFixedTimeStepSize = 0.005f;
+	Settings->bSubstepping = false;
+	Issues.Reset();
+	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
+	TestEqual(TEXT("async physics with matching fixed dt reports zero issues"), Issues.Num(), 0);
+
+	// Sync without substepping reports InstabilityRisk/TimingWarning with ini remedies.
+	Settings->bTickPhysicsAsync = false;
 	Settings->bSubstepping = false;
 	Issues.Reset();
 	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
 	TestTrue(TEXT("breaking synchronous substepping is reported"), Issues.Num() > 0);
 	if (Issues.Num() > 0)
 	{
+		TestTrue(TEXT("the issue carries a non-Ready PhysicsTier"),
+			Issues[0].PhysicsTier != EUERLPhysicsCompatibilityTier::Ready);
 		TestTrue(TEXT("the failure names the ini section"),
 			Issues[0].Message.Contains(TEXT("[/Script/Engine.PhysicsSettings]")));
 		TestTrue(TEXT("the failure offers the substepping ini key"),

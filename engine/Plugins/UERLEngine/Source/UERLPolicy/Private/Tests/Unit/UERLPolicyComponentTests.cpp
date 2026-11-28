@@ -6,11 +6,13 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/TargetPoint.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PreviewScene.h"
@@ -949,14 +951,15 @@ bool FUERLPolicyComponentGateFailureBindingTest::RunTest(const FString& Paramete
 		Recorder,
 		GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponentTestEventRecorder, OnFault));
 
-	// Events bound before Start must observe the gate failure exactly once.
+	// Events bound before Start must observe the strict gate failure exactly once.
 	FDeployPhysicsSettingsGuard Guard(0.005f, 10);
 	GetMutableDefault<UPhysicsSettings>()->bSubstepping = false;
+	Rig.Component->bStrictPhysicsTimingCheck = true;
 	AddExpectedError(
 		TEXT("deployment physics gate failed"),
 		EAutomationExpectedErrorFlags::Contains,
 		1);
-	TestFalse(TEXT("Start fails when synchronous substepping is off"), Rig.Component->StartPolicy());
+	TestFalse(TEXT("Start fails in strict mode when synchronous substepping is off"), Rig.Component->StartPolicy());
 	TestEqual(TEXT("baseline mismatch event fires once"), Recorder->MismatchCount, 1);
 	TestTrue(TEXT("baseline mismatch report is diagnosable"), !Recorder->MismatchReport.IsEmpty());
 	TestEqual(TEXT("policy fault event fires once"), Recorder->FaultCount, 1);
@@ -1010,6 +1013,136 @@ bool FUERLPolicyComponentForceDenominatorTest::RunTest(const FString& Parameters
 
 	Rig.Component->StopPolicy();
 	AddInfo(TEXT("[VERIFY] AC_UE_INT_COMPONENT_014: observation clamp and contact-force denominator never mix"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyComponentDilationPauseAsyncTest,
+	"UERL.Integration.Policy.Component.WorldTimeDilationAndPauseAndAsync",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyComponentDilationPauseAsyncTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLPolicyComponentTestsPrivate;
+	UUERLPolicyArtifactAsset* Asset = RequirePhantomXAsset(*this);
+	if (!Asset)
+	{
+		return false;
+	}
+
+	// 1. Slow-motion (WorldTimeDilation = 0.25), freeze/pause (0.0 -> resume), and CustomTimeDilation = 0.5 under Sync.
+	{
+		FComponentTestRig Rig;
+		if (!Rig.Build(*this, Asset))
+		{
+			return false;
+		}
+		FDeployPhysicsSettingsGuard Guard(0.005f, 10);
+		Rig.World()->GetWorldSettings()->SetTimeDilation(0.25f);
+		Rig.Host->CustomTimeDilation = 0.5f;
+		UUERLPolicyComponentTestEventRecorder* Recorder = NewObject<UUERLPolicyComponentTestEventRecorder>();
+		BindRecorderEvent(
+			Rig.Component->OnPolicyFault,
+			Recorder,
+			GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponentTestEventRecorder, OnFault));
+		BindRecorderEvent(
+			Rig.Component->OnControlStepOverrun,
+			Recorder,
+			GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponentTestEventRecorder, OnOverrun));
+
+		if (!StartWithZeroCommand(*this, Rig.Component))
+		{
+			return false;
+		}
+		for (int32 Frame = 0; Frame < 8; ++Frame)
+		{
+			TickPolicyWorld(Rig.World(), 0.040f);
+		}
+		TestEqual(TEXT("slow-motion + CustomTimeDilation runs without fault"), Recorder->FaultCount, 0);
+		TestTrue(TEXT("component stays running under slow-motion"), Rig.Component->IsRunning());
+		TestTrue(TEXT("slow-motion control timing stays finite and positive"),
+			Rig.Component->GetLastControlTiming().ObservationDtSeconds > 0.0);
+
+		const int32 OverrunsBeforeFreeze = Recorder->OverrunCount;
+		Rig.World()->GetWorldSettings()->SetTimeDilation(0.0f);
+		for (int32 Frame = 0; Frame < 5; ++Frame)
+		{
+			TickPolicyWorld(Rig.World(), 0.050f);
+		}
+		TestEqual(TEXT("zero WorldTimeDilation produces no fault"), Recorder->FaultCount, 0);
+		TestEqual(TEXT("zero WorldTimeDilation produces no false overrun"), Recorder->OverrunCount, OverrunsBeforeFreeze);
+
+		Rig.World()->GetWorldSettings()->SetTimeDilation(1.0f);
+		TickPolicyWorld(Rig.World(), 0.010f);
+		TestEqual(TEXT("resume after zero WorldTimeDilation produces no fault"), Recorder->FaultCount, 0);
+		TestEqual(TEXT("resume after zero WorldTimeDilation produces no false overrun"), Recorder->OverrunCount, OverrunsBeforeFreeze);
+		Rig.Component->StopPolicy();
+	}
+
+	// 2. Async Physics (both 5ms Ready and 1/30s InstabilityRisk non-strict vs strict).
+	{
+		UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>();
+		const bool OldAsync = Settings->bTickPhysicsAsync;
+		const float OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+		const bool OldSubstepping = Settings->bSubstepping;
+		ON_SCOPE_EXIT
+		{
+			Settings->bTickPhysicsAsync = OldAsync;
+			Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+			Settings->bSubstepping = OldSubstepping;
+		};
+		Settings->bTickPhysicsAsync = true;
+		Settings->bSubstepping = false;
+
+		Settings->AsyncFixedTimeStepSize = 0.005f;
+		{
+			FComponentTestRig Rig;
+			if (!Rig.Build(*this, Asset))
+			{
+				return false;
+			}
+			Rig.World()->GetWorldSettings()->SetTimeDilation(0.25f);
+			if (!StartWithZeroCommand(*this, Rig.Component))
+			{
+				return false;
+			}
+			for (int32 Frame = 0; Frame < 8; ++Frame)
+			{
+				TickPolicyWorld(Rig.World(), 0.040f);
+			}
+			TestTrue(TEXT("Async 5ms + slow-mo stays running without fault"), Rig.Component->IsRunning());
+			Rig.Component->StopPolicy();
+		}
+
+		Settings->AsyncFixedTimeStepSize = 1.0f / 30.0f;
+		{
+			FComponentTestRig Rig;
+			if (!Rig.Build(*this, Asset))
+			{
+				return false;
+			}
+			Rig.Component->bStrictPhysicsTimingCheck = false;
+			if (!StartWithZeroCommand(*this, Rig.Component))
+			{
+				return false;
+			}
+			for (int32 Frame = 0; Frame < 6; ++Frame)
+			{
+				TickPolicyWorld(Rig.World(), 0.016f);
+			}
+			TestTrue(TEXT("Async 1/30s non-strict stays running without fault"), Rig.Component->IsRunning());
+			Rig.Component->StopPolicy();
+
+			Rig.Component->bStrictPhysicsTimingCheck = true;
+			AddExpectedError(TEXT("deployment physics gate failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			TestFalse(TEXT("Async 1/30s strict rejects StartPolicy"), Rig.Component->StartPolicy());
+			TestTrue(TEXT("strict failure mentions InstabilityRisk"),
+				Rig.Component->GetLastError().Contains(TEXT("InstabilityRisk")));
+		}
+	}
+
+	AddInfo(TEXT("[VERIFY] Option A: WorldTimeDilation, pause, CustomTimeDilation warning, and Async Physics verified"));
 	return true;
 }
 

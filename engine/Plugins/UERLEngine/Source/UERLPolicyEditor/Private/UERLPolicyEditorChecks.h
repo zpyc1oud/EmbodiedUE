@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UERLPolicyPhysicsGate.h"
 
 class UUERLPolicyArtifactAsset;
 class UWorld;
@@ -10,6 +11,7 @@ struct FUERLProjectCheckIssue
 {
 	FName Category;
 	FString Message;
+	EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
 };
 
 namespace UERLPolicyEditorChecks
