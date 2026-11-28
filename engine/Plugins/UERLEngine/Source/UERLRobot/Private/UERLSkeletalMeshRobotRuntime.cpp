@@ -318,7 +318,7 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	Impl->ReferenceReset = ResetBatch;
 	FUERLSolverClockSnapshot Clock;
 	FString ClockError;
-	if (ReadUERLSolverClock(World, Clock, ClockError))
+	if (ReadCompletedSolverClock(Clock, ClockError))
 	{
 		Impl->LastSampledSolverFrame = Clock.Frame;
 	}
@@ -344,7 +344,7 @@ double FUERLSkeletalMeshRobotRuntime::GetLastSolverStepSeconds()
 {
 	FUERLSolverClockSnapshot Clock;
 	FString Error;
-	if (!Impl->World.IsValid() || !ReadUERLSolverClock(*Impl->World.Get(), Clock, Error))
+	if (!ReadCompletedSolverClock(Clock, Error))
 	{
 		return 0.0;
 	}
@@ -367,6 +367,17 @@ bool FUERLSkeletalMeshRobotRuntime::ReadCompletedSolverClock(
 		OutClock = FUERLSolverClockSnapshot();
 		OutError = TEXT("in-game SkeletalMesh robot has no active World");
 		return false;
+	}
+	int32 CompletedSteps = 0;
+	double SolverTime = 0.0;
+	double LastDt = 0.0;
+	if (Impl->Robot && Impl->Robot->ReadSolverStepClock(CompletedSteps, SolverTime, LastDt))
+	{
+		OutClock.Frame = CompletedSteps;
+		OutClock.SolverTime = SolverTime;
+		OutClock.LastDt = LastDt;
+		OutError.Reset();
+		return true;
 	}
 	return ReadUERLSolverClock(*Impl->World.Get(), OutClock, OutError);
 }

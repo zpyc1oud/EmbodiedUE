@@ -1077,4 +1077,280 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLAsyncAndSyncPhysicsThreadDrivesTest,
+	"UERL.Integration.Robot.GenericDrive.AsyncAndSyncPhysicsThreadDrives",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+
+	struct FAsyncSyncPhysicsGuard
+	{
+		FAsyncSyncPhysicsGuard(bool bAsync, float FixedAsyncDt, bool bSubstepping, float SubstepDt, int32 MaxSubsteps)
+		{
+			UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>();
+			OldTickAsync = Settings->bTickPhysicsAsync;
+			OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+			OldSubstepping = Settings->bSubstepping;
+			OldSubsteppingAsync = Settings->bSubsteppingAsync;
+			OldMaxSubstepDt = Settings->MaxSubstepDeltaTime;
+			OldMaxSubsteps = Settings->MaxSubsteps;
+
+			Settings->bTickPhysicsAsync = bAsync;
+			Settings->AsyncFixedTimeStepSize = FixedAsyncDt;
+			Settings->bSubstepping = bSubstepping;
+			Settings->bSubsteppingAsync = false;
+			Settings->MaxSubstepDeltaTime = SubstepDt;
+			Settings->MaxSubsteps = MaxSubsteps;
+		}
+
+		~FAsyncSyncPhysicsGuard()
+		{
+			UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>();
+			Settings->bTickPhysicsAsync = OldTickAsync;
+			Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+			Settings->bSubstepping = OldSubstepping;
+			Settings->bSubsteppingAsync = OldSubsteppingAsync;
+			Settings->MaxSubstepDeltaTime = OldMaxSubstepDt;
+			Settings->MaxSubsteps = OldMaxSubsteps;
+		}
+
+		bool OldTickAsync = false;
+		float OldAsyncDt = 0.0f;
+		bool OldSubstepping = false;
+		bool OldSubsteppingAsync = false;
+		float OldMaxSubstepDt = 0.0f;
+		int32 OldMaxSubsteps = 0;
+	};
+
+	auto RunDriveScenario = [this](
+		const TCHAR* Label,
+		bool bAsync,
+		float FixedAsyncDt,
+		bool bSubstepping,
+		float SubstepDt,
+		int32 MaxSubsteps,
+		float FrameDt,
+		int32 SettleFrames,
+		int32 MoveFrames) -> bool
+	{
+		FAsyncSyncPhysicsGuard PhysicsGuard(bAsync, FixedAsyncDt, bSubstepping, SubstepDt, MaxSubsteps);
+		TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+		UWorld* World = PreviewScene->GetWorld();
+		if (!TestNotNull(FString::Printf(TEXT("%s world"), Label), World))
+		{
+			return false;
+		}
+		AActor* Ground = SpawnGround(*World);
+		if (!TestNotNull(FString::Printf(TEXT("%s ground"), Label), Ground))
+		{
+			return false;
+		}
+
+		FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+		Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+		FUERLSkeletalMeshRobotRuntime Runtime;
+		FString Error;
+		if (!TestTrue(FString::Printf(TEXT("%s runtime initializes"), Label), Runtime.Initialize(*World, Config, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		int32 ThighActuatorIndex = INDEX_NONE;
+		TArray<float> Targets;
+		for (int32 Index = 0; Index < Config.Actuators.Num(); ++Index)
+		{
+			Targets.Add(static_cast<float>(Config.Actuators[Index].DefaultPosition));
+			if (Config.Actuators[Index].JointName == FName(TEXT("thigh_rf")))
+			{
+				ThighActuatorIndex = Index;
+			}
+		}
+		if (!TestTrue(FString::Printf(TEXT("%s found thigh_rf actuator"), Label), ThighActuatorIndex != INDEX_NONE))
+		{
+			Runtime.Reset();
+			return false;
+		}
+
+		if (!TestTrue(FString::Printf(TEXT("%s initial targets apply"), Label), Runtime.ApplyActuatorTargets(Targets, Error)))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+
+		FUERLSolverClockSnapshot PrevClock;
+		if (!TestTrue(FString::Printf(TEXT("%s initial clock readable"), Label), Runtime.ReadCompletedSolverClock(PrevClock, Error)))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		for (int32 Frame = 0; Frame < SettleFrames; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+			FUERLSolverClockSnapshot CurrentClock;
+			if (!TestTrue(FString::Printf(TEXT("%s settle clock readable"), Label),
+				Runtime.ReadCompletedSolverClock(CurrentClock, Error)))
+			{
+				AddError(Error);
+				Runtime.Reset();
+				return false;
+			}
+			TestTrue(FString::Printf(TEXT("%s clock frame monotonic"), Label), CurrentClock.Frame >= PrevClock.Frame);
+			TestTrue(FString::Printf(TEXT("%s clock time monotonic"), Label), CurrentClock.SolverTime + 1.0e-9 >= PrevClock.SolverTime);
+			PrevClock = CurrentClock;
+		}
+		TestTrue(FString::Printf(TEXT("%s solver steps completed during settle"), Label),
+			PrevClock.Frame > 0 && PrevClock.SolverTime > 0.0 && PrevClock.LastDt > 0.0);
+
+		TArray<float> SettledState;
+		if (!TestTrue(FString::Printf(TEXT("%s settled state collects"), Label), Runtime.CollectState(SettledState, Error))
+			|| SettledState.Num() != 1 || !FMath::IsFinite(SettledState[0]))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		const float SettledThigh = SettledState[0];
+
+		// Shift thigh_rf target by +0.5 rad on PT and verify measurable convergence.
+		Targets[ThighActuatorIndex] = SettledThigh + 0.5f;
+		if (!TestTrue(FString::Printf(TEXT("%s shifted targets apply"), Label), Runtime.ApplyActuatorTargets(Targets, Error)))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		for (int32 Frame = 0; Frame < MoveFrames; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+		}
+		TArray<float> MovedState;
+		if (!TestTrue(FString::Printf(TEXT("%s moved state collects"), Label), Runtime.CollectState(MovedState, Error))
+			|| MovedState.Num() != 1 || !FMath::IsFinite(MovedState[0]))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		const float MovedThigh = MovedState[0];
+		AddInfo(FString::Printf(TEXT("[VERIFY] %s PT drive thigh_rf settled=%.4f moved=%.4f target=%.4f steps=%d time=%.4f last_dt=%.5f"),
+			Label, SettledThigh, MovedThigh, Targets[ThighActuatorIndex], PrevClock.Frame, PrevClock.SolverTime, PrevClock.LastDt));
+		TestTrue(FString::Printf(TEXT("%s thigh_rf tracks +0.5 rad target on PT"), Label),
+			MovedThigh - SettledThigh > 0.15f);
+
+		// Verify TorqueScale=0.0f releases drives on PT without crash/NaN, then restore to 1.0f.
+		TestTrue(FString::Printf(TEXT("%s TorqueScale=0 applies"), Label), Runtime.SetTorqueScale(0.0f, Error));
+		for (int32 Frame = 0; Frame < 10; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+		}
+		TArray<float> RagdollState;
+		TestTrue(FString::Printf(TEXT("%s state finite during TorqueScale=0"), Label),
+			Runtime.CollectState(RagdollState, Error) && RagdollState.Num() == 1 && FMath::IsFinite(RagdollState[0]));
+
+		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores"), Label), Runtime.SetTorqueScale(1.0f, Error));
+		for (int32 Frame = 0; Frame < 10; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+		}
+		TArray<float> RestoredState;
+		TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
+			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0]));
+
+		Runtime.Reset();
+		PreviewScene.Reset();
+		return true;
+	};
+
+	// 1. Synchronous substepping (5ms substep, 20ms GT frames).
+	if (!RunDriveScenario(TEXT("Sync5ms"), false, 0.016667f, true, 0.005f, 7, 0.020f, 30, 30))
+	{
+		return false;
+	}
+
+	// 2. Async Physics (5ms fixed PT step, 10ms GT frames).
+	if (!RunDriveScenario(TEXT("Async5ms"), true, 0.005f, false, 0.005f, 6, 0.010f, 60, 60))
+	{
+		return false;
+	}
+
+	// 3. Async Physics 120Hz GT (~8.33ms) vs 30Hz PT (~33.33ms): verify zero-substep GT frames do not fault or invent progress.
+	{
+		FAsyncSyncPhysicsGuard PhysicsGuard(true, 1.0f / 30.0f, false, 0.016667f, 6);
+		TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+		UWorld* World = PreviewScene->GetWorld();
+		if (!TestNotNull(TEXT("Async120HzGT world"), World))
+		{
+			return false;
+		}
+		AActor* Ground = SpawnGround(*World);
+		if (!TestNotNull(TEXT("Async120HzGT ground"), Ground))
+		{
+			return false;
+		}
+		FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+		Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+		FUERLSkeletalMeshRobotRuntime Runtime;
+		FString Error;
+		if (!TestTrue(TEXT("Async120HzGT runtime initializes"), Runtime.Initialize(*World, Config, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		TArray<float> Targets;
+		for (const FUERLSkeletalMeshRuntimeActuator& Actuator : Config.Actuators)
+		{
+			Targets.Add(static_cast<float>(Actuator.DefaultPosition));
+		}
+		TestTrue(TEXT("Async120HzGT targets apply"), Runtime.ApplyActuatorTargets(Targets, Error));
+
+		FUERLSolverClockSnapshot PrevClock;
+		TestTrue(TEXT("Async120HzGT initial clock readable"), Runtime.ReadCompletedSolverClock(PrevClock, Error));
+		int32 ZeroStepFrames = 0;
+		int32 AdvancedFrames = 0;
+		for (int32 Frame = 0; Frame < 40; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, 1.0f / 120.0f);
+			++GFrameCounter;
+			FUERLSolverClockSnapshot Clock;
+			if (!TestTrue(TEXT("Async120HzGT clock readable"), Runtime.ReadCompletedSolverClock(Clock, Error)))
+			{
+				AddError(Error);
+				Runtime.Reset();
+				return false;
+			}
+			TestTrue(TEXT("Async120HzGT clock monotonic"),
+				Clock.Frame >= PrevClock.Frame && Clock.SolverTime + 1.0e-9 >= PrevClock.SolverTime);
+			if (Clock.Frame == PrevClock.Frame)
+			{
+				++ZeroStepFrames;
+			}
+			else
+			{
+				++AdvancedFrames;
+			}
+			PrevClock = Clock;
+		}
+		AddInfo(FString::Printf(TEXT("[VERIFY] Async120HzGT/30HzPT zero_step_frames=%d advanced_frames=%d total_steps=%d solver_time=%.4f last_dt=%.5f"),
+			ZeroStepFrames, AdvancedFrames, PrevClock.Frame, PrevClock.SolverTime, PrevClock.LastDt));
+		TestTrue(TEXT("Async120HzGT observed zero-substep GT frames"), ZeroStepFrames > 0);
+		TestTrue(TEXT("Async120HzGT completed PT steps"), AdvancedFrames > 0 && PrevClock.Frame > 0);
+		Runtime.Reset();
+		PreviewScene.Reset();
+	}
+
+	return true;
+}
+
 #endif

@@ -240,6 +240,14 @@ public:
 	}
 	/** Return the primary Slot actor (if any) so deployment ground queries can ignore the robot itself. */
 	virtual AActor* GetPrimaryActor() const { return nullptr; }
+	/** Read the PT->GT double-buffered completed solver clock when backed by a solver callback. */
+	virtual bool ReadSolverStepClock(int32& OutCompletedSteps, double& OutSolverTime, double& OutLastDt) const
+	{
+		(void)OutCompletedSteps;
+		(void)OutSolverTime;
+		(void)OutLastDt;
+		return false;
+	}
 	/** Clear contact samples owned by the Robot, including direct-runtime reset paths. */
 	virtual void ClearContactState() {}
 	/** Clear contact and cached terrain samples owned by the Robot. */

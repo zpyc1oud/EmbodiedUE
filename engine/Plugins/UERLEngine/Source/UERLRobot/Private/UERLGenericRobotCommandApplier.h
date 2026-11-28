@@ -68,7 +68,7 @@ public:
 	FUERLGenericRobotSolverStepCommands(const FUERLGenericRobotSolverStepCommands&) = delete;
 	FUERLGenericRobotSolverStepCommands& operator=(const FUERLGenericRobotSolverStepCommands&) = delete;
 
-	/** Register the solver callback for the non-drive actuators in Actuators. */
+	/** Register the solver callback for all actuators (drives and efforts) in Actuators. */
 	bool Register(
 		UWorld& World,
 		const FUERLRobotCommandSlotView& Slot,
@@ -88,6 +88,10 @@ public:
 	void PublishTargets(TConstArrayView<float> Targets, float TorqueScale);
 	/** Update the physics-thread TorqueScale while preserving the latest published targets. */
 	void SetTorqueScale(float TorqueScale);
+	/** Return whether a Chaos solver callback is actively registered. */
+	bool HasActiveCallback() const;
+	/** Drain PT->GT PostSolve outputs and return the latest completed solver step clock. */
+	bool ReadCompletedClock(int32& OutCompletedSteps, double& OutSolverTime, double& OutLastDt) const;
 	void Unregister();
 
 private:

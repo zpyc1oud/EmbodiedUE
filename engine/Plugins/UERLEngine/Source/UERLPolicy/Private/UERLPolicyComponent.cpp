@@ -592,10 +592,16 @@ void UUERLPolicyComponent::RefreshSolverBaseline()
 {
 	LastSolverFrame = INDEX_NONE;
 	LastSolverTime = 0.0;
+	FUERLSolverClockSnapshot Clock;
+	FString Error;
+	if (Controller.IsInitialized() && Controller.ReadCompletedSolverClock(Clock, Error))
+	{
+		LastSolverFrame = Clock.Frame;
+		LastSolverTime = Clock.SolverTime;
+		return;
+	}
 	if (UWorld* World = GetWorld())
 	{
-		FUERLSolverClockSnapshot Clock;
-		FString Error;
 		if (ReadUERLSolverClock(*World, Clock, Error))
 		{
 			LastSolverFrame = Clock.Frame;

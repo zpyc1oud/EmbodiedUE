@@ -7,6 +7,8 @@
 
 #include "Chaos/ChaosEngineInterface.h"
 #include "Chaos/ChaosConstraintSettings.h"
+#include "Chaos/PBDJointConstraintData.h"
+#include "Chaos/PBDJointConstraints.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -14,7 +16,9 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include <limits>
 
 namespace
 {
@@ -32,17 +36,51 @@ namespace
 		int32 TargetIndex = INDEX_NONE;
 	};
 
+	/** Physics-thread copy of one revolute angular-drive actuator; proxy stays owned by the constraint. */
+	struct FSolverStepDriveActuator
+	{
+		Chaos::FJointConstraintPhysicsProxy* JointProxy = nullptr;
+		EUERLJointCoordinate Coordinate = EUERLJointCoordinate::None;
+		bool bTwist = false;
+		double Stiffness = 0.0;
+		double Damping = 0.0;
+		double EffortLimit = 0.0;
+		int32 TargetIndex = INDEX_NONE;
+	};
+
 	struct FSolverStepInput : public Chaos::FSimCallbackInput
 	{
 		TArray<FSolverStepActuator> Actuators;
+		TArray<FSolverStepDriveActuator> DriveActuators;
 		TArray<float> Targets;
 		float TorqueScale = 1.0f;
+		bool bActuatorsUpdated = false;
+		bool bTorqueScaleUpdated = false;
+		bool bTargetsUpdated = false;
 
 		void Reset()
 		{
 			Actuators.Reset();
+			DriveActuators.Reset();
 			Targets.Reset();
 			TorqueScale = 1.0f;
+			bActuatorsUpdated = false;
+			bTorqueScaleUpdated = false;
+			bTargetsUpdated = false;
+		}
+	};
+
+	struct FSolverStepOutput : public Chaos::FSimCallbackOutput
+	{
+		int32 CompletedSteps = 0;
+		double SolverTime = 0.0;
+		double LastDt = 0.0;
+
+		void Reset()
+		{
+			CompletedSteps = 0;
+			SolverTime = 0.0;
+			LastDt = 0.0;
 		}
 	};
 
@@ -119,7 +157,51 @@ namespace
 		}
 	}
 
-	class FSolverStepCallback final : public Chaos::TSimCallbackObject<FSolverStepInput>
+	/** Mirror ConfigureGenericRobotRevoluteAngularDrive + UpdateAngularDrive_AssumesLocked on PT. */
+	void ApplySolverStepDriveParams(
+		Chaos::FPBDJointConstraintHandle& HandlePT,
+		const FSolverStepDriveActuator& Drive,
+		float TorqueScale)
+	{
+		Chaos::FPBDJointSettings Settings = HandlePT.GetSettings();
+		Settings.bAngularSLerpPositionDriveEnabled = false;
+		Settings.bAngularSLerpVelocityDriveEnabled = false;
+		Settings.AngularDriveForceMode = Chaos::EJointForceMode::Force;
+		if (TorqueScale <= 0.0f)
+		{
+			Settings.bAngularTwistPositionDriveEnabled = false;
+			Settings.bAngularSwingPositionDriveEnabled = false;
+			Settings.bAngularTwistVelocityDriveEnabled = false;
+			Settings.bAngularSwingVelocityDriveEnabled = false;
+			Settings.AngularDriveStiffness = Chaos::FVec3(0.0);
+			Settings.AngularDriveDamping = Chaos::FVec3(0.0);
+			Settings.AngularDriveMaxTorque = Chaos::FVec3(0.0);
+		}
+		else
+		{
+			Settings.bAngularTwistPositionDriveEnabled = Drive.bTwist;
+			Settings.bAngularSwingPositionDriveEnabled = !Drive.bTwist;
+			Settings.bAngularTwistVelocityDriveEnabled = Drive.bTwist;
+			Settings.bAngularSwingVelocityDriveEnabled = !Drive.bTwist;
+			const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
+			const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
+			const double Scale = (TorqueScale == 1.0f) ? 1.0 : static_cast<double>(TorqueScale);
+			const float StiffnessGT = static_cast<float>((Drive.Stiffness * Scale) * 10000.0 / StiffnessScale);
+			const float DampingGT = static_cast<float>((Drive.Damping * Scale) * 10000.0 / DampingScale);
+			const float MaxTorqueGT = static_cast<float>((Drive.EffortLimit * Scale) * 10000.0);
+			// Match PhysInterface_Chaos::UpdateAngularDrive_AssumesLocked (X=Twist, Y=Swing, Z=Swing).
+			Settings.AngularDriveStiffness = StiffnessScale * Chaos::FVec3(StiffnessGT, StiffnessGT, StiffnessGT);
+			Settings.AngularDriveDamping = DampingScale * Chaos::FVec3(DampingGT, DampingGT, DampingGT);
+			Settings.AngularDriveMaxTorque = Chaos::FVec3(MaxTorqueGT, MaxTorqueGT, MaxTorqueGT);
+		}
+		HandlePT.SetSettings(Settings);
+	}
+
+	class FSolverStepCallback final
+		: public Chaos::TSimCallbackObject<
+			FSolverStepInput,
+			FSolverStepOutput,
+			Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostSolve>
 	{
 	public:
 		virtual FName GetFNameForStatId() const override
@@ -131,14 +213,69 @@ namespace
 	private:
 		virtual void OnPreSimulate_Internal() override
 		{
-			// Synchronous substeps each run this once; the latest published
-			// targets persist until the next publication, like a training Step.
+			// Runs once per Chaos solver step (Sync substep or Async PT step);
+			// published targets and drive settings persist until the next GT publication.
 			if (const FSolverStepInput* Input = GetConsumerInput_Internal())
 			{
-				Actuators = Input->Actuators;
-				Targets = Input->Targets;
-				TorqueScale = Input->TorqueScale;
+				if (Input->bActuatorsUpdated)
+				{
+					Actuators = Input->Actuators;
+					DriveActuators = Input->DriveActuators;
+					LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), DriveActuators.Num());
+					bDriveParamsDirty = true;
+				}
+				if (Input->bTorqueScaleUpdated || !FMath::IsNearlyEqual(TorqueScale, Input->TorqueScale))
+				{
+					TorqueScale = Input->TorqueScale;
+					for (float& Cached : LastAppliedDriveTargets)
+					{
+						Cached = std::numeric_limits<float>::quiet_NaN();
+					}
+					bDriveParamsDirty = true;
+				}
+				if (Input->bTargetsUpdated || Input->bActuatorsUpdated)
+				{
+					Targets = Input->Targets;
+					bTargetsDirty = true;
+				}
 			}
+
+			bool bAllDriveHandlesReady = true;
+			for (int32 DriveIdx = 0; DriveIdx < DriveActuators.Num(); ++DriveIdx)
+			{
+				const FSolverStepDriveActuator& Drive = DriveActuators[DriveIdx];
+				Chaos::FPBDJointConstraintHandle* HandlePT = Drive.JointProxy
+					? Drive.JointProxy->GetHandle() : nullptr;
+				if (!HandlePT)
+				{
+					bAllDriveHandlesReady = false;
+					continue;
+				}
+				if (bDriveParamsDirty)
+				{
+					ApplySolverStepDriveParams(*HandlePT, Drive, TorqueScale);
+				}
+				if (TorqueScale > 0.0f && Targets.IsValidIndex(Drive.TargetIndex))
+				{
+					const float Target = Targets[Drive.TargetIndex];
+					if (FMath::IsFinite(Target))
+					{
+						float& Cached = LastAppliedDriveTargets[DriveIdx];
+						if (bDriveParamsDirty || bTargetsDirty || !FMath::IsFinite(Cached) || Cached != Target)
+						{
+							Cached = Target;
+							HandlePT->SetAngularDrivePositionTarget(
+								FQuat(GenericJointCoordinateAxis(Drive.Coordinate), Target));
+						}
+					}
+				}
+			}
+			if (bAllDriveHandlesReady)
+			{
+				bDriveParamsDirty = false;
+				bTargetsDirty = false;
+			}
+
 			if (TorqueScale <= 0.0f)
 			{
 				return;
@@ -152,9 +289,30 @@ namespace
 			}
 		}
 
+		virtual void OnPostSolve_Internal() override
+		{
+			const double StepDt = static_cast<double>(GetDeltaTime_Internal());
+			if (!FMath::IsFinite(StepDt) || StepDt <= 0.0)
+			{
+				return;
+			}
+			CompletedSteps_Internal += 1;
+			AccumulatedSolverTime_Internal += StepDt;
+			FSolverStepOutput& Output = GetProducerOutputData_Internal();
+			Output.CompletedSteps = CompletedSteps_Internal;
+			Output.SolverTime = AccumulatedSolverTime_Internal;
+			Output.LastDt = StepDt;
+		}
+
 		TArray<FSolverStepActuator> Actuators;
+		TArray<FSolverStepDriveActuator> DriveActuators;
+		TArray<float> LastAppliedDriveTargets;
 		TArray<float> Targets;
 		float TorqueScale = 1.0f;
+		bool bDriveParamsDirty = false;
+		bool bTargetsDirty = false;
+		int32 CompletedSteps_Internal = 0;
+		double AccumulatedSolverTime_Internal = 0.0;
 	};
 
 	Chaos::FPhysicsSolver* WorldSolver(UWorld* World)
@@ -402,17 +560,23 @@ public:
 	TWeakObjectPtr<UWorld> World;
 	FSolverStepCallback* Callback = nullptr;
 	TArray<FSolverStepActuator> Actuators;
+	TArray<FSolverStepDriveActuator> DriveActuators;
 	TArray<float> LastTargets;
 	float CurrentTorqueScale = 1.0f;
+	int32 CachedCompletedSteps = 0;
+	double CachedSolverTime = 0.0;
+	double CachedLastDt = 0.0;
 
 	bool BuildActuators(
 		const FUERLRobotCommandSlotView& Slot,
 		const FUERLRobotTopology& Topology,
 		TConstArrayView<FUERLActuatorConfig> InActuators,
 		TArray<FSolverStepActuator>& OutSolverActuators,
+		TArray<FSolverStepDriveActuator>& OutDriveActuators,
 		FString& OutError) const
 	{
 		OutSolverActuators.Reset();
+		OutDriveActuators.Reset();
 		if (!Slot.Component || !Slot.ConstraintIndices)
 		{
 			OutError = TEXT("generic Robot solver-step commands have no Slot component");
@@ -420,24 +584,55 @@ public:
 		}
 		for (const FUERLActuatorConfig& Actuator : InActuators)
 		{
-			if (IsGenericRobotDriveActuator(Actuator))
-			{
-				continue;
-			}
 			const FUERLJointTopology* Joint = Topology.Joints.IsValidIndex(Actuator.JointIndex)
 				? &Topology.Joints[Actuator.JointIndex] : nullptr;
 			FConstraintInstance* Constraint = Joint && Slot.ConstraintIndices->IsValidIndex(Actuator.JointIndex)
 				? Slot.Component->GetConstraintInstanceByIndex((*Slot.ConstraintIndices)[Actuator.JointIndex])
 				: nullptr;
+			if (!Constraint)
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot actuator '%s' has no runtime constraint"),
+					*Actuator.JointName.ToString());
+				return false;
+			}
+			if (IsGenericRobotDriveActuator(Actuator))
+			{
+				const FPhysicsConstraintHandle& HandleRef = Constraint->ConstraintHandle;
+				Chaos::FJointConstraintPhysicsProxy* JointProxy = nullptr;
+				if (HandleRef.IsValid() && HandleRef.Constraint->IsType(Chaos::EConstraintType::JointConstraintType))
+				{
+					Chaos::FJointConstraint* JointConstraint =
+						static_cast<Chaos::FJointConstraint*>(HandleRef.Constraint);
+					JointProxy = JointConstraint
+						? JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+				}
+				if (!JointProxy)
+				{
+					OutError = FString::Printf(
+						TEXT("generic Robot drive actuator '%s' has no Chaos joint physics proxy"),
+						*Actuator.JointName.ToString());
+					return false;
+				}
+				FSolverStepDriveActuator& Drive = OutDriveActuators.AddDefaulted_GetRef();
+				Drive.JointProxy = JointProxy;
+				Drive.Coordinate = Joint->Coordinate;
+				Drive.bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
+				Drive.Stiffness = Actuator.Stiffness;
+				Drive.Damping = Actuator.Damping;
+				Drive.EffortLimit = Actuator.EffortLimit;
+				Drive.TargetIndex = Actuator.Index;
+				continue;
+			}
 			FBodyInstance* ChildInstance = Joint && Topology.BodyNames.IsValidIndex(Joint->ChildBodyIndex)
 				? Slot.Component->GetBodyInstance(Topology.BodyNames[Joint->ChildBodyIndex]) : nullptr;
 			FBodyInstance* ParentInstance = Joint && Topology.BodyNames.IsValidIndex(Joint->ParentBodyIndex)
 				? Slot.Component->GetBodyInstance(Topology.BodyNames[Joint->ParentBodyIndex]) : nullptr;
-			if (!Constraint || !ChildInstance || !ParentInstance
+			if (!ChildInstance || !ParentInstance
 				|| !ChildInstance->GetPhysicsActorHandle() || !ParentInstance->GetPhysicsActorHandle())
 			{
 				OutError = FString::Printf(
-					TEXT("generic Robot actuator '%s' has no runtime constraint or physics bodies"),
+					TEXT("generic Robot actuator '%s' has no runtime physics bodies"),
 					*Actuator.JointName.ToString());
 				return false;
 			}
@@ -456,15 +651,28 @@ public:
 		return true;
 	}
 
-	void PushInput()
+	void PushInput(bool bActuatorsUpdated, bool bTorqueScaleUpdated, bool bTargetsUpdated)
 	{
 		if (!Callback)
 		{
 			return;
 		}
 		FSolverStepInput* Input = Callback->GetProducerInputData_External();
-		Input->Actuators = Actuators;
-		Input->Targets = LastTargets;
+		if (bActuatorsUpdated)
+		{
+			Input->Actuators = Actuators;
+			Input->DriveActuators = DriveActuators;
+			Input->bActuatorsUpdated = true;
+		}
+		if (bTorqueScaleUpdated)
+		{
+			Input->bTorqueScaleUpdated = true;
+		}
+		if (bTargetsUpdated || bActuatorsUpdated)
+		{
+			Input->Targets = LastTargets;
+			Input->bTargetsUpdated = true;
+		}
 		Input->TorqueScale = CurrentTorqueScale;
 	}
 };
@@ -488,11 +696,12 @@ bool FUERLGenericRobotSolverStepCommands::Register(
 {
 	Unregister();
 	TArray<FSolverStepActuator> SolverActuators;
-	if (!Impl->BuildActuators(Slot, Topology, Actuators, SolverActuators, OutError))
+	TArray<FSolverStepDriveActuator> DriveActuators;
+	if (!Impl->BuildActuators(Slot, Topology, Actuators, SolverActuators, DriveActuators, OutError))
 	{
 		return false;
 	}
-	if (SolverActuators.IsEmpty())
+	if (SolverActuators.IsEmpty() && DriveActuators.IsEmpty())
 	{
 		return true;
 	}
@@ -504,12 +713,18 @@ bool FUERLGenericRobotSolverStepCommands::Register(
 	}
 	Impl->World = &World;
 	Impl->Actuators = MoveTemp(SolverActuators);
+	Impl->DriveActuators = MoveTemp(DriveActuators);
 	Impl->CurrentTorqueScale = 1.0f;
+	Impl->CachedCompletedSteps = 0;
+	Impl->CachedSolverTime = 0.0;
+	Impl->CachedLastDt = 0.0;
 	Impl->Callback = Solver->CreateAndRegisterSimCallbackObject_External<FSolverStepCallback>();
 	if (Slot.Targets)
 	{
-		PublishTargets(*Slot.Targets, Impl->CurrentTorqueScale);
+		Impl->LastTargets.Reset(Slot.Targets->Num());
+		Impl->LastTargets.Append(Slot.Targets->GetData(), Slot.Targets->Num());
 	}
+	Impl->PushInput(true, true, Slot.Targets != nullptr);
 	return true;
 }
 
@@ -521,16 +736,18 @@ bool FUERLGenericRobotSolverStepCommands::UpdateActuators(
 	FString& OutError)
 {
 	TArray<FSolverStepActuator> SolverActuators;
-	if (!Impl->BuildActuators(Slot, Topology, Actuators, SolverActuators, OutError))
+	TArray<FSolverStepDriveActuator> DriveActuators;
+	if (!Impl->BuildActuators(Slot, Topology, Actuators, SolverActuators, DriveActuators, OutError))
 	{
 		return false;
 	}
-	if (SolverActuators.IsEmpty())
+	if (SolverActuators.IsEmpty() && DriveActuators.IsEmpty())
 	{
 		Impl->Actuators.Reset();
+		Impl->DriveActuators.Reset();
 		if (Impl->Callback)
 		{
-			Impl->PushInput();
+			Impl->PushInput(true, false, false);
 		}
 		return true;
 	}
@@ -543,15 +760,19 @@ bool FUERLGenericRobotSolverStepCommands::UpdateActuators(
 			return false;
 		}
 		Impl->World = &World;
+		Impl->CachedCompletedSteps = 0;
+		Impl->CachedSolverTime = 0.0;
+		Impl->CachedLastDt = 0.0;
 		Impl->Callback = Solver->CreateAndRegisterSimCallbackObject_External<FSolverStepCallback>();
 	}
 	Impl->Actuators = MoveTemp(SolverActuators);
+	Impl->DriveActuators = MoveTemp(DriveActuators);
 	if (Slot.Targets)
 	{
 		Impl->LastTargets.Reset(Slot.Targets->Num());
 		Impl->LastTargets.Append(Slot.Targets->GetData(), Slot.Targets->Num());
 	}
-	Impl->PushInput();
+	Impl->PushInput(true, true, Slot.Targets != nullptr);
 	return true;
 }
 
@@ -562,16 +783,48 @@ void FUERLGenericRobotSolverStepCommands::PublishTargets(TConstArrayView<float> 
 
 void FUERLGenericRobotSolverStepCommands::PublishTargets(TConstArrayView<float> Targets, float TorqueScale)
 {
+	const bool bScaleChanged = !FMath::IsNearlyEqual(Impl->CurrentTorqueScale, TorqueScale);
 	Impl->LastTargets.Reset(Targets.Num());
 	Impl->LastTargets.Append(Targets.GetData(), Targets.Num());
 	Impl->CurrentTorqueScale = TorqueScale;
-	Impl->PushInput();
+	Impl->PushInput(false, bScaleChanged, true);
 }
 
 void FUERLGenericRobotSolverStepCommands::SetTorqueScale(float TorqueScale)
 {
 	Impl->CurrentTorqueScale = TorqueScale;
-	Impl->PushInput();
+	Impl->PushInput(false, true, false);
+}
+
+bool FUERLGenericRobotSolverStepCommands::HasActiveCallback() const
+{
+	return Impl && Impl->Callback != nullptr && Impl->World.IsValid();
+}
+
+bool FUERLGenericRobotSolverStepCommands::ReadCompletedClock(
+	int32& OutCompletedSteps,
+	double& OutSolverTime,
+	double& OutLastDt) const
+{
+	if (!HasActiveCallback())
+	{
+		return false;
+	}
+	while (Chaos::TSimCallbackOutputHandle<FSolverStepOutput> Output = Impl->Callback->PopOutputData_External())
+	{
+		if (Output->CompletedSteps >= Impl->CachedCompletedSteps
+			&& FMath::IsFinite(Output->SolverTime)
+			&& FMath::IsFinite(Output->LastDt))
+		{
+			Impl->CachedCompletedSteps = Output->CompletedSteps;
+			Impl->CachedSolverTime = Output->SolverTime;
+			Impl->CachedLastDt = Output->LastDt;
+		}
+	}
+	OutCompletedSteps = Impl->CachedCompletedSteps;
+	OutSolverTime = Impl->CachedSolverTime;
+	OutLastDt = Impl->CachedLastDt;
+	return true;
 }
 
 void FUERLGenericRobotSolverStepCommands::Unregister()
@@ -586,6 +839,10 @@ void FUERLGenericRobotSolverStepCommands::Unregister()
 	Impl->Callback = nullptr;
 	Impl->World.Reset();
 	Impl->Actuators.Reset();
+	Impl->DriveActuators.Reset();
 	Impl->LastTargets.Reset();
 	Impl->CurrentTorqueScale = 1.0f;
+	Impl->CachedCompletedSteps = 0;
+	Impl->CachedSolverTime = 0.0;
+	Impl->CachedLastDt = 0.0;
 }

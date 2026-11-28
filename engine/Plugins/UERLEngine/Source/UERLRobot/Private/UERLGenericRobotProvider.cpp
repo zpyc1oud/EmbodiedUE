@@ -253,7 +253,7 @@ namespace
 				Slot.ClaimedIterations = MoveTemp(Item.ClaimedIterations);
 				Slot.ClaimedPhysMaterialOverride = MoveTemp(Item.ClaimedPhysMaterialOverride);
 			}
-			if (bSolverStepCommands && DriveActuators.Num() != Actuators.Num())
+			if (bSolverStepCommands && !Actuators.IsEmpty())
 			{
 				for (FSlot& Slot : Slots)
 				{
@@ -295,12 +295,8 @@ namespace
 					OutError = TEXT("generic SkeletalMesh Robot could not read robot.actuator.target");
 					return false;
 				}
-				if (Slot.SolverStepCommands)
+				if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
 				{
-					if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, DriveActuators, OutError, CurrentTorqueScale))
-					{
-						return false;
-					}
 					Slot.SolverStepCommands->PublishTargets(Slot.Targets, CurrentTorqueScale);
 				}
 				else if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, Actuators, OutError, CurrentTorqueScale))
@@ -323,7 +319,11 @@ namespace
 			CurrentTorqueScale = Clamped;
 			for (FSlot& Slot : Slots)
 			{
-				if (Slot.Component.IsValid())
+				if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
+				{
+					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
+				}
+				else if (Slot.Component.IsValid())
 				{
 					ConfigureGenericRobotRevoluteAngularDrives(
 						*Slot.Component.Get(), Slot.ConstraintIndices, DriveActuators, CurrentTorqueScale);
@@ -331,10 +331,6 @@ namespace
 				for (float& CachedTarget : Slot.LastAppliedDriveTargets)
 				{
 					CachedTarget = std::numeric_limits<float>::quiet_NaN();
-				}
-				if (Slot.SolverStepCommands)
-				{
-					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
 				}
 			}
 			return true;
@@ -387,7 +383,7 @@ namespace
 					return false;
 				}
 			}
-			const bool bNeedSolverStep = bSolverStepCommands && NewDriveActuators.Num() != NewActuators.Num();
+			const bool bNeedSolverStep = bSolverStepCommands && !NewActuators.IsEmpty();
 			for (FSlot& Slot : Slots)
 			{
 				UWorld* World = Slot.Component->GetWorld();
@@ -411,13 +407,16 @@ namespace
 					}
 					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
 				}
-				else if (Slot.SolverStepCommands)
+				else
 				{
-					Slot.SolverStepCommands->UpdateActuators(
-						*World, MakeCommandSlotView(Slot), Topology, NewActuators, OutError);
+					if (Slot.SolverStepCommands)
+					{
+						Slot.SolverStepCommands->UpdateActuators(
+							*World, MakeCommandSlotView(Slot), Topology, NewActuators, OutError);
+					}
+					ConfigureGenericRobotRevoluteAngularDrives(
+						*Slot.Component.Get(), Slot.ConstraintIndices, NewDriveActuators, CurrentTorqueScale);
 				}
-				ConfigureGenericRobotRevoluteAngularDrives(
-					*Slot.Component.Get(), Slot.ConstraintIndices, NewDriveActuators, CurrentTorqueScale);
 			}
 
 			Plan = MoveTemp(NewPlan);
@@ -649,6 +648,15 @@ namespace
 		virtual AActor* GetPrimaryActor() const override
 		{
 			return Slots.IsEmpty() ? nullptr : Slots[0].Owner.Get();
+		}
+
+		virtual bool ReadSolverStepClock(int32& OutCompletedSteps, double& OutSolverTime, double& OutLastDt) const override
+		{
+			if (Slots.IsEmpty() || !Slots[0].SolverStepCommands || !Slots[0].SolverStepCommands->HasActiveCallback())
+			{
+				return false;
+			}
+			return Slots[0].SolverStepCommands->ReadCompletedClock(OutCompletedSteps, OutSolverTime, OutLastDt);
 		}
 
 		virtual void ClearContactState() override
