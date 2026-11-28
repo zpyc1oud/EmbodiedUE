@@ -14,7 +14,7 @@
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "UObject/ConstructorHelpers.h"
-#include "UERLPolicyArtifactAsset.h"
+#include "UERLPolicyAsset.h"
 
 ABossDemoSpiderActor::ABossDemoSpiderActor()
 {
@@ -66,20 +66,26 @@ ABossDemoSpiderActor::ABossDemoSpiderActor()
 		EyeSensorMesh->SetMaterial(0, BasicMatFinder.Object);
 	}
 
-	PolicyComponent = CreateDefaultSubobject<UUERLPolicyComponent>(TEXT("PolicyComponent"));
-	PolicyComponent->bClaimOwnerMesh = true;
-	PolicyComponent->OwnerMesh = BossMesh;
-	PolicyComponent->bAutoStart = true;
-	PolicyComponent->MaxLinearSpeedMps = 1.85f;
+	PolicyComponent = CreateDefaultSubobject<UUERLRobotMovementComponent>(TEXT("PolicyComponent"));
+	PolicyComponent->SetUpdatedComponent(BossMesh);
+	PolicyComponent->InputMode = EUERLRobotInputMode::Manual;
+	PolicyComponent->RotationMode = EUERLRobotRotationMode::Manual;
+	PolicyComponent->bAutoActivate = true;
+	PolicyComponent->bOverrideSpeedLimits = true;
+	PolicyComponent->MaxForwardSpeed = 185.0f;
+	PolicyComponent->MaxStrafeSpeed = 90.0f;
+	PolicyComponent->MaxTurnRate = 90.0f;
+	PolicyComponent->CommandSmoothingRate = 0.0f;
 	PolicyComponent->bEnableFallDetection = true;
-	PolicyComponent->FallTiltAngleDegrees = 68.0f;
-	PolicyComponent->ContactForceThresholdNewtons = 6.0f;
+	PolicyComponent->FallTiltAngle = 68.0f;
+	PolicyComponent->bEnableContactEvents = true;
+	PolicyComponent->ContactImpactThreshold = 6.0f;
 
-	static ConstructorHelpers::FObjectFinder<UUERLPolicyArtifactAsset> PolicyFinder(
+	static ConstructorHelpers::FObjectFinder<UUERLPolicyAsset> PolicyFinder(
 		TEXT("/Game/BossDemo/DA_PhantomX_Boss3x.DA_PhantomX_Boss3x"));
 	if (PolicyFinder.Succeeded())
 	{
-		PolicyComponent->Artifact = PolicyFinder.Object;
+		PolicyComponent->DefaultBehavior = PolicyFinder.Object;
 	}
 }
 
@@ -130,7 +136,7 @@ void ABossDemoSpiderActor::Tick(float DeltaSeconds)
 		TorqueRecoveryTimer = FMath::Max(0.0f, TorqueRecoveryTimer - DeltaSeconds);
 		if (TorqueRecoveryTimer <= 0.0f && PolicyComponent && AIState != EBossDemoAIState::Fallen && AIState != EBossDemoAIState::Disabled)
 		{
-			PolicyComponent->SetTorqueScale(1.0f, 0.35f);
+			PolicyComponent->SetActuatorStrengthScale(1.0f, 0.35f);
 			if (AIState == EBossDemoAIState::Staggered)
 			{
 				AIState = EBossDemoAIState::Hunting;
@@ -139,11 +145,7 @@ void ABossDemoSpiderActor::Tick(float DeltaSeconds)
 	}
 	LegStaggerMeter = FMath::Max(0.0f, LegStaggerMeter - 12.0f * DeltaSeconds);
 
-	FUERLPolicyTelemetrySummary Telemetry;
-	if (PolicyComponent)
-	{
-		PolicyComponent->GetTelemetrySummary(Telemetry);
-	}
+	const FUERLRobotTelemetry Telemetry = PolicyComponent ? PolicyComponent->GetTelemetry() : FUERLRobotTelemetry();
 
 	UpdateTacticalAI(DeltaSeconds, Telemetry);
 	UpdateVisualFeedback(DeltaSeconds);
@@ -192,7 +194,7 @@ void ABossDemoSpiderActor::HandlePhysicalProjectileHit(
 			AIState = EBossDemoAIState::Staggered;
 			StateTimer = 1.0f;
 			TorqueRecoveryTimer = 0.9f;
-			PolicyComponent->SetTorqueScale(0.38f, 0.04f);
+			PolicyComponent->SetActuatorStrengthScale(0.38f, 0.04f);
 		}
 	}
 	else if (AppliedBone != TEXT("base_link"))
@@ -211,7 +213,7 @@ void ABossDemoSpiderActor::HandlePhysicalProjectileHit(
 			AIState = EBossDemoAIState::Staggered;
 			StateTimer = 0.8f;
 			TorqueRecoveryTimer = 0.7f;
-			PolicyComponent->SetTorqueScale(0.55f, 0.05f);
+			PolicyComponent->SetActuatorStrengthScale(0.55f, 0.05f);
 		}
 	}
 	else
@@ -226,7 +228,7 @@ void ABossDemoSpiderActor::HandlePhysicalProjectileHit(
 			AIState = EBossDemoAIState::Staggered;
 			StateTimer = 0.75f;
 			TorqueRecoveryTimer = 0.6f;
-			PolicyComponent->SetTorqueScale(0.60f, 0.04f);
+			PolicyComponent->SetActuatorStrengthScale(0.60f, 0.04f);
 		}
 	}
 
@@ -236,8 +238,8 @@ void ABossDemoSpiderActor::HandlePhysicalProjectileHit(
 		AIState = EBossDemoAIState::Disabled;
 		if (PolicyComponent)
 		{
-			PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
-			PolicyComponent->SetTorqueScale(0.0f, 0.15f);
+			PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
+			PolicyComponent->SetActuatorStrengthScale(0.0f, 0.15f);
 		}
 	}
 
@@ -256,7 +258,7 @@ void ABossDemoSpiderActor::HandlePhysicalProjectileHit(
 void ABossDemoSpiderActor::HandleRobotFallen(
 	FString Reason,
 	float TiltDegrees,
-	float GroundClearanceMeters)
+	float GroundClearanceCm)
 {
 	if (AIState == EBossDemoAIState::Fallen || AIState == EBossDemoAIState::Disabled)
 	{
@@ -267,8 +269,8 @@ void ABossDemoSpiderActor::HandleRobotFallen(
 	TorqueRecoveryTimer = 0.0f;
 	if (PolicyComponent)
 	{
-		PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
-		PolicyComponent->SetTorqueScale(0.0f, 0.08f);
+		PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
+		PolicyComponent->SetActuatorStrengthScale(0.0f, 0.08f);
 	}
 }
 
@@ -316,9 +318,9 @@ void ABossDemoSpiderActor::ResetBoss(const FTransform& ResetTransform)
 	SetActorTransform(ResetTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (PolicyComponent)
 	{
-		PolicyComponent->SetTorqueScale(1.0f, 0.0f);
-		PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
-		PolicyComponent->ResetToReferencePose();
+		PolicyComponent->SetActuatorStrengthScale(1.0f, 0.0f);
+		PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
+		PolicyComponent->ResetPose();
 	}
 }
 
@@ -399,9 +401,9 @@ FVector ABossDemoSpiderActor::ComputeAvoidanceDirection(const FVector& RootLoc, 
 	return Steering.GetSafeNormal();
 }
 
-void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLPolicyTelemetrySummary& Telemetry)
+void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLRobotTelemetry& Telemetry)
 {
-	if (!PolicyComponent || !PolicyComponent->IsRunning())
+	if (!PolicyComponent || !PolicyComponent->IsActive())
 	{
 		return;
 	}
@@ -409,27 +411,27 @@ void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLPolic
 	if (AIState == EBossDemoAIState::Disabled)
 	{
 		LastCommandedVelocity = FVector::ZeroVector;
-		PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
+		PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
 		return;
 	}
 
 	if (AIState == EBossDemoAIState::Fallen)
 	{
 		LastCommandedVelocity = FVector::ZeroVector;
-		PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
+		PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
 		StateTimer -= DeltaSeconds;
 		if (StateTimer <= 0.0f && Health > 0.0f)
 		{
 			const FVector CurLoc = BossMesh ? BossMesh->GetBoneLocation(TEXT("base_link")) : GetActorLocation();
-			const float Yaw = Telemetry.RootRotation.Rotator().Yaw;
+			const float Yaw = GetActorRotation().Yaw;
 			SetActorLocationAndRotation(
 				FVector(CurLoc.X, CurLoc.Y, 55.0f),
 				FRotator(0.0f, Yaw, 0.0f),
 				false,
 				nullptr,
 				ETeleportType::TeleportPhysics);
-			PolicyComponent->ResetToReferencePose();
-			PolicyComponent->SetTorqueScale(1.0f, 0.3f);
+			PolicyComponent->ResetPose();
+			PolicyComponent->SetActuatorStrengthScale(1.0f, 0.3f);
 			AIState = EBossDemoAIState::Hunting;
 		}
 		return;
@@ -438,7 +440,7 @@ void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLPolic
 	if (AIState == EBossDemoAIState::HoldFireTest)
 	{
 		LastCommandedVelocity = FVector::ZeroVector;
-		PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
+		PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
 		return;
 	}
 
@@ -446,7 +448,7 @@ void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLPolic
 	{
 		StateTimer -= DeltaSeconds;
 		LastCommandedVelocity = FVector::ZeroVector;
-		PolicyComponent->SetPlanarVelocityCommand(0.0f, 0.0f, 0.0f);
+		PolicyComponent->SetManualVelocityCommand(0.0f, 0.0f, 0.0f);
 		if (StateTimer <= 0.0f)
 		{
 			AIState = EBossDemoAIState::Hunting;
@@ -480,8 +482,9 @@ void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLPolic
 	float CmdLat = 0.0f;
 	float CmdYaw = 0.0f;
 
-	const FVector Forward = Telemetry.RootRotation.GetForwardVector();
-	const FVector Right = Telemetry.RootRotation.GetRightVector();
+	const FQuat RootQuat = BossMesh ? BossMesh->GetComponentQuat() : GetActorQuat();
+	const FVector Forward = RootQuat.GetForwardVector();
+	const FVector Right = RootQuat.GetRightVector();
 	const FVector SafeForward = FVector(Forward.X, Forward.Y, 0.0f).GetSafeNormal();
 	const FVector SafeRight = FVector(Right.X, Right.Y, 0.0f).GetSafeNormal();
 
@@ -543,7 +546,10 @@ void ABossDemoSpiderActor::UpdateTacticalAI(float DeltaSeconds, const FUERLPolic
 	}
 
 	LastCommandedVelocity = FVector(CmdFwd, CmdLat, CmdYaw);
-	PolicyComponent->SetPlanarVelocityCommand(CmdFwd, CmdLat, CmdYaw);
+	PolicyComponent->SetManualVelocityCommand(
+		CmdFwd * 100.0f,
+		CmdLat * 100.0f,
+		FMath::RadiansToDegrees(CmdYaw));
 }
 
 void ABossDemoSpiderActor::UpdateVisualFeedback(float DeltaSeconds)

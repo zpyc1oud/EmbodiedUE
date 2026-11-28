@@ -11,8 +11,10 @@
 #include "Modules/ModuleManager.h"
 #include "SLevelViewport.h"
 #include "Styling/AppStyle.h"
-#include "UERLPolicyComponent.h"
+#include "UERLPhysicalControlComponent.h"
+#include "UERLPolicyAsset.h"
 #include "UERLPolicyEditorChecks.h"
+#include "UERLRobotMovementComponent.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -57,29 +59,55 @@ namespace
 		bool bHasPolicyComponent = false;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			TInlineComponentArray<UUERLPolicyComponent*> Components(*It);
-			for (const UUERLPolicyComponent* Comp : Components)
+			TInlineComponentArray<UUERLRobotMovementComponent*> MoveComponents(*It);
+			for (const UUERLRobotMovementComponent* Comp : MoveComponents)
 			{
 				if (!Comp)
 				{
 					continue;
 				}
 				bHasPolicyComponent = true;
-				if (!Comp->Artifact)
+				if (!Comp->DefaultBehavior)
 				{
 					OutIssues.Add(FString::Printf(
-						TEXT("Actor '%s' has a UERLPolicyComponent without an Artifact."),
+						TEXT("Actor '%s' has a UERLRobotMovementComponent without a DefaultBehavior policy."),
 						*It->GetActorLabel()));
 				}
 				else
 				{
-					FString ArtifactError;
-					if (!Comp->Artifact->ValidateForDeployment(ArtifactError))
+					FString AssetError;
+					if (!Comp->DefaultBehavior->ValidateForDeployment(AssetError))
 					{
 						OutIssues.Add(FString::Printf(
-							TEXT("Actor '%s' Artifact invalid: %s"),
+							TEXT("Actor '%s' DefaultBehavior invalid: %s"),
 							*It->GetActorLabel(),
-							*ArtifactError));
+							*AssetError));
+					}
+				}
+			}
+			TInlineComponentArray<UUERLPhysicalControlComponent*> ControlComponents(*It);
+			for (const UUERLPhysicalControlComponent* Comp : ControlComponents)
+			{
+				if (!Comp)
+				{
+					continue;
+				}
+				bHasPolicyComponent = true;
+				if (!Comp->PolicyAsset)
+				{
+					OutIssues.Add(FString::Printf(
+						TEXT("Actor '%s' has a UERLPhysicalControlComponent without a PolicyAsset."),
+						*It->GetActorLabel()));
+				}
+				else
+				{
+					FString AssetError;
+					if (!Comp->PolicyAsset->ValidateForDeployment(AssetError))
+					{
+						OutIssues.Add(FString::Printf(
+							TEXT("Actor '%s' PolicyAsset invalid: %s"),
+							*It->GetActorLabel(),
+							*AssetError));
 					}
 				}
 			}

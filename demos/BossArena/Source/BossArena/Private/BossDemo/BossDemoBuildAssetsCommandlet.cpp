@@ -31,8 +31,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
-#include "UERLPolicyArtifactAsset.h"
-#include "UERLPolicyComponent.h"
+#include "UERLPolicyAsset.h"
+#include "UERLRobotMovementComponent.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -427,13 +427,13 @@ namespace
 			return 1;
 		}
 
-		UUERLPolicyArtifactAsset* PolicyAsset = nullptr;
+		UUERLPolicyAsset* PolicyAsset = nullptr;
 		if (!PolicyObjectPath.IsEmpty())
 		{
 			const FString ResolvedPolicy = PolicyObjectPath.Contains(TEXT("."))
 				? PolicyObjectPath
 				: (PolicyObjectPath + TEXT(".") + FPackageName::GetShortName(PolicyObjectPath));
-			PolicyAsset = LoadObject<UUERLPolicyArtifactAsset>(nullptr, *ResolvedPolicy);
+			PolicyAsset = LoadObject<UUERLPolicyAsset>(nullptr, *ResolvedPolicy);
 			if (!PolicyAsset)
 			{
 				UE_LOG(LogBossDemoAssets, Error, TEXT("Failed to load Boss policy asset '%s'"), *ResolvedPolicy);
@@ -527,7 +527,7 @@ namespace
 			ABossDemoSpiderActor::StaticClass(), FVector(1180.0, 0.0, 48.0), FRotator(0.0f, 180.0f, 0.0f));
 		if (BossActor && BossActor->GetPolicyComponent() && PolicyAsset)
 		{
-			BossActor->GetPolicyComponent()->Artifact = PolicyAsset;
+			BossActor->GetPolicyComponent()->DefaultBehavior = PolicyAsset;
 		}
 		if (!PlayerStart || !BossActor)
 		{

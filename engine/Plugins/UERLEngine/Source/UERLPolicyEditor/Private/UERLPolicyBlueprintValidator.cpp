@@ -11,27 +11,29 @@
 #include "K2Node_MakeArray.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "KismetCompiler.h"
-#include "UERLPolicyArtifactAsset.h"
-#include "UERLPolicyComponent.h"
+#include "UERLPhysicalControlComponent.h"
+#include "UERLPolicyAsset.h"
+#include "UERLRobotMovementComponent.h"
 
 namespace
 {
 	int32 ResolveExpectedSetterWidth(const UK2Node_CallFunction& CallNode, FName FunctionName)
 	{
-		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandScalar))
+		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelScalar)
+			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLRobotMovementComponent, SetCustomChannelScalar))
 		{
 			return 1;
 		}
-		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandVector2D))
+		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelVector2D))
 		{
 			return 2;
 		}
-		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandVector)
-			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetPlanarVelocityCommand))
+		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelVector))
 		{
 			return 3;
 		}
-		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommand))
+		if (FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelValues)
+			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLRobotMovementComponent, SetCustomChannelValues))
 		{
 			if (const UEdGraphPin* ValuesPin = CallNode.FindPin(TEXT("Values"), EGPD_Input))
 			{
@@ -56,13 +58,25 @@ namespace
 		return INDEX_NONE;
 	}
 
-	bool IsPolicyCommandSetter(FName FunctionName)
+	bool IsPolicyCommandSetter(const UClass* OwnerClass, FName FunctionName)
 	{
-		return FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommand)
-			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandScalar)
-			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandVector2D)
-			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandVector)
-			|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetPlanarVelocityCommand);
+		if (!OwnerClass)
+		{
+			return false;
+		}
+		if (OwnerClass->IsChildOf(UUERLPhysicalControlComponent::StaticClass()))
+		{
+			return FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelValues)
+				|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelScalar)
+				|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelVector2D)
+				|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelVector);
+		}
+		if (OwnerClass->IsChildOf(UUERLRobotMovementComponent::StaticClass()))
+		{
+			return FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLRobotMovementComponent, SetCustomChannelValues)
+				|| FunctionName == GET_FUNCTION_NAME_CHECKED(UUERLRobotMovementComponent, SetCustomChannelScalar);
+		}
+		return false;
 	}
 }
 
@@ -100,16 +114,9 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 		return;
 	}
 
-	TArray<const UUERLPolicyComponent*> PolicyTemplates;
+	TArray<const UUERLRobotMovementComponent*> MovementTemplates;
+	TArray<const UUERLPhysicalControlComponent*> ControlTemplates;
 	TArray<const USkeletalMeshComponent*> MeshTemplates;
-
-	if (Blueprint->GeneratedClass && Blueprint->GeneratedClass->IsChildOf(UUERLPolicyComponent::StaticClass()))
-	{
-		if (const UUERLPolicyComponent* Cdo = Cast<UUERLPolicyComponent>(Blueprint->GeneratedClass->GetDefaultObject(false)))
-		{
-			PolicyTemplates.Add(Cdo);
-		}
-	}
 
 	if (const USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript)
 	{
@@ -119,9 +126,13 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 			{
 				continue;
 			}
-			if (const UUERLPolicyComponent* PolicyComp = Cast<UUERLPolicyComponent>(Node->ComponentTemplate))
+			if (const UUERLRobotMovementComponent* MoveComp = Cast<UUERLRobotMovementComponent>(Node->ComponentTemplate))
 			{
-				PolicyTemplates.Add(PolicyComp);
+				MovementTemplates.Add(MoveComp);
+			}
+			else if (const UUERLPhysicalControlComponent* CtrlComp = Cast<UUERLPhysicalControlComponent>(Node->ComponentTemplate))
+			{
+				ControlTemplates.Add(CtrlComp);
 			}
 			else if (const USkeletalMeshComponent* MeshComp = Cast<USkeletalMeshComponent>(Node->ComponentTemplate))
 			{
@@ -130,79 +141,84 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 		}
 	}
 
-	if (PolicyTemplates.IsEmpty())
+	if (MovementTemplates.IsEmpty() && ControlTemplates.IsEmpty())
 	{
 		return;
 	}
 
-	TArray<const UUERLPolicyArtifactAsset*> ValidArtifacts;
-	for (const UUERLPolicyComponent* PolicyComp : PolicyTemplates)
+	TArray<const UUERLPolicyAsset*> ValidPolicies;
+	for (const UUERLRobotMovementComponent* MoveComp : MovementTemplates)
 	{
-		if (!PolicyComp->Artifact)
+		if (!MoveComp->DefaultBehavior)
 		{
 			MessageLog.Warning(
-				TEXT("UERLPolicyComponent '@@' has no Policy Artifact assigned."),
-				PolicyComp);
+				TEXT("UERLRobotMovementComponent '@@' has no DefaultBehavior assigned."),
+				MoveComp);
 			continue;
 		}
 		FString DeployError;
-		if (!PolicyComp->Artifact->ValidateForDeployment(DeployError))
+		if (!MoveComp->DefaultBehavior->ValidateForDeployment(DeployError))
 		{
 			MessageLog.Error(
 				*FString::Printf(
-					TEXT("UERLPolicyComponent '@@' references invalid Artifact '%s': %s"),
-					*PolicyComp->Artifact->GetPathName(),
+					TEXT("UERLRobotMovementComponent '@@' references invalid policy '%s': %s"),
+					*MoveComp->DefaultBehavior->GetPathName(),
 					*DeployError),
-				PolicyComp);
+				MoveComp);
 			continue;
 		}
-		ValidArtifacts.Add(PolicyComp->Artifact);
+		ValidPolicies.Add(MoveComp->DefaultBehavior);
+	}
 
-		if (PolicyComp->bClaimOwnerMesh && PolicyComp->Artifact->RobotMesh)
+	for (const UUERLPhysicalControlComponent* CtrlComp : ControlTemplates)
+	{
+		if (!CtrlComp->PolicyAsset)
 		{
-			if (PolicyComp->OwnerMesh)
-			{
-				if (PolicyComp->OwnerMesh->GetSkeletalMeshAsset() != PolicyComp->Artifact->RobotMesh)
-				{
-					MessageLog.Error(
-						*FString::Printf(
-							TEXT("UERLPolicyComponent '@@' OwnerMesh does not match Artifact RobotMesh '%s'."),
-							*PolicyComp->Artifact->RobotMesh->GetPathName()),
-						PolicyComp);
-				}
-			}
-			else if (!MeshTemplates.IsEmpty())
-			{
-				int32 MatchCount = 0;
-				for (const USkeletalMeshComponent* MeshComp : MeshTemplates)
-				{
-					if (MeshComp && MeshComp->GetSkeletalMeshAsset() == PolicyComp->Artifact->RobotMesh)
-					{
-						++MatchCount;
-					}
-				}
-				if (MatchCount > 1)
-				{
-					MessageLog.Error(
-						TEXT("UERLPolicyComponent '@@' has multiple matching SkeletalMeshComponents; assign OwnerMesh explicitly."),
-						PolicyComp);
-				}
-			}
+			MessageLog.Warning(
+				TEXT("UERLPhysicalControlComponent '@@' has no PolicyAsset assigned."),
+				CtrlComp);
+			continue;
+		}
+		FString DeployError;
+		if (!CtrlComp->PolicyAsset->ValidateForDeployment(DeployError))
+		{
+			MessageLog.Error(
+				*FString::Printf(
+					TEXT("UERLPhysicalControlComponent '@@' references invalid policy '%s': %s"),
+					*CtrlComp->PolicyAsset->GetPathName(),
+					*DeployError),
+				CtrlComp);
+			continue;
+		}
+		ValidPolicies.Add(CtrlComp->PolicyAsset);
+
+		if (CtrlComp->TargetMesh && CtrlComp->PolicyAsset->TargetMesh
+			&& CtrlComp->TargetMesh->GetSkeletalMeshAsset() != CtrlComp->PolicyAsset->TargetMesh)
+		{
+			MessageLog.Error(
+				*FString::Printf(
+					TEXT("UERLPhysicalControlComponent '@@' TargetMesh does not match policy TargetMesh '%s'."),
+					*CtrlComp->PolicyAsset->TargetMesh->GetPathName()),
+				CtrlComp);
 		}
 	}
 
-	// Only statically validate command channels when the Blueprint binds a single unambiguous valid Artifact.
-	if (ValidArtifacts.Num() != 1)
+	if (ValidPolicies.Num() != 1)
 	{
 		return;
 	}
-	const FUERLPolicyArtifactSummary& Summary = ValidArtifacts[0]->Summary;
+	FUERLPolicyArtifact Parsed;
+	FString ParseError;
+	if (!ValidPolicies[0]->LoadArtifact(Parsed, ParseError))
+	{
+		return;
+	}
+	const FUERLControlInterface& Control = Parsed.ControlInterface();
 
 	TArray<UEdGraph*> Graphs;
 	Graphs.Append(Blueprint->UbergraphPages);
 	Graphs.Append(Blueprint->FunctionGraphs);
 
-	bool bSawAnyCommandSetter = false;
 	for (UEdGraph* Graph : Graphs)
 	{
 		if (!Graph)
@@ -217,26 +233,15 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 				continue;
 			}
 			const UFunction* TargetFn = CallNode->GetTargetFunction();
-			if (!TargetFn)
-			{
-				continue;
-			}
-			const UClass* OwnerClass = TargetFn->GetOwnerClass();
-			if (!OwnerClass || !OwnerClass->IsChildOf(UUERLPolicyComponent::StaticClass()))
+			if (!TargetFn || !IsPolicyCommandSetter(TargetFn->GetOwnerClass(), TargetFn->GetFName()))
 			{
 				continue;
 			}
 			const FName FnName = TargetFn->GetFName();
-			if (!IsPolicyCommandSetter(FnName))
-			{
-				continue;
-			}
-			bSawAnyCommandSetter = true;
-
-			const UEdGraphPin* ChannelPin = CallNode->FindPin(TEXT("Channel"), EGPD_Input);
+			const UEdGraphPin* ChannelPin = CallNode->FindPin(TEXT("ChannelName"), EGPD_Input);
 			if (!ChannelPin || !ChannelPin->LinkedTo.IsEmpty())
 			{
-				continue; // Dynamic channel name; validated at runtime.
+				continue;
 			}
 			const FString LiteralChannel = ChannelPin->GetDefaultAsString();
 			if (LiteralChannel.IsEmpty() || LiteralChannel == TEXT("None"))
@@ -244,43 +249,31 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 				continue;
 			}
 			const FName ChannelName(*LiteralChannel);
-			const int32 ChannelIndex = Summary.CommandChannels.IndexOfByKey(ChannelName);
-			if (ChannelIndex == INDEX_NONE)
+			const FUERLControlChannelSpec* ChannelSpec = Control.FindChannel(ChannelName);
+			if (!ChannelSpec)
 			{
 				MessageLog.Error(
 					*FString::Printf(
 						TEXT("Node @@ calls %s with unknown command channel '%s' (not declared in policy '%s')."),
 						*FnName.ToString(),
 						*LiteralChannel,
-						*ValidArtifacts[0]->GetName()),
+						*ValidPolicies[0]->GetName()),
 					CallNode);
 				continue;
 			}
 			const int32 ExpectedWidth = ResolveExpectedSetterWidth(*CallNode, FnName);
-			const int32 RequiredWidth = Summary.CommandWidths.IsValidIndex(ChannelIndex)
-				? Summary.CommandWidths[ChannelIndex]
-				: INDEX_NONE;
-			if (ExpectedWidth != INDEX_NONE && RequiredWidth != INDEX_NONE && ExpectedWidth != RequiredWidth)
+			if (ExpectedWidth != INDEX_NONE && ExpectedWidth != ChannelSpec->Width)
 			{
 				MessageLog.Error(
 					*FString::Printf(
-						TEXT("Node @@ calls %s for channel '%s' with width %d, but policy '%s' requires width %d."),
+						TEXT("Node @@ calls %s (width %d) on channel '%s' which requires width %d in policy '%s'."),
 						*FnName.ToString(),
-						*LiteralChannel,
 						ExpectedWidth,
-						*ValidArtifacts[0]->GetName(),
-						RequiredWidth),
+						*LiteralChannel,
+						ChannelSpec->Width,
+						*ValidPolicies[0]->GetName()),
 					CallNode);
 			}
 		}
-	}
-
-	if (!Summary.CommandChannels.IsEmpty() && !bSawAnyCommandSetter)
-	{
-		MessageLog.Warning(
-			*FString::Printf(
-				TEXT("Blueprint binds policy '%s' requiring %d command channel(s), but no SetCommand* call was found in its graphs."),
-				*ValidArtifacts[0]->GetName(),
-				Summary.CommandChannels.Num()));
 	}
 }

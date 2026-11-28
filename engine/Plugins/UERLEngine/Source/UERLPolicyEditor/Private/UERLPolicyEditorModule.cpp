@@ -4,9 +4,9 @@
 #include "UERLPolicyArtifactAsset.h"
 #include "UERLPolicyArtifactFactory.h"
 #include "UERLPolicyBlueprintValidator.h"
-#include "UERLPolicyComponent.h"
 #include "UERLPolicyDetailsCustomization.h"
 #include "UERLPolicyViewportOverlay.h"
+#include "UERLRobotMovementComponent.h"
 
 class FUERLPolicyEditorModule final : public IModuleInterface
 {
@@ -18,8 +18,8 @@ public:
 		FPropertyEditorModule& PropertyModule =
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		PropertyModule.RegisterCustomClassLayout(
-			UUERLPolicyComponent::StaticClass()->GetFName(),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPolicyComponentDetails::MakeInstance));
+			UUERLRobotMovementComponent::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLRobotMovementComponentDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(
 			UUERLPolicyArtifactAsset::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPolicyArtifactAssetDetails::MakeInstance));
@@ -47,8 +47,8 @@ public:
 		if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 		{
 			FPropertyEditorModule& PropertyModule =
-				FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-			PropertyModule.UnregisterCustomClassLayout(UUERLPolicyComponent::StaticClass()->GetFName());
+				FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+			PropertyModule.UnregisterCustomClassLayout(UUERLRobotMovementComponent::StaticClass()->GetFName());
 			PropertyModule.UnregisterCustomClassLayout(UUERLPolicyArtifactAsset::StaticClass()->GetFName());
 			PropertyModule.NotifyCustomizationModuleChanged();
 		}

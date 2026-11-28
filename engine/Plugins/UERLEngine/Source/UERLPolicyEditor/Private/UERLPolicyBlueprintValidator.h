@@ -6,7 +6,7 @@ class FCompilerResultsLog;
 class UBlueprint;
 
 /**
- * Compile-time Blueprint validator for UUERLPolicyComponent templates and SetCommand* calls.
+ * Compile-time Blueprint validator for UUERLRobotMovementComponent / UUERLPhysicalControlComponent templates and command calls.
  * Hooks FKismetCompilerContext::OnPreCompileBlueprint and unregisters cleanly on module unload.
  */
 class FUERLPolicyBlueprintValidator

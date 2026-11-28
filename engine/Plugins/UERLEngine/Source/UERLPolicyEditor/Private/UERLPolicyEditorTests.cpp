@@ -25,10 +25,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/Package.h"
+#include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyBlueprintValidator.h"
-#include "UERLPolicyComponent.h"
 #include "UERLPolicyEditorChecks.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -382,7 +382,14 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 			UUERLPolicyArtifactAsset::ValidateCandidateMesh(Parsed, PhantomMesh, Error));
 	}
 
-	// Build a transient Actor Blueprint containing a UUERLPolicyComponent with invalid SetCommandVector2D & unknown channel calls.
+	// Build a transient Actor Blueprint containing a UUERLPhysicalControlComponent with invalid SetChannelVector2D & unknown channel calls.
+	UUERLPolicyAsset* PolicyAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
+	if (!TestTrue(TEXT("import CartPole bytes into UUERLPolicyAsset"), PolicyAsset->SetImportedBytes(Bytes, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	PolicyAsset->TargetMesh = Asset->RobotMesh;
 	UBlueprint* TestBP = FKismetEditorUtilities::CreateBlueprint(
 		AActor::StaticClass(),
 		GetTransientPackage(),
@@ -394,11 +401,10 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	USCS_Node* CompNode = TestBP->SimpleConstructionScript->CreateNode(UUERLPolicyComponent::StaticClass(), TEXT("PolicyComp"));
+	USCS_Node* CompNode = TestBP->SimpleConstructionScript->CreateNode(UUERLPhysicalControlComponent::StaticClass(), TEXT("ControlComp"));
 	TestBP->SimpleConstructionScript->AddNode(CompNode);
-	UUERLPolicyComponent* TemplateComp = Cast<UUERLPolicyComponent>(CompNode->ComponentTemplate);
-	TemplateComp->Artifact = Asset;
-	TemplateComp->bClaimOwnerMesh = false;
+	UUERLPhysicalControlComponent* TemplateComp = Cast<UUERLPhysicalControlComponent>(CompNode->ComponentTemplate);
+	TemplateComp->PolicyAsset = PolicyAsset;
 
 	UEdGraph* Graph = TestBP->UbergraphPages.IsEmpty() ? nullptr : TestBP->UbergraphPages[0];
 	if (!TestNotNull(TEXT("Blueprint has ubergraph"), Graph))
@@ -406,24 +412,24 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Node 1: width mismatch — SetCommandVector2D (width 2) on CartPole velocity (width 1).
+	// Node 1: width mismatch — SetChannelVector2D (width 2) on CartPole velocity (width 1).
 	UK2Node_CallFunction* WrongWidthNode = NewObject<UK2Node_CallFunction>(Graph);
-	WrongWidthNode->SetFromFunction(UUERLPolicyComponent::StaticClass()->FindFunctionByName(
-		GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandVector2D)));
+	WrongWidthNode->SetFromFunction(UUERLPhysicalControlComponent::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelVector2D)));
 	Graph->AddNode(WrongWidthNode, false, false);
 	WrongWidthNode->AllocateDefaultPins();
-	if (UEdGraphPin* ChannelPin = WrongWidthNode->FindPin(TEXT("Channel"), EGPD_Input))
+	if (UEdGraphPin* ChannelPin = WrongWidthNode->FindPin(TEXT("ChannelName"), EGPD_Input))
 	{
 		ChannelPin->DefaultValue = TEXT("velocity");
 	}
 
-	// Node 2: unknown channel name — SetCommandScalar("bogus_channel").
+	// Node 2: unknown channel name — SetChannelScalar("bogus_channel").
 	UK2Node_CallFunction* UnknownChannelNode = NewObject<UK2Node_CallFunction>(Graph);
-	UnknownChannelNode->SetFromFunction(UUERLPolicyComponent::StaticClass()->FindFunctionByName(
-		GET_FUNCTION_NAME_CHECKED(UUERLPolicyComponent, SetCommandScalar)));
+	UnknownChannelNode->SetFromFunction(UUERLPhysicalControlComponent::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelScalar)));
 	Graph->AddNode(UnknownChannelNode, false, false);
 	UnknownChannelNode->AllocateDefaultPins();
-	if (UEdGraphPin* ChannelPin = UnknownChannelNode->FindPin(TEXT("Channel"), EGPD_Input))
+	if (UEdGraphPin* ChannelPin = UnknownChannelNode->FindPin(TEXT("ChannelName"), EGPD_Input))
 	{
 		ChannelPin->DefaultValue = TEXT("bogus_channel");
 	}

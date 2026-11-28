@@ -15,8 +15,9 @@
 #include "Styling/AppStyle.h"
 #include "UERLPolicyArtifactAsset.h"
 #include "UERLPolicyArtifactFactory.h"
-#include "UERLPolicyComponent.h"
+#include "UERLPolicyAsset.h"
 #include "UERLPolicyEditorChecks.h"
+#include "UERLRobotMovementComponent.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -218,12 +219,12 @@ void FUERLPolicyArtifactAssetDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 		];
 }
 
-TSharedRef<IDetailCustomization> FUERLPolicyComponentDetails::MakeInstance()
+TSharedRef<IDetailCustomization> FUERLRobotMovementComponentDetails::MakeInstance()
 {
-	return MakeShared<FUERLPolicyComponentDetails>();
+	return MakeShared<FUERLRobotMovementComponentDetails>();
 }
 
-void FUERLPolicyComponentDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FUERLRobotMovementComponentDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
 {
 	WeakDetailBuilder = DetailBuilder;
 	if (DetailBuilder.IsValid())
@@ -232,21 +233,21 @@ void FUERLPolicyComponentDetails::CustomizeDetails(const TSharedPtr<IDetailLayou
 	}
 }
 
-void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
-	TWeakObjectPtr<UUERLPolicyComponent> WeakComp =
-		Objects.Num() == 1 ? Cast<UUERLPolicyComponent>(Objects[0].Get()) : nullptr;
+	TWeakObjectPtr<UUERLRobotMovementComponent> WeakComp =
+		Objects.Num() == 1 ? Cast<UUERLRobotMovementComponent>(Objects[0].Get()) : nullptr;
 	if (!WeakComp.IsValid())
 	{
 		return;
 	}
 
 	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	TSharedRef<IPropertyHandle> ArtifactHandle = DetailBuilder.GetProperty(
-		GET_MEMBER_NAME_CHECKED(UUERLPolicyComponent, Artifact));
-	ArtifactHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakBuilderCopy]()
+	TSharedRef<IPropertyHandle> BehaviorHandle = DetailBuilder.GetProperty(
+		GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior));
+	BehaviorHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakBuilderCopy]()
 	{
 		if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
 		{
@@ -254,8 +255,8 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		}
 	}));
 
-	IDetailCategoryBuilder& PolicyCategory = DetailBuilder.EditCategory(
-		TEXT("Policy"),
+	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
+		TEXT("Behavior"),
 		FText::GetEmpty(),
 		ECategoryPriority::Important);
 
@@ -269,17 +270,17 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *OrtError);
 		StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
 	}
-	else if (!WeakComp->Artifact)
+	else if (!WeakComp->DefaultBehavior)
 	{
-		StatusHeader = TEXT("[ACTION REQUIRED] Assign a Policy Artifact (.uerlpol asset) below.");
+		StatusHeader = TEXT("[ACTION REQUIRED] Assign a DefaultBehavior (UUERLPolicyAsset) below.");
 		StatusColor = FLinearColor(0.95f, 0.70f, 0.15f);
 	}
 	else
 	{
-		FString ArtifactError;
-		if (!WeakComp->Artifact->ValidateForDeployment(ArtifactError))
+		FString AssetError;
+		if (!WeakComp->DefaultBehavior->ValidateForDeployment(AssetError))
 		{
-			StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *ArtifactError);
+			StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *AssetError);
 			StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
 		}
 		else
@@ -322,13 +323,13 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			{
 				StatusHeader = FString::Printf(
 					TEXT("[READY] %s (%s) | Ready for PIE / Runtime"),
-					*WeakComp->Artifact->Summary.TaskId.ToString(),
-					*WeakComp->Artifact->Summary.RobotId.ToString());
+					*WeakComp->DefaultBehavior->Overview.TaskId.ToString(),
+					*WeakComp->DefaultBehavior->Overview.RobotId.ToString());
 			}
 		}
 	}
 
-	PolicyCategory.AddCustomRow(NSLOCTEXT("UERL", "ComponentStatusFilter", "Policy Status"))
+	BehaviorCategory.AddCustomRow(NSLOCTEXT("UERL", "ComponentStatusFilter", "Robot Status"))
 		.WholeRowContent()
 		[
 			SNew(SBorder)
@@ -374,35 +375,17 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 					.AutoWidth()
 					[
 						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "AutoPickOwnerMeshBtn", "Auto-Pick Owner Mesh"))
+						.Text(NSLOCTEXT("UERL", "EstimateNavPropsBtn", "Estimate Nav Props"))
 						.OnClicked_Lambda([WeakComp, WeakBuilderCopy]()
 						{
-							UUERLPolicyComponent* Comp = WeakComp.Get();
-							if (!Comp || !Comp->Artifact || !Comp->Artifact->RobotMesh || !Comp->GetOwner())
+							UUERLRobotMovementComponent* Comp = WeakComp.Get();
+							if (Comp && Comp->EstimateNavPropsFromMesh())
 							{
 								NotifyDetailsAction(
-									TEXT("Assign an Artifact with RobotMesh on a placed Actor first."),
-									SNotificationItem::CS_Fail);
-								return FReply::Handled();
-							}
-							TInlineComponentArray<USkeletalMeshComponent*> Meshes(Comp->GetOwner());
-							USkeletalMeshComponent* Match = nullptr;
-							int32 Count = 0;
-							for (USkeletalMeshComponent* Mesh : Meshes)
-							{
-								if (Mesh && Mesh->GetSkeletalMeshAsset() == Comp->Artifact->RobotMesh)
-								{
-									Match = Mesh;
-									++Count;
-								}
-							}
-							if (Count == 1 && Match)
-							{
-								const FScopedTransaction Tx(NSLOCTEXT("UERL", "AutoPickOwnerMeshTx", "Auto-Pick OwnerMesh"));
-								Comp->Modify();
-								Comp->OwnerMesh = Match;
-								NotifyDetailsAction(
-									FString::Printf(TEXT("Selected OwnerMesh '%s'."), *Match->GetName()),
+									FString::Printf(
+										TEXT("Estimated NavAgentProps: Radius=%.1f cm, Height=%.1f cm."),
+										Comp->NavAgentProps.AgentRadius,
+										Comp->NavAgentProps.AgentHeight),
 									SNotificationItem::CS_Success);
 								if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
 								{
@@ -412,7 +395,7 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 							else
 							{
 								NotifyDetailsAction(
-									FString::Printf(TEXT("Found %d matching SkeletalMeshComponent(s) on owner; select OwnerMesh manually."), Count),
+									TEXT("Assign a SkeletalMesh or DefaultBehavior with TargetMesh before estimating Nav Props."),
 									SNotificationItem::CS_Fail);
 							}
 							return FReply::Handled();
@@ -422,30 +405,10 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			]
 		];
 
-	if (WeakComp->Artifact)
-	{
-		PolicyCategory.AddCustomRow(NSLOCTEXT("UERL", "CompChannelsFilter", "Required Command Channels"))
-			.NameContent()
-			[
-				SNew(STextBlock)
-				.Text(NSLOCTEXT("UERL", "RequiredCommandsLabel", "Required Command Channels"))
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			.MinDesiredWidth(260.0f)
-			[
-				SNew(STextBlock)
-				.Text(FText::FromString(FormatChannelsList(WeakComp->Artifact->Summary)))
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.AutoWrapText(true)
-			];
-	}
-
-	// PIE-only runtime action bar.
 	UWorld* CompWorld = WeakComp->GetWorld();
 	if (CompWorld && CompWorld->IsGameWorld())
 	{
-		PolicyCategory.AddCustomRow(NSLOCTEXT("UERL", "CompPieControlsFilter", "Runtime Controls"))
+		BehaviorCategory.AddCustomRow(NSLOCTEXT("UERL", "CompPieControlsFilter", "Runtime Controls"))
 			.NameContent()
 			[
 				SNew(STextBlock)
@@ -458,30 +421,20 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
 				[
 					SNew(SButton)
-					.Text(NSLOCTEXT("UERL", "PieStartBtn", "Start"))
+					.Text(NSLOCTEXT("UERL", "PieActivateBtn", "Activate"))
 					.OnClicked_Lambda([WeakComp]()
 					{
-						if (UUERLPolicyComponent* Comp = WeakComp.Get()) { Comp->StartPolicy(); }
+						if (UUERLRobotMovementComponent* Comp = WeakComp.Get()) { Comp->Activate(false); }
 						return FReply::Handled();
 					})
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
 				[
 					SNew(SButton)
-					.Text(NSLOCTEXT("UERL", "PieStopBtn", "Stop"))
+					.Text(NSLOCTEXT("UERL", "PieDeactivateBtn", "Deactivate"))
 					.OnClicked_Lambda([WeakComp]()
 					{
-						if (UUERLPolicyComponent* Comp = WeakComp.Get()) { Comp->StopPolicy(); }
-						return FReply::Handled();
-					})
-				]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 4.0f, 0.0f)
-				[
-					SNew(SButton)
-					.Text(NSLOCTEXT("UERL", "PieSoftResetBtn", "SoftReset"))
-					.OnClicked_Lambda([WeakComp]()
-					{
-						if (UUERLPolicyComponent* Comp = WeakComp.Get()) { Comp->SoftReset(); }
+						if (UUERLRobotMovementComponent* Comp = WeakComp.Get()) { Comp->Deactivate(); }
 						return FReply::Handled();
 					})
 				]
@@ -491,7 +444,7 @@ void FUERLPolicyComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 					.Text(NSLOCTEXT("UERL", "PiePoseResetBtn", "Reset Pose"))
 					.OnClicked_Lambda([WeakComp]()
 					{
-						if (UUERLPolicyComponent* Comp = WeakComp.Get()) { Comp->ResetToReferencePose(); }
+						if (UUERLRobotMovementComponent* Comp = WeakComp.Get()) { Comp->ResetPose(); }
 						return FReply::Handled();
 					})
 				]

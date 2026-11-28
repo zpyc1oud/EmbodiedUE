@@ -1,9 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "BossDemo/BossDemoProjectile.h"
-#include "UERLPolicyComponent.h"
+#include "UERLRobotMovementComponent.h"
 #include "BossDemoSpiderActor.generated.h"
 
 class USkeletalMeshComponent;
@@ -40,9 +40,9 @@ struct FBossDemoHitRecord
 	double TimestampSeconds = -10.0;
 };
 
-/** 3.0x Giant PhantomX Boss driven by UERLPolicyComponent with physical hit reactions. */
+/** 3.0x Giant PhantomX Boss driven by UERLRobotMovementComponent with physical hit reactions. */
 UCLASS()
-class BOSSARENA_API ABossDemoSpiderActor : public AActor
+class BOSSARENA_API ABossDemoSpiderActor : public APawn
 {
 	GENERATED_BODY()
 
@@ -51,6 +51,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual UPawnMovementComponent* GetMovementComponent() const override { return PolicyComponent; }
 
 	/** Apply real Chaos impulse + gameplay damage/stagger reaction from a hitting projectile. */
 	void HandlePhysicalProjectileHit(
@@ -65,7 +66,7 @@ public:
 	void ResetBoss(const FTransform& ResetTransform);
 	void ToggleHoldFireTest();
 
-	UUERLPolicyComponent* GetPolicyComponent() const { return PolicyComponent; }
+	UUERLRobotMovementComponent* GetPolicyComponent() const { return PolicyComponent; }
 	USkeletalMeshComponent* GetBossMesh() const { return BossMesh; }
 	UStaticMeshComponent* GetWeakpointCoreMesh() const { return WeakpointCoreMesh; }
 
@@ -89,12 +90,12 @@ public:
 
 private:
 	UFUNCTION()
-	void HandleRobotFallen(FString Reason, float TiltDegrees, float GroundClearanceMeters);
+	void HandleRobotFallen(FString Reason, float TiltDegrees, float GroundClearanceCm);
 
 	UFUNCTION()
 	void HandleFootContactChanged(FName ContactSourceName, bool bInContact, float ForceNewtons);
 
-	void UpdateTacticalAI(float DeltaSeconds, const FUERLPolicyTelemetrySummary& Telemetry);
+	void UpdateTacticalAI(float DeltaSeconds, const FUERLRobotTelemetry& Telemetry);
 	FVector ComputeAvoidanceDirection(const FVector& RootLoc, const FVector& DesiredDir) const;
 	void UpdateVisualFeedback(float DeltaSeconds);
 	FVector ResolveTargetLocation() const;
@@ -109,7 +110,7 @@ private:
 	TObjectPtr<UStaticMeshComponent> EyeSensorMesh = nullptr;
 
 	UPROPERTY(VisibleAnywhere, Category = "Boss")
-	TObjectPtr<UUERLPolicyComponent> PolicyComponent = nullptr;
+	TObjectPtr<UUERLRobotMovementComponent> PolicyComponent = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> CoreMaterial = nullptr;

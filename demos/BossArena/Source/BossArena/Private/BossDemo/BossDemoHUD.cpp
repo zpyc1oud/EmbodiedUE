@@ -6,7 +6,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
-#include "UERLPolicyComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "UERLRobotMovementComponent.h"
 
 void ABossDemoHUD::DrawHUD()
 {
@@ -118,26 +119,27 @@ void ABossDemoHUD::DrawHUD()
 	// Top-Right Live UERLEngine Telemetry Panel (toggle F1)
 	if (Player && Player->IsTelemetryOverlayVisible() && Boss && Boss->GetPolicyComponent())
 	{
-		FUERLPolicyTelemetrySummary T;
-		Boss->GetPolicyComponent()->GetTelemetrySummary(T);
+		const FUERLRobotTelemetry T = Boss->GetPolicyComponent()->GetTelemetry();
 		const float PX = W - 375.0f;
 		const float PY = 20.0f;
 		DrawRect(FLinearColor(0.04f, 0.06f, 0.09f, 0.78f), PX, PY, 355.0f, 195.0f);
-		DrawText(TEXT("UERLEngine Live RL Policy Telemetry"), FLinearColor(0.35f, 0.95f, 0.65f, 1.0f), PX + 12.0f, PY + 10.0f, nullptr, 1.05f);
+		DrawText(TEXT("UERLEngine Live Robot Telemetry"), FLinearColor(0.35f, 0.95f, 0.65f, 1.0f), PX + 12.0f, PY + 10.0f, nullptr, 1.05f);
 		const float Fps = GetWorld()->GetDeltaSeconds() > 1e-4f ? 1.0f / GetWorld()->GetDeltaSeconds() : 0.0f;
 		DrawText(
-			FString::Printf(TEXT("FPS: %.1f | Decim: %d | Infer: %.2f ms"), Fps, T.EffectiveDecimation, T.LastInferenceTimeMs),
+			FString::Printf(TEXT("FPS: %.1f | Speed: %.1f cm/s | Infer: %.2f ms"), Fps, T.SpeedCmPerSec, T.InferenceTimeMs),
 			FLinearColor::White, PX + 12.0f, PY + 34.0f, nullptr, 0.98f);
 		const FVector Cmd = Boss->GetCommandedPlanarVelocity();
-		const FVector ActLocal = T.RootRotation.UnrotateVector(T.ActualRootVelocityMps);
+		const FVector ActWorldVelCm = Boss->GetBossMesh() ? Boss->GetBossMesh()->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+		const FVector ActLocalMps = Boss->GetActorQuat().UnrotateVector(ActWorldVelCm) / 100.0;
+		const float ActYawRad = Boss->GetBossMesh() ? Boss->GetBossMesh()->GetPhysicsAngularVelocityInRadians().Z : 0.0f;
 		DrawText(
 			FString::Printf(TEXT("Cmd (fwd,lat,yaw): (%.2f, %.2f, %.2f)"), Cmd.X, Cmd.Y, Cmd.Z),
 			FLinearColor(0.75f, 0.9f, 1.0f, 1.0f), PX + 12.0f, PY + 56.0f, nullptr, 0.98f);
 		DrawText(
-			FString::Printf(TEXT("Act (fwd,lat,yaw): (%.2f, %.2f, %.2f)"), ActLocal.X, ActLocal.Y, T.ActualRootYawRateRadPerSec),
+			FString::Printf(TEXT("Act (fwd,lat,yaw): (%.2f, %.2f, %.2f)"), ActLocalMps.X, ActLocalMps.Y, ActYawRad),
 			FLinearColor(0.95f, 0.95f, 0.7f, 1.0f), PX + 12.0f, PY + 76.0f, nullptr, 0.98f);
 		DrawText(
-			FString::Printf(TEXT("Clearance: %.2f m | Tilt: %.1f deg | Torque: %.2f"), T.GroundClearanceMeters, T.RootTiltDegrees, T.EffectiveTorqueScale),
+			FString::Printf(TEXT("Clearance: %.1f cm | Tilt: %.1f deg | Strength: %.2f"), T.BodyClearanceCm, T.TiltAngleDegrees, Boss->GetPolicyComponent()->ActuatorStrengthScale),
 			FLinearColor::White, PX + 12.0f, PY + 98.0f, nullptr, 0.98f);
 		DrawText(
 			FString::Printf(TEXT("Active Contacts: %d / 6 | Fallen: %s"), T.ActiveContactCount, T.bFallDetected ? TEXT("YES") : TEXT("NO")),

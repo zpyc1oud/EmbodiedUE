@@ -15,7 +15,7 @@ private:
 	TWeakPtr<IDetailLayoutBuilder> WeakDetailBuilder;
 };
 
-class FUERLPolicyComponentDetails final : public IDetailCustomization
+class FUERLRobotMovementComponentDetails final : public IDetailCustomization
 {
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();

@@ -7,7 +7,7 @@ class SWidget;
 
 /**
  * Attaches a lightweight preflight warning banner to active Level Viewports whenever
- * the current level contains a UUERLPolicyComponent and deployment prerequisites fail.
+ * the current level contains a UUERLRobotMovementComponent or UUERLPhysicalControlComponent and deployment prerequisites fail.
  * Completely inactive in commandlets, unattended runs, and levels without UERL components.
  */
 class FUERLPolicyViewportOverlayController

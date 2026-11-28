@@ -9,8 +9,8 @@
 #include "Engine/StaticMeshActor.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
-#include "UERLPolicyArtifactAsset.h"
-#include "UERLPolicyComponent.h"
+#include "UERLPolicyAsset.h"
+#include "UERLRobotMovementComponent.h"
 
 namespace
 {
@@ -82,7 +82,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FBossArenaChaseAndBallisticImpactTest::RunTest(const FString& Parameters)
 {
 	FBossPhysicsGuard PhysicsGuard;
-	UUERLPolicyArtifactAsset* PolicyAsset = LoadObject<UUERLPolicyArtifactAsset>(
+	UUERLPolicyAsset* PolicyAsset = LoadObject<UUERLPolicyAsset>(
 		nullptr, TEXT("/Game/BossDemo/DA_PhantomX_Boss3x.DA_PhantomX_Boss3x"));
 	TestNotNull(TEXT("3.0x Boss policy artifact loads"), PolicyAsset);
 	if (!PolicyAsset)
@@ -131,48 +131,44 @@ bool FBossArenaChaseAndBallisticImpactTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	Boss->GetPolicyComponent()->Artifact = PolicyAsset;
+	Boss->GetPolicyComponent()->DefaultBehavior = PolicyAsset;
 	Boss->SetTargetLocationOverride(FVector(1500.0, 0.0, 0.0));
 	Boss->DispatchBeginPlay();
-	if (!Boss->GetPolicyComponent()->IsRunning())
+	if (!Boss->GetPolicyComponent()->IsActive())
 	{
-		Boss->GetPolicyComponent()->StartPolicy();
+		Boss->GetPolicyComponent()->Activate(false);
 	}
 	// Tick bootstrap
 	StepWorld(World, 0.10f, 0.025f, Boss);
-	TestTrue(TEXT("Boss policy starts running"), Boss->GetPolicyComponent()->IsRunning());
+	TestTrue(TEXT("Boss policy starts running"), Boss->GetPolicyComponent()->IsActive());
 	TestEqual(TEXT("No fault at startup"), Boss->GetPolicyComponent()->GetLastError(), FString());
-	if (!Boss->GetPolicyComponent()->IsRunning())
+	if (!Boss->GetPolicyComponent()->IsActive())
 	{
 		return false;
 	}
 
-	FUERLPolicyTelemetrySummary StartTelemetry;
-	Boss->GetPolicyComponent()->GetTelemetrySummary(StartTelemetry);
+	const FUERLRobotTelemetry StartTelemetry = Boss->GetPolicyComponent()->GetTelemetry();
 	const FVector StartBoneLoc = Boss->GetBossMesh() ? Boss->GetBossMesh()->GetBoneLocation(TEXT("base_link")) : Boss->GetActorLocation();
 
 	// Phase 1: Chase target point along +X for 2.5 seconds.
 	StepWorld(World, 2.50f, 0.025f, Boss);
 	TestTrue(TEXT("Boss commands forward velocity > 0.5 m/s"), Boss->GetCommandedPlanarVelocity().X > 0.5f);
-	FUERLPolicyTelemetrySummary ChaseTelemetry;
-	Boss->GetPolicyComponent()->GetTelemetrySummary(ChaseTelemetry);
+	const FUERLRobotTelemetry ChaseTelemetry = Boss->GetPolicyComponent()->GetTelemetry();
 	const FVector ChaseBoneLoc = Boss->GetBossMesh() ? Boss->GetBossMesh()->GetBoneLocation(TEXT("base_link")) : Boss->GetActorLocation();
 	const float DisplacementMeters = (ChaseBoneLoc - StartBoneLoc).Size2D() / 100.0f;
 	AddInfo(FString::Printf(
-		TEXT("Chase 2.5s: displacement=%.3f m fwd_x_cm=%.1f tilt=%.2f deg cmd_x=%.2f active=%d seq=%lld obs_dt=%.4f"),
+		TEXT("Chase 2.5s: displacement=%.3f m fwd_x_cm=%.1f tilt=%.2f deg cmd_x=%.2f active=%d"),
 		DisplacementMeters,
 		ChaseBoneLoc.X - StartBoneLoc.X,
-		ChaseTelemetry.RootTiltDegrees,
+		ChaseTelemetry.TiltAngleDegrees,
 		Boss->GetCommandedPlanarVelocity().X,
-		Boss->GetPolicyComponent()->IsRunning() ? 1 : 0,
-		ChaseTelemetry.ControlFrameSequence,
-		ChaseTelemetry.ObservationDtSeconds));
+		Boss->GetPolicyComponent()->IsActive() ? 1 : 0));
 	TestTrue(TEXT("Boss moves toward chase target (> 0.6 m)"), DisplacementMeters > 0.6f);
-	TestTrue(TEXT("Boss stays upright while chasing (< 35 deg)"), ChaseTelemetry.RootTiltDegrees < 35.0f);
-	TestTrue(TEXT("Policy still active without fault"), Boss->GetPolicyComponent()->IsRunning());
+	TestTrue(TEXT("Boss stays upright while chasing (< 35 deg)"), ChaseTelemetry.TiltAngleDegrees < 35.0f);
+	TestTrue(TEXT("Policy still active without fault"), Boss->GetPolicyComponent()->IsActive());
 
 	// Phase 2: Fire a heavy 2.2 kg ConcussionRailSlug laterally (-Y) at the Boss torso.
-	const FVector PreImpactVel = ChaseTelemetry.ActualRootVelocityMps;
+	const FVector PreImpactVel = Boss->GetBossMesh() ? (Boss->GetBossMesh()->GetPhysicsLinearVelocity() / 100.0) : FVector::ZeroVector;
 	const FVector BossCoreLoc = ChaseBoneLoc + FVector(2.5, 0.0, 2.0);
 	const FVector ShotOrigin = BossCoreLoc + FVector(0.0, 180.0, 1.0);
 	FActorSpawnParameters SpawnParams;
@@ -192,19 +188,18 @@ bool FBossArenaChaseAndBallisticImpactTest::RunTest(const FString& Parameters)
 
 	// Verify RL policy recovers and stays running & upright 2.0s post-impact.
 	StepWorld(World, 2.00f, 0.025f, Boss);
-	FUERLPolicyTelemetrySummary RecoveryTelemetry;
-	Boss->GetPolicyComponent()->GetTelemetrySummary(RecoveryTelemetry);
+	const FUERLRobotTelemetry RecoveryTelemetry = Boss->GetPolicyComponent()->GetTelemetry();
 	AddInfo(FString::Printf(
 		TEXT("Post-impact recovery: hit_zone=%d bone=%s impulse=%.1f N*s pre_vy=%.2f post_tilt=%.2f deg"),
 		static_cast<int32>(Boss->GetLastHitRecord().Zone),
 		*Boss->GetLastHitRecord().BoneName.ToString(),
 		Boss->GetLastHitRecord().ImpulseNs,
 		PreImpactVel.Y,
-		RecoveryTelemetry.RootTiltDegrees));
-	TestTrue(TEXT("Boss remains active after heavy projectile impact"), Boss->GetPolicyComponent()->IsRunning());
-	TestTrue(TEXT("Boss stays upright or recovers (< 45 deg)"), RecoveryTelemetry.RootTiltDegrees < 45.0f);
+		RecoveryTelemetry.TiltAngleDegrees));
+	TestTrue(TEXT("Boss remains active after heavy projectile impact"), Boss->GetPolicyComponent()->IsActive());
+	TestTrue(TEXT("Boss stays upright or recovers (< 45 deg)"), RecoveryTelemetry.TiltAngleDegrees < 45.0f);
 	TestEqual(TEXT("No policy error after impact"), Boss->GetPolicyComponent()->GetLastError(), FString());
-	Boss->GetPolicyComponent()->StopPolicy();
+	Boss->GetPolicyComponent()->Deactivate();
 	return true;
 }
 
