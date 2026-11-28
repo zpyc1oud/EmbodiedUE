@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 
 class AActor;
 class UWorld;
@@ -49,11 +50,12 @@ UERLROBOT_API bool ReadUERLSolverClock(
 	FUERLSolverClockSnapshot& OutClock,
 	FString& OutError);
 
-/** Downward WorldStatic ground clearance in metres at Location along Up. */
+/** Downward ground clearance in metres at Location along Up on GroundTraceChannel. */
 UERLROBOT_API bool MeasureUERLWorldStaticClearanceMeters(
 	UWorld& World,
 	const FVector& Location,
 	const FVector& Up,
 	double& OutMeters,
 	FString& OutError,
-	const AActor* IgnoreActor = nullptr);
+	const AActor* IgnoreActor = nullptr,
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic);

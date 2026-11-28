@@ -248,6 +248,8 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	Slot.GroundNormal = Config.GroundNormal;
 	Slot.TerrainQueryActors = Config.TerrainQueryActors;
 	Slot.TerrainQueryPurpose = EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+	Slot.GroundTraceChannel = Config.GroundTraceChannel;
+	Slot.bPreserveAuthoredCollisionProfile = Config.bPreserveAuthoredCollisionProfile;
 	Slot.CollisionProfile = CollisionPlan.Profile(0);
 	if (!Impl->Robot->SpawnIntoSlots(World, { Slot }, OutError))
 	{
@@ -692,25 +694,31 @@ bool FUERLSkeletalMeshRobotRuntime::ResetToReferencePose(FString& OutError)
 		const FVector TraceEnd = CurrentTransform.GetLocation() - FVector::UpVector * 10000.0;
 		FCollisionQueryParams QueryParams(FCollisionQueryParams::DefaultQueryParam);
 		QueryParams.bTraceComplex = false;
-		AActor* GroundQueryIgnoreActor = Impl->GroundQueryIgnoreActor.Get();
-		if (!GroundQueryIgnoreActor && Impl->ClaimedMesh.IsValid())
-		{
-			GroundQueryIgnoreActor = Impl->ClaimedMesh->GetOwner();
-		}
-		if (GroundQueryIgnoreActor)
+		if (AActor* GroundQueryIgnoreActor = Impl->GroundQueryIgnoreActor.Get())
 		{
 			QueryParams.AddIgnoredActor(GroundQueryIgnoreActor);
 		}
+		if (Impl->ClaimedMesh.IsValid())
+		{
+			if (AActor* ClaimedOwner = Impl->ClaimedMesh->GetOwner())
+			{
+				QueryParams.AddIgnoredActor(ClaimedOwner);
+			}
+		}
+		if (AActor* PrimaryActor = Impl->Robot->GetPrimaryActor())
+		{
+			QueryParams.AddIgnoredActor(PrimaryActor);
+		}
 		FHitResult GroundHit;
-		if (!Impl->World->LineTraceSingleByObjectType(
+		if (!Impl->World->LineTraceSingleByChannel(
 			GroundHit,
 			TraceStart,
 			TraceEnd,
-			FCollisionObjectQueryParams(ECC_WorldStatic),
+			Impl->SlotContext.GroundTraceChannel,
 			QueryParams)
 			|| !GroundHit.bBlockingHit)
 		{
-			OutError = TEXT("reference-pose reset found no valid WorldStatic ground at the current root XY");
+			OutError = TEXT("reference-pose reset found no valid ground at the current root XY");
 			return false;
 		}
 		const FQuat AlignToGround = FQuat::FindBetweenNormals(

@@ -34,6 +34,7 @@ struct FUERLRobotObservationSlotView
 	const TArray<TWeakObjectPtr<AActor>>* TerrainQueryActors = nullptr;
 	TConstArrayView<AActor*> ResolvedTerrainQueryActors;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	FGenericRobotContactState* ContactState = nullptr;
 	/** Canonical root body transform in Slot space (for root pose recovery). */
 	FTransform RootCanonicalSlotTransform = FTransform::Identity;

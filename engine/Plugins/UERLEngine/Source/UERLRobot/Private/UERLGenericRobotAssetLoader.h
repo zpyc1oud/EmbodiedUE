@@ -61,6 +61,7 @@ struct FUERLGenericRobotSpawnedSlot
 	FUERLSlotCollisionProfile CollisionProfile;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	/** Direct deployment observes body pose/velocity against world Up. */
 	bool bWorldUpObservationFrame = false;
 	FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
@@ -70,6 +71,7 @@ struct FUERLGenericRobotSpawnedSlot
 	TArray<float> Targets;
 	bool bOwnsActor = true;
 	bool bPreserveOwnerTransform = false;
+	bool bPreservedAuthoredCollisionProfile = false;
 	/** Claim cleanup restores the authored component settings and transform. */
 	FTransform ClaimedTransform = FTransform::Identity;
 	TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;

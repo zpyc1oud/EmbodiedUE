@@ -17,6 +17,7 @@ struct FUERLGroundQueryContext
 	FUERLSlotCollisionProfile CollisionProfile;
 	const TArray<TWeakObjectPtr<AActor>>* PermittedActors = nullptr;
 	EUERLTerrainQueryPurpose Purpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	TArray<FHitResult>* ScratchHits = nullptr;
 	TConstArrayView<AActor*> PermittedRawActors;
 	TConstArrayView<UPrimitiveComponent*> PermittedComponents;

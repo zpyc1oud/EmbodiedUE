@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Templates/UniquePtr.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLSlotCollisionPlan.h"
@@ -80,6 +81,10 @@ struct FUERLSlotContext
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	/** Distinguish the training owner filter from direct deployment WorldStatic queries. */
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	/** Collision trace channel used when TerrainQueryPurpose is DeploymentWorldStatic. */
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+	/** Preserve the skeletal mesh's authored collision profile instead of resetting responses. */
+	bool bPreserveAuthoredCollisionProfile = false;
 	/** Store the active generated terrain patch half-extents in UE centimetres. */
 	FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
 	/** Store the generated patch center relative to the Slot origin. */
@@ -233,6 +238,8 @@ public:
 		OutError = TEXT("Robot does not expose a primary actor transform");
 		return false;
 	}
+	/** Return the primary Slot actor (if any) so deployment ground queries can ignore the robot itself. */
+	virtual AActor* GetPrimaryActor() const { return nullptr; }
 	/** Clear contact samples owned by the Robot, including direct-runtime reset paths. */
 	virtual void ClearContactState() {}
 	/** Clear contact and cached terrain samples owned by the Robot. */

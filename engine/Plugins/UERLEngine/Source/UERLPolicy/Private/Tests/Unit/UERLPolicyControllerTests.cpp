@@ -54,7 +54,26 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	TestTrue(TEXT("reset permits fresh bootstrap"), Controller.Step(Commands, {1.0/60.0, 0}, Error, false, true));
 	Controller.Shutdown();
 	Config.TerrainQueryActors.Reset();
-	TestFalse(TEXT("required ground cannot bind implicitly"), Controller.Initialize(*World, Config, Error));
+	Config.GroundTraceChannel = ECC_GameTraceChannel1;
+	Mesh->SetCollisionObjectType(ECC_WorldDynamic);
+	Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Mesh->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	Mesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	if (!TestTrue(TEXT("deployment declared inputs bind via GroundTraceChannel when TerrainQueryActors is empty"),
+		Controller.Initialize(*World, Config, Error)))
+	{ AddError(Error); return false; }
+	if (!TestTrue(TEXT("deployment declared inputs sample GroundTraceChannel floor"),
+		Controller.Step(Commands, {1.0/60.0, 0}, Error, false, true)))
+	{ AddError(Error); return false; }
+	TestTrue(TEXT("deployment GroundTraceChannel ray clearance matches 0.25m"),
+		FMath::IsNearlyEqual(Controller.LastRawState()[0], 0.25f, 1.e-5f));
+	Controller.Shutdown();
+	Config.GroundTraceChannel = ECC_GameTraceChannel2;
+	if (!TestTrue(TEXT("initialization succeeds before trace sampling even if channel has no floor yet"),
+		Controller.Initialize(*World, Config, Error)))
+	{ AddError(Error); return false; }
+	TestFalse(TEXT("sampling missing GroundTraceChannel ground fails cleanly"),
+		Controller.Step(Commands, {1.0/60.0, 0}, Error, false, true));
 	Controller.Shutdown();
 	return true;
 }

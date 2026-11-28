@@ -426,7 +426,7 @@ bool FUERLPolicyComponentClearanceProbeTest::RunTest(const FString& Parameters)
 	Component->RegisterComponent();
 	FDeployPhysicsSettingsGuard Guard(0.004f, 5);
 	AddExpectedError(
-		TEXT("no WorldStatic ground under the robot to measure start clearance"),
+		TEXT("no ground under the robot to measure start clearance"),
 		EAutomationExpectedErrorFlags::Contains,
 		1);
 	TestFalse(TEXT("Start fails without WorldStatic ground"), Component->StartPolicy());

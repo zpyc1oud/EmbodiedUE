@@ -95,17 +95,29 @@ namespace UERLRayGroundPrivate
 			for (const FUERLInputSlotBinding& Binding : Bindings)
 			{
 				const auto* Reader = Binding.TransformReaders.Find(Spec.Attachment);
-				const auto* Actors = Binding.SceneBindings.Find(Spec.SceneBindings[0]);
+				const auto* Actors = !Spec.SceneBindings.IsEmpty()
+					? Binding.SceneBindings.Find(Spec.SceneBindings[0])
+					: nullptr;
+				const bool bDeploymentSlot =
+					Binding.Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+				const bool bHasExplicitActors = Actors != nullptr && !Actors->IsEmpty();
 				if (!Binding.World.IsValid() || !Binding.Slot.CollisionProfile.IsValid()
-					|| !Reader || !*Reader || !Actors || Actors->IsEmpty())
+					|| !Reader || !*Reader || (!bDeploymentSlot && !bHasExplicitActors))
 				{
 					OutError = FString::Printf(TEXT("ray Slot %d requires World, collision profile, attachment '%s' and ground '%s'"),
-						Binding.Slot.SlotId, *Spec.Attachment, *Spec.SceneBindings[0]); return false;
+						Binding.Slot.SlotId, *Spec.Attachment,
+						!Spec.SceneBindings.IsEmpty() ? *Spec.SceneBindings[0] : TEXT("ground"));
+					return false;
 				}
 				FSlot& Slot = Slots.Add(Binding.Slot.SlotId);
 				Slot.World = Binding.World;
 				Slot.Reader = *Reader;
-				Slot.Actors = *Actors;
+				if (bHasExplicitActors)
+				{
+					Slot.Actors = *Actors;
+				}
+				Slot.bUseDeploymentChannel = bDeploymentSlot && !bHasExplicitActors;
+				Slot.GroundTraceChannel = Binding.Slot.GroundTraceChannel;
 				Slot.CollisionProfile = Binding.Slot.CollisionProfile;
 				Slot.IgnoredActor = Binding.Robot.IsValid() ? Binding.Robot->GetOwner() : nullptr;
 			}
@@ -128,9 +140,20 @@ namespace UERLRayGroundPrivate
 			const FQuat Rotation = Parameters.Alignment == TEXT("yaw")
 				? FRotator(0.0, Transform.Rotator().Yaw, 0.0).Quaternion() : FQuat::Identity;
 			FUERLGroundQueryContext Query;
-			Query.IgnoredActor = Slot->IgnoredActor.Get(); Query.CollisionProfile = Slot->CollisionProfile;
-			Query.PermittedActors = &Slot->Actors; Query.ScratchHits = &Slot->Hits;
-			Query.Purpose = EUERLTerrainQueryPurpose::ExplicitBinding;
+			Query.IgnoredActor = Slot->IgnoredActor.Get();
+			Query.CollisionProfile = Slot->CollisionProfile;
+			Query.ScratchHits = &Slot->Hits;
+			Query.GroundTraceChannel = Slot->GroundTraceChannel;
+			if (Slot->bUseDeploymentChannel)
+			{
+				Query.Purpose = EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+				Query.PermittedActors = nullptr;
+			}
+			else
+			{
+				Query.Purpose = EUERLTerrainQueryPurpose::ExplicitBinding;
+				Query.PermittedActors = &Slot->Actors;
+			}
 			for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
 			{
 				const FVector2D& XY = Parameters.Offsets[Index];
@@ -157,6 +180,8 @@ namespace UERLRayGroundPrivate
 			TFunction<bool(FTransform&, FString&)> Reader;
 			TArray<TWeakObjectPtr<AActor>> Actors;
 			FUERLSlotCollisionProfile CollisionProfile;
+			ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+			bool bUseDeploymentChannel = false;
 			TArray<FHitResult> Hits;
 		};
 		FUERLInputSpec Spec;

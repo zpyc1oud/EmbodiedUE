@@ -9,6 +9,7 @@
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -113,7 +114,7 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 			Component->SetEnableGravity(Slot.bClaimedGravityEnabled);
 			Component->SetNotifyRigidBodyCollision(Slot.bClaimedNotifyRigidBodyCollision);
 			Component->SetCollisionEnabled(Slot.ClaimedCollisionEnabled);
-			if (!Slot.ClaimedCollisionProfile.IsNone())
+			if (!Slot.bPreservedAuthoredCollisionProfile && !Slot.ClaimedCollisionProfile.IsNone())
 			{
 				Component->SetCollisionProfileName(Slot.ClaimedCollisionProfile);
 			}
@@ -313,8 +314,20 @@ bool SpawnGenericRobotSlots(
 			Component->SetSkeletalMeshAsset(Mesh);
 			Component->SetPhysicsAsset(PhysicsAsset, true);
 		}
-		Context.CollisionProfile.ApplyRobot(*Component);
-		Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		const bool bUnconfiguredDefaultCollision =
+			Component->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+			&& Component->GetCollisionProfileName() == UCollisionProfile::NoCollision_ProfileName;
+		const bool bApplyDefaultRobotCollision =
+			!Context.bPreserveAuthoredCollisionProfile || bOwnsActor || bUnconfiguredDefaultCollision;
+		if (bApplyDefaultRobotCollision)
+		{
+			Context.CollisionProfile.ApplyRobot(*Component);
+			Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		else if (Component->GetCollisionEnabled() != ECollisionEnabled::QueryAndPhysics)
+		{
+			Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
 		if (bOwnsActor)
 		{
 			Component->SetGenerateOverlapEvents(false);
@@ -377,6 +390,7 @@ bool SpawnGenericRobotSlots(
 		Slot.Component = Component;
 		Slot.bOwnsActor = bOwnsActor;
 		Slot.bPreserveOwnerTransform = !bOwnsActor;
+		Slot.bPreservedAuthoredCollisionProfile = !bApplyDefaultRobotCollision;
 		Slot.ClaimedTransform = ClaimedTransform;
 		Slot.ClaimedMobility = ClaimedMobility;
 		Slot.ClaimedCollisionEnabled = ClaimedCollisionEnabled;
@@ -393,7 +407,26 @@ bool SpawnGenericRobotSlots(
 		for (const FName BodyName : Topology.BodyNames)
 		{
 			FBodyInstance* Body = Component->GetBodyInstance(BodyName);
-			if (!Body || !Context.CollisionProfile.ApplyRobotBody(*Body))
+			if (!Body)
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot body '%s' has no runtime body instance for Slot %d"),
+					*BodyName.ToString(), Context.SlotId);
+				DestroyGenericRobotSpawnedSlots(OutSlots);
+				return false;
+			}
+			if (Context.bPreserveAuthoredCollisionProfile)
+			{
+				if (Body->GetPhysicsActorHandle() == nullptr)
+				{
+					OutError = FString::Printf(
+						TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
+						*BodyName.ToString(), Context.SlotId);
+					DestroyGenericRobotSpawnedSlots(OutSlots);
+					return false;
+				}
+			}
+			else if (!Context.CollisionProfile.ApplyRobotBody(*Body))
 			{
 				OutError = FString::Printf(
 					TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
@@ -409,6 +442,7 @@ bool SpawnGenericRobotSlots(
 		Slot.CollisionProfile = Context.CollisionProfile;
 		Slot.TerrainQueryActors = Context.TerrainQueryActors;
 		Slot.TerrainQueryPurpose = Context.TerrainQueryPurpose;
+		Slot.GroundTraceChannel = Context.GroundTraceChannel;
 		Slot.bWorldUpObservationFrame =
 			Context.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
 		Slot.TerrainHalfExtent = Context.TerrainHalfExtent;

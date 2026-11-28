@@ -719,6 +719,7 @@ bool UUERLPolicyComponent::StartPolicy()
 		return StartFailure(Gate.ToString(), true);
 	}
 
+	const ECollisionChannel TraceChannel = UEngineTypes::ConvertToCollisionChannel(GroundTraceChannel);
 	FUERLPolicyControllerConfig Config;
 	for (AActor* Actor : InputGroundActors) { Config.TerrainQueryActors.Add(Actor); }
 	Config.AssetPath = Artifact->RobotMesh->GetPathName();
@@ -729,6 +730,8 @@ bool UUERLPolicyComponent::StartPolicy()
 	Config.ClaimedMesh = ClaimedMesh;
 	Config.PlacementTransform = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
 	Config.bHasPlacementTransform = !bClaimOwnerMesh;
+	Config.GroundTraceChannel = TraceChannel;
+	Config.bPreserveAuthoredCollisionProfile = true;
 	const FVector ProbeLocation = ClaimedMesh
 		? ClaimedMesh->GetComponentLocation()
 		: Config.PlacementTransform.GetLocation();
@@ -738,7 +741,8 @@ bool UUERLPolicyComponent::StartPolicy()
 			Config.GroundNormal,
 			Config.InitialRootHeightMeters,
 			Error,
-			GetOwner()))
+			GetOwner(),
+			TraceChannel))
 	{
 		return StartFailure(Error);
 	}
@@ -1119,6 +1123,8 @@ bool UUERLPolicyComponent::HotSwapPolicy(
 	NewConfig.GroundQueryIgnoreActor = GetOwner();
 	NewConfig.bClaimAuthoredActor = bClaimOwnerMesh;
 	NewConfig.ClaimedMesh = Controller.GetControlledMeshComponent();
+	NewConfig.GroundTraceChannel = UEngineTypes::ConvertToCollisionChannel(GroundTraceChannel);
+	NewConfig.bPreserveAuthoredCollisionProfile = true;
 
 	const float EffectiveCrossfade = CrossfadeSeconds < 0.0f ? HotSwapCrossfadeSeconds : CrossfadeSeconds;
 	bool bCompletedImmediately = false;

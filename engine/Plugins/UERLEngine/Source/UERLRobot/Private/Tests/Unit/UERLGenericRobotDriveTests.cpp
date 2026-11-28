@@ -946,4 +946,135 @@ bool FUERLDeploymentOverheadGroundTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLDeploymentCollisionAndChannelTest,
+	"UERL.Integration.Robot.GenericSkeletalMesh.DeploymentPreservesCollisionAndUsesGroundChannel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+	FFiveMillisecondPhysicsGuard PhysicsGuard(true);
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world"), World)) { return false; }
+
+	// Build a movable WorldDynamic platform that blocks ECC_GameTraceChannel1 and PhysicsBody, ignoring ECC_WorldStatic.
+	AActor* Floor = SpawnWorldStaticBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
+	if (!TestNotNull(TEXT("dynamic ground"), Floor)) { return false; }
+	UStaticMeshComponent* FloorComp = Cast<UStaticMeshComponent>(Floor->GetRootComponent());
+	FloorComp->SetMobility(EComponentMobility::Movable);
+	FloorComp->SetCollisionObjectType(ECC_WorldDynamic);
+	FloorComp->SetCollisionResponseToAllChannels(ECR_Ignore);
+	FloorComp->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	FloorComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	FloorComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+
+	// Authored actor mesh with custom responses that deployment must preserve.
+	AActor* ClaimHost = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(FVector(0.0, 0.0, -25.0 + 18.0)));
+	USkeletalMeshComponent* AuthoredMesh = NewObject<USkeletalMeshComponent>(ClaimHost);
+	AuthoredMesh->SetSkeletalMesh(LoadObject<USkeletalMesh>(nullptr, PhantomXRobotAsset));
+	ClaimHost->SetRootComponent(AuthoredMesh);
+	AuthoredMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	AuthoredMesh->SetCollisionObjectType(ECC_Pawn);
+	AuthoredMesh->SetCollisionResponseToAllChannels(ECR_Block);
+	AuthoredMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Overlap);
+	AuthoredMesh->RegisterComponent();
+	AuthoredMesh->SetSimulatePhysics(true);
+
+	FUERLSkeletalMeshRobotRuntimeConfig DeployConfig = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+	DeployConfig.bClaimAuthoredActor = true;
+	DeployConfig.ClaimedMesh = AuthoredMesh;
+	DeployConfig.bPreserveAuthoredCollisionProfile = true;
+	DeployConfig.GroundTraceChannel = ECC_GameTraceChannel1;
+	DeployConfig.Observations.Add({ EUERLObservationType::Contact, FName(TEXT("tibia_rf")) });
+	DeployConfig.Observations.Add({ EUERLObservationType::GroundClearance, FName(TEXT("base_link")) });
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	if (!TestTrue(TEXT("deployment runtime initializes with custom collision & trace channel"),
+		Runtime.Initialize(*World, DeployConfig, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TestEqual(TEXT("deployment preserves authored object type"), AuthoredMesh->GetCollisionObjectType(), ECC_Pawn);
+	TestEqual(TEXT("deployment preserves Visibility overlap response"),
+		AuthoredMesh->GetCollisionResponseToChannel(ECC_Visibility), ECR_Overlap);
+	TestEqual(TEXT("deployment preserves WorldDynamic block response"),
+		AuthoredMesh->GetCollisionResponseToChannel(ECC_WorldDynamic), ECR_Block);
+
+	TArray<float> Targets;
+	for (const FUERLSkeletalMeshRuntimeActuator& Actuator : DeployConfig.Actuators)
+	{
+		Targets.Add(static_cast<float>(Actuator.DefaultPosition));
+	}
+	TestTrue(TEXT("initial targets apply"), Runtime.ApplyActuatorTargets(Targets, Error));
+	for (int32 Frame = 0; Frame < 40; ++Frame)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+		++GFrameCounter;
+	}
+	Runtime.SamplePhysicsContacts(0.005);
+	TArray<float> State;
+	if (!TestTrue(TEXT("state collects after settling on dynamic channel floor"), Runtime.CollectState(State, Error))
+		|| State.Num() != 2)
+	{
+		AddError(Error);
+		return false;
+	}
+	TestTrue(TEXT("foot support trace detects ground on GroundTraceChannel"), State[0] >= 0.5f);
+	TestTrue(TEXT("deployment ResetToReferencePose finds ground on GroundTraceChannel"),
+		Runtime.ResetToReferencePose(Error));
+
+	Runtime.Reset();
+
+	// Training path with bPreserveAuthoredCollisionProfile = false still enforces Slot channel isolation.
+	TSharedRef<IUERLRobotFactory> Factory = UERLGenericRobot::MakeFactory();
+	FUERLProviderConfig InputConfig;
+	InputConfig.AssetPath = PhantomXRobotAsset;
+	FUERLProviderConfig EffectiveConfig;
+	if (!TestTrue(TEXT("training provider validates"), Factory->ValidateConfig(InputConfig, EffectiveConfig, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLRobot> TrainingRobot = Factory->Create(EffectiveConfig);
+	FUERLSlotCollisionPlan SlotPlan;
+	if (!TestTrue(TEXT("isolated slot plan compiles"), SlotPlan.Compile(1, EUERLEnvironmentCollisionScope::SlotIsolated, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotContext TrainSlot;
+	TrainSlot.SlotId = 0;
+	TrainSlot.Origin = FVector(300.0, 0.0, 0.0);
+	TrainSlot.GroundHeight = 0.0;
+	TrainSlot.GroundNormal = FVector::UpVector;
+	TrainSlot.CollisionProfile = SlotPlan.Profile(0);
+	TrainSlot.EnvironmentActors = { Floor };
+	TrainSlot.bPreserveAuthoredCollisionProfile = false;
+	if (!TestTrue(TEXT("training robot spawns"), TrainingRobot->SpawnIntoSlots(*World, { TrainSlot }, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	USkeletalMeshComponent* TrainMesh = FindSpawnedRobotMesh(*World);
+	TestNotNull(TEXT("training mesh spawned"), TrainMesh);
+	if (TrainMesh)
+	{
+		TestEqual(TEXT("training isolation resets unrelated channels to ECR_Ignore"),
+			TrainMesh->GetCollisionResponseToChannel(ECC_Visibility), ECR_Ignore);
+		TestEqual(TEXT("training isolation assigns slot channel"),
+			TrainMesh->GetCollisionObjectType(), SlotPlan.Profile(0).Channel());
+	}
+	TrainingRobot->DestroySlots();
+	PreviewScene.Reset();
+	return true;
+}
+
 #endif

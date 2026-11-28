@@ -281,6 +281,8 @@ bool FUERLPolicyController::BuildRuntimeConfigFromArtifact(
 	OutRuntimeConfig.GroundQueryIgnoreActor = Config.GroundQueryIgnoreActor;
 	OutRuntimeConfig.InitialRootHeightMeters = Config.InitialRootHeightMeters;
 	OutRuntimeConfig.bClaimAuthoredActor = Config.bClaimAuthoredActor;
+	OutRuntimeConfig.GroundTraceChannel = Config.GroundTraceChannel;
+	OutRuntimeConfig.bPreserveAuthoredCollisionProfile = Config.bPreserveAuthoredCollisionProfile;
 
 	OutRuntimeConfig.Inputs = InArtifact.InputRequirements();
 	if (!OutRuntimeConfig.Inputs.IsEmpty())

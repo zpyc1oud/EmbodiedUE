@@ -157,6 +157,10 @@ bool FUERLCompiledInputSet::Bind(const FUERLInputRegistry& Registry,
 		}
 		for (const FUERLInputSlotBinding& Binding : Bindings)
 		{
+			if (Binding.Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic)
+			{
+				continue;
+			}
 			for (const FString& Required : Provider.Spec.SceneBindings)
 			{
 				if (!Binding.SceneBindings.Contains(Required))

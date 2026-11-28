@@ -280,6 +280,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Policy|Inputs", meta = (AdvancedDisplay))
 	TArray<TObjectPtr<AActor>> InputGroundActors;
 
+	/** Trace channel used for ground, support, clearance, and pose-reset queries when InputGroundActors is empty. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Policy|Inputs")
+	TEnumAsByte<ETraceTypeQuery> GroundTraceChannel = TraceTypeQuery1;
+
 	/** Zero disables stale-command diagnostics. This is not a control-period setting. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Policy", meta = (ClampMin = "0.0", AdvancedDisplay))
 	double CommandStalenessSeconds = 0.0;

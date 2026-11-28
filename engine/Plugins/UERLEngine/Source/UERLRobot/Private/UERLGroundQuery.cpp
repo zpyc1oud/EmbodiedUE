@@ -293,8 +293,11 @@ bool QueryUERLGroundHit(
 	TArray<FHitResult> LocalHits;
 	TArray<FHitResult>* Hits = Query.ScratchHits ? Query.ScratchHits : &LocalHits;
 	Hits->Reset();
-	const bool bHit = World.LineTraceMultiByObjectType(
-		*Hits, Start, End, FCollisionObjectQueryParams(bSharedWorld ? ECC_WorldStatic : Query.CollisionProfile.Channel()), QueryParams);
+	const ECollisionChannel TraceChannel = bDeploymentWorldStatic
+		? Query.GroundTraceChannel
+		: Query.CollisionProfile.Channel();
+	const bool bHit = World.LineTraceMultiByChannel(
+		*Hits, Start, End, TraceChannel, QueryParams);
 	const FHitResult* MatchedHit = nullptr;
 	if (bHit)
 	{
@@ -310,7 +313,7 @@ bool QueryUERLGroundHit(
 	if (!MatchedHit)
 	{
 		OutError = FString::Printf(
-			TEXT("generic Robot %s query found no permitted WorldStatic ground"), QueryName);
+			TEXT("generic Robot %s query found no ground on trace channel"), QueryName);
 		return false;
 	}
 	OutHit = *MatchedHit;

@@ -113,7 +113,7 @@ namespace
 		const FVector& Start,
 		const FVector& End,
 		const FVector& GroundUp,
-		bool bSharedWorld,
+		bool bSharedWorldObjectTrace,
 		ECollisionChannel TraceChannel,
 		const FCollisionQueryParams& QueryParams,
 		TArray<FHitResult>& ScratchHits)
@@ -122,7 +122,7 @@ namespace
 		{
 			return Hit.bBlockingHit && FVector::DotProduct(Hit.ImpactNormal, GroundUp) >= 0.5;
 		};
-		if (!bSharedWorld)
+		if (!bSharedWorldObjectTrace)
 		{
 			FHitResult Hit;
 			return World.LineTraceSingleByChannel(Hit, Start, End, TraceChannel, QueryParams)
@@ -162,7 +162,9 @@ bool IsGenericRobotBodySupportedByTerrain(
 	const FQuat& GroundRotation,
 	const FTransform& RootCanonicalSlotTransform,
 	int32 BodyIndex,
-	TArray<FHitResult>& ScratchHits)
+	TArray<FHitResult>& ScratchHits,
+	EUERLTerrainQueryPurpose TerrainQueryPurpose,
+	ECollisionChannel GroundTraceChannel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UERL_GenericRobot_FootSupportQuery);
 	UWorld* World = Component.GetWorld();
@@ -193,15 +195,17 @@ bool IsGenericRobotBodySupportedByTerrain(
 	// static mesh and therefore emits no repeated hit events.
 	const FVector Start = BottomProbe + GroundUp * 4.0;
 	const FVector End = BottomProbe - GroundUp * 3.0;
-	const bool bSharedWorld = CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld;
-	const ECollisionChannel TraceChannel = bSharedWorld
-		? ECC_WorldStatic
-		: CollisionProfile.Channel();
+	const bool bDeploymentChannel = TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+	const bool bSharedWorldObjectTrace =
+		!bDeploymentChannel && CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld;
+	const ECollisionChannel TraceChannel = bDeploymentChannel
+		? GroundTraceChannel
+		: (bSharedWorldObjectTrace ? ECC_WorldStatic : CollisionProfile.Channel());
 	static const FCollisionQueryParams BaseQueryParams(SCENE_QUERY_STAT(UERLRobotFootSupport), false);
 	FCollisionQueryParams QueryParams(BaseQueryParams);
 	QueryParams.AddIgnoredActor(&Owner);
 	return TestFootSupportRay(
-		*World, Start, End, GroundUp, bSharedWorld, TraceChannel, QueryParams, ScratchHits);
+		*World, Start, End, GroundUp, bSharedWorldObjectTrace, TraceChannel, QueryParams, ScratchHits);
 }
 
 void ReadGenericRobotSlotPhysicsContacts_AssumesLocked(
@@ -324,7 +328,9 @@ void ResolveGenericRobotSlotSupportContacts(
 	const FQuat& GroundRotation,
 	TConstArrayView<FGenericRobotSupportProbeInput> SupportInputs,
 	FGenericRobotContactState& ContactState,
-	TArray<FHitResult>& ScratchHits)
+	TArray<FHitResult>& ScratchHits,
+	EUERLTerrainQueryPurpose TerrainQueryPurpose,
+	ECollisionChannel GroundTraceChannel)
 {
 	if (SupportInputs.IsEmpty())
 	{
@@ -333,10 +339,12 @@ void ResolveGenericRobotSlotSupportContacts(
 	UWorld* World = Component.GetWorld();
 	checkf(World, TEXT("generic Robot support query has no World"));
 	const FVector GroundUp = GroundRotation.RotateVector(FVector::UpVector).GetSafeNormal();
-	const bool bSharedWorld = CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld;
-	const ECollisionChannel TraceChannel = bSharedWorld
-		? ECC_WorldStatic
-		: CollisionProfile.Channel();
+	const bool bDeploymentChannel = TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+	const bool bSharedWorldObjectTrace =
+		!bDeploymentChannel && CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld;
+	const ECollisionChannel TraceChannel = bDeploymentChannel
+		? GroundTraceChannel
+		: (bSharedWorldObjectTrace ? ECC_WorldStatic : CollisionProfile.Channel());
 	static const FCollisionQueryParams BaseQueryParams(SCENE_QUERY_STAT(UERLRobotFootSupport), false);
 	FCollisionQueryParams QueryParams(BaseQueryParams);
 	QueryParams.AddIgnoredActor(&Owner);
@@ -356,7 +364,7 @@ void ResolveGenericRobotSlotSupportContacts(
 		const FVector Start = BottomProbe + GroundUp * 4.0;
 		const FVector End = BottomProbe - GroundUp * 3.0;
 		if (TestFootSupportRay(
-			*World, Start, End, GroundUp, bSharedWorld, TraceChannel, QueryParams, ScratchHits))
+			*World, Start, End, GroundUp, bSharedWorldObjectTrace, TraceChannel, QueryParams, ScratchHits))
 		{
 			ContactState.MarkBodySupported(Probe.BodyIndex);
 		}
@@ -376,7 +384,9 @@ void SampleGenericRobotSlotPhysicsContacts(
 	FGenericRobotContactState& ContactState,
 	EUERLEnvironmentCollisionScope CollisionScope,
 	double SolverStepSeconds,
-	TArray<FHitResult>& ScratchHits)
+	TArray<FHitResult>& ScratchHits,
+	EUERLTerrainQueryPurpose TerrainQueryPurpose,
+	ECollisionChannel GroundTraceChannel)
 {
 	if (SupportBodyIndices.IsEmpty() && ContactForceBodyIndices.IsEmpty())
 	{
@@ -407,7 +417,9 @@ void SampleGenericRobotSlotPhysicsContacts(
 		GroundRotation,
 		SupportInputs,
 		ContactState,
-		ScratchHits);
+		ScratchHits,
+		TerrainQueryPurpose,
+		GroundTraceChannel);
 }
 
 bool IsGenericRobotEnvironmentHit(

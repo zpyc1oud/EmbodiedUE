@@ -55,6 +55,8 @@ struct UERLPOLICY_API FUERLPolicyControllerConfig
 	/** Spawn placement supplied by a component owner. */
 	FTransform PlacementTransform = FTransform::Identity;
 	bool bHasPlacementTransform = false;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+	bool bPreserveAuthoredCollisionProfile = true;
 };
 
 /** Timing for one completed control window and its last solver sub-step. */

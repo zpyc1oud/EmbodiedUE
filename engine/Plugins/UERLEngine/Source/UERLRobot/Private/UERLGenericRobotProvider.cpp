@@ -53,6 +53,7 @@ namespace
 			FUERLSlotCollisionProfile CollisionProfile;
 			TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 			EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+			ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 			bool bWorldUpObservationFrame = false;
 			FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
 			FVector TerrainBoundsOriginOffset = FVector::ZeroVector;
@@ -72,6 +73,7 @@ namespace
 			mutable TArray<uint8> GroundClearanceHitValid;
 			bool bOwnsActor = true;
 			bool bPreserveOwnerTransform = false;
+			bool bPreservedAuthoredCollisionProfile = false;
 			FTransform ClaimedTransform = FTransform::Identity;
 			TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;
 			TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = ECollisionEnabled::NoCollision;
@@ -218,6 +220,7 @@ namespace
 					}
 				}
 				Slot.TerrainQueryPurpose = Item.TerrainQueryPurpose;
+				Slot.GroundTraceChannel = Item.GroundTraceChannel;
 				Slot.bWorldUpObservationFrame = Item.bWorldUpObservationFrame;
 				Slot.TerrainHalfExtent = Item.TerrainHalfExtent;
 				Slot.TerrainBoundsOriginOffset = Item.TerrainBoundsOriginOffset;
@@ -232,6 +235,7 @@ namespace
 				Slot.GroundClearanceHitValid.SetNumZeroed(Topology.BodyNames.Num());
 				Slot.bOwnsActor = Item.bOwnsActor;
 				Slot.bPreserveOwnerTransform = Item.bPreserveOwnerTransform;
+				Slot.bPreservedAuthoredCollisionProfile = Item.bPreservedAuthoredCollisionProfile;
 				Slot.ClaimedTransform = Item.ClaimedTransform;
 				Slot.ClaimedMobility = Item.ClaimedMobility;
 				Slot.ClaimedCollisionEnabled = Item.ClaimedCollisionEnabled;
@@ -461,7 +465,9 @@ namespace
 					*Slot.ContactState,
 					Slot.CollisionProfile.Scope(),
 					SolverStepSeconds,
-					Slot.SupportTraceHits);
+					Slot.SupportTraceHits,
+					Slot.TerrainQueryPurpose,
+					Slot.GroundTraceChannel);
 			};
 			UWorld* World = !Slots.IsEmpty() && Slots[0].Component.IsValid()
 				? Slots[0].Component->GetWorld() : nullptr;
@@ -515,7 +521,9 @@ namespace
 							Slot.GroundRotation,
 							ChunkInputs[LocalIdx],
 							*Slot.ContactState,
-							Slot.SupportTraceHits);
+							Slot.SupportTraceHits,
+							Slot.TerrainQueryPurpose,
+							Slot.GroundTraceChannel);
 					}
 				});
 			}
@@ -636,6 +644,11 @@ namespace
 			}
 			OutError.Reset();
 			return true;
+		}
+
+		virtual AActor* GetPrimaryActor() const override
+		{
+			return Slots.IsEmpty() ? nullptr : Slots[0].Owner.Get();
 		}
 
 		virtual void ClearContactState() override
@@ -838,6 +851,7 @@ namespace
 				Item.ContactListener = Slot.ContactListener;
 				Item.bOwnsActor = Slot.bOwnsActor;
 				Item.bPreserveOwnerTransform = Slot.bPreserveOwnerTransform;
+				Item.bPreservedAuthoredCollisionProfile = Slot.bPreservedAuthoredCollisionProfile;
 				Item.ClaimedTransform = Slot.ClaimedTransform;
 				Item.ClaimedMobility = Slot.ClaimedMobility;
 				Item.ClaimedCollisionEnabled = Slot.ClaimedCollisionEnabled;
@@ -919,6 +933,7 @@ namespace
 			View.TerrainQueryActors = &Slot.TerrainQueryActors;
 			View.ResolvedTerrainQueryActors = Slot.ResolvedTerrainQueryActors;
 			View.TerrainQueryPurpose = Slot.TerrainQueryPurpose;
+			View.GroundTraceChannel = Slot.GroundTraceChannel;
 			View.ContactState = Slot.ContactState.Get();
 			if (Slot.CanonicalBodies.IsValidIndex(Topology.RootBodyIndex))
 			{

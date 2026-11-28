@@ -49,6 +49,8 @@ struct FUERLSkeletalMeshRobotRuntimeConfig
 	TWeakObjectPtr<AActor> GroundQueryIgnoreActor;
 	double InitialRootHeightMeters = 0.0;
 	bool bClaimAuthoredActor = true;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+	bool bPreserveAuthoredCollisionProfile = true;
 };
 
 /**
