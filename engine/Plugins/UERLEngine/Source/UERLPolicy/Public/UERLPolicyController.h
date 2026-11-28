@@ -75,6 +75,24 @@ struct UERLPOLICY_API FUERLControlTiming
 	}
 };
 
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+/** Aligned control-step snapshot emitted to C++ internal trace probes only (not reflected to Blueprint). */
+struct UERLPOLICY_API FUERLPolicyStepTrace
+{
+	double ObservationDtSeconds = 0.0;
+	double LastSolverStepSeconds = 0.0;
+	double EpisodeElapsedSeconds = 0.0;
+	double InferenceTimeMs = 0.0;
+	bool bBootstrap = false;
+	TConstArrayView<float> RawState;
+	TConstArrayView<float> Observation;
+	TConstArrayView<float> PreviousAction;
+	TConstArrayView<float> Action;
+	TConstArrayView<float> ActuatorTargets;
+	const TMap<FName, TArray<float>>* Commands = nullptr;
+};
+#endif
+
 /**
  * Robot-agnostic policy control loop:
  * collect state -> observation plan -> NNE -> action plan -> apply commands.
@@ -171,6 +189,13 @@ public:
 	/** Empty after steps that did not request diagnostic capture. */
 	const TMap<FName, TArray<float>>& LastCommands() const { return LastStepCommands; }
 
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	using FTraceStepCallback = TFunction<void(const FUERLPolicyStepTrace&)>;
+	/** Attach or clear an internal C++ step trace probe (preserved across Reset, cleared on Shutdown). */
+	void SetTraceStepCallback(FTraceStepCallback InCallback);
+	bool HasTraceStepCallback() const { return static_cast<bool>(TraceStepCallback); }
+#endif
+
 	bool IsInitialized() const { return bInitialized; }
 
 private:
@@ -242,4 +267,7 @@ private:
 	bool bUseAppliedTargets = false;
 	TArray<float> LastPreviousActionInput;
 	TMap<FName, TArray<float>> LastStepCommands;
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	FTraceStepCallback TraceStepCallback;
+#endif
 };

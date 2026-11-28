@@ -819,6 +819,10 @@ bool FUERLPolicyController::Step(
 	double StepInferenceMs = 0.0;
 	TMap<FName, TArray<float>> StepCommands;
 	TArray<float>* TargetsToApply = nullptr;
+	bool bNeedStepCommands = bCaptureDiagnostics;
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	bNeedStepCommands = bNeedStepCommands || static_cast<bool>(TraceStepCallback);
+#endif
 
 	if (!PendingPipeline.IsValid())
 	{
@@ -830,7 +834,7 @@ bool FUERLPolicyController::Step(
 			ActivePipeline,
 			Commands,
 			Timing.ObservationDtSeconds,
-			bCaptureDiagnostics,
+			bNeedStepCommands,
 			StepCommands,
 			StepInferenceMs,
 			OutError))
@@ -889,7 +893,7 @@ bool FUERLPolicyController::Step(
 			ActivePipeline,
 			Commands,
 			ActiveObsDt,
-			bCaptureDiagnostics,
+			bNeedStepCommands,
 			StepCommands,
 			StepInferenceMs,
 			OutError))
@@ -901,7 +905,7 @@ bool FUERLPolicyController::Step(
 			*PendingPipeline,
 			Commands,
 			PendingObsDt,
-			bCaptureDiagnostics,
+			bNeedStepCommands,
 			PendingStepCommands,
 			StepInferenceMs,
 			OutError))
@@ -949,6 +953,24 @@ bool FUERLPolicyController::Step(
 	}
 
 	LastInferenceMilliseconds = StepInferenceMs;
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	if (TraceStepCallback)
+	{
+		FUERLPolicyStepTrace Trace;
+		Trace.ObservationDtSeconds = Timing.ObservationDtSeconds;
+		Trace.LastSolverStepSeconds = Timing.LastSolverStepSeconds;
+		Trace.EpisodeElapsedSeconds = EpisodeElapsedSeconds;
+		Trace.InferenceTimeMs = StepInferenceMs;
+		Trace.bBootstrap = bBootstrap;
+		Trace.RawState = ActivePipeline.RawState;
+		Trace.Observation = ActivePipeline.Observation;
+		Trace.PreviousAction = ActivePipeline.PreviousAction;
+		Trace.Action = ActivePipeline.Action;
+		Trace.ActuatorTargets = *TargetsToApply;
+		Trace.Commands = &StepCommands;
+		TraceStepCallback(Trace);
+	}
+#endif
 	if (bCaptureDiagnostics)
 	{
 		LastPreviousActionInput = ActivePipeline.PreviousAction;
@@ -1127,7 +1149,17 @@ void FUERLPolicyController::Shutdown()
 	LastStepCommands.Reset();
 	EpisodeElapsedSeconds = 0.0;
 	LastTiming = FUERLControlTiming();
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	TraceStepCallback = nullptr;
+#endif
 }
+
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+void FUERLPolicyController::SetTraceStepCallback(FTraceStepCallback InCallback)
+{
+	TraceStepCallback = MoveTemp(InCallback);
+}
+#endif
 
 bool FUERLPolicyController::ResetToReferencePose(FString& OutError)
 {
