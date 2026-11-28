@@ -153,14 +153,14 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 						ParamsSource.MaxForce);
 				}
 			}
-			if (Slot.ClaimedAttachParent.IsValid())
+			if (Slot.bPreserveOwnerTransform && Slot.ClaimedAttachParent.IsValid())
 			{
 				Component->AttachToComponent(
 					Slot.ClaimedAttachParent.Get(),
 					FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 				Component->SetRelativeTransform(Slot.ClaimedRelativeTransform);
 			}
-			if (Slot.Owner.IsValid())
+			if (Slot.bPreserveOwnerTransform && Slot.Owner.IsValid())
 			{
 				Slot.Owner->SetActorTransform(Slot.ClaimedTransform, false, nullptr, ETeleportType::TeleportPhysics);
 			}
@@ -350,10 +350,7 @@ bool SpawnGenericRobotSlots(
 		{
 			Component->RegisterComponent();
 		}
-		if (!bOwnsActor)
-		{
-			Component->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		}
+		const bool bComponentIsOwnerRoot = !bOwnsActor && Owner && Owner->GetRootComponent() == Component;
 		Component->SetAllBodiesSimulatePhysics(false);
 		const bool bFloatingRoot = Topology.BodyMotionTypes.IsValidIndex(Topology.RootBodyIndex)
 			&& Topology.BodyMotionTypes[Topology.RootBodyIndex] == EUERLBodyMotionType::Simulated;
@@ -389,7 +386,7 @@ bool SpawnGenericRobotSlots(
 		Slot.Owner = Owner;
 		Slot.Component = Component;
 		Slot.bOwnsActor = bOwnsActor;
-		Slot.bPreserveOwnerTransform = !bOwnsActor;
+		Slot.bPreserveOwnerTransform = !bOwnsActor && !bComponentIsOwnerRoot;
 		Slot.bPreservedAuthoredCollisionProfile = !bApplyDefaultRobotCollision;
 		Slot.ClaimedTransform = ClaimedTransform;
 		Slot.ClaimedMobility = ClaimedMobility;

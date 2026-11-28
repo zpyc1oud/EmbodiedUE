@@ -276,9 +276,13 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	FUERLResetBatch ResetBatch;
 	ResetBatch.Rows.Add(MoveTemp(ResetRow));
 	FUERLResetBatch InitialResetBatch = ResetBatch;
-	if (!Topology.bFixedBase && Config.bClaimAuthoredActor && Config.ClaimedMesh)
+	const bool bClaimedRootIsActorRoot = Config.bClaimAuthoredActor
+		&& Config.ClaimedMesh != nullptr
+		&& Config.ClaimedMesh->GetOwner() != nullptr
+		&& Config.ClaimedMesh->GetOwner()->GetRootComponent() == Config.ClaimedMesh;
+	if (!Topology.bFixedBase && Config.bClaimAuthoredActor && Config.ClaimedMesh && !bClaimedRootIsActorRoot)
 	{
-		// Claimed resets use the preserved Owner frame, not the ground frame.
+		// Non-root claimed resets use the preserved Owner frame, not the ground frame.
 		// Keep ReferenceReset ground-relative for later pose resets, but express
 		// this initial world placement locally so clearance is not added twice.
 		const AActor* Owner = Config.ClaimedMesh->GetOwner();
@@ -292,6 +296,18 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 		InitialRow.Values[0] = LocalPosition.X / 100.0;
 		InitialRow.Values[1] = LocalPosition.Y / 100.0;
 		InitialRow.Values[2] = LocalPosition.Z / 100.0;
+	}
+	else if (!Topology.bFixedBase && bClaimedRootIsActorRoot)
+	{
+		// Root-owned claimed Pawn: preserve its initial authored yaw on the measured ground plane.
+		FUERLResetRow& InitialRow = InitialResetBatch.Rows[0];
+		const FQuat AlignToGround = FQuat::FindBetweenNormals(
+			FVector::UpVector, Config.GroundNormal.GetSafeNormal());
+		const FQuat YawAroundGround(
+			Config.GroundNormal.GetSafeNormal(),
+			FMath::DegreesToRadians(Config.ClaimedMesh->GetComponentRotation().Yaw));
+		InitialRow.GroundRotation = YawAroundGround * AlignToGround;
+		InitialRow.bHasGroundRotation = true;
 	}
 	if (!Impl->Robot->ResetSlots(InitialResetBatch, OutError))
 	{
@@ -739,11 +755,14 @@ bool FUERLSkeletalMeshRobotRuntime::ResetToReferencePose(FString& OutError)
 			FMath::DegreesToRadians(CurrentTransform.Rotator().Yaw));
 		const FQuat DesiredWorldRotation = YawAroundGround * AlignToGround;
 		FUERLResetRow& Row = ResetBatch.Rows[0];
-		if (Impl->bClaimAuthoredActor)
+		const AActor* ClaimedOwner = Impl->ClaimedMesh.IsValid() ? Impl->ClaimedMesh->GetOwner() : nullptr;
+		const bool bPreservesOwnerFrame = Impl->bClaimAuthoredActor
+			&& (!ClaimedOwner || ClaimedOwner->GetRootComponent() != Impl->ClaimedMesh.Get());
+		if (bPreservesOwnerFrame)
 		{
-			// A claimed Owner transform must not move (architecture §10.3), so
+			// A non-root claimed mesh keeps its Owner transform intact, so
 			// express the desired world pose in the Owner slot frame instead.
-			const AActor* Owner = Impl->ClaimedMesh.IsValid() ? Impl->ClaimedMesh->GetOwner() : nullptr;
+			const AActor* Owner = ClaimedOwner;
 			if (!Owner)
 			{
 				OutError = TEXT("reference-pose reset lost the claimed robot owner");
