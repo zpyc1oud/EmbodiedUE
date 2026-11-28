@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"[NEXT] {subprocess.list2cmdline(command)}")
         if not args.import_artifact:
-            print("[NEXT] add --import to run that command, then run UERL.CheckProject and place BP_UERLPolicyRobot")
+            print("[NEXT] add --import to run that command, then run UERL.CheckProject and place AUERLRobotPawn with DefaultBehavior assigned")
             return 0
         if not ue_executable.is_file():
             print(f"[FAIL] Unreal Editor not found: {ue_executable}")

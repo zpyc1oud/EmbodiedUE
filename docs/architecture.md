@@ -465,11 +465,9 @@ Use the [README](../README.md), [configuration guide](training.md#configuration)
 | Authored-map baseline | Repeatable evaluation on a fixed map/start/seed, compared metric by metric |
 
 <a id="target-ue-58-native-deployment-evolution"></a>
-## Target UE 5.8 native deployment evolution
+## UE 5.8 native deployment layer (Layer 1)
 
-The sections above document the **currently implemented baseline** (including `UUERLPolicyComponent`, `UUERLPolicyArtifactAsset`, mesh claiming, and synchronous substep physics checks).
-
-The approved Layer 1 refactor toward an idiomatic, zero-intrusion UE 5.8 game-developer product form — covering `UUERLPolicyAsset` (`UDataAsset`), `UUERLRobotMovementComponent` (`UPawnMovementComponent`), `AUERLRobotPawn` (root SkeletalMesh without detaching), PT/GT Chaos Async & Sync physics compatibility, `GroundTraceChannel`, `.uerlpol` `control_interface`, UE-native unit boundaries (`cm/s`, `deg/s`, `cm`, `deg`), and reflection-driven Details panels — is specified separately in [UE 5.8 native product form & deployment architecture](ue58-native-architecture.md).
+The in-game `UERLEngine` deployment layer implements the UE 5.8 native product form specified in [UE 5.8 native product form & deployment architecture](ue58-native-architecture.md): `UUERLPolicyAsset` (`UDataAsset` + `UAssetDefinition` + `UAssetImportData`), `UUERLRobotMovementComponent` (`UPawnMovementComponent`), `AUERLRobotPawn` (root `USkeletalMeshComponent` without detaching + filtered `CameraAnchor`), `UUERLPhysicalControlComponent` (fixed-base/non-Pawn mechanisms), PT/GT Chaos Async & Sync physics with `WorldTimeDilation`, `GroundTraceChannel`, `.uerlpol` `control_interface`, UE-native unit boundaries (`cm/s`, `deg/s`, `cm`, `deg`), reflection-driven Details panels, and the runtime `GameplayDebugger` category (`UERL`). See [deployment.md](deployment.md) for the operational workflow.
 
 <a id="context"></a>
 

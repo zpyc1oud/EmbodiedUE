@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [Training guide](training.md)
 
-> **Upcoming export contract**: Planned Layer 1 deployment changes add a `control_interface` declaration to `.uerlpol` exports (control kind, channel defaults, recommended bounds, and units) so UE 5.8 Details panels and `UPawnMovementComponent` can bind without robot-specific glue. See [ue58-native-architecture.md](ue58-native-architecture.md#artifact-control-interface-contract).
+> **Export contract (`control_interface`)**: Exported `.uerlpol` policies include a top-level `control_interface` declaration (control kind, channel defaults, recommended bounds, and SI units) that drives `UUERLPolicyAsset`, UE 5.8 Details panels, and `UUERLRobotMovementComponent` without robot-specific glue. See [ue58-native-architecture.md](ue58-native-architecture.md#artifact-control-interface-contract).
 
 ## Contents
 

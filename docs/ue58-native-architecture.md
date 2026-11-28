@@ -2,9 +2,9 @@
 
 [Project home](../README.md) · [Architecture reference](architecture.md) · [Current deployment guide](deployment.md)
 
-> **Status: Approved Target Architecture (Pre-1.0 Refactor)**  
-> This document specifies the approved **Layer 1** UE 5.8 native product form for `UERLEngine`.  
-> It is intentionally separated from currently implemented procedures: for commands and classes that run on the current checkout, use [deployment.md](deployment.md) and [architecture.md](architecture.md).
+> **Status: Layer 1 Implemented (Phases 0–4)**  
+> This document specifies the **Layer 1** UE 5.8 native product form implemented in `UERLEngine`.  
+> For step-by-step operational procedures and CLI commands, see [deployment.md](deployment.md) and [architecture.md](architecture.md).
 
 ## Contents
 
