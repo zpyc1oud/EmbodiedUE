@@ -19,7 +19,9 @@ public class UERLPolicy : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
+			"AIModule",
 			"Json",
+			"NavigationSystem",
 			// NNE interface + ORT CPU runtime (ticket 14). Runtime is also
 			// declared in UERLEngine.uplugin so GetRuntime("NNERuntimeORTCpu") works.
 			"NNE",
