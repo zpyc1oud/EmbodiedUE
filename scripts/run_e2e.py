@@ -10,6 +10,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYTEST_TARGETS = {
     "all": ("tests/e2e",),
+    "boss-arena": ("tests/e2e/test_boss_arena.py",),
     "session": ("tests/e2e/test_session_lifecycle.py",),
     "direct-env": ("tests/e2e/test_direct_env_stepping.py",),
     "worker": (
@@ -23,6 +24,7 @@ PYTEST_TARGETS = {
 # Coarse runtime hints so greedy sharding balances makespan; heavy-memory serialization
 # is driven declaratively by @pytest.mark.heavy_memory / pytestmark in each test module.
 _E2E_WEIGHT_HINTS: dict[str, int] = {
+    "test_boss_arena.py": 420,
     "test_phantomx_variants_composed.py": 300,
     "test_cartpole_worker.py": 250,
     "test_phantomx_worker.py": 180,

@@ -68,7 +68,7 @@ namespace UERLRobotMovementTestsPrivate
 		float OldMinDt = 0.0f;
 	};
 
-	inline AActor* SpawnGroundBox(UWorld& World, const FVector& Location = FVector(0.0, 0.0, -50.0), const FVector& Scale = FVector(20.0, 20.0, 0.5))
+	inline AStaticMeshActor* SpawnGroundBox(UWorld& World, const FVector& Location = FVector(0.0, 0.0, -50.0), const FVector& Scale = FVector(20.0, 20.0, 0.5))
 	{
 		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 		if (!Cube)
@@ -246,11 +246,12 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	AActor* Ground = SpawnGroundBox(*World);
+	AStaticMeshActor* Ground = SpawnGroundBox(*World);
 	if (!TestNotNull(TEXT("ground created"), Ground))
 	{
 		return false;
 	}
+	Ground->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 
 	// Spawn AUERLRobotPawn cleanly above floor Z=-25 (at Z=+10 -> 35 cm clearance clears default tibia_rm reach of 34.2 cm).
 	FActorSpawnParameters SpawnParams;
@@ -276,6 +277,7 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	// Zero-code setup: assign TargetMesh & DefaultBehavior, leave bAutoActivate=true, ZERO command calls!
 	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
 	Pawn->RobotMovement->DefaultBehavior = Asset;
+	Pawn->RobotMovement->GroundTraceChannel = UEngineTypes::ConvertToTraceType(ECC_Camera);
 	TestTrue(TEXT("EstimateNavPropsFromMesh computes positive agent bounds"),
 		Pawn->RobotMovement->EstimateNavPropsFromMesh());
 	float RadiusBefore = 0.0f;
@@ -285,7 +287,8 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 
 	// Activate (simulates BeginPlay auto-activation with zero command setup).
 	Pawn->RobotMovement->Activate(false);
-	TestTrue(TEXT("RobotMovement activates with zero BeginPlay command setup"), Pawn->RobotMovement->IsActive());
+	TestTrue(TEXT("RobotMovement activates with zero commands on the configured ground trace channel"),
+		Pawn->RobotMovement->IsActive());
 	TestEqual(TEXT("Robot state is Active"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 	TestEqual(TEXT("No error on startup"), Pawn->RobotMovement->GetLastError(), FString());
 	TestEqual(TEXT("RobotMesh remains RootComponent (no DetachFromComponent)"),
@@ -391,19 +394,29 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ResetPose snaps Actor Z to ground + standing clearance (+10 cm)"),
 		FMath::Abs(ResetLoc.Z - 10.0) < 3.0);
 
-	// WorldTimeDilation = 0.25 -> 0.0 (pause) -> 1.0 (resume) without fault.
-	World->GetWorldSettings()->SetTimeDilation(0.25f);
+	AWorldSettings* WorldSettings = World->GetWorldSettings();
+	WorldSettings->MinGlobalTimeDilation = 0.0f;
+	const int32 FramesBeforeSlowMotion = TracedFrames;
+	WorldSettings->SetTimeDilation(0.25f);
 	for (int32 Frame = 0; Frame < 4; ++Frame)
 	{
 		TickWorld(World, 0.040f);
 	}
-	World->GetWorldSettings()->SetTimeDilation(0.0f);
+	TestTrue(TEXT("Slow motion still completes control windows"), TracedFrames > FramesBeforeSlowMotion);
+	const int32 FramesBeforePause = TracedFrames;
+	WorldSettings->SetTimeDilation(0.0f);
+	TestEqual(TEXT("Effective time dilation is zero"), WorldSettings->GetEffectiveTimeDilation(), 0.0f);
 	for (int32 Frame = 0; Frame < 4; ++Frame)
 	{
 		TickWorld(World, 0.050f);
 	}
-	World->GetWorldSettings()->SetTimeDilation(1.0f);
-	TickWorld(World, 0.010f);
+	TestEqual(TEXT("Zero dilation completes no control windows"), TracedFrames, FramesBeforePause);
+	WorldSettings->SetTimeDilation(1.0f);
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+	}
+	TestTrue(TEXT("Resuming time completes new control windows"), TracedFrames > FramesBeforePause);
 	TestEqual(TEXT("Pawn stays Active with zero faults across dilation/pause"),
 		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 

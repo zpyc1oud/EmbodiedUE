@@ -196,7 +196,8 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
 def test_native_registrations_have_one_execution_owner() -> None:
     groups = run_all_tests.selected_automation_cases()
     assert "UERL.Integration.Policy.DeclaredInputs.GameContract" in groups[0]
-    assert "UERL.Integration.Policy.DeclaredInputs.ComponentGroundBinding" in groups[0]
+    assert "UERL.Integration.Policy.RobotMovement.ZeroCodeStandingNavInputAndAIController" in groups[0]
+    assert "UERL.Integration.Robot.GenericSkeletalMesh.DeploymentPreservesCollisionAndUsesGroundChannel" in groups[1]
     assert run_all_tests.PHYSICS_RESPONSE_CASES
     assert all(name.startswith("UERL.Integration.PhysicsResponse.") for name in run_all_tests.PHYSICS_RESPONSE_CASES)
 

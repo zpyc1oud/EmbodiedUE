@@ -6,6 +6,7 @@
 #include "Chaos/ChaosConstraintSettings.h"
 #include "Chaos/Collision/PBDCollisionConstraint.h"
 #include "Chaos/Collision/ParticleCollisions.h"
+#include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/ParticleHandle.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Engine/StaticMeshActor.h"
@@ -16,6 +17,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -479,7 +481,13 @@ bool FUERLPhantomXNamedRoutingTest::RunTest(const FString& Parameters)
 				static_cast<int32>(Twist) + static_cast<int32>(Swing1) + static_cast<int32>(Swing2) == 1)) { return false; }
 			// Literal Chaos axis convention; do not use the production axis resolver.
 			const FVector LocalAxis = Twist ? FVector::XAxisVector : Swing1 ? FVector::ZAxisVector : FVector::YAxisVector;
-			const double Target = C->ProfileInstance.AngularDrive.OrientationTarget.Quaternion().GetTwistAngle(LocalAxis);
+			// Read the solver-owned drive after the completed synchronous Tick.
+			const FPhysicsConstraintHandle& Ref = C->GetPhysicsConstraintRef();
+			const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
+				? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+			const auto* SolverJoint = Proxy ? Proxy->GetHandle() : nullptr;
+			if (!TestNotNull(TEXT("named actuator has a completed Chaos joint"), SolverJoint)) { return false; }
+			const double Target = SolverJoint->GetSettings().AngularDrivePositionTarget.GetTwistAngle(LocalAxis);
 			TestTrue(TEXT("reordered named command reaches the intended live drive"), FMath::Abs(Target - Expected[Name]) < 1.0e-6);
 			FBodyInstance* Child = Mesh->GetBodyInstance(C->ConstraintBone1);
 			FBodyInstance* Parent = Mesh->GetBodyInstance(C->ConstraintBone2);

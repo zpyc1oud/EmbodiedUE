@@ -16,6 +16,7 @@ PYTHON_TEST_ROOTS: tuple[str, ...] = (
     "tests/protocol/integration",
     "tests/tooling",
     "tests/parity",
+    "demos/BossArena/training/tests",
 )
 
 # PIEAttach is run by the E2E suite, which supplies its required loopback port
@@ -43,10 +44,11 @@ UE_AUTOMATION_GROUPS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-# These cases need a client or an artifact produced by their owning E2E test.
+# These cases need a client, a freshly exported artifact, or the standalone demo project.
 E2E_AUTOMATION_CASES = {
     "UERL.Integration.Worker.PIEAttach",
     "UERL.E2E.Policy.FreshExport",
+    "BossArena.Integration.BossDemo.ChaseAndBallisticImpact",
 }
 
 
@@ -55,6 +57,7 @@ def selected_automation_cases() -> tuple[tuple[str, ...], ...]:
     sources = (
         REPO_ROOT / "engine/Plugins/UERLEngine/Source",
         REPO_ROOT / "engine/Plugins/UERLTraining/Source",
+        REPO_ROOT / "demos/BossArena/Source",
     )
     names = [
         name

@@ -10,13 +10,13 @@ IGNORE_PATTERNS = ("Binaries", "Intermediate", "Saved", "DerivedDataCache", ".vs
 PLUGIN_NAMES = ("UERLEngine", "UERLTraining")
 
 
-def sync_plugins(*, force: bool = False) -> None:
+def sync_plugins(*, force: bool = False, project_root: Path | None = None) -> None:
     """Copy repo plugins into the standalone BossArena UE project."""
 
     demo_root = Path(__file__).resolve().parent
     repo_root = demo_root.parents[1]
     source_root = repo_root / "engine" / "Plugins"
-    target_root = demo_root / "Plugins"
+    target_root = (project_root if project_root is not None else demo_root) / "Plugins"
     target_root.mkdir(parents=True, exist_ok=True)
 
     for name in PLUGIN_NAMES:

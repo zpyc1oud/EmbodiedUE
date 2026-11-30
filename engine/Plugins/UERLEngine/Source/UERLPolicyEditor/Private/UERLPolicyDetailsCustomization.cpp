@@ -11,6 +11,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "GameFramework/Actor.h"
 #include "PropertyHandle.h"
+#include "IPropertyUtilities.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "UERLPhysicalControlComponent.h"
@@ -48,6 +49,41 @@ namespace
 		case EUERLRobotState::Faulted: return TEXT("Faulted");
 		default: return TEXT("Unknown");
 		}
+	}
+
+	template <typename TComponent>
+	TSharedRef<STextBlock> MakeComponentStatusText(
+		TWeakObjectPtr<TComponent> WeakComponent, FString StatusHeader, FLinearColor StatusColor, bool bDeploymentReady)
+	{
+		return SNew(STextBlock)
+			.Text_Lambda([WeakComponent, StatusHeader = MoveTemp(StatusHeader), bDeploymentReady]()
+			{
+				if (const TComponent* Component = WeakComponent.Get())
+				{
+					const EUERLRobotState State = Component->GetRobotState();
+					if (State == EUERLRobotState::Faulted)
+					{
+						FString FaultText = FString::Printf(TEXT("[FAULTED] %s"), *Component->GetLastError());
+						if (!bDeploymentReady)
+						{
+							FaultText += TEXT("\n") + StatusHeader;
+						}
+						return FText::FromString(MoveTemp(FaultText));
+					}
+					if (bDeploymentReady)
+					{
+						return FText::FromString(FString::Printf(TEXT("%s | State: %s"), *StatusHeader, RobotStateToLabel(State)));
+					}
+				}
+				return FText::FromString(StatusHeader);
+			})
+			.ColorAndOpacity_Lambda([WeakComponent, StatusColor]()
+			{
+				const TComponent* Component = WeakComponent.Get();
+				return FSlateColor(Component && Component->GetRobotState() == EUERLRobotState::Faulted
+					? FLinearColor(0.90f, 0.25f, 0.25f) : StatusColor);
+			})
+			.AutoWrapText(true);
 	}
 
 	FLinearColor ColorForPhysicsTier(EUERLPhysicsCompatibilityTier Tier)
@@ -145,22 +181,25 @@ namespace
 		return Summary;
 	}
 
-	void BindRefreshOnPropertyChanged(
-		IDetailLayoutBuilder& DetailBuilder,
-		FName PropertyName,
-		TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy)
+	void BindRefreshOnPropertyChanged(IDetailLayoutBuilder& DetailBuilder, FName PropertyName)
 	{
 		TSharedRef<IPropertyHandle> Handle = DetailBuilder.GetProperty(PropertyName);
 		if (Handle->IsValidHandle())
 		{
-			Handle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakBuilderCopy]()
+			const TWeakPtr<IPropertyUtilities> WeakUtilities = DetailBuilder.GetPropertyUtilities();
+			Handle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakUtilities]()
 			{
-				if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
+				if (const TSharedPtr<IPropertyUtilities> Utilities = WeakUtilities.Pin())
 				{
-					Builder->ForceRefreshDetails();
+					Utilities->RequestForceRefresh();
 				}
 			}));
 		}
+	}
+
+	void UseCentimetersPerSecond(IDetailLayoutBuilder& DetailBuilder, FName PropertyName)
+	{
+		DetailBuilder.GetProperty(PropertyName)->SetInstanceMetaData(TEXT("ForceUnits"), TEXT("cm/s"));
 	}
 }
 
@@ -184,6 +223,8 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 {
 	// Hide raw byte payload to keep Slate responsive on multi-hundred-KB policy payloads.
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, ArtifactBytes));
+	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
 
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
@@ -195,10 +236,10 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	}
 
 	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh), WeakBuilderCopy);
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed), WeakBuilderCopy);
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed), WeakBuilderCopy);
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxTurnRate), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh));
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxTurnRate));
 
 	IDetailCategoryBuilder& StatusCategory = DetailBuilder.EditCategory(
 		TEXT("Policy Status"),
@@ -442,6 +483,9 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(const TSharedPtr<IDeta
 
 void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxForwardSpeed));
+	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxStrafeSpeed));
+
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
 	TWeakObjectPtr<UUERLRobotMovementComponent> WeakComp =
@@ -452,8 +496,8 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 
 	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior), WeakBuilderCopy);
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, InputMode), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior));
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, InputMode));
 
 	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
 		TEXT("Behavior"),
@@ -463,6 +507,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	FString StatusHeader;
 	FLinearColor StatusColor = FLinearColor(0.15f, 0.75f, 0.35f);
 	bool bHasPhysicsIssues = false;
+	bool bDeploymentReady = false;
 
 	FString OrtError;
 	const AActor* Owner = WeakComp->GetOwner();
@@ -515,12 +560,11 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 			}
 			else
 			{
-				const FUERLRobotTelemetry Telemetry = WeakComp->GetTelemetry();
+				bDeploymentReady = true;
 				StatusHeader = FString::Printf(
-					TEXT("[READY] %s (%s) | State: %s | Max: %.0f cm/s, %.0f deg/s"),
+					TEXT("[READY] %s (%s) | Max: %.0f cm/s, %.0f deg/s"),
 					*WeakComp->DefaultBehavior->Overview.TaskId.ToString(),
 					*WeakComp->DefaultBehavior->Overview.RobotId.ToString(),
-					RobotStateToLabel(Telemetry.State),
 					WeakComp->GetEffectiveMaxForwardSpeed(),
 					WeakComp->GetEffectiveMaxTurnRate());
 			}
@@ -538,10 +582,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					SNew(STextBlock)
-					.Text(FText::FromString(StatusHeader))
-					.ColorAndOpacity(StatusColor)
-					.AutoWrapText(true)
+					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady)
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -698,7 +739,7 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 	}
 
 	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset), WeakBuilderCopy);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset));
 
 	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
 		TEXT("Behavior"),
@@ -708,6 +749,7 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 	FString StatusHeader;
 	FLinearColor StatusColor = FLinearColor(0.15f, 0.75f, 0.35f);
 	bool bHasPhysicsIssues = false;
+	bool bDeploymentReady = false;
 
 	FString OrtError;
 	if (!UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtError))
@@ -747,11 +789,11 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 			}
 			else
 			{
+				bDeploymentReady = true;
 				StatusHeader = FString::Printf(
-					TEXT("[READY] %s (%s) | State: %s"),
+					TEXT("[READY] %s (%s)"),
 					*WeakComp->PolicyAsset->Overview.TaskId.ToString(),
-					*WeakComp->PolicyAsset->Overview.RobotId.ToString(),
-					RobotStateToLabel(WeakComp->GetRobotState()));
+					*WeakComp->PolicyAsset->Overview.RobotId.ToString());
 			}
 		}
 	}
@@ -767,10 +809,7 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					SNew(STextBlock)
-					.Text(FText::FromString(StatusHeader))
-					.ColorAndOpacity(StatusColor)
-					.AutoWrapText(true)
+					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady)
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()

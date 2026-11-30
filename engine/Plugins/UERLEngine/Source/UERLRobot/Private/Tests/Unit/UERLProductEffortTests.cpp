@@ -154,6 +154,9 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         FUERLSkeletalMeshRobotRuntime Runtime;
         FString Error;
         if (!Runtime.Initialize(*World, Config, Error)) { AddError(Error); return false; }
+        // The solver can enable its position drive on the first step. Mute that
+        // drive in the direct torque trial while leaving the direct applier at unit scale.
+        if (!SolverCallback && !Runtime.SetTorqueScale(0.0f, Error)) { AddError(Error); return false; }
         USkeletalMeshComponent* Mesh = nullptr;
         for (TActorIterator<AActor> It(World); It; ++It)
         {

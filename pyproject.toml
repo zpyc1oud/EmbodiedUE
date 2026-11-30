@@ -122,8 +122,9 @@ testpaths = [
     "tests/protocol/integration",
     "tests/tooling",
     "tests/parity",
+    "demos/BossArena/training/tests",
 ]
-pythonpath = ["src", "."]
+pythonpath = ["src", ".", "demos/BossArena/training/src"]
 markers = [
     "heavy_memory: serialize in one E2E shard to bound peak host RAM usage",
 ]

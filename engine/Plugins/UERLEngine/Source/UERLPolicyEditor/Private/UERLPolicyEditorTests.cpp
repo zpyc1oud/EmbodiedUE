@@ -1,7 +1,9 @@
 #include "Misc/AutomationTest.h"
 
+#include "Animation/SkeletalMeshActor.h"
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EdGraphSchema_K2.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/Blueprint.h"
@@ -9,28 +11,43 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Factories/Factory.h"
 #include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "IDetailTreeNode.h"
+#include "IDetailsView.h"
+#include "IPropertyRowGenerator.h"
 #include "K2Node_CallFunction.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Layout/Children.h"
 #include "Misc/App.h"
 #include "Misc/DataValidation.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "PreviewScene.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
+#include "PropertyPath.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyBlueprintValidator.h"
 #include "UERLPolicyEditorChecks.h"
+#include "UERLRobotMovementComponent.h"
+#include "UERLRobotPawn.h"
+#include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -120,6 +137,88 @@ namespace
 		OutBytes.Append(Original.GetData() + OnnxOffset, Original.Num() - static_cast<int32>(OnnxOffset));
 		return true;
 	}
+
+	bool DetailsShowsProperty(const IDetailsView& View, FName PropertyName)
+	{
+		return View.GetPropertiesInOrderDisplayed().ContainsByPredicate([PropertyName](const FPropertyPath& Path)
+		{
+			const FProperty* Property = Path.IsValid() ? Path.GetLeafMostProperty().Property.Get() : nullptr;
+			return Property && Property->GetFName() == PropertyName;
+		});
+	}
+
+	void AppendVisibleSlateText(const TSharedPtr<SWidget>& Widget, TArray<FString>& OutText)
+	{
+		if (!Widget || !Widget->GetVisibility().IsVisible())
+		{
+			return;
+		}
+		if (Widget->GetType() == FName(TEXT("STextBlock")))
+		{
+			OutText.Add(StaticCastSharedPtr<STextBlock>(Widget)->GetText().ToString());
+		}
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Index < Children->Num(); ++Index)
+		{
+			AppendVisibleSlateText(Children->GetChildAt(Index), OutText);
+		}
+	}
+
+	void AppendCustomRowText(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, TArray<FString>& OutText)
+	{
+		for (const TSharedRef<IDetailTreeNode>& Node : Nodes)
+		{
+			if (Node->GetNodeType() == EDetailNodeType::Item && !Node->CreatePropertyHandle())
+			{
+				const FNodeWidgets Widgets = Node->CreateNodeWidgets();
+				AppendVisibleSlateText(Widgets.WholeRowWidget, OutText);
+				AppendVisibleSlateText(Widgets.NameWidget, OutText);
+				AppendVisibleSlateText(Widgets.ValueWidget, OutText);
+			}
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			Node->GetChildren(Children);
+			AppendCustomRowText(Children, OutText);
+		}
+	}
+
+	FString ReadCustomDetailsText(const IPropertyRowGenerator& Rows)
+	{
+		TArray<FString> Text;
+		AppendCustomRowText(Rows.GetRootTreeNodes(), Text);
+		return FString::Join(Text, TEXT("\n"));
+	}
+
+	FString ReadCustomDetailsText(FPropertyEditorModule& PropertyEditor, UObject* Object)
+	{
+		const TSharedRef<IPropertyRowGenerator> Rows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		Rows->SetObjects({ Object });
+		return ReadCustomDetailsText(*Rows);
+	}
+
+	TSharedPtr<IPropertyHandle> FindDetailsProperty(
+		const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName PropertyName)
+	{
+		for (const TSharedRef<IDetailTreeNode>& Node : Nodes)
+		{
+			if (Node->GetNodeType() == EDetailNodeType::Item && Node->GetNodeName() == PropertyName)
+			{
+				return Node->CreatePropertyHandle();
+			}
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			Node->GetChildren(Children);
+			if (TSharedPtr<IPropertyHandle> Property = FindDetailsProperty(Children, PropertyName))
+			{
+				return Property;
+			}
+		}
+		return nullptr;
+	}
+
+	UUERLPolicyAsset* LoadShippedPolicyForDetails()
+	{
+		return LoadObject<UUERLPolicyAsset>(nullptr,
+			TEXT("/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk.DA_PhantomX_FlatWalk"));
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -132,9 +231,23 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	UUERLPolicyArtifactFactory* Factory = NewObject<UUERLPolicyArtifactFactory>(GetTransientPackageAsObject());
 	TestTrue(TEXT("factory accepts .uerlpol"), Factory->FactoryCanImport(TEXT("policy.uerlpol")));
 	TestFalse(TEXT("factory rejects unrelated files"), Factory->FactoryCanImport(TEXT("policy.json")));
-	FString SourcePath;
-	TestTrue(TEXT("resolve editor artifact source"), ResolveEditorArtifact(SourcePath));
-	if (SourcePath.IsEmpty())
+	FString OriginalPath;
+	FString ReplacementPath;
+	TArray<uint8> Original;
+	TArray<uint8> Replacement;
+	if (!TestTrue(TEXT("load original CartPole artifact"), ResolveEditorArtifact(OriginalPath)
+		&& FFileHelper::LoadFileToArray(Original, *OriginalPath))
+		|| !TestTrue(TEXT("load valid no-command CartPole replacement"),
+			ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.uerlpol"), ReplacementPath)
+			&& FFileHelper::LoadFileToArray(Replacement, *ReplacementPath))
+		|| !TestTrue(TEXT("replacement bytes differ from the original"), Original != Replacement))
+	{
+		return false;
+	}
+	const FString TempDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
+	const FString SourcePath = FPaths::CreateTempFilename(*TempDirectory, TEXT("UERLPolicyReimport"), TEXT(".uerlpol"));
+	ON_SCOPE_EXIT { IFileManager::Get().Delete(*SourcePath); };
+	if (!TestTrue(TEXT("write temporary import source"), FFileHelper::SaveArrayToFile(Original, *SourcePath)))
 	{
 		return false;
 	}
@@ -154,8 +267,8 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const TArray<uint8> Before = Asset->ArtifactBytes;
-	TestTrue(TEXT("factory stores source bytes"), !Before.IsEmpty());
+	TestTrue(TEXT("factory stores original source bytes"), Asset->ArtifactBytes == Original);
+	TestFalse(TEXT("original policy has a command channel"), Asset->CustomChannelDefaults.IsEmpty());
 #if WITH_EDITORONLY_DATA
 	TestNotNull(TEXT("factory initializes AssetImportData"), Asset->AssetImportData.Get());
 	if (Asset->AssetImportData)
@@ -171,9 +284,162 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("reimport keeps source path"), ReimportPaths[0], SourcePath);
+	if (!TestTrue(TEXT("replace temporary source bytes"), FFileHelper::SaveArrayToFile(Replacement, *SourcePath)))
+	{
+		return false;
+	}
 	TestEqual(TEXT("reimport succeeds"), Handler.Reimport(Asset), EReimportResult::Succeeded);
-	TestTrue(TEXT("reimport keeps bytes bitwise"), Asset->ArtifactBytes == Before);
-	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_COMPONENT_004: Editor factory imports UUERLPolicyAsset bytes and transactional reimport via UAssetImportData preserves the asset object"));
+	TestTrue(TEXT("reimport replaces the same asset's exact bytes"), Asset->ArtifactBytes == Replacement);
+	TestTrue(TEXT("reimport clears the old command channel"), Asset->CustomChannelDefaults.IsEmpty());
+	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_COMPONENT_004: Editor factory imports and reimport replaces valid policy bytes and channel defaults in the original asset"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyEditorDetailsViewTest,
+	"UERL.Unit.Policy.Editor.DetailsViewShowsRegisteredLayoutsAndRefreshes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
+{
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	FDetailsViewArgs Args;
+	Args.bForceHiddenPropertyVisibility = true;
+	const TSharedRef<IDetailsView> EmptyView = PropertyEditor.CreateDetailView(Args);
+	UUERLPolicyAsset* Empty = NewObject<UUERLPolicyAsset>();
+	const FName RawBytes = GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, ArtifactBytes);
+	EmptyView->SetDisableCustomDetailLayouts(true);
+	EmptyView->SetObject(Empty);
+	TestTrue(TEXT("uncustomized property view exposes the empty raw-bytes property"), DetailsShowsProperty(*EmptyView, RawBytes));
+	EmptyView->SetDisableCustomDetailLayouts(false);
+	EmptyView->ForceRefresh();
+	TestFalse(TEXT("registered policy details hide raw bytes"), DetailsShowsProperty(*EmptyView, RawBytes));
+	TestTrue(TEXT("registered policy details show the editable mesh"),
+		DetailsShowsProperty(*EmptyView, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh)));
+
+	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
+	if (!TestNotNull(TEXT("shipped planar policy for details"), Shipped))
+	{
+		return false;
+	}
+	UUERLPolicyAsset* Asset = DuplicateObject(Shipped, GetTransientPackage());
+	const float TrainedLimit = Asset->Overview.RecommendedMaxForwardSpeedCmPerSec;
+	if (!TestTrue(TEXT("planar fixture has a positive trained speed limit"), TrainedLimit > 0.0f))
+	{
+		return false;
+	}
+	Asset->DefaultMaxForwardSpeed = TrainedLimit;
+	Asset->DefaultMaxStrafeSpeed = Asset->Overview.RecommendedMaxStrafeSpeedCmPerSec;
+	Asset->DefaultMaxTurnRate = Asset->Overview.RecommendedMaxTurnRateDegPerSec;
+	const TSharedRef<IDetailsView> View = PropertyEditor.CreateDetailView(FDetailsViewArgs());
+	View->SetObject(Asset);
+	const TSharedRef<IPropertyRowGenerator> AssetRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	AssetRows->SetObjects({ Asset });
+	const FString PolicyText = ReadCustomDetailsText(*AssetRows);
+	TestTrue(TEXT("asset details generate a capability summary"), PolicyText.Contains(TEXT("Trained Bounds")));
+	TestTrue(TEXT("asset details generate the Auto-Match button"), PolicyText.Contains(TEXT("Auto-Match TargetMesh")));
+	TestTrue(TEXT("asset details generate the Reimport button"), PolicyText.Contains(TEXT("Reimport .uerlpol")));
+	View->SetSearchText(NSLOCTEXT("UERL", "LocoRangeWarnFilter", "Speed Warning"));
+	TestEqual(TEXT("in-bounds policy has no speed warning row"), View->CountRows(), 0);
+	TestFalse(TEXT("in-bounds editor rows have no warning text"), PolicyText.Contains(TEXT("Exceeds trained range")));
+	const TSharedPtr<IPropertyHandle> ForwardSpeed = FindDetailsProperty(AssetRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	const TSharedRef<bool> RowsRefreshed = MakeShared<bool>(false);
+	AssetRows->OnRowsRefreshed().AddLambda([RowsRefreshed]() { *RowsRefreshed = true; });
+	if (!TestNotNull(TEXT("forward speed editor property handle"), ForwardSpeed.Get())
+		|| !TestEqual(TEXT("forward speed can be edited through PropertyEditor"),
+			ForwardSpeed->SetValue(TrainedLimit + 10.0f, EPropertyValueSetFlags::NotTransactable), FPropertyAccess::Success))
+	{
+		return false;
+	}
+	const double RefreshDeadline = FPlatformTime::Seconds() + 2.0;
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, AssetRows, RowsRefreshed, RefreshDeadline]()
+	{
+		if (!*RowsRefreshed && FPlatformTime::Seconds() < RefreshDeadline)
+		{
+			return false;
+		}
+		TestTrue(TEXT("property edit requests a refresh of the existing detail rows"), *RowsRefreshed);
+		TestTrue(TEXT("refreshed details show the new speed warning"),
+			ReadCustomDetailsText(*AssetRows).Contains(TEXT("Exceeds trained range")));
+		return true;
+	}));
+	View->ForceRefresh();
+	TestTrue(TEXT("same details view generates the speed warning after editing the policy"), View->CountRows() > 0);
+	View->ClearSearch();
+	const TSharedRef<IPropertyRowGenerator> SelectedRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	SelectedRows->SetObjects({ Empty, Shipped });
+	const TSharedPtr<IPropertyHandle> SelectedForwardSpeed = FindDetailsProperty(SelectedRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	const FString* SelectedSpeedUnits = SelectedForwardSpeed
+		? SelectedForwardSpeed->GetInstanceMetaData(TEXT("ForceUnits")) : nullptr;
+	TestTrue(TEXT("multi-selected policies keep one speed display unit"), SelectedSpeedUnits && *SelectedSpeedUnits == TEXT("cm/s"));
+
+	UUERLRobotMovementComponent* Movement = NewObject<UUERLRobotMovementComponent>();
+	View->SetObject(Movement);
+	TestTrue(TEXT("movement component details show DefaultBehavior"),
+		DetailsShowsProperty(*View, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior)));
+	const FString MovementText = ReadCustomDetailsText(PropertyEditor, Movement);
+	TestTrue(TEXT("registered movement details show the assignment prompt"), MovementText.Contains(TEXT("Assign a DefaultBehavior")));
+	TestTrue(TEXT("registered movement details show the nav button"), MovementText.Contains(TEXT("Estimate Nav Props")));
+
+	UUERLPhysicalControlComponent* Physical = NewObject<UUERLPhysicalControlComponent>();
+	View->SetObject(Physical);
+	TestTrue(TEXT("physical control details show PolicyAsset"),
+		DetailsShowsProperty(*View, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset)));
+	TestTrue(TEXT("registered physical control details show the assignment prompt"),
+		ReadCustomDetailsText(PropertyEditor, Physical).Contains(TEXT("Assign a PolicyAsset")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyEditorDetailsFaultStatusTest,
+	"UERL.Unit.Policy.Editor.DetailsViewReportsRuntimeFaults",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
+{
+	UUERLPolicyAsset* Asset = LoadShippedPolicyForDetails();
+	if (!TestNotNull(TEXT("shipped floating-base policy for fault details"), Asset))
+	{
+		return false;
+	}
+	FPreviewScene Scene(FPreviewScene::ConstructionValues()
+		.SetCreateDefaultLighting(false).SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));
+	UWorld& World = *Scene.GetWorld();
+	AUERLRobotPawn* Pawn = World.SpawnActor<AUERLRobotPawn>(FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
+	ASkeletalMeshActor* Actor = World.SpawnActor<ASkeletalMeshActor>(FVector(1000.0, 0.0, 100.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("preview pawn"), Pawn) || !TestNotNull(TEXT("preview skeletal mesh actor"), Actor))
+	{
+		return false;
+	}
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+	Pawn->RobotMovement->DefaultBehavior = Asset;
+	Actor->GetSkeletalMeshComponent()->SetSkeletalMesh(Asset->TargetMesh);
+	UUERLPhysicalControlComponent* Physical = NewObject<UUERLPhysicalControlComponent>(Actor);
+	Physical->SetAutoActivate(false);
+	Physical->PolicyAsset = Asset;
+	Physical->RegisterComponent();
+
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	const TSharedRef<IPropertyRowGenerator> MovementRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	MovementRows->SetObjects({ Pawn->RobotMovement.Get() });
+	const TSharedRef<IPropertyRowGenerator> PhysicalRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	PhysicalRows->SetObjects({ Physical });
+
+	const FString Fault = TEXT("no ground under the robot to measure start clearance");
+	AddExpectedError(Fault, EAutomationExpectedErrorFlags::Contains, 2);
+	Pawn->RobotMovement->Activate(false);
+	Physical->Activate(false);
+	TestEqual(TEXT("floating pawn activation faults without ground"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	TestEqual(TEXT("floating physical component faults without ground"), Physical->GetRobotState(), EUERLRobotState::Faulted);
+
+	const FString MovementText = ReadCustomDetailsText(*MovementRows);
+	const FString PhysicalText = ReadCustomDetailsText(*PhysicalRows);
+	TestTrue(TEXT("movement details expose the runtime failure reason"), MovementText.Contains(Fault));
+	TestTrue(TEXT("physical details expose the runtime failure reason"), PhysicalText.Contains(Fault));
+	TestFalse(TEXT("movement details do not label a runtime fault as ready"), MovementText.Contains(TEXT("[READY]")));
+	TestFalse(TEXT("physical details do not label a runtime fault as ready"), PhysicalText.Contains(TEXT("[READY]")));
 	return true;
 }
 
@@ -243,9 +509,7 @@ bool FUERLPolicyEditorArtifactValidationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("missing-mesh message offers the SkeletalMesh remedy"),
 		DeploymentError.Contains(TEXT("SkeletalMesh")));
 
-	UUERLPolicyAsset* DemoAsset = LoadObject<UUERLPolicyAsset>(
-		nullptr,
-		TEXT("/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk.DA_PhantomX_FlatWalk"));
+	UUERLPolicyAsset* DemoAsset = LoadShippedPolicyForDetails();
 	TestNotNull(TEXT("shipped self-contained PhantomX UUERLPolicyAsset loads"), DemoAsset);
 	if (DemoAsset)
 	{
