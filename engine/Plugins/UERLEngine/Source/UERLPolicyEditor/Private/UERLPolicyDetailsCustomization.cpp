@@ -8,10 +8,12 @@
 #include "EditorReimportHandler.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GameFramework/Actor.h"
-#include "PropertyHandle.h"
 #include "IPropertyUtilities.h"
+#include "Misc/App.h"
+#include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "UERLPhysicalControlComponent.h"
@@ -29,6 +31,10 @@ namespace
 {
 	void NotifyDetailsAction(const FString& Message, SNotificationItem::ECompletionState State)
 	{
+		if (IsRunningCommandlet() || FApp::IsUnattended() || !FSlateApplication::IsInitialized())
+		{
+			return;
+		}
 		FNotificationInfo Info(FText::FromString(Message));
 		Info.bFireAndForget = true;
 		Info.ExpireDuration = 5.0f;
@@ -53,7 +59,11 @@ namespace
 
 	template <typename TComponent>
 	TSharedRef<STextBlock> MakeComponentStatusText(
-		TWeakObjectPtr<TComponent> WeakComponent, FString StatusHeader, FLinearColor StatusColor, bool bDeploymentReady)
+		TWeakObjectPtr<TComponent> WeakComponent,
+		FString StatusHeader,
+		FLinearColor StatusColor,
+		bool bDeploymentReady,
+		FString ToolTipText = FString())
 	{
 		return SNew(STextBlock)
 			.Text_Lambda([WeakComponent, StatusHeader = MoveTemp(StatusHeader), bDeploymentReady]()
@@ -83,6 +93,7 @@ namespace
 				return FSlateColor(Component && Component->GetRobotState() == EUERLRobotState::Faulted
 					? FLinearColor(0.90f, 0.25f, 0.25f) : StatusColor);
 			})
+			.ToolTipText(ToolTipText.IsEmpty() ? FText::GetEmpty() : FText::FromString(MoveTemp(ToolTipText)))
 			.AutoWrapText(true);
 	}
 
@@ -181,25 +192,55 @@ namespace
 		return Summary;
 	}
 
-	void BindRefreshOnPropertyChanged(IDetailLayoutBuilder& DetailBuilder, FName PropertyName)
+	void RequestDetailsRefresh(const TWeakPtr<IPropertyUtilities>& WeakUtilities)
+	{
+		if (const TSharedPtr<IPropertyUtilities> Utilities = WeakUtilities.Pin())
+		{
+			Utilities->RequestForceRefresh();
+		}
+	}
+
+	void BindRefreshOnPropertyChanged(
+		IDetailLayoutBuilder& DetailBuilder,
+		FName PropertyName,
+		const TWeakPtr<IPropertyUtilities>& WeakUtilities)
 	{
 		TSharedRef<IPropertyHandle> Handle = DetailBuilder.GetProperty(PropertyName);
 		if (Handle->IsValidHandle())
 		{
-			const TWeakPtr<IPropertyUtilities> WeakUtilities = DetailBuilder.GetPropertyUtilities();
 			Handle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakUtilities]()
 			{
-				if (const TSharedPtr<IPropertyUtilities> Utilities = WeakUtilities.Pin())
-				{
-					Utilities->RequestForceRefresh();
-				}
+				RequestDetailsRefresh(WeakUtilities);
 			}));
 		}
 	}
 
 	void UseCentimetersPerSecond(IDetailLayoutBuilder& DetailBuilder, FName PropertyName)
 	{
-		DetailBuilder.GetProperty(PropertyName)->SetInstanceMetaData(TEXT("ForceUnits"), TEXT("cm/s"));
+		TSharedRef<IPropertyHandle> Handle = DetailBuilder.GetProperty(PropertyName);
+		if (Handle->IsValidHandle())
+		{
+			Handle->SetInstanceMetaData(TEXT("ForceUnits"), TEXT("cm/s"));
+		}
+	}
+
+	TSharedRef<SWidget> MakeApplyRecommendedPhysicsButton(
+		const TWeakPtr<IPropertyUtilities>& WeakUtilities,
+		bool bVisible)
+	{
+		return SNew(SButton)
+			.Text(NSLOCTEXT("UERL", "ApplyRecommendedPhysicsDetailsBtn", "Apply Recommended Physics Settings"))
+			.Visibility(bVisible ? EVisibility::Visible : EVisibility::Collapsed)
+			.OnClicked_Lambda([WeakUtilities]()
+			{
+				FString Summary;
+				const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
+				NotifyDetailsAction(
+					Summary,
+					bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+				RequestDetailsRefresh(WeakUtilities);
+				return FReply::Handled();
+			});
 	}
 }
 
@@ -208,15 +249,6 @@ namespace
 TSharedRef<IDetailCustomization> FUERLPolicyAssetDetails::MakeInstance()
 {
 	return MakeShared<FUERLPolicyAssetDetails>();
-}
-
-void FUERLPolicyAssetDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
-{
-	WeakDetailBuilder = DetailBuilder;
-	if (DetailBuilder.IsValid())
-	{
-		CustomizeDetails(*DetailBuilder);
-	}
 }
 
 void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -235,11 +267,11 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 		return;
 	}
 
-	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh));
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxTurnRate));
+	const TWeakPtr<IPropertyUtilities> WeakUtilities = DetailBuilder.GetPropertyUtilities();
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxTurnRate), WeakUtilities);
 
 	IDetailCategoryBuilder& StatusCategory = DetailBuilder.EditCategory(
 		TEXT("Policy Status"),
@@ -300,6 +332,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 					SNew(STextBlock)
 					.Text(FText::FromString(StatusText))
 					.ColorAndOpacity(BadgeColor)
+					.ToolTipText(PhysicsDetail.IsEmpty() ? FText::GetEmpty() : FText::FromString(PhysicsDetail))
 					.AutoWrapText(true)
 				]
 				+ SVerticalBox::Slot()
@@ -313,7 +346,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 					[
 						SNew(SButton)
 						.Text(NSLOCTEXT("UERL", "AutoMatchTargetMeshBtn", "Auto-Match TargetMesh"))
-						.OnClicked_Lambda([WeakAsset, WeakBuilderCopy]()
+						.OnClicked_Lambda([WeakAsset, WeakUtilities]()
 						{
 							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
 							{
@@ -328,10 +361,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 								NotifyDetailsAction(
 									Status,
 									bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-								if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-								{
-									Builder->ForceRefreshDetails();
-								}
+								RequestDetailsRefresh(WeakUtilities);
 							}
 							return FReply::Handled();
 						})
@@ -342,7 +372,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 					[
 						SNew(SButton)
 						.Text(NSLOCTEXT("UERL", "ReimportPolicyBtn", "Reimport .uerlpol"))
-						.OnClicked_Lambda([WeakAsset, WeakBuilderCopy]()
+						.OnClicked_Lambda([WeakAsset, WeakUtilities]()
 						{
 							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
 							{
@@ -350,10 +380,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 								NotifyDetailsAction(
 									bOk ? TEXT("Reimported .uerlpol policy asset.") : TEXT("Failed to reimport .uerlpol policy asset."),
 									bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-								if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-								{
-									Builder->ForceRefreshDetails();
-								}
+								RequestDetailsRefresh(WeakUtilities);
 							}
 							return FReply::Handled();
 						})
@@ -361,22 +388,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					[
-						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "AssetFixPhysicsBtn", "Apply Recommended Physics Settings"))
-						.Visibility(bShowFixPhysicsButton ? EVisibility::Visible : EVisibility::Collapsed)
-						.OnClicked_Lambda([WeakBuilderCopy]()
-						{
-							FString Summary;
-							const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
-							NotifyDetailsAction(
-								Summary,
-								bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-							if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-							{
-								Builder->ForceRefreshDetails();
-							}
-							return FReply::Handled();
-						})
+						MakeApplyRecommendedPhysicsButton(WeakUtilities, bShowFixPhysicsButton)
 					]
 				]
 			]
@@ -472,15 +484,6 @@ TSharedRef<IDetailCustomization> FUERLRobotMovementComponentDetails::MakeInstanc
 	return MakeShared<FUERLRobotMovementComponentDetails>();
 }
 
-void FUERLRobotMovementComponentDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
-{
-	WeakDetailBuilder = DetailBuilder;
-	if (DetailBuilder.IsValid())
-	{
-		CustomizeDetails(*DetailBuilder);
-	}
-}
-
 void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxForwardSpeed));
@@ -495,9 +498,12 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 		return;
 	}
 
-	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior));
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, InputMode));
+	const TWeakPtr<IPropertyUtilities> WeakUtilities = DetailBuilder.GetPropertyUtilities();
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, DefaultBehavior), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, InputMode), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, bOverrideSpeedLimits), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxForwardSpeed), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxTurnRate), WeakUtilities);
 
 	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
 		TEXT("Behavior"),
@@ -505,6 +511,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 		ECategoryPriority::Important);
 
 	FString StatusHeader;
+	FString PhysicsDetail;
 	FLinearColor StatusColor = FLinearColor(0.15f, 0.75f, 0.35f);
 	bool bHasPhysicsIssues = false;
 	bool bDeploymentReady = false;
@@ -544,7 +551,6 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 		else
 		{
 			EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
-			FString PhysicsDetail;
 			if (UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
 			{
 				PhysicsTier = UERLPolicyEditorChecks::EvaluateAssetDeployPhysics(*EditorWorld, *WeakComp->DefaultBehavior, PhysicsDetail);
@@ -582,7 +588,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady)
+					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady, MoveTemp(PhysicsDetail))
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -593,29 +599,14 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 					.AutoWidth()
 					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
-						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "CompFixPhysicsBtn", "Apply Recommended Physics Settings"))
-						.Visibility(bHasPhysicsIssues ? EVisibility::Visible : EVisibility::Collapsed)
-						.OnClicked_Lambda([WeakBuilderCopy]()
-						{
-							FString Summary;
-							const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
-							NotifyDetailsAction(
-								Summary,
-								bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-							if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-							{
-								Builder->ForceRefreshDetails();
-							}
-							return FReply::Handled();
-						})
+						MakeApplyRecommendedPhysicsButton(WeakUtilities, bHasPhysicsIssues)
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					[
 						SNew(SButton)
 						.Text(NSLOCTEXT("UERL", "EstimateNavPropsBtn", "Estimate Nav Props"))
-						.OnClicked_Lambda([WeakComp, WeakBuilderCopy]()
+						.OnClicked_Lambda([WeakComp, WeakUtilities]()
 						{
 							UUERLRobotMovementComponent* Comp = WeakComp.Get();
 							if (Comp && Comp->EstimateNavPropsFromMesh())
@@ -626,10 +617,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 										Comp->NavAgentProps.AgentRadius,
 										Comp->NavAgentProps.AgentHeight),
 									SNotificationItem::CS_Success);
-								if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-								{
-									Builder->ForceRefreshDetails();
-								}
+								RequestDetailsRefresh(WeakUtilities);
 							}
 							else
 							{
@@ -718,15 +706,6 @@ TSharedRef<IDetailCustomization> FUERLPhysicalControlComponentDetails::MakeInsta
 	return MakeShared<FUERLPhysicalControlComponentDetails>();
 }
 
-void FUERLPhysicalControlComponentDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
-{
-	WeakDetailBuilder = DetailBuilder;
-	if (DetailBuilder.IsValid())
-	{
-		CustomizeDetails(*DetailBuilder);
-	}
-}
-
 void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TArray<TWeakObjectPtr<UObject>> Objects;
@@ -738,8 +717,8 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 		return;
 	}
 
-	TWeakPtr<IDetailLayoutBuilder> WeakBuilderCopy = WeakDetailBuilder;
-	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset));
+	const TWeakPtr<IPropertyUtilities> WeakUtilities = DetailBuilder.GetPropertyUtilities();
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset), WeakUtilities);
 
 	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
 		TEXT("Behavior"),
@@ -747,6 +726,7 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 		ECategoryPriority::Important);
 
 	FString StatusHeader;
+	FString PhysicsDetail;
 	FLinearColor StatusColor = FLinearColor(0.15f, 0.75f, 0.35f);
 	bool bHasPhysicsIssues = false;
 	bool bDeploymentReady = false;
@@ -773,7 +753,6 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 		else
 		{
 			EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
-			FString PhysicsDetail;
 			if (UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
 			{
 				PhysicsTier = UERLPolicyEditorChecks::EvaluateAssetDeployPhysics(*EditorWorld, *WeakComp->PolicyAsset, PhysicsDetail);
@@ -809,28 +788,13 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady)
+					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady, MoveTemp(PhysicsDetail))
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(0.0f, 6.0f, 0.0f, 0.0f)
 				[
-					SNew(SButton)
-					.Text(NSLOCTEXT("UERL", "PhysControlFixPhysicsBtn", "Apply Recommended Physics Settings"))
-					.Visibility(bHasPhysicsIssues ? EVisibility::Visible : EVisibility::Collapsed)
-					.OnClicked_Lambda([WeakBuilderCopy]()
-					{
-						FString Summary;
-						const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
-						NotifyDetailsAction(
-							Summary,
-							bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-						if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilderCopy.Pin())
-						{
-							Builder->ForceRefreshDetails();
-						}
-						return FReply::Handled();
-					})
+					MakeApplyRecommendedPhysicsButton(WeakUtilities, bHasPhysicsIssues)
 				]
 			]
 		];

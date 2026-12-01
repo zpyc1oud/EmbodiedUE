@@ -265,6 +265,7 @@ public:
 
 private:
 	struct FUERLPolicyRuntimeSettings BuildRuntimeSettings() const;
+	struct FUERLPolicyRuntimeCallbacks BuildRuntimeCallbacks();
 	USkeletalMeshComponent* ResolveControlledSkeletalMesh(FString& OutError) const;
 	void UpdateLocomotionCommandForStep(float StepDeltaSeconds);
 

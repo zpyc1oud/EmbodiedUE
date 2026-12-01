@@ -82,54 +82,8 @@ FUERLPolicyRuntimeSettings UUERLPhysicalControlComponent::BuildRuntimeSettings()
 	return Settings;
 }
 
-void UUERLPhysicalControlComponent::Activate(bool bReset)
+FUERLPolicyRuntimeCallbacks UUERLPhysicalControlComponent::BuildRuntimeCallbacks()
 {
-	if (bReset && Host.IsValid() && Host->IsRunning())
-	{
-		Host->Stop();
-	}
-	if (Host.IsValid() && Host->IsRunning())
-	{
-		SetActiveFlag(true);
-		return;
-	}
-	if (!PolicyAsset)
-	{
-		UE_LOG(LogUERLPolicy, Warning,
-			TEXT("[UUERLPhysicalControlComponent] Activate skipped on '%s': PolicyAsset is not assigned."),
-			*GetNameSafe(GetOwner()));
-		SetActiveFlag(false);
-		return;
-	}
-
-	UWorld* World = GetWorld();
-	AActor* Owner = GetOwner();
-	if (!World || !Owner)
-	{
-		SetActiveFlag(false);
-		return;
-	}
-
-	FString Error;
-	if (!PolicyAsset->TargetMesh)
-	{
-		Error = TEXT("PolicyAsset has no TargetMesh assigned");
-		UE_LOG(LogUERLPolicy, Error, TEXT("[UUERLPhysicalControlComponent] Activate failed: %s"), *Error);
-		SetActiveFlag(false);
-		OnPolicyFault.Broadcast(Error);
-		return;
-	}
-
-	USkeletalMeshComponent* ResolvedMesh = FUERLPolicyRuntimeHost::ResolveOwnerMesh(
-		*Owner, TargetMesh, *PolicyAsset->TargetMesh, Error);
-	if (!ResolvedMesh)
-	{
-		UE_LOG(LogUERLPolicy, Error, TEXT("[UUERLPhysicalControlComponent] Activate failed: %s"), *Error);
-		SetActiveFlag(false);
-		OnPolicyFault.Broadcast(Error);
-		return;
-	}
-
 	FUERLPolicyRuntimeCallbacks Callbacks;
 	Callbacks.OnFallen = [this](const FString& Reason, float TiltDeg, float ClearanceCm)
 	{
@@ -169,6 +123,53 @@ void UUERLPhysicalControlComponent::Activate(bool bReset)
 	{
 		Super::SetComponentTickEnabled(bEnabled);
 	};
+	return Callbacks;
+}
+
+void UUERLPhysicalControlComponent::Activate(bool bReset)
+{
+	if (bReset && Host.IsValid() && Host->IsRunning())
+	{
+		Host->Stop();
+	}
+	if (Host.IsValid() && Host->IsRunning())
+	{
+		SetActiveFlag(true);
+		return;
+	}
+	if (!PolicyAsset)
+	{
+		UE_LOG(LogUERLPolicy, Warning,
+			TEXT("[UUERLPhysicalControlComponent] Activate skipped on '%s': PolicyAsset is not assigned."),
+			*GetNameSafe(GetOwner()));
+		SetActiveFlag(false);
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	AActor* Owner = GetOwner();
+	if (!World || !Owner)
+	{
+		SetActiveFlag(false);
+		return;
+	}
+
+	const FUERLPolicyRuntimeCallbacks Callbacks = BuildRuntimeCallbacks();
+	FString Error;
+	if (!PolicyAsset->TargetMesh)
+	{
+		Error = TEXT("PolicyAsset has no TargetMesh assigned");
+		Host->FailActivation(Error, Callbacks);
+		return;
+	}
+
+	USkeletalMeshComponent* ResolvedMesh = FUERLPolicyRuntimeHost::ResolveOwnerMesh(
+		*Owner, TargetMesh, *PolicyAsset->TargetMesh, Error);
+	if (!ResolvedMesh)
+	{
+		Host->FailActivation(Error, Callbacks);
+		return;
+	}
 
 	if (!Host->Start(*World, *Owner, *ResolvedMesh, *PolicyAsset, BuildRuntimeSettings(), Callbacks, Error))
 	{

@@ -26,6 +26,34 @@ namespace
 			OutUnits.Add(Spec.Name, Spec.Units);
 		}
 	}
+
+	TArray<float> ResolveChannelDefaultValuesSI(
+		const UUERLPolicyAsset& Asset,
+		const FUERLControlChannelSpec& Spec)
+	{
+		TArray<float> ValuesSI;
+		ValuesSI.SetNumZeroed(Spec.Width);
+		for (int32 Index = 0; Index < FMath::Min(Spec.Width, Spec.DefaultValues.Num()); ++Index)
+		{
+			ValuesSI[Index] = Spec.DefaultValues[Index];
+		}
+
+		// Override with user-edited UE-unit asset defaults for non-locomotion channels.
+		if (const FUERLPolicyChannelDefault* CustomDefault = Asset.CustomChannelDefaults.FindByPredicate(
+			[&Spec](const FUERLPolicyChannelDefault& Entry) { return Entry.Name == Spec.Name; }))
+		{
+			if (CustomDefault->DefaultValues.Num() == Spec.Width)
+			{
+				for (int32 Index = 0; Index < Spec.Width; ++Index)
+				{
+					const FName SIUnit = Spec.Units.IsValidIndex(Index) ? Spec.Units[Index] : FName(TEXT("scalar"));
+					ValuesSI[Index] = FUERLPolicyRuntimeHost::ConvertUEToSIValue(CustomDefault->DefaultValues[Index], SIUnit);
+				}
+			}
+		}
+
+		return ValuesSI;
+	}
 }
 
 float FUERLPolicyRuntimeHost::ConvertUEToSIValue(float ValueUE, FName SIUnit)
@@ -117,28 +145,7 @@ void FUERLPolicyRuntimeHost::PopulateDefaultCommandsFromAsset(
 
 	for (const FUERLControlChannelSpec& Spec : Control.Channels)
 	{
-		TArray<float> ValuesSI;
-		ValuesSI.SetNumZeroed(Spec.Width);
-		for (int32 Index = 0; Index < FMath::Min(Spec.Width, Spec.DefaultValues.Num()); ++Index)
-		{
-			ValuesSI[Index] = Spec.DefaultValues[Index];
-		}
-
-		// Override with user-edited UE-unit asset defaults for non-locomotion channels.
-		if (const FUERLPolicyChannelDefault* CustomDefault = Asset.CustomChannelDefaults.FindByPredicate(
-			[&Spec](const FUERLPolicyChannelDefault& Entry) { return Entry.Name == Spec.Name; }))
-		{
-			if (CustomDefault->DefaultValues.Num() == Spec.Width)
-			{
-				for (int32 Index = 0; Index < Spec.Width; ++Index)
-				{
-					const FName SIUnit = Spec.Units.IsValidIndex(Index) ? Spec.Units[Index] : FName(TEXT("scalar"));
-					ValuesSI[Index] = ConvertUEToSIValue(CustomDefault->DefaultValues[Index], SIUnit);
-				}
-			}
-		}
-
-		LatchedCommandsSI.Add(Spec.Name, MoveTemp(ValuesSI));
+		LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(Asset, Spec));
 		CommandAges.Add(Spec.Name, 0.0);
 	}
 	TimedOutChannels.Reset();
@@ -342,6 +349,21 @@ void FUERLPolicyRuntimeHost::Stop()
 	Controller.Shutdown();
 }
 
+void FUERLPolicyRuntimeHost::FailActivation(
+	const FString& Error,
+	const FUERLPolicyRuntimeCallbacks& InCallbacks)
+{
+	if (bRunning || Controller.IsInitialized())
+	{
+		Stop();
+	}
+	Callbacks = InCallbacks;
+	bFaulted = false;
+	bFallDetected = false;
+	LastError.Reset();
+	Fault(Error);
+}
+
 bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	UWorld& World,
 	AActor& Owner,
@@ -395,20 +417,14 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		UE_LOG(LogUERLPolicy, Warning, TEXT("[UERLPolicyRuntimeHost] SwitchBehavior %s"), *Gate.ToString());
 	}
 
-	// Ensure any newly introduced channels have their declared defaults latched before swapping.
+	// Ensure any newly introduced channels have their asset/declared defaults latched before swapping.
 	for (const FUERLControlChannelSpec& Spec : NewParsed.ControlInterface().Channels)
 	{
 		ChannelSIUnits.Add(Spec.Name, Spec.Units);
 		const TArray<float>* Existing = LatchedCommandsSI.Find(Spec.Name);
 		if (!Existing || Existing->Num() != Spec.Width)
 		{
-			TArray<float> ValuesSI;
-			ValuesSI.SetNumZeroed(Spec.Width);
-			for (int32 Index = 0; Index < FMath::Min(Spec.Width, Spec.DefaultValues.Num()); ++Index)
-			{
-				ValuesSI[Index] = Spec.DefaultValues[Index];
-			}
-			LatchedCommandsSI.Add(Spec.Name, MoveTemp(ValuesSI));
+			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
 			CommandAges.Add(Spec.Name, 0.0);
 		}
 	}
@@ -442,7 +458,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		PendingSwitchAsset.Reset();
 		CachedTiming = Controller.ActiveTiming();
 		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		PopulateChannelUnitsMap(ActiveControlInterface, ChannelSIUnits);
+		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
 		RebuildStateFieldCaches(Settings);
 		RefreshRuntimeState();
 		if (Callbacks.OnBehaviorSwitched)
@@ -815,11 +831,11 @@ void FUERLPolicyRuntimeHost::Tick(
 		PendingSwitchAsset.Reset();
 		CachedTiming = Controller.ActiveTiming();
 		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		PopulateChannelUnitsMap(ActiveControlInterface, ChannelSIUnits);
+		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
 		RebuildStateFieldCaches(Settings);
 	}
 
-	if (!bIsBootstrapTick && Settings.bEnableContactEvents && !CachedContactFields.IsEmpty())
+	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
 	{
 		const TArray<float>& RawState = Controller.LastRawState();
 		for (FCachedContactEntry& Entry : CachedContactFields)
@@ -841,7 +857,7 @@ void FUERLPolicyRuntimeHost::Tick(
 			if (bNowInContact != Entry.bPreviousInContact)
 			{
 				Entry.bPreviousInContact = bNowInContact;
-				if (Callbacks.OnFootContactChanged)
+				if (Settings.bEnableContactEvents && Callbacks.OnFootContactChanged)
 				{
 					Callbacks.OnFootContactChanged(Entry.BoneName, bNowInContact, ForceNewtons);
 					if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
@@ -1042,6 +1058,25 @@ void FUERLPolicyRuntimeHost::RebuildStateFieldCaches(const FUERLPolicyRuntimeSet
 	{
 		Entry.bUseForceThreshold = (Entry.ContactOffset == INDEX_NONE && Entry.ForceOffset != INDEX_NONE);
 		Entry.bPreviousInContact = false;
+	}
+}
+
+void FUERLPolicyRuntimeHost::SyncLatchedChannelsToControlInterface(const FUERLControlInterface& Control)
+{
+	PopulateChannelUnitsMap(Control, ChannelSIUnits);
+	TArray<FName> StaleChannels;
+	for (const TPair<FName, TArray<float>>& Pair : LatchedCommandsSI)
+	{
+		if (!Control.FindChannel(Pair.Key))
+		{
+			StaleChannels.Add(Pair.Key);
+		}
+	}
+	for (const FName& ChannelName : StaleChannels)
+	{
+		LatchedCommandsSI.Remove(ChannelName);
+		CommandAges.Remove(ChannelName);
+		TimedOutChannels.Remove(ChannelName);
 	}
 }
 

@@ -116,7 +116,6 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 
 	TArray<const UUERLRobotMovementComponent*> MovementTemplates;
 	TArray<const UUERLPhysicalControlComponent*> ControlTemplates;
-	TArray<const USkeletalMeshComponent*> MeshTemplates;
 
 	if (const USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript)
 	{
@@ -133,10 +132,6 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 			else if (const UUERLPhysicalControlComponent* CtrlComp = Cast<UUERLPhysicalControlComponent>(Node->ComponentTemplate))
 			{
 				ControlTemplates.Add(CtrlComp);
-			}
-			else if (const USkeletalMeshComponent* MeshComp = Cast<USkeletalMeshComponent>(Node->ComponentTemplate))
-			{
-				MeshTemplates.Add(MeshComp);
 			}
 		}
 	}

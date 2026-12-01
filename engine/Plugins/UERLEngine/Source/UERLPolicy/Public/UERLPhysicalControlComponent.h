@@ -165,6 +165,7 @@ public:
 
 private:
 	struct FUERLPolicyRuntimeSettings BuildRuntimeSettings() const;
+	struct FUERLPolicyRuntimeCallbacks BuildRuntimeCallbacks();
 
 	FActorComponentTickFunction BootstrapTickFunction;
 	TPimplPtr<FUERLPolicyRuntimeHost> Host;

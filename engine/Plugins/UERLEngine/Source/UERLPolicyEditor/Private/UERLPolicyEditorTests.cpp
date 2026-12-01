@@ -20,6 +20,7 @@
 #include "IDetailsView.h"
 #include "IPropertyRowGenerator.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_MakeArray.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Layout/Children.h"
@@ -39,6 +40,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
@@ -302,6 +304,60 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 {
+	struct FScopedDeployPhysicsOverride
+	{
+		FScopedDeployPhysicsOverride()
+		{
+			if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+			{
+				bHasSettings = true;
+				OldAsync = Settings->bTickPhysicsAsync;
+				OldSubstepping = Settings->bSubstepping;
+				OldSubsteppingAsync = Settings->bSubsteppingAsync;
+				OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+				OldSubstepDt = Settings->MaxSubstepDeltaTime;
+				OldMaxSubsteps = Settings->MaxSubsteps;
+
+				Settings->bTickPhysicsAsync = false;
+				Settings->bSubstepping = true;
+				Settings->bSubsteppingAsync = false;
+				Settings->MaxSubstepDeltaTime = 0.005f;
+				Settings->MaxSubsteps = 7;
+			}
+		}
+
+		void Restore()
+		{
+			if (!bRestored && bHasSettings)
+			{
+				if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+				{
+					Settings->bTickPhysicsAsync = OldAsync;
+					Settings->bSubstepping = OldSubstepping;
+					Settings->bSubsteppingAsync = OldSubsteppingAsync;
+					Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+					Settings->MaxSubstepDeltaTime = OldSubstepDt;
+					Settings->MaxSubsteps = OldMaxSubsteps;
+				}
+				bRestored = true;
+			}
+		}
+
+		~FScopedDeployPhysicsOverride()
+		{
+			Restore();
+		}
+
+		bool bHasSettings = false;
+		bool bRestored = false;
+		bool OldAsync = false;
+		bool OldSubstepping = false;
+		bool OldSubsteppingAsync = false;
+		float OldAsyncDt = 0.0f;
+		float OldSubstepDt = 0.0f;
+		int32 OldMaxSubsteps = 0;
+	};
+
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 	FDetailsViewArgs Args;
 	Args.bForceHiddenPropertyVisibility = true;
@@ -316,6 +372,19 @@ bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("registered policy details hide raw bytes"), DetailsShowsProperty(*EmptyView, RawBytes));
 	TestTrue(TEXT("registered policy details show the editable mesh"),
 		DetailsShowsProperty(*EmptyView, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, TargetMesh)));
+
+	const TSharedRef<IPropertyRowGenerator> EmptyRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	EmptyRows->SetObjects({ Empty });
+	const TSharedPtr<IPropertyHandle> EmptyForwardSpeed = FindDetailsProperty(EmptyRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	const TSharedPtr<IPropertyHandle> EmptyStrafeSpeed = FindDetailsProperty(EmptyRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
+	if (TestNotNull(TEXT("custom policy forward speed handle"), EmptyForwardSpeed.Get())
+		&& TestNotNull(TEXT("custom policy strafe speed handle"), EmptyStrafeSpeed.Get()))
+	{
+		TestFalse(TEXT("custom policy disables DefaultMaxForwardSpeed EditCondition"), EmptyForwardSpeed->IsEditable());
+		TestFalse(TEXT("custom policy disables DefaultMaxStrafeSpeed EditCondition"), EmptyStrafeSpeed->IsEditable());
+	}
 
 	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
 	if (!TestNotNull(TEXT("shipped planar policy for details"), Shipped))
@@ -344,16 +413,24 @@ bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("in-bounds editor rows have no warning text"), PolicyText.Contains(TEXT("Exceeds trained range")));
 	const TSharedPtr<IPropertyHandle> ForwardSpeed = FindDetailsProperty(AssetRows->GetRootTreeNodes(),
 		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	const TSharedPtr<IPropertyHandle> StrafeSpeed = FindDetailsProperty(AssetRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
+	if (TestNotNull(TEXT("planar strafe speed editor property handle"), StrafeSpeed.Get()))
+	{
+		TestTrue(TEXT("3-DOF planar policy enables DefaultMaxStrafeSpeed EditCondition"), StrafeSpeed->IsEditable());
+	}
 	const TSharedRef<bool> RowsRefreshed = MakeShared<bool>(false);
 	AssetRows->OnRowsRefreshed().AddLambda([RowsRefreshed]() { *RowsRefreshed = true; });
 	if (!TestNotNull(TEXT("forward speed editor property handle"), ForwardSpeed.Get())
+		|| !TestTrue(TEXT("3-DOF planar policy enables DefaultMaxForwardSpeed EditCondition"), ForwardSpeed->IsEditable())
 		|| !TestEqual(TEXT("forward speed can be edited through PropertyEditor"),
 			ForwardSpeed->SetValue(TrainedLimit + 10.0f, EPropertyValueSetFlags::NotTransactable), FPropertyAccess::Success))
 	{
 		return false;
 	}
+	const TStrongObjectPtr<UUERLPolicyAsset> StrongAsset(Asset);
 	const double RefreshDeadline = FPlatformTime::Seconds() + 2.0;
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, AssetRows, RowsRefreshed, RefreshDeadline]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, AssetRows, RowsRefreshed, StrongAsset, RefreshDeadline]()
 	{
 		if (!*RowsRefreshed && FPlatformTime::Seconds() < RefreshDeadline)
 		{
@@ -383,6 +460,53 @@ bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("registered movement details show the assignment prompt"), MovementText.Contains(TEXT("Assign a DefaultBehavior")));
 	TestTrue(TEXT("registered movement details show the nav button"), MovementText.Contains(TEXT("Estimate Nav Props")));
 
+	// Verify live status banner refresh + EditCondition transition on UUERLRobotMovementComponent speed overrides.
+	const TSharedRef<FScopedDeployPhysicsOverride> PhysicsGuard = MakeShared<FScopedDeployPhysicsOverride>();
+	UUERLRobotMovementComponent* ReadyMovement = NewObject<UUERLRobotMovementComponent>();
+	ReadyMovement->DefaultBehavior = Shipped;
+	const TSharedRef<IPropertyRowGenerator> MoveRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	MoveRows->SetObjects({ ReadyMovement });
+	TestTrue(TEXT("ready movement details show [READY] status banner"),
+		ReadCustomDetailsText(*MoveRows).Contains(TEXT("[READY]")));
+	const TSharedPtr<IPropertyHandle> OverrideSpeedLimits = FindDetailsProperty(MoveRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, bOverrideSpeedLimits));
+	const TSharedPtr<IPropertyHandle> OverrideMaxForward = FindDetailsProperty(MoveRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxForwardSpeed));
+	const TSharedRef<bool> MoveRowsRefreshed = MakeShared<bool>(false);
+	MoveRows->OnRowsRefreshed().AddLambda([MoveRowsRefreshed]() { *MoveRowsRefreshed = true; });
+	if (TestNotNull(TEXT("bOverrideSpeedLimits editor property handle"), OverrideSpeedLimits.Get())
+		&& TestNotNull(TEXT("MaxForwardSpeed editor property handle"), OverrideMaxForward.Get()))
+	{
+		TestFalse(TEXT("MaxForwardSpeed EditCondition starts disabled when bOverrideSpeedLimits is false"),
+			OverrideMaxForward->IsEditable());
+		TestEqual(TEXT("enable bOverrideSpeedLimits through PropertyEditor"),
+			OverrideSpeedLimits->SetValue(true, EPropertyValueSetFlags::NotTransactable), FPropertyAccess::Success);
+		TestEqual(TEXT("set MaxForwardSpeed override through PropertyEditor"),
+			OverrideMaxForward->SetValue(77.0f, EPropertyValueSetFlags::NotTransactable), FPropertyAccess::Success);
+
+		const TStrongObjectPtr<UUERLRobotMovementComponent> StrongMovement(ReadyMovement);
+		const TStrongObjectPtr<UUERLPolicyAsset> StrongShipped(Shipped);
+		const double MoveRefreshDeadline = FPlatformTime::Seconds() + 2.0;
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(
+			[this, MoveRows, MoveRowsRefreshed, StrongMovement, StrongShipped, PhysicsGuard, MoveRefreshDeadline]()
+		{
+			if (!*MoveRowsRefreshed && FPlatformTime::Seconds() < MoveRefreshDeadline)
+			{
+				return false;
+			}
+			TestTrue(TEXT("speed limit override requests a refresh of movement details"), *MoveRowsRefreshed);
+			TestTrue(TEXT("refreshed movement details display overridden forward speed limit"),
+				ReadCustomDetailsText(*MoveRows).Contains(TEXT("Max: 77 cm/s")));
+			const TSharedPtr<IPropertyHandle> RefreshedMaxForward = FindDetailsProperty(
+				MoveRows->GetRootTreeNodes(),
+				GET_MEMBER_NAME_CHECKED(UUERLRobotMovementComponent, MaxForwardSpeed));
+			TestTrue(TEXT("MaxForwardSpeed becomes editable after enabling bOverrideSpeedLimits"),
+				RefreshedMaxForward.IsValid() && RefreshedMaxForward->IsEditable());
+			PhysicsGuard->Restore();
+			return true;
+		}));
+	}
+
 	UUERLPhysicalControlComponent* Physical = NewObject<UUERLPhysicalControlComponent>();
 	View->SetObject(Physical);
 	TestTrue(TEXT("physical control details show PolicyAsset"),
@@ -404,9 +528,9 @@ bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	FPreviewScene Scene(FPreviewScene::ConstructionValues()
+	TUniquePtr<FPreviewScene> Scene = MakeUnique<FPreviewScene>(FPreviewScene::ConstructionValues()
 		.SetCreateDefaultLighting(false).SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));
-	UWorld& World = *Scene.GetWorld();
+	UWorld& World = *Scene->GetWorld();
 	AUERLRobotPawn* Pawn = World.SpawnActor<AUERLRobotPawn>(FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
 	ASkeletalMeshActor* Actor = World.SpawnActor<ASkeletalMeshActor>(FVector(1000.0, 0.0, 100.0), FRotator::ZeroRotator);
 	if (!TestNotNull(TEXT("preview pawn"), Pawn) || !TestNotNull(TEXT("preview skeletal mesh actor"), Actor))
@@ -440,6 +564,29 @@ bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("physical details expose the runtime failure reason"), PhysicalText.Contains(Fault));
 	TestFalse(TEXT("movement details do not label a runtime fault as ready"), MovementText.Contains(TEXT("[READY]")));
 	TestFalse(TEXT("physical details do not label a runtime fault as ready"), PhysicalText.Contains(TEXT("[READY]")));
+
+	// Verify early missing-TargetMesh activation fault surfaces in Details before Start() runs.
+	UUERLPolicyAsset* NoMeshAsset = DuplicateObject(Asset, GetTransientPackage());
+	NoMeshAsset->TargetMesh = nullptr;
+	Physical->PolicyAsset = NoMeshAsset;
+	AddExpectedError(TEXT("PolicyAsset has no TargetMesh assigned"), EAutomationExpectedErrorFlags::Contains, 1);
+	Physical->Activate(false);
+	TestEqual(TEXT("early missing-mesh activation sets Faulted state"), Physical->GetRobotState(), EUERLRobotState::Faulted);
+	const FString EarlyFaultText = ReadCustomDetailsText(*PhysicalRows);
+	TestTrue(TEXT("details show [FAULTED] for early activation failure"), EarlyFaultText.Contains(TEXT("[FAULTED]")));
+	TestTrue(TEXT("details expose missing-TargetMesh error"), EarlyFaultText.Contains(TEXT("PolicyAsset has no TargetMesh assigned")));
+
+	// Tear down the preview world cleanly before running a full GC purge while row generators still hold status lambdas.
+	Scene.Reset();
+	CollectGarbage(RF_NoFlags, true);
+	const FString DestroyedMovementText = ReadCustomDetailsText(*MovementRows);
+	const FString DestroyedPhysicalText = ReadCustomDetailsText(*PhysicalRows);
+	TestFalse(TEXT("destroyed movement details fall back safely without [FAULTED]"),
+		DestroyedMovementText.Contains(TEXT("[FAULTED]")));
+	TestFalse(TEXT("destroyed physical details fall back safely without [FAULTED]"),
+		DestroyedPhysicalText.Contains(TEXT("[FAULTED]")));
+	MovementRows->SetObjects({});
+	PhysicalRows->SetObjects({});
 	return true;
 }
 
@@ -702,6 +849,66 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 	FUERLPolicyBlueprintValidator::ValidateBlueprint(TestBP, Results);
 	TestEqual(TEXT("validator reports 2 compile errors (width mismatch + unknown channel)"), Results.NumErrors, 2);
 
+	// Also validate UUERLRobotMovementComponent::SetCustomChannelScalar & SetCustomChannelValues (MakeArray width mismatch).
+	UBlueprint* MoveBP = FKismetEditorUtilities::CreateBlueprint(
+		AActor::StaticClass(),
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_UERLMovementValidatorTest")),
+		BPTYPE_Normal,
+		UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass());
+	if (TestNotNull(TEXT("movement validator Blueprint created"), MoveBP) && MoveBP->SimpleConstructionScript)
+	{
+		USCS_Node* MoveNode = MoveBP->SimpleConstructionScript->CreateNode(
+			UUERLRobotMovementComponent::StaticClass(), TEXT("MovementComp"));
+		MoveBP->SimpleConstructionScript->AddNode(MoveNode);
+		if (UUERLRobotMovementComponent* TemplateMove = Cast<UUERLRobotMovementComponent>(MoveNode->ComponentTemplate))
+		{
+			TemplateMove->DefaultBehavior = PolicyAsset;
+		}
+		UEdGraph* MoveGraph = MoveBP->UbergraphPages.IsEmpty() ? nullptr : MoveBP->UbergraphPages[0];
+		if (TestNotNull(TEXT("movement Blueprint has ubergraph"), MoveGraph))
+		{
+			UK2Node_CallFunction* UnknownMoveChannel = NewObject<UK2Node_CallFunction>(MoveGraph);
+			UnknownMoveChannel->SetFromFunction(UUERLRobotMovementComponent::StaticClass()->FindFunctionByName(
+				GET_FUNCTION_NAME_CHECKED(UUERLRobotMovementComponent, SetCustomChannelScalar)));
+			MoveGraph->AddNode(UnknownMoveChannel, false, false);
+			UnknownMoveChannel->AllocateDefaultPins();
+			if (UEdGraphPin* ChannelPin = UnknownMoveChannel->FindPin(TEXT("ChannelName"), EGPD_Input))
+			{
+				ChannelPin->DefaultValue = TEXT("bogus_channel");
+			}
+
+			UK2Node_MakeArray* MakeArrayNode = NewObject<UK2Node_MakeArray>(MoveGraph);
+			MoveGraph->AddNode(MakeArrayNode, false, false);
+			MakeArrayNode->NumInputs = 2;
+			MakeArrayNode->AllocateDefaultPins();
+
+			UK2Node_CallFunction* WrongMoveWidth = NewObject<UK2Node_CallFunction>(MoveGraph);
+			WrongMoveWidth->SetFromFunction(UUERLRobotMovementComponent::StaticClass()->FindFunctionByName(
+				GET_FUNCTION_NAME_CHECKED(UUERLRobotMovementComponent, SetCustomChannelValues)));
+			MoveGraph->AddNode(WrongMoveWidth, false, false);
+			WrongMoveWidth->AllocateDefaultPins();
+			if (UEdGraphPin* ChannelPin = WrongMoveWidth->FindPin(TEXT("ChannelName"), EGPD_Input))
+			{
+				ChannelPin->DefaultValue = TEXT("velocity");
+			}
+			if (UEdGraphPin* ValuesPin = WrongMoveWidth->FindPin(TEXT("Values"), EGPD_Input))
+			{
+				if (UEdGraphPin* ArrayOutPin = MakeArrayNode->GetOutputPin())
+				{
+					ArrayOutPin->MakeLinkTo(ValuesPin);
+				}
+			}
+
+			FCompilerResultsLog MoveResults;
+			MoveResults.bSilentMode = true;
+			FUERLPolicyBlueprintValidator::ValidateBlueprint(MoveBP, MoveResults);
+			TestEqual(TEXT("movement validator reports 2 compile errors (unknown channel + MakeArray width mismatch)"),
+				MoveResults.NumErrors, 2);
+		}
+	}
+
 	// AutoMatchTargetMesh should succeed and bind SKM_CartPole on a meshless transient UUERLPolicyAsset.
 	UUERLPolicyAsset* UnboundAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	TestTrue(TEXT("import bytes for auto-match"), UnboundAsset->SetImportedBytes(Bytes, Error));
@@ -896,6 +1103,22 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 		FMath::IsNearlyEqual(NonHolonomicAsset->DefaultMaxStrafeSpeed, 0.0f, 1e-3f));
 	TestTrue(TEXT("2-DOF DefaultMaxTurnRate == deg(1.5)"),
 		FMath::IsNearlyEqual(NonHolonomicAsset->DefaultMaxTurnRate, FMath::RadiansToDegrees(1.5f), 1e-3f));
+
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	const TSharedRef<IPropertyRowGenerator> NonHolonomicRows = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+	NonHolonomicRows->SetObjects({ NonHolonomicAsset });
+	const TSharedPtr<IPropertyHandle> NonHolonomicForward = FindDetailsProperty(
+		NonHolonomicRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
+	const TSharedPtr<IPropertyHandle> NonHolonomicStrafe = FindDetailsProperty(
+		NonHolonomicRows->GetRootTreeNodes(),
+		GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
+	if (TestNotNull(TEXT("2-DOF forward speed property handle"), NonHolonomicForward.Get())
+		&& TestNotNull(TEXT("2-DOF strafe speed property handle"), NonHolonomicStrafe.Get()))
+	{
+		TestTrue(TEXT("2-DOF planar policy keeps DefaultMaxForwardSpeed editable"), NonHolonomicForward->IsEditable());
+		TestFalse(TEXT("2-DOF non-holonomic policy disables DefaultMaxStrafeSpeed EditCondition"), NonHolonomicStrafe->IsEditable());
+	}
 
 	// 3. Zero-channel custom policy (cartpole_no_commands.uerlpol).
 	FString CartPoleNoCmdPath;

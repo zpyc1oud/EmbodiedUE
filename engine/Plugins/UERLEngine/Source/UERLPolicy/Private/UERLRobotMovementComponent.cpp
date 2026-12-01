@@ -113,6 +113,55 @@ FUERLPolicyRuntimeSettings UUERLRobotMovementComponent::BuildRuntimeSettings() c
 	return Settings;
 }
 
+FUERLPolicyRuntimeCallbacks UUERLRobotMovementComponent::BuildRuntimeCallbacks()
+{
+	FUERLPolicyRuntimeCallbacks Callbacks;
+	Callbacks.OnFallen = [this](const FString& Reason, float TiltDeg, float ClearanceCm)
+	{
+		if (bRagdollOnFall)
+		{
+			ActuatorStrengthScale = 0.0f;
+		}
+		OnRobotFallen.Broadcast(Reason, TiltDeg, ClearanceCm);
+	};
+	Callbacks.OnFootContactChanged = [this](FName BoneName, bool bInContact, float ForceN)
+	{
+		OnFootContactChanged.Broadcast(BoneName, bInContact, ForceN);
+	};
+	Callbacks.OnBehaviorSwitched = [this](UUERLPolicyAsset* NewAsset)
+	{
+		DefaultBehavior = NewAsset;
+		bWarnedCustomPolicyInStandardMode = false;
+		OnBehaviorSwitched.Broadcast(NewAsset);
+	};
+	Callbacks.OnFault = [this](const FString& FaultError)
+	{
+		SetActiveFlag(false);
+		OnPolicyFault.Broadcast(FaultError);
+	};
+	Callbacks.OnOverrun = [this](float GameSec, float PhysSec, float ObsSec)
+	{
+		OnControlStepOverrun.Broadcast(GameSec, PhysSec, ObsSec);
+	};
+	Callbacks.OnCommandTimeout = [this](FName Channel, float Elapsed)
+	{
+		OnCommandTimeout.Broadcast(Channel, Elapsed);
+	};
+	Callbacks.OnBootstrapTickEnableChanged = [this](bool bEnabled)
+	{
+		BootstrapTickFunction.SetTickFunctionEnable(bEnabled);
+	};
+	Callbacks.OnPrimaryTickEnableChanged = [this](bool bEnabled)
+	{
+		Super::SetComponentTickEnabled(bEnabled);
+	};
+	Callbacks.OnPreControlStep = [this](float StepDt)
+	{
+		UpdateLocomotionCommandForStep(StepDt);
+	};
+	return Callbacks;
+}
+
 USkeletalMeshComponent* UUERLRobotMovementComponent::ResolveControlledSkeletalMesh(FString& OutError) const
 {
 	OutError.Reset();
@@ -167,13 +216,12 @@ void UUERLRobotMovementComponent::Activate(bool bReset)
 		return;
 	}
 
+	const FUERLPolicyRuntimeCallbacks Callbacks = BuildRuntimeCallbacks();
 	FString Error;
 	USkeletalMeshComponent* TargetMesh = ResolveControlledSkeletalMesh(Error);
 	if (!TargetMesh)
 	{
-		UE_LOG(LogUERLPolicy, Error, TEXT("[UUERLRobotMovementComponent] Activate failed: %s"), *Error);
-		SetActiveFlag(false);
-		OnPolicyFault.Broadcast(Error);
+		Host->FailActivation(Error, Callbacks);
 		return;
 	}
 	if (UpdatedComponent != TargetMesh)
@@ -185,51 +233,6 @@ void UUERLRobotMovementComponent::Activate(bool bReset)
 	PendingDirectMoveVelocity = FVector::ZeroVector;
 	bHasPendingDirectMove = false;
 	bWarnedCustomPolicyInStandardMode = false;
-
-	FUERLPolicyRuntimeCallbacks Callbacks;
-	Callbacks.OnFallen = [this](const FString& Reason, float TiltDeg, float ClearanceCm)
-	{
-		if (bRagdollOnFall)
-		{
-			ActuatorStrengthScale = 0.0f;
-		}
-		OnRobotFallen.Broadcast(Reason, TiltDeg, ClearanceCm);
-	};
-	Callbacks.OnFootContactChanged = [this](FName BoneName, bool bInContact, float ForceN)
-	{
-		OnFootContactChanged.Broadcast(BoneName, bInContact, ForceN);
-	};
-	Callbacks.OnBehaviorSwitched = [this](UUERLPolicyAsset* NewAsset)
-	{
-		DefaultBehavior = NewAsset;
-		bWarnedCustomPolicyInStandardMode = false;
-		OnBehaviorSwitched.Broadcast(NewAsset);
-	};
-	Callbacks.OnFault = [this](const FString& FaultError)
-	{
-		SetActiveFlag(false);
-		OnPolicyFault.Broadcast(FaultError);
-	};
-	Callbacks.OnOverrun = [this](float GameSec, float PhysSec, float ObsSec)
-	{
-		OnControlStepOverrun.Broadcast(GameSec, PhysSec, ObsSec);
-	};
-	Callbacks.OnCommandTimeout = [this](FName Channel, float Elapsed)
-	{
-		OnCommandTimeout.Broadcast(Channel, Elapsed);
-	};
-	Callbacks.OnBootstrapTickEnableChanged = [this](bool bEnabled)
-	{
-		BootstrapTickFunction.SetTickFunctionEnable(bEnabled);
-	};
-	Callbacks.OnPrimaryTickEnableChanged = [this](bool bEnabled)
-	{
-		Super::SetComponentTickEnabled(bEnabled);
-	};
-	Callbacks.OnPreControlStep = [this](float StepDt)
-	{
-		UpdateLocomotionCommandForStep(StepDt);
-	};
 
 	const FUERLPolicyRuntimeSettings Settings = BuildRuntimeSettings();
 	if (!Host->Start(*World, *Owner, *TargetMesh, *DefaultBehavior, Settings, Callbacks, Error))

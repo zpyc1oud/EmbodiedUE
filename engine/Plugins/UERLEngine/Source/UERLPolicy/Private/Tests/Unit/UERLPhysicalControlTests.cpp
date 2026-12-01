@@ -207,9 +207,89 @@ bool FUERLPhysicalControlCartPoleTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("remains Active after 0-channel hot-swap"), Control->GetRobotState(), EUERLRobotState::Active);
 
+	// Hot-swap to a policy with user-edited CustomChannelDefaults and verify the custom default takes effect.
+	UUERLPolicyAsset* CustomDefaultAsset = DuplicateObject(CmdAsset, GetTransientPackage());
+	if (TestFalse(TEXT("duplicated CmdAsset has custom channel defaults"), CustomDefaultAsset->CustomChannelDefaults.IsEmpty()))
+	{
+		CustomDefaultAsset->CustomChannelDefaults[0].DefaultValues[0] = 0.75f;
+		TracedCount = 0;
+		LastTracedVelocity = -999.0f;
+		Control->GetPolicyController().SetTraceStepCallback(
+			[&TracedCount, &LastTracedVelocity](const FUERLPolicyStepTrace& Trace)
+			{
+				++TracedCount;
+				if (Trace.Commands)
+				{
+					if (const TArray<float>* Vel = Trace.Commands->Find(TEXT("velocity")))
+					{
+						if (Vel->Num() == 1)
+						{
+							LastTracedVelocity = (*Vel)[0];
+						}
+					}
+				}
+			});
+		TestTrue(TEXT("SwitchBehavior from 0-channel to edited CustomChannelDefaults asset succeeds"),
+			Control->SwitchBehavior(CustomDefaultAsset, 0.0f));
+		for (int32 Frame = 0; Frame < 4; ++Frame)
+		{
+			TickWorld(World, 0.010f);
+		}
+		TestTrue(TEXT("SwitchBehavior captured traced steps"), TracedCount >= 2);
+		TestTrue(
+			FString::Printf(TEXT("SwitchBehavior applies edited CustomChannelDefaults (actual=%.4f)"), LastTracedVelocity),
+			FMath::IsNearlyEqual(LastTracedVelocity, 0.75f, 1e-4f));
+	}
+
 	Control->Deactivate();
 	TestEqual(TEXT("Deactivate returns to Idle"), Control->GetRobotState(), EUERLRobotState::Idle);
-	AddInfo(TEXT("[VERIFY] UUERLPhysicalControlComponent fixed-base non-Pawn control, UE->SI channels, ResetPose, SwitchBehavior, and trace hook verified"));
+
+	// Early activation fault on missing TargetMesh must set Faulted + LastError cleanly.
+	UUERLPolicyAsset* NoMeshAsset = DuplicateObject(CmdAsset, GetTransientPackage());
+	NoMeshAsset->TargetMesh = nullptr;
+	Control->PolicyAsset = NoMeshAsset;
+	AddExpectedError(TEXT("PolicyAsset has no TargetMesh assigned"), EAutomationExpectedErrorFlags::Contains, 1);
+	Control->Activate(false);
+	TestFalse(TEXT("missing TargetMesh keeps component inactive"), Control->IsActive());
+	TestEqual(TEXT("missing TargetMesh sets Faulted state"), Control->GetRobotState(), EUERLRobotState::Faulted);
+	TestTrue(TEXT("missing TargetMesh records TargetMesh in LastError"),
+		Control->GetLastError().Contains(TEXT("TargetMesh")));
+
+	// Verify FUERLPolicyRuntimeHost OnCommandTimeout fires once on expiry and resets cleanly on channel update.
+	{
+		FUERLPolicyRuntimeHost TimeoutHost;
+		FUERLPolicyRuntimeSettings TimeoutSettings;
+		TimeoutSettings.CommandTimeout = 0.025f;
+		int32 TimeoutCount = 0;
+		FName TimedOutChannel = NAME_None;
+		FUERLPolicyRuntimeCallbacks TimeoutCallbacks;
+		TimeoutCallbacks.OnCommandTimeout = [&TimeoutCount, &TimedOutChannel](FName Channel, float)
+		{
+			++TimeoutCount;
+			TimedOutChannel = Channel;
+		};
+		FString StartError;
+		if (TestTrue(TEXT("command timeout host starts"),
+			TimeoutHost.Start(*World, *RigActor, *CartMesh, *CmdAsset, TimeoutSettings, TimeoutCallbacks, StartError)))
+		{
+			for (int32 Frame = 0; Frame < 4; ++Frame)
+			{
+				TickWorld(World, 0.010f);
+				TimeoutHost.Tick(*World, *RigActor, 0.010f, Frame == 0, TimeoutSettings);
+			}
+			TestEqual(TEXT("OnCommandTimeout fires once after CommandTimeout elapses"), TimeoutCount, 1);
+			TestEqual(TEXT("OnCommandTimeout names stalled velocity channel"), TimedOutChannel, FName(TEXT("velocity")));
+
+			FString CmdError;
+			TestTrue(TEXT("writing channel resets command age"),
+				TimeoutHost.SetChannelValuesUE(TEXT("velocity"), { 0.2f }, CmdError));
+			TimeoutHost.Tick(*World, *RigActor, 0.010f, false, TimeoutSettings);
+			TestEqual(TEXT("freshly updated channel does not re-fire timeout immediately"), TimeoutCount, 1);
+			TimeoutHost.Stop();
+		}
+	}
+
+	AddInfo(TEXT("[VERIFY] UUERLPhysicalControlComponent fixed-base non-Pawn control, UE->SI channels, ResetPose, SwitchBehavior, fault state, and CommandTimeout verified"));
 	return true;
 }
 

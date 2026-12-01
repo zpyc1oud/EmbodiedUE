@@ -15,8 +15,12 @@
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
 #include "UERLPolicyAsset.h"
+#include "UERLPolicyRuntimeHost.h"
 #include "UERLRobotMovementComponent.h"
 #include "UERLRobotPawn.h"
+#if WITH_EDITOR
+#include "StaticMeshCompiler.h"
+#endif
 #if WITH_GAMEPLAY_DEBUGGER
 #include "GameplayDebugger.h"
 #include "UERLGameplayDebuggerCategory.h"
@@ -75,6 +79,12 @@ namespace UERLRobotMovementTestsPrivate
 		{
 			return nullptr;
 		}
+#if WITH_EDITOR
+		if (Cube->IsCompiling())
+		{
+			FStaticMeshCompilingManager::Get().FinishCompilation({ Cube });
+		}
+#endif
 		AStaticMeshActor* Box = World.SpawnActor<AStaticMeshActor>(
 			AStaticMeshActor::StaticClass(), Location, FRotator::ZeroRotator);
 		if (!Box)
@@ -330,6 +340,8 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 			TEXT("GetActorFeetLocation sits near floor Z=-25 (FeetLoc=%s ActorLoc=%s BodyClearanceCm=%.2f NavH=%.2f)"),
 			*FeetLoc.ToString(), *ActorLoc.ToString(), StandingTelemetry.BodyClearanceCm, HalfHeightBefore * 2.0f),
 		FMath::Abs(FeetLoc.Z - (-25.0)) < 15.0);
+	TestTrue(TEXT("contact telemetry populates active foot contacts even when contact events are disabled"),
+		StandingTelemetry.ActiveContactCount > 0);
 	float RadiusAfter = 0.0f;
 	float HalfHeightAfter = 0.0f;
 	Pawn->RobotMovement->GetSimpleCollisionCylinder(RadiusAfter, HalfHeightAfter);
@@ -337,6 +349,11 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Nav cylinder half-height stays constant across gait"), HalfHeightAfter, HalfHeightBefore);
 	TestTrue(TEXT("CameraAnchor tracks near robot"),
 		FVector::Dist(Pawn->CameraAnchor->GetComponentLocation(), Pawn->GetActorLocation() + Pawn->CameraAnchorOffset) < 50.0);
+	TestTrue(TEXT("GetPawnViewLocation tracks CameraAnchor location"),
+		Pawn->GetPawnViewLocation().Equals(Pawn->CameraAnchor->GetComponentLocation(), 1e-2));
+	const FRotator AnchorRot = Pawn->CameraAnchor->GetComponentRotation();
+	TestTrue(TEXT("CameraAnchor keeps zero pitch and roll"),
+		FMath::IsNearlyZero(AnchorRot.Pitch, 1e-2f) && FMath::IsNearlyZero(AnchorRot.Roll, 1e-2f));
 
 	// Standard APawn::AddMovementInput (+X) -> traced forward command becomes positive.
 	Pawn->RobotMovement->CommandSmoothingRate = 0.0f;
@@ -422,7 +439,154 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 
 	Pawn->RobotMovement->Deactivate();
 	TestEqual(TEXT("Deactivate returns state to Idle"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Idle);
-	AddInfo(TEXT("[VERIFY] AUERLRobotPawn + UUERLRobotMovementComponent zero-code standing, nav bounds, AddMovementInput, AIController, ragdoll, SwitchBehavior, ResetPose, and trace hook verified"));
+
+	// Verify early mesh mismatch activation fault updates state and LastError cleanly.
+	Pawn->RobotMesh->SetSkeletalMesh(nullptr);
+	AddExpectedError(TEXT("instead of policy TargetMesh"), EAutomationExpectedErrorFlags::Contains, 1);
+	Pawn->RobotMovement->Activate(false);
+	TestFalse(TEXT("mesh mismatch keeps RobotMovement inactive"), Pawn->RobotMovement->IsActive());
+	TestEqual(TEXT("mesh mismatch sets Faulted state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	TestEqual(TEXT("mesh mismatch updates Telemetry.State"), Pawn->RobotMovement->GetTelemetry().State, EUERLRobotState::Faulted);
+	TestTrue(TEXT("mesh mismatch populates LastError"),
+		Pawn->RobotMovement->GetLastError().Contains(TEXT("instead of policy TargetMesh")));
+
+	AddInfo(TEXT("[VERIFY] AUERLRobotPawn + UUERLRobotMovementComponent zero-code standing, contact telemetry, nav bounds, AddMovementInput, AIController, ragdoll, SwitchBehavior, ResetPose, and early fault verified"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementEventsAndFallTest,
+	"UERL.Integration.Policy.RobotMovement.FallDetectionOverrunAndEvents",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLRobotMovementTestsPrivate;
+	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
+
+	UUERLPolicyAsset* Asset = LoadPhantomXPolicyAsset(*this);
+	if (!Asset)
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World))
+	{
+		return false;
+	}
+	SpawnGroundBox(*World);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 10.0), FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn))
+	{
+		return false;
+	}
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+	Pawn->RobotMovement->DefaultBehavior = Asset;
+	Pawn->RobotMovement->bEnableFallDetection = true;
+	Pawn->RobotMovement->FallTiltAngle = 5.0f;
+	Pawn->RobotMovement->bRagdollOnFall = false;
+	Pawn->RobotMovement->Activate(false);
+	if (!TestTrue(TEXT("RobotMovement activates cleanly"), Pawn->RobotMovement->IsActive()))
+	{
+		return false;
+	}
+
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+	}
+	Pawn->SetActorRotation(FRotator(30.0f, 0.0f, 0.0f), ETeleportType::TeleportPhysics);
+	for (int32 Frame = 0; Frame < 6 && !Pawn->RobotMovement->GetTelemetry().bFallDetected; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+	}
+	TestTrue(TEXT("fall detection flags bFallDetected when tilted"), Pawn->RobotMovement->GetTelemetry().bFallDetected);
+	TestEqual(TEXT("fall detection without ragdoll enters Fallen state"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Fallen);
+
+	// Enable bRagdollOnFall and reset pose upright before tilting again.
+	Pawn->RobotMovement->bRagdollOnFall = true;
+	TestTrue(TEXT("ResetPose clears previous fall state"), Pawn->RobotMovement->ResetPose());
+	Pawn->SetActorRotation(FRotator::ZeroRotator, ETeleportType::TeleportPhysics);
+	TestEqual(TEXT("ResetPose restores Active state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+	}
+	Pawn->SetActorRotation(FRotator(30.0f, 0.0f, 0.0f), ETeleportType::TeleportPhysics);
+	for (int32 Frame = 0; Frame < 6 && !Pawn->RobotMovement->GetTelemetry().bFallDetected; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+	}
+	TestTrue(TEXT("second tilt flags bFallDetected"), Pawn->RobotMovement->GetTelemetry().bFallDetected);
+	TestTrue(TEXT("bRagdollOnFall zeroes ActuatorStrengthScale"),
+		FMath::IsNearlyZero(Pawn->RobotMovement->ActuatorStrengthScale, 1e-4f));
+	TestEqual(TEXT("bRagdollOnFall transitions to Ragdoll state"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Ragdoll);
+	Pawn->RobotMovement->Deactivate();
+
+	// Verify runtime host callbacks (OnFootContactChanged, OnOverrun, OnFallen) on a fresh Pawn.
+	AUERLRobotPawn* HostPawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(300.0, 0.0, 10.0), FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull(TEXT("callback host pawn spawned"), HostPawn))
+	{
+		return false;
+	}
+	HostPawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+
+	FUERLPolicyRuntimeHost Host;
+	FUERLPolicyRuntimeSettings HostSettings;
+	HostSettings.bEnableFallDetection = true;
+	HostSettings.FallTiltAngle = 5.0f;
+	HostSettings.bEnableContactEvents = true;
+
+	int32 ContactEvents = 0;
+	int32 OverrunEvents = 0;
+	int32 FallEvents = 0;
+	FUERLPolicyRuntimeCallbacks HostCallbacks;
+	HostCallbacks.OnFootContactChanged = [&ContactEvents](FName, bool, float) { ++ContactEvents; };
+	HostCallbacks.OnOverrun = [&OverrunEvents](float, float, float) { ++OverrunEvents; };
+	HostCallbacks.OnFallen = [&FallEvents](const FString&, float, float) { ++FallEvents; };
+
+	FString StartError;
+	if (!TestTrue(TEXT("runtime host starts for callback test"),
+		Host.Start(*World, *HostPawn, *HostPawn->RobotMesh, *Asset, HostSettings, HostCallbacks, StartError)))
+	{
+		return false;
+	}
+	Host.Tick(*World, *HostPawn, 0.010f, true, HostSettings);
+	for (int32 Frame = 0; Frame < 8; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+		Host.Tick(*World, *HostPawn, 0.010f, false, HostSettings);
+	}
+	TestTrue(TEXT("OnFootContactChanged fires while standing on ground"), ContactEvents > 0);
+
+	TickWorld(World, 0.050f);
+	Host.Tick(*World, *HostPawn, 0.050f, false, HostSettings);
+	TestTrue(TEXT("OnOverrun fires when control step exceeds DtMax"), OverrunEvents > 0);
+
+	HostPawn->SetActorRotation(FRotator(30.0f, 0.0f, 0.0f), ETeleportType::TeleportPhysics);
+	for (int32 Frame = 0; Frame < 6 && FallEvents == 0; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+		Host.Tick(*World, *HostPawn, 0.010f, false, HostSettings);
+	}
+	TestEqual(TEXT("OnFallen callback fires once when tilted"), FallEvents, 1);
+	Host.Stop();
+
+	AddInfo(TEXT("[VERIFY] Fall detection, bRagdollOnFall, OnFootContactChanged, OnOverrun, and OnFallen verified"));
 	return true;
 }
 

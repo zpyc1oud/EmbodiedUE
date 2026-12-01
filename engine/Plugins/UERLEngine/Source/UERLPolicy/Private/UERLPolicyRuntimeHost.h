@@ -62,6 +62,8 @@ public:
 
 	void Stop();
 
+	void FailActivation(const FString& Error, const FUERLPolicyRuntimeCallbacks& InCallbacks);
+
 	bool SwitchBehavior(
 		UWorld& World,
 		AActor& Owner,
@@ -131,6 +133,7 @@ private:
 	void RearmPolicyLoop(UWorld& World);
 	void ResetCommandAges();
 	void RebuildStateFieldCaches(const FUERLPolicyRuntimeSettings& Settings);
+	void SyncLatchedChannelsToControlInterface(const FUERLControlInterface& Control);
 	void UpdateTelemetry(bool bUpdateFallState);
 	bool EvaluateDefaultFallCondition(const FUERLPolicyRuntimeSettings& Settings, FString& OutReason) const;
 	void AdvanceBlendRamps(float DeltaSeconds, const FUERLPolicyRuntimeSettings& Settings);
