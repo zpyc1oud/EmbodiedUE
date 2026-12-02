@@ -47,6 +47,9 @@ jobs:
       - name: Run documentation checks
         run: uv run --no-sync python scripts/check_docs.py
 
+      - name: Fetch plugin content for boundary checks
+        run: git lfs pull --include='engine/Plugins/UERLEngine/Content/**' --exclude='' origin
+
       - name: Run architecture boundary checks
         run: uv run --no-sync python scripts/check_arch_boundaries.py --strict
 
