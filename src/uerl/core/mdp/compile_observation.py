@@ -25,6 +25,7 @@ def compile_observation_plan(
     *,
     policy_width: int,
     observation_shapes: ObservationShapeTable,
+    extra_field_widths: Mapping[str, int] | None = None,
 ) -> ObservationPlan:
     """Expand ``ObservationCfg`` into a plan using only the closed operator set."""
 
@@ -36,6 +37,27 @@ def compile_observation_plan(
         )
 
     field_widths = _field_widths(spec, observation_shapes)
+    if extra_field_widths:
+        for field_name, width in extra_field_widths.items():
+            if not isinstance(field_name, str) or not field_name:
+                raise ConfigError(
+                    "extra_field_widths keys must be non-empty strings",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path="extra_field_widths",
+                )
+            if type(width) is not int or width <= 0:
+                raise ConfigError(
+                    f"extra_field_widths[{field_name!r}] must be a positive integer",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path=f"extra_field_widths.{field_name}",
+                )
+            if field_name in field_widths:
+                raise ConfigError(
+                    f"extra_field_widths[{field_name!r}] collides with robot observation field",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path=f"extra_field_widths.{field_name}",
+                )
+            field_widths[field_name] = width
     ops: list[PlanOp] = []
     produced: dict[str, int] = {}
     groups: dict[str, tuple[str, ...]] = {}

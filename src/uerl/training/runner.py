@@ -147,6 +147,7 @@ def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
             "lam": float(parameters.get("lam", 0.95)),
             "learning_rate": float(parameters.get("learning_rate", 1.0e-3)),
             "entropy_coef": float(parameters.get("entropy_coef", 0.01)),
+            "desired_kl": float(parameters.get("desired_kl", 0.01)),
             "rnd_cfg": parameters.get("rnd_cfg"),
             "symmetry_cfg": parameters.get("symmetry_cfg"),
         },

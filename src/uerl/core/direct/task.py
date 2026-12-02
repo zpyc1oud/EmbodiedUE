@@ -99,6 +99,7 @@ class DirectTask:
         cfg_factory: Callable[[RobotSpec], DirectTaskCfg] | None = None,
         task_config: DirectTaskConfig | None = None,
         observation_shapes: ObservationShapeTable | None = None,
+        extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
         """Configure task-owned state and optionally assemble its managers.
 
@@ -143,6 +144,7 @@ class DirectTask:
         self._cfg_factory = cfg_factory
         self.robot_spec = robot_spec
         self.observation_shapes = observation_shapes
+        self._extra_field_widths = dict(extra_field_widths) if extra_field_widths else None
         self.control_dt = float(control_dt)
         self._batch_size = int(batch_size)
         self._device = device
@@ -678,6 +680,7 @@ class DirectTask:
             policy_width=self._actions.policy_width,
             observation_shapes=observation_shapes,
             command_channels=command_channels or None,
+            extra_field_widths=self._extra_field_widths,
         )
         self._terminations = TerminationManager(cfg.terminations, robot_spec)
         self._rewards = RewardManager(

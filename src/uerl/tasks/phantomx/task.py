@@ -52,6 +52,7 @@ class PhantomXTask(DirectTask):
         cfg_builder: _CfgBuilder | None = None,
         extra_state: Sequence[Mapping[str, Any]] = (),
         observation_shapes: ObservationShapeTable | None = None,
+        extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
         params = PhantomXTaskConfig.from_direct(
             PhantomXTaskConfig() if params is None else params
@@ -88,6 +89,7 @@ class PhantomXTask(DirectTask):
             cfg_factory=lambda spec: builder(params, spec),
             task_config=params,
             observation_shapes=observation_shapes,
+            extra_field_widths=extra_field_widths,
         )
 
     @property

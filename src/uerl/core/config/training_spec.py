@@ -90,6 +90,7 @@ class RslRlRunnerParametersCfg:
     num_mini_batches: int = spec_field(4, gt=0, integral=True)
     clip_param: float = spec_field(0.2, gt=0.0, finite=True)
     entropy_coef: float = spec_field(0.001, finite=True)
+    desired_kl: float = spec_field(0.01, gt=0.0, finite=True)
     obs_normalization: bool = True
     obs_groups: RslRlObsGroupsCfg = spec_field(
         default_factory=lambda: RslRlObsGroupsCfg(actor=("policy",), critic=("critic",))
