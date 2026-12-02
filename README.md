@@ -1,100 +1,113 @@
-# EmbodiedUE — Train Robots for Unreal Games
+<div align="center">
+
+# EmbodiedUE
+
+**Isaac Lab-style RL training in UE 5.8 Chaos · Non-intrusive, zero-Python robot deployment in game**
 
 **English** | [简体中文](README.zh-CN.md)
 
-A robot training and deployment platform for **Unreal Engine game developers**.
-Train a control policy in **UE 5.8 / Chaos**, then run it on a physics-driven robot in your game.
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![UE 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-0e1128?logo=unrealengine)](docs/ue58-native-architecture.md)
+[![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)](docs/training.md)
+[![Static checks](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg)](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml)
 
-The goal is to give game robots movement that responds to their physical state and surroundings.
-Developers define the robot, the training task, and the gameplay commands.
-A learned policy controls the robot's joints while Chaos simulates its bodies and contacts.
+*Early-Stage (`0.1.0` line) on Windows x64 + UE 5.8 · See [Release readiness](docs/release-readiness.md) & [Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51).*
 
-## From training to gameplay
+</div>
 
-1. **Build a robot.** Define its bodies, joints, collision geometry, and actuators.
-2. **Teach a behavior.** Define observations, commands, rewards, and training conditions in Python.
-3. **Measure the result.** Evaluate command tracking, stability, and performance in the target conditions.
-4. **Use it in a game.** Export the policy and connect the UE runtime to gameplay commands.
+---
 
-Game code decides what the robot should do.
-The policy handles the trained physical control task.
-The game runs the exported network; training uses Python and **rsl-rl**.
-Training and deployment share observation and action plans and use the same physics backend.
-By design, RL authoring stays on the training side while `UERLEngine` provides a non-intrusive UE 5.8 native `UUERLPolicyAsset`, `AUERLRobotPawn`, and `UUERLRobotMovementComponent` (`UPawnMovementComponent`) workflow configured through Editor reflection rather than RL boilerplate (see [UE 5.8 native architecture](docs/ue58-native-architecture.md)).
-
-CartPole provides a small starting example.
-PhantomX provides the current locomotion and game-deployment example.
-They exercise reusable platform interfaces for future robot integrations.
-See [product direction](README.md#from-training-to-gameplay) for the intended audience, current scope, and design priorities.
+EmbodiedUE gives game robots physics-driven locomotion and balance trained directly on **Unreal Engine 5.8 Chaos** — then runs the exported policy natively via **ONNX + `NNERuntimeORT`** inside your game with **zero Python runtime dependency**.
 
 ## Demos
 
-### Walking
+| Flat-Ground Walking (PhantomX) | Procedural Terrain (PhantomX) |
+|---|---|
+| https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b | https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3 |
 
-https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b
+[Walking MP4](docs/media/phantomx-walk.mp4) · [Terrain MP4](docs/media/phantomx-terrain.mp4) · **[BossArena Physics Combat Demo](demos/BossArena/README.md)** *(playable 3x Giant PhantomX PIE baseline + 10x multi-skill training tasks)*
 
-### Terrain
+> Sample policies shown above reflect historical runs; evaluate every policy in your target scene and frame rate.
 
-https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3
+## Choose Your Path
 
-[Watch the walking demo](docs/media/phantomx-walk.mp4) · [Terrain demo](docs/media/phantomx-terrain.mp4)
+<table>
+<tr>
+<td width="50%" valign="top">
 
-These videos show sample policies from earlier runs.
-Use them to see the intended interaction; evaluate each new policy in its target scene.
+### For Unreal Engine 5.8 Game Developers
+*Drop trained physical robots into standard Unreal gameplay.*
 
-## Project status: Early-Stage
+- **Non-intrusive native workflow**: Drag `.uerlpol` into Content Browser (`UUERLPolicyAsset`), spawn `AUERLRobotPawn` (or attach `UUERLPhysicalControlComponent`), and drive it with `AddMovementInput`, Enhanced Input, `AIController::MoveTo`, `NavMesh`, and Ragdoll recovery.
+- **Game-friendly by design**: `uerl deploy` leaves `Config/DefaultEngine.ini` and C++ `Source/` untouched by default, supports Async/Sync Chaos and `WorldTimeDilation`, and removes Python + `UERLTraining` completely from shipped games.
+- **Try it right now**:
+  - Open **[BossArena](demos/BossArena/README.md)** in UE 5.8 and hit **Play (Alt+P)** to shoot physical Chaos projectiles at a live policy-driven PhantomX Boss.
+  - Or test the checked-in [`PhantomXContinuousSmooth.uerlpol`](engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.uerlpol) in your own project:
 
-EmbodiedUE is in active development.
-The repository contains training, evaluation, export, and in-game inference paths.
-Reliable adaptive robot behavior across game scenes remains a development goal.
-A completed training run or a successful import does not establish that behavior.
+```powershell
+uv run uerl deploy --project '<target-project-directory>' --demo phantomx
+uv run uerl deploy --project '<target-project-directory>' --check
+```
 
-APIs, artifact formats, and procedures can change without backward compatibility.
-Production readiness requires measured policy quality, target-scene behavior, and clean-host build and packaging results.
-See [release readiness](docs/release-readiness.md) for the remaining release requirements.
+→ Next: [Game Deployment Guide](docs/deployment.md#in-game-deployment-guide) · [UE 5.8 Native Architecture](docs/ue58-native-architecture.md)
 
-## What is included
+</td>
+<td width="50%" valign="top">
 
-- Request-driven physics stepping and batched robot instances in a UE world.
-- CartPole balancing and PhantomX walking and terrain tasks.
-- Fixed physics steps with variable control intervals for PhantomX: 5 ms physics steps and 1–7 steps per action.
-- Training, checkpoint inspection, playback, recording, export, and deployment through `uerl`.
-- `.uerlpol` artifacts containing observation/action plans, timing, robot metadata, and an ONNX policy for UE NNE inference.
-- Python, protocol, cross-language parity, UE Automation, and end-to-end tests.
+### For RL & Policy Trainers
+*Isaac Lab-style Python ergonomics running natively in UE 5.8 Chaos.*
 
-## Getting started
+- **Zero Sim2Sim engine gap**: Policies train inside the exact Chaos physics backend your game runs — no PhysX/MuJoCo-to-Chaos retargeting drift.
+- **No UE C++ or Chaos solver code needed**: Author `Manager` / `DirectEnv` tasks, rewards, commands, and curricula in pure Python (`rsl-rl`), scaling up to **512 parallel Slots** in one UE world with **5 ms physics + 1–7x variable decimation**.
+- **Train -> Evaluate -> Export in 3 commands**:
+
+```powershell
+uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --run-name terrain
+uv run uerl play --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir --terrain-level 0 --record artifacts/walk.mp4
+uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
+```
+
+→ Next: [Training & Video Guide](docs/training.md) · [Add a Robot or Task](docs/extending.md)
+
+</td>
+</tr>
+</table>
+
+<a id="from-training-to-gameplay"></a>
+## How It Works
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/architecture-light.svg">
+  <img alt="EmbodiedUE decoupled Chaos training and zero-Python UE 5.8 deployment architecture" src="docs/media/architecture-light.svg" width="960">
+</picture>
+
+[Light diagram](docs/media/architecture-light.svg) · [Dark diagram](docs/media/architecture-dark.svg)
+</div>
+
+- **Strict separation of concerns**: RL authoring stays in Python (`src/uerl/`) and `UERLTraining`; shipped games depend only on `UERLEngine` + `NNERuntimeORT`.
+- **Parity-checked `.uerlpol` contract**: Offline export bundles ONNX weights, observation/action plans, timing, and `control_interface` with automated Python/C++ numerical parity tests.
+- **Thread-safe Chaos runtime**: Game Thread handles ray queries, observations, and `NNERuntimeORT`; Physics Thread applies Chaos joint targets and accumulates completed solver clocks.
+
+<a id="getting-started"></a>
+## Getting Started
 
 ### Prerequisites
 
-The integrated training and deployment procedure targets **Windows x64 and UE 5.8**.
-The documented procedure does not validate other UE versions or Linux/macOS UE execution.
-Python-only inspection and tests can run without UE.
+Integrated training and deployment target **Windows x64 and Unreal Engine 5.8** (Python-only unit tests and config checks run without UE).
 
-Before you use these commands, install the required tools:
-
-| Requirement | Purpose |
+| Tool | Purpose |
 |---|---|
-| Git and Git LFS | Check out source and retrieve `.uasset` / `.umap` content |
-| Unreal Engine 5.8 and its Windows C++ build toolchain | Build `UERLHostEditor Win64 Development` and run the Chaos Worker |
-| Python 3.11 and `uv` | Install the Python package and locked dependencies |
-| NVIDIA GPU with a CUDA 12.8 compatible driver (optional) | Optional `--extra cu128` GPU training on `cuda:0`; `--extra cpu` and `--device cpu` run without CUDA |
+| **Git + Git LFS** | Check out source and pull binary `.uasset` / `.umap` content |
+| **Unreal Engine 5.8** | Build `UERLHostEditor Win64 Development` (`UERLEngine`, `UERLTraining`, `ProceduralMeshComponent`, `NNERuntimeORT`) |
+| **Python 3.11 + `uv`** | Install locked environment (`rsl-rl-lib==5.4.2`, `--extra cpu` or `--extra cu128`) |
+| **NVIDIA GPU (CUDA 12.8, optional)** | Optional GPU policy training on `cuda:0` |
 
-Chaos simulation runs in UE.
-CPU policy execution still requires UE.
-Use the C++ compiler and Windows SDK accepted by your UE 5.8 installation.
-This repository does not pin their versions.
-The project pins `rsl-rl-lib==5.4.2` and offers mutually exclusive PyTorch extras `--extra cpu` (`torch==2.11.0`) and `--extra cu128` (`torch==2.11.0+cu128`).
-The project has no established minimum RAM, GPU memory, or throughput guarantee.
+<a id="install-and-build"></a>
+### Install and Build
 
-The training host enables the bundled `UERLEngine` and `UERLTraining` plugins alongside the engine dependencies `ProceduralMeshComponent` and `NNERuntimeORT`.
-Game deployment requires only `UERLEngine` and `NNERuntimeORT`.
-Before the build, make sure that these engine plugins are available.
-See [troubleshooting](docs/troubleshooting.md#troubleshooting).
-
-### Install and build
-
-Replace the placeholder paths with your paths.
-From the checkout root, run these commands in **PowerShell**.
+Run in **PowerShell** from the repository root (substitute your local UE 5.8 install path):
 
 ```powershell
 git lfs install
@@ -106,120 +119,55 @@ $project = (Resolve-Path 'engine/UERLHost.uproject').Path
 & "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
 ```
 
-An LFS pointer is not a usable UE asset.
-Before training, make sure that LFS access works.
-Complete the Editor build.
-Obtain Unreal Engine separately.
-This repository does not grant redistribution rights for Unreal Engine or third-party content.
-
-### Inspect tasks without starting UE
+Verify Python declarations without starting UE, or run a 1-iteration UE smoke train (save reusable paths in a [host profile](docs/training.md#ue-host-profile)):
 
 ```powershell
 uv run uerl tasks
-uv run uerl config --task UERL-PhantomX-ContinuousTerrain-v0
 uv run uerl check task UERL-PhantomX-ContinuousTerrain-v0
-```
-
-The Task check validates Python declarations.
-It does not validate the installed UE binary, content loading, or GPU readiness.
-Use `uv run uerl check host` for static host/plugin/build file checks (add `--robot cartpole` or `--robot phantomx` to verify registered robot assets).
-Use a [host profile](docs/training.md#ue-host-profile) to save reusable paths.
-
-### Run a small training smoke test
-
-After the Editor build succeeds:
-
-```powershell
+uv run uerl check host
 uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
 ```
 
-Save custom engine and project paths in the [host profile](docs/training.md#ue-host-profile).
-The commands `train` and `play` use these paths in launch mode.
-The options `--ue-executable` and `--project` replace individual profile fields.
-These commands do not automatically read `UE_ROOT`.
-This smoke test starts UE and trains a policy.
-
-### Train PhantomX
-
-```powershell
-uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --run-name terrain
-```
-
-The command prints `[RUN] directory=...`.
-Keep that directory with its resolved configuration, logs, and checkpoints.
-Generated `runs/` output is not distributed with the source.
-Continuous-terrain training defaults to 64 Slots.
-Flat-ground walking defaults to 512 Slots.
-Before you change parallelism or resume an older checkpoint, read [training and evaluation](docs/training.md#phantomx-robust-training).
-
-### Evaluate and record
-
-```powershell
-$runDir = 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>'
-uv run uerl play --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir --terrain-level 0 --steps 4000 --presentation none
-uv run uerl play --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir --terrain-level 0 --record artifacts/walk.mp4
-```
-
-Playback uses one robot and starts with the registered Task curriculum.
-Use `--terrain-level` to select a procedural tier for evaluation.
-With variable decimation, a control-step count does not specify a fixed duration.
-See [recording and playback](docs/training.md#record-video) for keyboard control, recording options, and result interpretation.
-
-### Export and deploy
-
-```powershell
-uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
-uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task UERL-PhantomX-ContinuousTerrain-v0 --artifact $runDir
-```
-
-Export runs offline using `export_contract.yaml` recorded during training to build `.uerlpol` without starting UE.
-By default `uerl deploy` installs and enables `UERLEngine` non-invasively without modifying `Config/DefaultEngine.ini` or creating C++ source files, and prints an import command.
-Use `deploy --check` for read-only preflight, `deploy --apply-physics --dry-run` (or `--init-cpp-target --dry-run`) to inspect explicit project modifications, and `--import` after building the target Editor to import the policy asset.
-Use the [deployment guide](docs/deployment.md#in-game-deployment-guide) for entry-point selection, Blueprint setup, physics settings, behavior preview, and packaging.
-
-## Tasks
+### Built-in Tasks
 
 | Task ID | Purpose | Default Slots |
 |---|---|---:|
-| `UERL-CartPole-Direct-v0` | CartPole balance and training smoke test | 64 |
-| `UERL-PhantomX-Walk-v0` | Flat-ground locomotion | 512 |
-| `UERL-PhantomX-ContinuousTerrain-v0` | Eight levels of continuous terrain | 64 |
-| `UERL-PhantomX-DiscreteTerrain-v0` | Six levels of discrete obstacles | 64 |
+| `UERL-CartPole-Direct-v0` | Balance reference & training smoke test | 64 |
+| `UERL-PhantomX-Walk-v0` | Flat-ground hexapod locomotion | 512 |
+| `UERL-PhantomX-ContinuousTerrain-v0` | Eight-level procedural continuous terrain | 64 |
+| `UERL-PhantomX-DiscreteTerrain-v0` | Six-level discrete obstacle terrain | 64 |
 
-Use `uerl config --task <TaskID>` for resolved defaults.
-Robot declarations are in `src/uerl/assets/robots/`.
-Task factories can replace base YAML settings.
-See [configuration](docs/training.md#configuration).
+Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>` (robot configs live in [`src/uerl/assets/robots/`](src/uerl/assets/robots/)).
 
-## Documentation and development
+## Vision & Roadmap
 
-| I want to… | Read |
+**Implemented today:** UE 5.8 native Layer 1 runtime/editor/debugger (`UUERLPolicyAsset`, `AUERLRobotPawn`, `UUERLRobotMovementComponent`, `UUERLPhysicalControlComponent`), headless Chaos Worker training with variable `decimation`, offline `.uerlpol` export with Python/C++ operator parity, Isaac Lab USD robot importer (`#76`), and the playable [BossArena](demos/BossArena/README.md) demo.
+
+**Where we are going next** *(live tracking in **[Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**)*:
+
+1. **Plug-and-Play Pretrained Policy Zoo ([#81](https://github.com/zpyc1oud/EmbodiedUE/issues/81))** — Curated, benchmarked `.uerlpol` policies plus clean self-contained `UERLEngine` plugin distribution so game developers can test and drop in physical robots in minutes.
+2. **User-Facing Agent Training Skill ([#82](https://github.com/zpyc1oud/EmbodiedUE/issues/82))** — An external `embodied-train-policy` skill guiding AI coding agents to scaffold tasks, run smoke checks, inspect rollouts/videos, iterate rewards, and export `.uerlpol` assets — lowering the RL barrier for pure game developers.
+3. **`v0.1.0` Release Candidate & Packaging Gates ([#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53))** — Clean-host Win64 packaged verification and zero-Python plugin drop-in acceptance.
+
+## Documentation & Contributing
+
+| Topic | Guide |
 |---|---|
-| Configure a host, train, evaluate, or record | [Training guide](docs/training.md) |
-| Add a robot, external Task, or numeric input declaration | [Extending EmbodiedUE](docs/extending.md) |
-| Troubleshoot, diagnose runs, and debug rollouts | [Troubleshooting and diagnostics](docs/troubleshooting.md) |
-| Import a policy, connect gameplay commands, validate, and package | [Deployment guide](docs/deployment.md) |
-| Understand interfaces, units, timing, and extension contracts | [Architecture](docs/architecture.md) |
-| Review the approved UE 5.8 native component/asset target design | [UE 5.8 native architecture](docs/ue58-native-architecture.md) |
-| Write tests, run checks, or measure runtime cost | [Testing](tests/README.md) |
-| Propose, review, validate, or merge a contribution | [Contributing](CONTRIBUTING.md) |
+| Host profiles, training recipes, video recording | [Training Guide](docs/training.md) |
+| Importing `.uerlpol`, Blueprint/AI integration, packaging | [Deployment Guide](docs/deployment.md) |
+| UE 5.8 native component & Details architecture | [UE 5.8 Native Architecture](docs/ue58-native-architecture.md) |
+| Adding robots, external tasks, or numeric inputs | [Extending EmbodiedUE](docs/extending.md) |
+| Operators, units, timing, and architecture contracts | [Architecture Reference](docs/architecture.md) |
+| Run diagnostics and rollout debugging | [Troubleshooting](docs/troubleshooting.md) |
+| Test suites, parity corpus, and Chaos physics checks | [Testing Guide](tests/README.md) |
+| Issue-first workflow, validation gates, and PR evidence | [Contributing](CONTRIBUTING.md) |
 
-Find or open a [GitHub Issue](https://github.com/zpyc1oud/EmbodiedUE/issues) before implementation.
-Follow the [development roadmap](https://github.com/zpyc1oud/EmbodiedUE/issues/51) for priorities and dependencies.
-
-For Python-only development after installation:
+Run the Python test suite locally without UE:
 
 ```powershell
 uv run pytest -q
 ```
 
-UE Automation, end-to-end training, recording, and packaging require the Windows/UE host.
-Measure policy quality in addition to software correctness.
-See [Security](SECURITY.md), [Changelog](CHANGELOG.md), and [release readiness](docs/release-readiness.md) for project policy.
-
 ## License
 
-Original EmbodiedUE project code, documentation, and configuration are licensed under
-[Apache-2.0](LICENSE). Third-party software and Unreal Engine retain their respective
-licenses; Unreal Engine 5.8 is obtained separately under Epic's applicable agreements.
-See [Third-party notices](THIRD_PARTY_NOTICES.md).
+Original EmbodiedUE code, documentation, and configuration are licensed under [Apache-2.0](LICENSE). Third-party software and Unreal Engine 5.8 retain their respective licenses; see [Third-party notices](THIRD_PARTY_NOTICES.md), [Security](SECURITY.md), and [Changelog](CHANGELOG.md).
