@@ -6,11 +6,26 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 ABossDemoGameMode::ABossDemoGameMode()
 {
 	DefaultPawnClass = ABossDemoPlayerCharacter::StaticClass();
 	HUDClass = ABossDemoHUD::StaticClass();
+}
+
+void ABossDemoGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+
+	int32 UerlPort = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("uerlport="), UerlPort) && UerlPort > 0)
+	{
+		// Worker training runs share L_BossArena directly without player pawn/HUD interference.
+		DefaultPawnClass = nullptr;
+		HUDClass = nullptr;
+	}
 }
 
 ABossDemoSpiderActor* ABossDemoGameMode::FindActiveBoss() const

@@ -12,6 +12,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UERLPolicyAsset.h"
@@ -91,6 +93,31 @@ ABossDemoSpiderActor::ABossDemoSpiderActor()
 
 void ABossDemoSpiderActor::BeginPlay()
 {
+	int32 UerlPort = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("uerlport="), UerlPort) && UerlPort > 0)
+	{
+		if (PolicyComponent)
+		{
+			PolicyComponent->bAutoActivate = false;
+			PolicyComponent->SetComponentTickEnabled(false);
+		}
+		if (BossMesh)
+		{
+			BossMesh->SetSimulatePhysics(false);
+			BossMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		if (WeakpointCoreMesh)
+		{
+			WeakpointCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		SetActorEnableCollision(false);
+		SetActorHiddenInGame(true);
+		SetActorTickEnabled(false);
+		Super::BeginPlay();
+		Destroy();
+		return;
+	}
+
 	Super::BeginPlay();
 
 	if (WeakpointCoreMesh)

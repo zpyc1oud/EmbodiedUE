@@ -7,10 +7,13 @@ public class BossArena : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
+			"AIModule",
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"GameplayTasks",
 			"InputCore",
+			"NavigationSystem",
 			"PhysicsCore",
 			"Slate",
 			"SlateCore",

@@ -14,6 +14,8 @@ class BOSSARENA_API ABossDemoGameMode : public AGameModeBase
 public:
 	ABossDemoGameMode();
 
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+
 	ABossDemoSpiderActor* FindActiveBoss() const;
 	void ResetArena();
 

@@ -5,7 +5,7 @@
 
 #include "BossDemoBuildAssetsCommandlet.generated.h"
 
-/** Editor commandlet to build 3.0x PhantomX Boss assets and the BossArena demo map. */
+/** Editor commandlet to build 10.0x PhantomX Boss assets and the BossArena demo map. */
 UCLASS()
 class UBossDemoBuildAssetsCommandlet final : public UCommandlet
 {

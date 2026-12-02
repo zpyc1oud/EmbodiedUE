@@ -74,3 +74,7 @@ references/
 
 # Optional Fab content is installed locally by its licensed user, never bundled.
 /engine/Content/Stylized_Egypt/
+/demos/BossArena/Content/OvergrownFactoryENV/
+/demos/BossArena/Content/__ExternalActors__/OvergrownFactoryENV/
+/demos/BossArena/Content/__ExternalActors__/ThirdPerson/
+/demos/BossArena/artifacts/

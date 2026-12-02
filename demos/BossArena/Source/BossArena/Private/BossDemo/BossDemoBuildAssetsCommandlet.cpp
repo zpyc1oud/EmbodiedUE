@@ -49,8 +49,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogBossDemoAssets, Log, All);
 namespace
 {
 #if WITH_EDITOR
-	constexpr float BossScaleFactor = 3.0f;
-	constexpr float BossMassScaleFactor = 27.0f; // S^3 = 3^3
+	constexpr float DefaultBossScaleFactor = 10.0f;
 
 	bool SaveAssetPackage(UObject* Asset)
 	{
@@ -243,8 +242,14 @@ namespace
 		return !OutBodyMasses.IsEmpty();
 	}
 
-	int32 BuildBossRobotAssets()
+	int32 BuildBossRobotAssets(float BossScaleFactor)
 	{
+		if (!FMath::IsFinite(BossScaleFactor) || BossScaleFactor < 0.1f)
+		{
+			UE_LOG(LogBossDemoAssets, Error, TEXT("Invalid -scale=%.4f (must be >= 0.1)"), BossScaleFactor);
+			return 1;
+		}
+		const float BossMassScaleFactor = FMath::Pow(BossScaleFactor, 3.0f);
 		USkeleton* SourceSkeleton = LoadObject<USkeleton>(
 			nullptr, TEXT("/UERLEngine/Samples/PhantomX/SK_PhantomX_Skeleton.SK_PhantomX_Skeleton"));
 		USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(
@@ -339,15 +344,15 @@ namespace
 		float BossTotalMass = 0.0f;
 		if (!MeasureRobotMasses(BossMesh, BossPA, BossMasses, BossTotalMass))
 		{
-			UE_LOG(LogBossDemoAssets, Error, TEXT("Failed to measure 3.0x Boss body masses"));
+			UE_LOG(LogBossDemoAssets, Error, TEXT("Failed to measure %.1fx Boss body masses"), BossScaleFactor);
 			return 1;
 		}
 		const float ExpectedTotalMass = SourceTotalMass * BossMassScaleFactor;
 		if (FMath::Abs(BossTotalMass - ExpectedTotalMass) > 0.05f * ExpectedTotalMass)
 		{
 			UE_LOG(LogBossDemoAssets, Warning,
-				TEXT("Scaled Boss mass %.4f kg deviates >5%% from expected %.4f kg; applying explicit 27x per-body mass overrides"),
-				BossTotalMass, ExpectedTotalMass);
+				TEXT("Scaled Boss mass %.4f kg deviates >5%% from expected %.4f kg; applying explicit %.1fx per-body mass overrides"),
+				BossTotalMass, ExpectedTotalMass, BossMassScaleFactor);
 			for (const TPair<FName, float>& SrcEntry : SourceMasses)
 			{
 				for (USkeletalBodySetup* Setup : BossPA->SkeletalBodySetups)
@@ -377,7 +382,8 @@ namespace
 		}
 
 		UE_LOG(LogBossDemoAssets, Display,
-			TEXT("[PASS] Built 3.0x Boss assets: bones=%d bodies=%d constraints=%d mass=%.4f kg (expected=%.4f kg) bounds=%s"),
+			TEXT("[PASS] Built %.1fx Boss assets: bones=%d bodies=%d constraints=%d mass=%.4f kg (expected=%.4f kg) bounds=%s"),
+			BossScaleFactor,
 			BossMesh->GetRefSkeleton().GetRawBoneNum(),
 			BossPA->SkeletalBodySetups.Num(),
 			BossPA->ConstraintSetup.Num(),
@@ -557,8 +563,8 @@ namespace
 UBossDemoBuildAssetsCommandlet::UBossDemoBuildAssetsCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	HelpDescription = TEXT("Build 3.0x Giant PhantomX Boss assets and the BossArena demo map.");
-	HelpUsage = TEXT("-run=BossDemoBuildAssets -buildrobot | -buildarena [-policy=/Game/BossDemo/DA_PhantomX_Boss3x]");
+	HelpDescription = TEXT("Build 10.0x Giant PhantomX Boss assets and the BossArena demo map.");
+	HelpUsage = TEXT("-run=BossDemoBuildAssets -buildrobot [-scale=10.0] | -buildarena [-policy=/Game/BossDemo/Policies/DA_Boss10x_Pursuit]");
 	IsClient = false;
 	IsServer = false;
 	IsEditor = true;
@@ -579,7 +585,12 @@ int32 UBossDemoBuildAssetsCommandlet::Main(const FString& Params)
 
 	if (Switches.Contains(TEXT("buildrobot")))
 	{
-		return BuildBossRobotAssets();
+		float ScaleFactor = DefaultBossScaleFactor;
+		if (const FString* ScaleStr = ParamValues.Find(TEXT("scale")); ScaleStr && !ScaleStr->IsEmpty())
+		{
+			ScaleFactor = FCString::Atof(**ScaleStr);
+		}
+		return BuildBossRobotAssets(ScaleFactor);
 	}
 
 	if (Switches.Contains(TEXT("buildarena")))
