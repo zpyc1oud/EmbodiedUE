@@ -242,7 +242,7 @@ namespace
 		return !OutBodyMasses.IsEmpty();
 	}
 
-	int32 BuildBossRobotAssets(float BossScaleFactor)
+	int32 BuildBossRobotAssets(float BossScaleFactor, const TCHAR* RobotPackageFolder)
 	{
 		if (!FMath::IsFinite(BossScaleFactor) || BossScaleFactor < 0.1f)
 		{
@@ -277,16 +277,17 @@ namespace
 			SourceTotalMass,
 			*SourceMesh->GetImportedBounds().BoxExtent.ToString());
 
+		const FString Folder(RobotPackageFolder);
 		USkeleton* BossSkeleton = DuplicateIntoPackage<USkeleton>(
-			SourceSkeleton, TEXT("/Game/BossDemo/Robot/SK_PhantomX_Boss_Skeleton"));
+			SourceSkeleton, Folder / TEXT("SK_PhantomX_Boss_Skeleton"));
 		USkeletalMesh* BossMesh = DuplicateIntoPackage<USkeletalMesh>(
-			SourceMesh, TEXT("/Game/BossDemo/Robot/SK_PhantomX_Boss"));
+			SourceMesh, Folder / TEXT("SK_PhantomX_Boss"));
 		UPhysicsAsset* BossPA = DuplicateIntoPackage<UPhysicsAsset>(
-			SourcePA, TEXT("/Game/BossDemo/Robot/PA_PhantomX_Boss"));
+			SourcePA, Folder / TEXT("PA_PhantomX_Boss"));
 		if (!BossSkeleton || !BossMesh || !BossPA)
 		{
 			UE_LOG(LogBossDemoAssets, Error,
-				TEXT("Failed to duplicate source assets into /Game/BossDemo/Robot/"));
+				TEXT("Failed to duplicate source assets into %s"), RobotPackageFolder);
 			return 1;
 		}
 
@@ -377,7 +378,7 @@ namespace
 
 		if (!SaveAssetPackage(BossSkeleton) || !SaveAssetPackage(BossPA) || !SaveAssetPackage(BossMesh))
 		{
-			UE_LOG(LogBossDemoAssets, Error, TEXT("Failed to save /Game/BossDemo/Robot/ packages"));
+			UE_LOG(LogBossDemoAssets, Error, TEXT("Failed to save packages under %s"), RobotPackageFolder);
 			return 1;
 		}
 
@@ -563,8 +564,8 @@ namespace
 UBossDemoBuildAssetsCommandlet::UBossDemoBuildAssetsCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	HelpDescription = TEXT("Build 10.0x Giant PhantomX Boss assets and the BossArena demo map.");
-	HelpUsage = TEXT("-run=BossDemoBuildAssets -buildrobot [-scale=10.0] | -buildarena [-policy=/Game/BossDemo/Policies/DA_Boss10x_Pursuit]");
+	HelpDescription = TEXT("Build playable or training PhantomX Boss assets and the BossArena demo map.");
+	HelpUsage = TEXT("-run=BossDemoBuildAssets -buildplayablerobot | -buildrobot [-scale=10.0] | -buildarena [-policy=/Game/BossDemo/DA_PhantomX_Boss3x]");
 	IsClient = false;
 	IsServer = false;
 	IsEditor = true;
@@ -583,6 +584,11 @@ int32 UBossDemoBuildAssetsCommandlet::Main(const FString& Params)
 	TMap<FString, FString> ParamValues;
 	ParseCommandLine(*Params, Tokens, Switches, ParamValues);
 
+	if (Switches.Contains(TEXT("buildplayablerobot")))
+	{
+		return BuildBossRobotAssets(3.0f, TEXT("/Game/BossDemo/Robot/Playable"));
+	}
+
 	if (Switches.Contains(TEXT("buildrobot")))
 	{
 		float ScaleFactor = DefaultBossScaleFactor;
@@ -590,7 +596,7 @@ int32 UBossDemoBuildAssetsCommandlet::Main(const FString& Params)
 		{
 			ScaleFactor = FCString::Atof(**ScaleStr);
 		}
-		return BuildBossRobotAssets(ScaleFactor);
+		return BuildBossRobotAssets(ScaleFactor, TEXT("/Game/BossDemo/Robot"));
 	}
 
 	if (Switches.Contains(TEXT("buildarena")))
@@ -599,7 +605,7 @@ int32 UBossDemoBuildAssetsCommandlet::Main(const FString& Params)
 		return BuildBossArenaMap(PolicyPath.IsEmpty() ? TEXT("/Game/BossDemo/DA_PhantomX_Boss3x") : PolicyPath);
 	}
 
-	UE_LOG(LogBossDemoAssets, Error, TEXT("Specify -buildrobot or -buildarena"));
+	UE_LOG(LogBossDemoAssets, Error, TEXT("Specify -buildplayablerobot, -buildrobot, or -buildarena"));
 	return 1;
 #else
 	return 1;

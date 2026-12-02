@@ -29,13 +29,6 @@ ABossDemoSpiderActor::ABossDemoSpiderActor()
 	BossMesh->SetSimulatePhysics(true);
 	BossMesh->SetNotifyRigidBodyCollision(true);
 
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> MeshFinder(
-		TEXT("/Game/BossDemo/Robot/SK_PhantomX_Boss.SK_PhantomX_Boss"));
-	if (MeshFinder.Succeeded())
-	{
-		BossMesh->SetSkeletalMeshAsset(MeshFinder.Object);
-	}
-
 	WeakpointCoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeakpointCoreMesh"));
 	WeakpointCoreMesh->SetupAttachment(BossMesh, TEXT("base_link"));
 	WeakpointCoreMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 22.0f));
@@ -88,6 +81,7 @@ ABossDemoSpiderActor::ABossDemoSpiderActor()
 	if (PolicyFinder.Succeeded())
 	{
 		PolicyComponent->DefaultBehavior = PolicyFinder.Object;
+		BossMesh->SetSkeletalMeshAsset(PolicyFinder.Object->TargetMesh);
 	}
 }
 

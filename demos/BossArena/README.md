@@ -1,8 +1,9 @@
 # BossArena — Giant PhantomX Physics Combat Demo
 
 BossArena is a standalone Unreal Engine 5.8 project with physical projectile impacts.
-The current development map uses Overgrown Factory assets and a 10x PhantomX mesh.
-The playable Boss still references the legacy 3x policy. The 10x policies below are training candidates.
+The current development map uses Overgrown Factory assets.
+The playable Boss uses the 3x policy and its matching mesh and physics asset.
+The 10x training tasks use a separate robot asset in the same map.
 
 ## Quick Launch in UE 5.8 Editor (PIE)
 
@@ -12,6 +13,8 @@ The playable Boss still references the legacy 3x policy. The 10x policies below 
    ```
 2. Build `BossArenaEditor` (if not already built) and open `demos/BossArena/BossArena.uproject` in Unreal Engine 5.8.
 3. Open `/Game/BossDemo/Maps/L_BossArena` (also set as `EditorStartupMap`) and press **Play (Alt+P)**.
+
+Use `-run=BossDemoBuildAssets -buildplayablerobot` to regenerate the playable robot assets and `-run=BossDemoBuildAssets -buildrobot` for the 10x training assets.
 
 ## Controls
 
