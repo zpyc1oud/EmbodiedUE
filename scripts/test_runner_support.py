@@ -89,6 +89,53 @@ def selected_host(args: argparse.Namespace) -> HostProfile:
     return profile
 
 
+@dataclass(frozen=True, slots=True)
+class GitProvenance:
+    """Repository revision and working-tree cleanliness recorded into summary.yaml."""
+
+    commit: str
+    branch: str
+    dirty: bool
+    dirty_files: list[str]
+
+
+def capture_git_provenance(repo_root: Path = REPO_ROOT) -> GitProvenance:
+    """Capture Git commit, branch, and dirty paths without raising on non-Git paths."""
+
+    def _run_git(*git_args: str) -> tuple[int, str]:
+        try:
+            with _REAL_POPEN(
+                ["git", "-c", f"safe.directory={repo_root.as_posix()}", *git_args],
+                cwd=repo_root,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ) as proc:
+                stdout, _ = proc.communicate(timeout=15)
+                return proc.returncode, stdout
+        except (OSError, subprocess.SubprocessError):
+            return 1, ""
+
+    commit_rc, commit_out = _run_git("rev-parse", "HEAD")
+    if commit_rc != 0 or not commit_out.strip():
+        return GitProvenance(commit="unavailable", branch="unavailable", dirty=False, dirty_files=[])
+    branch_rc, branch_out = _run_git("branch", "--show-current")
+    branch = branch_out.strip() if branch_rc == 0 and branch_out.strip() else "HEAD"
+    status_rc, status_out = _run_git("status", "--porcelain=v1")
+    dirty_files = [
+        line[3:].strip()
+        for line in status_out.splitlines()
+        if status_rc == 0 and len(line) >= 4
+    ]
+    return GitProvenance(
+        commit=commit_out.strip(),
+        branch=branch,
+        dirty=bool(dirty_files),
+        dirty_files=dirty_files,
+    )
+
+
 @dataclass
 class StageResult:
     name: str
@@ -431,6 +478,7 @@ class TestRun:
         self._stage_progress: dict[int, StageProgressSpec] = {}
         self._lock = threading.Lock()
         self.host: HostProfile | None = None
+        self.git = capture_git_provenance(REPO_ROOT)
         self.save()
         print(f"Test report: {self.directory / 'summary.yaml'}", flush=True)
 
@@ -462,6 +510,8 @@ class TestRun:
             }
         )
         report = {
+            "schema_version": 2,
+            "git": asdict(self.git),
             "timeout_s": self.timeout,
             "host": host,
             "stages": [asdict(stage) for stage in self.stages],

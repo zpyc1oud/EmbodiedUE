@@ -61,13 +61,13 @@ def test_task_scaffold_json_contains_template_contract(tmp_path: Path, capsys) -
     assert result["template"] == "phantomx-walk"
     assert len(result["files"]) == 5
     config = tmp_path / "src" / "uerl" / "tasks" / "walk2" / "config.py"
-    yaml = tmp_path / "src" / "uerl" / "configs" / "tasks" / "walk2" / "training.yaml"
+    yaml = tmp_path / "src" / "uerl" / "configs" / "walk2" / "flat.yaml"
     registration = tmp_path / "src" / "uerl" / "tasks" / "walk2" / "registration.py"
     config_text = config.read_text()
     yaml_text = yaml.read_text()
     registration_text = registration.read_text()
     assert 'WALK2_TASK_ID = "UERL-Walk2-v0"' in config_text
-    assert "robots/phantomx2/robot.yaml" in yaml_text
+    assert "asset: phantomx2" in yaml_text
     assert "NotImplementedError" in registration_text
     compile(config_text, str(config), "exec")
     compile(registration_text, str(registration), "exec")

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uerl-demo-boss-arena"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = ["ue-rl-engine==0.1.0"]
+
+[project.entry-points."uerl.tasks"]
+boss-arena-boss10x-pursuit = "boss_arena_training:create_pursuit_registration"
+boss-arena-boss10x-melee = "boss_arena_training:create_melee_registration"
+boss-arena-boss10x-pounce = "boss_arena_training:create_pounce_registration"
+
+[tool.setuptools.packages.find]
+where = ["src"]

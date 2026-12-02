@@ -5,10 +5,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
-from typing import Literal
-
-import yaml
+from typing import cast
 
 from ...assets.robots import get_robot_asset
 from ...core.config.configspec import MISSING, configspec, from_mapping, spec_field, to_dict
@@ -20,14 +19,16 @@ from ...core.config.robot import (
     RobotTopology,
     merge_robot_spec,
 )
-from ...core.config.terrain_spec import parse_terrain_config
 from ...core.config.training_spec import (
     RobotRefCfg,
     RslRlObsGroupsCfg,
     RslRlRunnerCfg,
     RslRlRunnerParametersCfg,
+    SharedWorldWorkerCfg,
+    load_terrain_yaml,
+    load_yaml_mapping,
+    validate_obs_group_names,
 )
-from ...core.config.yaml_loader import load_unique_yaml
 from ...errors import ConfigError
 
 CARTPOLE_TASK_ID = "UERL-CartPole-Direct-v0"
@@ -38,41 +39,14 @@ CARTPOLE_PHYSICS_DT = 1.0 / 120.0
 CARTPOLE_DECIMATION = 2
 CARTPOLE_CONTROL_DT = CARTPOLE_PHYSICS_DT * CARTPOLE_DECIMATION
 CARTPOLE_MAX_EPISODE_STEPS = 300
-CARTPOLE_TERRAIN_CONFIG_PATH = "environments/terrains/cartpole/flat.yaml"
-DEFAULT_CARTPOLE_TERRAIN_CONFIG = (
-    repository_config_root() / "environments" / "terrains" / "cartpole" / "flat.yaml"
-)
-
-_ENV_SCALAR_YAML_TO_FIELD = {
-    "environment.spacing_x_m": "spacing_x_m",
-    "environment.spacing_y_m": "spacing_y_m",
-    "environment.columns": "columns",
-    "environment.origin_x_m": "origin_x_m",
-    "environment.origin_y_m": "origin_y_m",
-    "environment.trace_start_z_m": "trace_start_z_m",
-    "environment.trace_depth_m": "trace_depth_m",
-}
-_ENV_SCALAR_FIELD_TO_YAML = {value: key for key, value in _ENV_SCALAR_YAML_TO_FIELD.items()}
-_ENV_SCALAR_NAMES = (
-    "spacing_x_m",
-    "spacing_y_m",
-    "columns",
-    "origin_x_m",
-    "origin_y_m",
-    "trace_start_z_m",
-    "trace_depth_m",
-)
+CARTPOLE_TERRAIN_CONFIG_PATH = "cartpole/terrain_flat.yaml"
+DEFAULT_CARTPOLE_TERRAIN_CONFIG = repository_config_root() / "cartpole" / "terrain_flat.yaml"
+DEFAULT_CARTPOLE_TRAINING_CONFIG = repository_config_root() / "cartpole" / "flat.yaml"
 
 
 @dataclass(frozen=True, slots=True)
 class CartPoleTaskConfig(DirectTaskConfig):
-    """Store the typed Cart-Pole action, termination, timeout, and reward settings.
-
-    The four raw State fields and one Physical Command field match the UE
-    `uerl.robot.skeletal_mesh` descriptor. Reward weights follow the fixed
-    Direct Cart-Pole reference in the read-only Isaac Lab submodule, while the
-    field names and physical execution remain owned by this repository.
-    """
+    """Store the typed Cart-Pole action, termination, timeout, and reward settings."""
 
     state_requirements: tuple[str, ...] = ()
     action_schema: tuple[str, ...] = ()
@@ -89,17 +63,7 @@ class CartPoleTaskConfig(DirectTaskConfig):
 
     @classmethod
     def from_direct(cls, config: DirectTaskConfig) -> CartPoleTaskConfig:
-        """Convert a generic DirectTask Config to Cart-Pole defaults.
-
-        Args:
-            config: A typed task Config supplied through the Registry boundary.
-                Existing Cart-Pole-specific fields are preserved when the value
-                is already a ``CartPoleTaskConfig``.
-
-        Returns:
-            A Cart-Pole Config with the generic timeout and fault reward copied
-            from ``config`` and all omitted Cart-Pole parameters at defaults.
-        """
+        """Convert a generic DirectTask Config to Cart-Pole defaults."""
 
         if isinstance(config, cls):
             return config
@@ -108,9 +72,6 @@ class CartPoleTaskConfig(DirectTaskConfig):
             max_episode_steps=config.max_episode_steps,
             slot_fault_reward=config.slot_fault_reward,
         )
-
-
-DEFAULT_CARTPOLE_TRAINING_CONFIG = repository_config_root() / "tasks" / "cartpole" / "training.yaml"
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,16 +88,6 @@ class CartPoleTrainingConfig:
     def resolve_robot_spec(self, topology: Mapping[str, object]) -> RobotSpec:
         """Bind the configured Robot semantics to one UE topology response."""
         return merge_robot_spec(self.robot_config, RobotTopology.from_response(topology))
-
-
-@configspec
-class CartPoleIdentityCfg:
-    """YAML identity partition with Cart-Pole registration constants."""
-
-    task_id: Literal["UERL-CartPole-Direct-v0"] = MISSING
-    task_version: Literal["1.0.0"] = MISSING
-    environment_id: Literal["uerl.environment.shared_world"] = MISSING
-    robot_id: Literal["uerl.robot.skeletal_mesh"] = MISSING
 
 
 @configspec
@@ -163,45 +114,12 @@ class CartPoleTaskCfg:
 
 
 @configspec
-class CartPoleEnvironmentScalarsCfg:
-    """Shared-world placement scalars after dotted YAML keys are rewritten."""
-
-    spacing_x_m: float = spec_field(MISSING, gt=0.0, finite=True)
-    spacing_y_m: float = spec_field(MISSING, gt=0.0, finite=True)
-    columns: float = spec_field(MISSING, ge=1.0, le=65536.0, finite=True)
-    origin_x_m: float = spec_field(MISSING, finite=True)
-    origin_y_m: float = spec_field(MISSING, finite=True)
-    trace_start_z_m: float = spec_field(MISSING, finite=True)
-    trace_depth_m: float = spec_field(MISSING, gt=0.0, finite=True)
-
-
-@configspec
-class CartPoleEnvironmentCfg:
-    """Worker environment identity and scalars."""
-
-    id: Literal["uerl.environment.shared_world"] = MISSING
-    scalars: CartPoleEnvironmentScalarsCfg = MISSING
-
-
-@configspec
-class CartPoleWorkerCfg:
-    """YAML worker partition projected into ``WorkerConfig``."""
-
-    slot_count: int = spec_field(MISSING, gt=0, le=65536, integral=True)
-    physics_dt: float = spec_field(MISSING, gt=0.0, le=1.0, finite=True)
-    decimation: tuple[int, int] = spec_field(MISSING, item_gt=0, ordered=True)
-    environment: CartPoleEnvironmentCfg = MISSING
-    run_seed: int = spec_field(MISSING, ge=0, le=2**64 - 1, integral=True)  # type: ignore[misc]
-
-
-@configspec
 class CartPoleTrainingCfg:
     """Top-level Cart-Pole training YAML document."""
 
-    identity: CartPoleIdentityCfg = MISSING
     robot: RobotRefCfg = MISSING
     task: CartPoleTaskCfg = MISSING
-    worker: CartPoleWorkerCfg = MISSING
+    worker: SharedWorldWorkerCfg = MISSING
     runner: RslRlRunnerCfg = MISSING
 
 
@@ -227,48 +145,18 @@ def parse_cartpole_training_config(
 ) -> CartPoleTrainingConfig:
     """Parse Cart-Pole training YAML with ``from_mapping`` validation."""
 
-    try:
-        document = load_unique_yaml(text)
-    except yaml.YAMLError as exc:
-        raise ConfigError(
-            "Cart-Pole training config is not valid YAML",
-            code="CONFIG_INVALID_YAML",
-            path=source,
-        ) from exc
-    if not isinstance(document, Mapping):
-        raise ConfigError(
-            "expected a mapping with string keys",
-            code="CONFIG_NOT_MAPPING",
-            path=source,
-        )
-    prepared = _prepare_cartpole_document(dict(document))
-    cfg = from_mapping(CartPoleTrainingCfg, prepared)
+    document = load_yaml_mapping(text, source=source, label="Cart-Pole training config")
+    cfg = from_mapping(CartPoleTrainingCfg, document)
     return _assemble_cartpole_training_config(cfg)
 
 
-def _prepare_cartpole_document(document: dict[str, object]) -> dict[str, object]:
-    """Rewrite dotted environment scalar keys into configspec field names."""
+def load_cartpole_terrain_config(path: Path | None = None) -> Mapping[str, object]:
+    """Load the flat shared-world plane under CartPole slots."""
 
-    worker = document.get("worker")
-    if not isinstance(worker, dict):
-        return document
-    environment = worker.get("environment")
-    if not isinstance(environment, dict):
-        return document
-    scalars = environment.get("scalars")
-    if not isinstance(scalars, dict):
-        return document
-    rewritten: dict[str, object] = {}
-    for key, value in scalars.items():
-        if not isinstance(key, str):
-            rewritten[key] = value
-            continue
-        if key in _ENV_SCALAR_YAML_TO_FIELD:
-            rewritten[_ENV_SCALAR_YAML_TO_FIELD[key]] = value
-        else:
-            rewritten[key] = value
-    environment["scalars"] = rewritten
-    return document
+    return load_terrain_yaml(
+        DEFAULT_CARTPOLE_TERRAIN_CONFIG if path is None else path,
+        label="Cart-Pole terrain config",
+    )
 
 
 def _assemble_cartpole_training_config(cfg: CartPoleTrainingCfg) -> CartPoleTrainingConfig:
@@ -281,10 +169,10 @@ def _assemble_cartpole_training_config(cfg: CartPoleTrainingCfg) -> CartPoleTrai
             code="CONFIG_OUT_OF_RANGE",
             path="robot.asset_path",
         )
-    robot_asset = get_robot_asset(cfg.robot.config_path)
+    robot_asset = get_robot_asset(cfg.robot.asset)
     if cfg.robot.asset_path != robot_asset.asset_path:
         raise ConfigError(
-            f"robot.asset_path must equal {robot_asset.asset_path!r} for {cfg.robot.config_path!r}",
+            f"robot.asset_path must equal {robot_asset.asset_path!r} for {cfg.robot.asset!r}",
             code="CONFIG_OUT_OF_RANGE",
             path="robot.asset_path",
         )
@@ -295,16 +183,16 @@ def _assemble_cartpole_training_config(cfg: CartPoleTrainingCfg) -> CartPoleTrai
             code="CONFIG_OUT_OF_RANGE",
             path="robot.actuators",
         )
-    _validate_obs_group_names(cfg.runner.parameters.obs_groups)
+    validate_obs_group_names(cfg.runner.parameters.obs_groups)
     validate_decimation_int32_range(cfg.worker.decimation)
 
     terrain_config = load_cartpole_terrain_config()
     environment_config = _shared_world_layout(
         slot_count=cfg.worker.slot_count,
-        columns=int(cfg.worker.environment.scalars.columns),
+        columns=int(cfg.worker.layout.columns),
         terrain_config=terrain_config,
-        trace_start_z_m=cfg.worker.environment.scalars.trace_start_z_m,
-        trace_depth_m=cfg.worker.environment.scalars.trace_depth_m,
+        trace_start_z_m=cfg.worker.layout.trace_start_z_m,
+        trace_depth_m=cfg.worker.layout.trace_depth_m,
     )
     task = CartPoleTaskConfig(
         max_episode_steps=cfg.task.max_episode_steps,
@@ -326,57 +214,27 @@ def _assemble_cartpole_training_config(cfg: CartPoleTrainingCfg) -> CartPoleTrai
         robot_id=CARTPOLE_ROBOT_ID,
         environment_config=environment_config,
         robot_asset_path=cfg.robot.asset_path,
-        robot_config_path=Path(cfg.robot.config_path),
+        robot_config_path=Path(cfg.robot.asset),
         robot_semantics=robot_config,
         robot_config={},
         run_seed=cfg.worker.run_seed,
         terrain_config=terrain_config,
         terrain_config_path=Path(CARTPOLE_TERRAIN_CONFIG_PATH),
     )
-    parameters = to_dict(cfg.runner.parameters)
     runner = RslRlRunnerConfig(
         rollout_length=cfg.runner.rollout_length,
         max_iterations=cfg.runner.max_iterations,
         device=cfg.runner.device,
-        parameters=parameters,
+        parameters=to_dict(cfg.runner.parameters),
     )
     return CartPoleTrainingConfig(
         robot_asset_path=cfg.robot.asset_path,
-        robot_config_path=Path(cfg.robot.config_path),
+        robot_config_path=Path(cfg.robot.asset),
         robot_config=robot_config,
         task=task,
         worker=worker,
         runner=runner,
     )
-
-
-def load_cartpole_terrain_config(path: Path | None = None) -> Mapping[str, object]:
-    """Load the flat shared-world plane under CartPole slots."""
-
-    config_path = DEFAULT_CARTPOLE_TERRAIN_CONFIG if path is None else path
-    try:
-        text = config_path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise ConfigError(
-            f"Cart-Pole terrain config not found at {config_path}",
-            code="CONFIG_NOT_FOUND",
-            path=str(config_path),
-        ) from exc
-    try:
-        document = load_unique_yaml(text)
-    except yaml.YAMLError as exc:
-        raise ConfigError(
-            "Cart-Pole terrain config is not valid YAML",
-            code="CONFIG_INVALID_YAML",
-            path=str(config_path),
-        ) from exc
-    if not isinstance(document, Mapping):
-        raise ConfigError(
-            "expected a mapping with string keys",
-            code="CONFIG_NOT_MAPPING",
-            path=str(config_path),
-        )
-    return parse_terrain_config(dict(document), path=str(config_path))
 
 
 def _shared_world_layout(
@@ -387,16 +245,13 @@ def _shared_world_layout(
     trace_start_z_m: float,
     trace_depth_m: float,
 ) -> dict[str, object]:
-    """Centre a slot lattice on the generated plane patch (PhantomX shared layout)."""
-
-    from math import ceil
-    from typing import cast
+    """Centre a slot lattice on the generated plane patch."""
 
     if columns < 2:
         raise ConfigError(
             "shared_world columns must be at least 2 for a spawn lattice",
             code="CONFIG_OUT_OF_RANGE",
-            path="worker.environment.scalars.columns",
+            path="worker.layout.columns",
         )
     rows = ceil(slot_count / columns)
     if rows < 2:
@@ -454,33 +309,19 @@ def _validate_cartpole_invariants(cfg: CartPoleTrainingCfg) -> None:
             code="CONFIG_OUT_OF_RANGE",
             path="worker.decimation",
         )
-    columns = cfg.worker.environment.scalars.columns
+    columns = cfg.worker.layout.columns
     if not float(columns).is_integer():
         raise ConfigError(
-            "environment.columns must be an integer count",
+            "layout.columns must be an integer count",
             code="CONFIG_OUT_OF_RANGE",
-            path="worker.environment.scalars.columns",
+            path="worker.layout.columns",
         )
 
 
-def _validate_obs_group_names(groups: RslRlObsGroupsCfg) -> None:
-    """Reject blank observation group names that configspec cannot yet constrain."""
-
-    for group_name in ("actor", "critic"):
-        values = getattr(groups, group_name)
-        for index, item in enumerate(values):
-            if not item:
-                raise ConfigError(
-                    "observation groups must be non-empty string lists",
-                    code="CONFIG_OUT_OF_RANGE",
-                    path=f"runner.parameters.obs_groups.{group_name}[{index}]",
-                )
-
-
 __all__ = [
-    "CARTPOLE_ENVIRONMENT_ID",
     "CARTPOLE_CONTROL_DT",
     "CARTPOLE_DECIMATION",
+    "CARTPOLE_ENVIRONMENT_ID",
     "CARTPOLE_MAX_EPISODE_STEPS",
     "CARTPOLE_PHYSICS_DT",
     "CARTPOLE_ROBOT_ID",
@@ -497,6 +338,7 @@ __all__ = [
     "RslRlObsGroupsCfg",
     "RslRlRunnerCfg",
     "RslRlRunnerParametersCfg",
+    "SharedWorldWorkerCfg",
     "load_cartpole_terrain_config",
     "load_cartpole_training_config",
     "parse_cartpole_training_config",

@@ -7,7 +7,7 @@ The documented training procedure uses local TCP.
 The protocol is not a hardened multi-tenant service or a public network API.
 Keep Worker endpoints inside that trust boundary.
 
-Checkpoints, ONNX policies, `.uerlpol2` files, UE assets, and plugins can contain executable data or data that affects a parser.
+Checkpoints, ONNX policies, `.uerlpol` files, UE assets, and plugins can contain executable data or data that affects a parser.
 Load artifacts only from trusted sources.
 Deployment commands copy files and change project settings.
 Before execution, examine the target paths.
@@ -15,12 +15,9 @@ Use version control to recover project files.
 
 ## Reporting an issue
 
-The project does not yet have a dedicated private security contact or a supported-release policy.
-Before public release, the owner must provide a private reporting channel and document it here.
-
-For a suspected vulnerability or exposed credential, use an existing private channel to the repository owner.
-If no private channel is available, request a private contact.
-Keep exploit details and secret values out of the public request.
+Report suspected vulnerabilities or exposed credentials privately via GitHub Private Vulnerability Reporting:
+<https://github.com/zpyc1oud/EmbodiedUE/security/advisories/new>.
+Do not open public Issues or Pull Requests with exploit details or secret values.
 
 Include the affected version or commit, component, impact, and a minimal reproduction.
 Remove sensitive data from the report.

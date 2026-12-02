@@ -129,7 +129,7 @@ namespace UERLPolicyNetworkTestsPrivate
 		FString Error;
 		FUERLPolicyArtifact Artifact;
 		FUERLPolicyNetwork Network;
-		const FString ArtifactPath = FPaths::Combine(CorpusDir, Stem + TEXT(".uerlpol2"));
+		const FString ArtifactPath = FPaths::Combine(CorpusDir, Stem + TEXT(".uerlpol"));
 		if (!LoadArtifactAndBuild(ArtifactPath, Artifact, Network, Error))
 		{
 			Test.AddError(FString::Printf(TEXT("%s build: %s"), *Stem, *Error));
@@ -159,7 +159,7 @@ bool FUERLPolicyNetworkBuildWidthsTest::RunTest(const FString& Parameters)
 
 	FUERLPolicyArtifact Artifact;
 	FUERLPolicyNetwork Network;
-	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol2"));
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
 	TestTrue(TEXT("build mlp_2x64"), LoadArtifactAndBuild(ArtifactPath, Artifact, Network, Error));
 	if (!Error.IsEmpty())
 	{
@@ -196,7 +196,7 @@ bool FUERLPolicyNetworkTwoShapesTest::RunTest(const FString& Parameters)
 	{
 		FUERLPolicyArtifact Artifact;
 		FUERLPolicyNetwork Network;
-		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol2"));
+		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
 		if (!LoadArtifactAndBuild(Path, Artifact, Network, Error))
 		{
 			AddError(FString::Printf(TEXT("mlp_2x64: %s"), *Error));
@@ -212,7 +212,7 @@ bool FUERLPolicyNetworkTwoShapesTest::RunTest(const FString& Parameters)
 	{
 		FUERLPolicyArtifact Artifact;
 		FUERLPolicyNetwork Network;
-		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_5x256.uerlpol2"));
+		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_5x256.uerlpol"));
 		if (!LoadArtifactAndBuild(Path, Artifact, Network, Error))
 		{
 			AddError(FString::Printf(TEXT("mlp_5x256: %s"), *Error));
@@ -267,7 +267,7 @@ bool FUERLPolicyNetworkWrongInputWidthTest::RunTest(const FString& Parameters)
 
 	FUERLPolicyArtifact Artifact;
 	FUERLPolicyNetwork Network;
-	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol2"));
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
 	TestTrue(TEXT("build mlp_2x64"), LoadArtifactAndBuild(ArtifactPath, Artifact, Network, Error));
 	if (!Error.IsEmpty())
 	{

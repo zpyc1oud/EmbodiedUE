@@ -142,3 +142,41 @@ def test_task_preflight_overrides_are_checked_without_allowing_host_overrides() 
     assert check_command(["check", "task", "UERL-PhantomX-Walk-v0", "--worker.physics_dt", ".005"]) is None
     assert check_command(["check", "task", "UERL-PhantomX-Walk-v0", "--typo", "value"]) is not None
     assert check_command(["check", "host", "--worker.physics_dt", ".005"]) is not None
+
+
+def test_embodied_native_skills_are_discovered_and_validated(tmp_path: Path) -> None:
+    skill_dir = tmp_path / ".agents/skills/embodied-sample"
+    skill_dir.mkdir(parents=True)
+    bad = skill_dir / "SKILL.md"
+    bad.write_text("# No frontmatter or steps\n", encoding="utf-8")
+    errors, _ = check_document(tmp_path, bad)
+    assert any("missing YAML frontmatter" in err for err in errors)
+    assert any("numbered procedure steps" in err for err in errors)
+    assert any("Error Recovery" in err for err in errors)
+
+    good = skill_dir / "SKILL.md"
+    good.write_text(
+        "---\n"
+        "name: embodied-sample\n"
+        "description: Valid sample skill.\n"
+        "---\n\n"
+        "1. Run check.\n\n"
+        "```powershell\n"
+        "uv run uerl tasks\n"
+        "```\n\n"
+        "## Error Recovery\n\n"
+        "| Failure | Action |\n|---|---|\n| Error | Fix |\n",
+        encoding="utf-8",
+    )
+    assert check_document(tmp_path, good) == ([], 1)
+
+    repo_skills = {
+        p.parent.name
+        for p in project_documents(REPO_ROOT)
+        if p.parent.name.startswith("embodied-")
+    }
+    assert repo_skills == {
+        "embodied-operator-admission",
+        "embodied-ue-validation",
+        "embodied-pr-evidence",
+    }

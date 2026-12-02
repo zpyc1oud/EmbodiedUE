@@ -1,30 +1,15 @@
-# Distribution requirements
+# Release readiness
 
-The owner selected **Apache-2.0** for original project code, documentation, and configuration.
-The selected project status is **Early-Stage**.
-[LICENSE](../LICENSE) contains the unchanged Apache text.
-Third-party rights remain separate.
-Review the actual source and binary bundle before a release.
-Publication requires a separate maintainer decision.
+Original EmbodiedUE code, documentation, and configuration are licensed under **Apache-2.0** ([LICENSE](../LICENSE)), and the project is currently **Early-Stage** (`0.1.0` development line).
 
-## Remaining publication decisions
+## Pre-release checklist
 
-| Item | Verified state | Required decision or verification |
+| Item | Current state | Required before `v0.1.0` tag |
 |---|---|---|
-| Project licensing | Apache-2.0 text, package metadata and contribution guidance are present | Confirm rights over original contributions and the preferred copyright-holder attribution; no legal name was inferred from Git identity. The generic placeholders in the official license appendix are part of its unmodified text |
-| Third-party notices | [Preliminary inventory](../THIRD_PARTY_NOTICES.md) records inspected dependency licenses and asset uncertainties | Complete provenance review; include actual upstream notices/licenses for any components bundled in a release |
-| Fab content | Owner confirms `engine/Content/Stylized_Egypt/` originated on Fab | 304 raw files excluded; optional [local installation](deployment.md#optional-egypt-demo) retains integration. Current Free price does not settle license/use rights; see [history plan](release-readiness.md#remaining-publication-decisions) |
-| Other UE/robot content | Template-like collections, robot assets, policies and media remain present | Determine per-collection source, rights and attribution; do not treat Apache-2.0 as covering unverified content |
-| History and LFS | Fab assets are excluded from current tree but present in tracked history and LFS metadata | Choose a rights-cleared publication snapshot or an explicitly authorized history/LFS cleanup; deleting only current paths would not clear historical distribution |
-| Security reporting | [SECURITY.md](../SECURITY.md) lacks a designated private reporting channel | Owner supplies a private contact or enables private reporting before publication |
+| Clean-host Windows/UE 5.8 build | Verified locally on Windows/UE 5.8 | Confirm Editor build, UE Automation, and standalone Win64 packaging from a clean checkout |
+| Plugin package (`UERLEngine`) | Built via `scripts/package_plugin.py` (`RunUAT BuildPlugin`) | Verify self-contained plugin ZIP drops into an external UE 5.8 project with zero Python runtime dependency |
+| Training & export pipeline | Live Chaos training + offline `.uerlpol` export | Record passing smoke run -> export -> in-game PIE/packaged verification |
+| UE 5.8 native Layer 1 product form | Phases 0–4 implemented: `UUERLPolicyAsset`, `AUERLRobotPawn`, `UUERLRobotMovementComponent`, `UUERLPhysicalControlComponent`, Chaos PT/GT runtime, `WorldTimeDilation`, `GameplayDebugger`, behavior preview/verifier, and non-invasive `uerl deploy` ([ue58-native-architecture.md](ue58-native-architecture.md)) | Freeze `v0.1.0` candidate and verify clean-host build, plugin drop-in, and Win64 packaged execution under [Issue #53](https://github.com/zpyc1oud/EmbodiedUE/issues/53) |
+| Version alignment | `pyproject.toml`, `.uplugin`, `CHANGELOG.md` on `0.1.0` | Keep versions aligned when tagging a release |
 
-## Early-Stage validation and distribution readiness
-
-The release review still requires clean-host Windows/UE build, live Chaos training smoke, policy import, and packaged-game checks.
-These validation limits do not change the selected code license.
-Make sure that authorized assets are available through LFS.
-Document optional external content so that default examples remain usable.
-
-UE 5.8 is a separately acquired prerequisite.
-A source release of original project code does not include rights to engine binaries, engine source or Epic/Fab content.
-Review applicable engine/content terms for the distribution actually planned.
+UE 5.8 is a separately acquired prerequisite under Epic's applicable agreements. See [Third-party notices](../THIRD_PARTY_NOTICES.md) for Python dependency licenses.

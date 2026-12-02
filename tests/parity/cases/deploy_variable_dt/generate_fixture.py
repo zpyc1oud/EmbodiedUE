@@ -16,14 +16,20 @@ import torch
 from torch import nn
 
 from uerl.core.mdp.plan import ActionPlan, PlanOp
-from uerl.policy.artifact import ArtifactMetadata, PolicyArtifact
+from uerl.policy.artifact import (
+    ArtifactMetadata,
+    ControlChannelSpec,
+    ControlInterface,
+    LocomotionMapping,
+    PolicyArtifact,
+)
 from uerl.policy.reference import ReferencePolicyRunner
 
 ROOT = Path(__file__).resolve().parents[4]
 OLD_CASE = ROOT / "tests" / "parity" / "cases" / "deploy" / "phantomx" / "multistep_walk.json"
-OLD_ARTIFACT = ROOT / "engine" / "Content" / "UERLHost" / "Policies" / "PhantomXContinuousSmooth.uerlpol2"
+OLD_ARTIFACT = ROOT / "engine" / "Content" / "UERLHost" / "Policies" / "PhantomXContinuousSmooth.uerlpol"
 OUT = Path(__file__).resolve().parent
-ARTIFACT_PATH = OUT / "phantomx_variable_dt.uerlpol2"
+ARTIFACT_PATH = OUT / "phantomx_variable_dt.uerlpol"
 CASE_PATH = OUT / "phantomx_variable_dt.json"
 
 
@@ -78,6 +84,25 @@ def main() -> None:
         observation_plan=plan,
         action_plan=ActionPlan.from_json(old.action_plan.to_json()),
         robot_runtime=old.robot_runtime,
+        control_interface=ControlInterface(
+            kind="planar_locomotion",
+            channels=(
+                ControlChannelSpec(
+                    name="velocity",
+                    width=3,
+                    default_values=(0.0, 0.0, 0.0),
+                    recommended_min=(-0.5, 0.0, -1.0),
+                    recommended_max=(0.5, 0.0, 1.0),
+                    units=("m/s", "m/s", "rad/s"),
+                ),
+            ),
+            locomotion=LocomotionMapping(
+                channel="velocity",
+                forward_index=0,
+                lateral_index=1,
+                yaw_rate_index=2,
+            ),
+        ),
         timing=old.timing,
         onnx=export_onnx(),
         metadata=ArtifactMetadata(

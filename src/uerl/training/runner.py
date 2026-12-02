@@ -48,6 +48,16 @@ _TERRAIN_CURRICULUM_TERM = "terrain"
 ENVIRONMENT_DEVICE = "cpu"
 
 
+def resolve_runner_device(device: str) -> str:
+    """Resolve ``auto`` to ``cuda:0`` when PyTorch CUDA is available, else ``cpu``."""
+
+    if device == "auto":
+        import torch
+
+        return "cuda:0" if torch.cuda.is_available() else "cpu"
+    return device
+
+
 @dataclass(frozen=True, slots=True)
 class TrainingResult:
     """Record the durable outputs of one completed training Run."""
@@ -137,6 +147,7 @@ def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
             "lam": float(parameters.get("lam", 0.95)),
             "learning_rate": float(parameters.get("learning_rate", 1.0e-3)),
             "entropy_coef": float(parameters.get("entropy_coef", 0.01)),
+            "desired_kl": float(parameters.get("desired_kl", 0.01)),
             "rnd_cfg": parameters.get("rnd_cfg"),
             "symmetry_cfg": parameters.get("symmetry_cfg"),
         },
@@ -299,11 +310,12 @@ def run_training(
             raw_session=raw_session,
             vec_env=vec_env,
         )
+        runner_device = resolve_runner_device(config.runner.device)
         runner = UERLOnPolicyRunner(
             vec_env,
             train_config,
             log_dir=str(metrics_directory),
-            device=config.runner.device,
+            device=runner_device,
         )
         runner.resolved_config = config
         if debug_recorder is not None:
@@ -322,7 +334,7 @@ def run_training(
         if resume_checkpoint is not None and resume_checkpoint.is_file():
             runner.load(
                 str(resume_checkpoint),
-                map_location=config.runner.device,
+                map_location=runner_device,
                 restore_curriculum=restore_curriculum,
                 skip_curriculum_terms=() if terrain_level is None else (_TERRAIN_CURRICULUM_TERM,),
             )
@@ -473,26 +485,27 @@ def run_evaluation(
                 tuple(task.observation_plan.state_requirements)
             )
         vec_env = UERLVecEnvWrapper(direct_env, cfg=config)
+        runner_device = resolve_runner_device(config.runner.device)
         runner = UERLOnPolicyRunner(
             vec_env,
             train_config,
             log_dir=None,
-            device=config.runner.device,
+            device=runner_device,
         )
         if restore_curriculum:
-            runner.load(str(checkpoint), map_location=config.runner.device)
+            runner.load(str(checkpoint), map_location=runner_device)
         else:
             runner.load(
                 str(checkpoint),
-                map_location=config.runner.device,
+                map_location=runner_device,
                 restore_curriculum=False,
             )
         if trace_recorder is not None:
             trace_recorder.set_policy_fingerprint(
                 _export_policy_onnx_sha1(task=task, runner=runner, config=config)
             )
-        policy = runner.get_inference_policy(device=config.runner.device)
-        observations = vec_env.get_observations().to(config.runner.device)
+        policy = runner.get_inference_policy(device=runner_device)
+        observations = vec_env.get_observations().to(runner_device)
 
         sample_hz = 1.0 / (config.worker.physics_dt * config.worker.decimation[1])
         evaluator = (
@@ -510,7 +523,7 @@ def run_evaluation(
                     actions = player_controller.gate_actions(actions)
                 previous_observations = observations
                 observations, rewards, dones, extras = vec_env.step(actions.to(vec_env.device))
-                observations = observations.to(config.runner.device)
+                observations = observations.to(runner_device)
                 metrics = {**extras["log"], "transition_dt_s": extras["transition_dt"]}
                 if evaluator is not None:
                     evaluator.observe(
@@ -576,6 +589,7 @@ def _maybe_write_export_contract(
     action_plan = getattr(plan_task, "action_plan", None)
     if not isinstance(observation_plan, ObservationPlan) or not isinstance(action_plan, ActionPlan):
         return None
+    control_interface = plan_task.control_interface
     raw_inputs = getattr(raw_session, "input_requirements", None)
     if not isinstance(raw_inputs, Sequence) or isinstance(raw_inputs, (str, bytes)):
         return None
@@ -609,6 +623,7 @@ def _maybe_write_export_contract(
         input_requirements=input_requirements,
         observation_group_widths=group_widths,
         num_actions=action_plan.policy_width,
+        control_interface=control_interface,
     )
     return write_export_contract(config.logging.run_directory / EXPORT_CONTRACT_FILENAME, contract)
 
@@ -632,7 +647,7 @@ def _export_policy_onnx_sha1(
         artifact = export_policy(
             task=task,
             runner=runner,
-            output=Path(temporary_directory) / "trace-policy.uerlpol2",
+            output=Path(temporary_directory) / "trace-policy.uerlpol",
             metadata=ArtifactMetadata(
                 run_hash=config.normalized_hash,
                 git_identity=dict(capture_git_identity()),

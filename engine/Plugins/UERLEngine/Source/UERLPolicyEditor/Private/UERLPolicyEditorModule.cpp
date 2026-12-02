@@ -1,117 +1,122 @@
 #include "Modules/ModuleManager.h"
 
-#include "EditorReimportHandler.h"
-#include "Factories/Factory.h"
-#include "Misc/FileHelper.h"
-#include "UObject/Package.h"
+#include "ContentBrowserModule.h"
+#include "Editor.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "IContentBrowserSingleton.h"
+#include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
+#include "ToolMenus.h"
+#include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
+#include "UERLPolicyAsset.h"
+#include "UERLPolicyBlueprintValidator.h"
+#include "UERLPolicyDetailsCustomization.h"
+#include "UERLPolicyEditorChecks.h"
+#include "UERLPolicyEditorSubsystem.h"
+#include "UERLPolicyPreviewTab.h"
+#include "UERLPolicyViewportOverlay.h"
+#include "UERLRobotMovementComponent.h"
+#include "UERLRobotPawn.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
-UUERLPolicyArtifactFactory::UUERLPolicyArtifactFactory()
+namespace
 {
-	SupportedClass = UUERLPolicyArtifactAsset::StaticClass();
-	bEditorImport = true;
-	bText = false;
-	Formats.Add(TEXT("uerlpol2;UERL policy artifact"));
-}
-
-bool UUERLPolicyArtifactFactory::FactoryCanImport(const FString& Filename)
-{
-	return FPaths::GetExtension(Filename, false) == TEXT("uerlpol2");
-}
-
-UObject* UUERLPolicyArtifactFactory::FactoryCreateFile(
-	UClass* InClass,
-	UObject* InParent,
-	FName InName,
-	EObjectFlags Flags,
-	const FString& Filename,
-	const TCHAR* Parms,
-	FFeedbackContext* Warn,
-	bool& bOutOperationCanceled)
-{
-	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *Filename))
+	void NotifyMenuAction(const FString& Message, bool bSuccess)
 	{
-		if (Warn)
+		if (IsRunningCommandlet() || !FSlateApplication::IsInitialized())
 		{
-			Warn->Logf(ELogVerbosity::Error, TEXT("Could not read UERL policy artifact '%s'"), *Filename);
+			return;
 		}
-		return nullptr;
-	}
-	UUERLPolicyArtifactAsset* Asset = NewObject<UUERLPolicyArtifactAsset>(InParent, InClass, InName, Flags);
-	FString Error;
-	if (!Asset->SetImportedBytes(Bytes, Error))
-	{
-		if (Warn)
+		FNotificationInfo Info(FText::FromString(Message));
+		Info.bFireAndForget = true;
+		Info.ExpireDuration = 5.0f;
+		if (TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
 		{
-			Warn->Logf(ELogVerbosity::Error, TEXT("UERL policy artifact import failed: %s"), *Error);
-		}
-		Asset->MarkAsGarbage();
-		return nullptr;
-	}
-#if WITH_EDITORONLY_DATA
-	Asset->SourceFilePath = Filename;
-#endif
-	return Asset;
-}
-
-bool FUERLPolicyArtifactReimportHandler::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
-{
-	UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Obj);
-#if WITH_EDITORONLY_DATA
-	if (Asset && !Asset->SourceFilePath.IsEmpty() && FPaths::FileExists(Asset->SourceFilePath))
-	{
-		OutFilenames.Add(Asset->SourceFilePath);
-		return true;
-	}
-#else
-	(void)Asset;
-#endif
-	return false;
-}
-
-void FUERLPolicyArtifactReimportHandler::SetReimportPaths(
-	UObject* Obj,
-	const TArray<FString>& NewReimportPaths)
-{
-#if WITH_EDITORONLY_DATA
-	if (UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Obj))
-	{
-		if (NewReimportPaths.Num() > 0)
-		{
-			Asset->SourceFilePath = NewReimportPaths[0];
+			Item->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 		}
 	}
-#else
-	(void)Obj;
-	(void)NewReimportPaths;
-#endif
-}
 
-EReimportResult::Type FUERLPolicyArtifactReimportHandler::Reimport(UObject* Obj)
-{
-	UUERLPolicyArtifactAsset* Asset = Cast<UUERLPolicyArtifactAsset>(Obj);
-#if WITH_EDITORONLY_DATA
-	if (!Asset || Asset->SourceFilePath.IsEmpty())
+	void SpawnAutonomousRobotPawnInLevel()
 	{
-		return EReimportResult::Failed;
+		if (!GEditor)
+		{
+			return;
+		}
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!World)
+		{
+			NotifyMenuAction(TEXT("No active editor World to spawn AUERLRobotPawn."), false);
+			return;
+		}
+
+		const FScopedTransaction Transaction(
+			NSLOCTEXT("UERL", "SpawnRobotPawnTx", "Spawn Autonomous UERL Robot Pawn"));
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		AUERLRobotPawn* Spawned = World->SpawnActor<AUERLRobotPawn>(
+			AUERLRobotPawn::StaticClass(),
+			FVector(0.0, 0.0, 50.0),
+			FRotator::ZeroRotator,
+			Params);
+		if (!Spawned)
+		{
+			NotifyMenuAction(TEXT("Failed to spawn AUERLRobotPawn."), false);
+			return;
+		}
+		GEditor->SelectNone(false, true);
+		GEditor->SelectActor(Spawned, true, true);
+		NotifyMenuAction(TEXT("Spawned AUERLRobotPawn. Assign RobotMesh and DefaultBehavior in Details."), true);
 	}
-	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *Asset->SourceFilePath))
+
+	void RunProjectCheckFromMenu()
 	{
-		return EReimportResult::Failed;
+		if (UUERLPolicyEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
+			: nullptr)
+		{
+			Subsystem->RunProjectChecks();
+		}
 	}
-	FString Error;
-	if (!Asset->SetImportedBytes(Bytes, Error))
+
+	void ReviewPhysicsDiffFromMenu()
 	{
-		return EReimportResult::Failed;
+		FString Summary;
+		const bool bOk = UERLPolicyEditorChecks::ConfirmAndApplyRecommendedDeployPhysicsSettings(nullptr, Summary);
+		NotifyMenuAction(Summary, bOk);
 	}
-	Asset->MarkPackageDirty();
-	return EReimportResult::Succeeded;
-#else
-	(void)Asset;
-	return EReimportResult::Failed;
-#endif
+
+	void OpenPolicyPreviewFromMenu()
+	{
+		UUERLPolicyAsset* SelectedPolicy = nullptr;
+		if (FModuleManager::Get().IsModuleLoaded(TEXT("ContentBrowser")))
+		{
+			FContentBrowserModule& CB = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+			TArray<FAssetData> SelectedAssets;
+			CB.Get().GetSelectedAssets(SelectedAssets);
+			for (const FAssetData& Data : SelectedAssets)
+			{
+				if (UUERLPolicyAsset* Candidate = Cast<UUERLPolicyAsset>(Data.GetAsset()))
+				{
+					SelectedPolicy = Candidate;
+					break;
+				}
+			}
+		}
+		if (UUERLPolicyEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
+			: nullptr)
+		{
+			Subsystem->OpenBehaviorPreview(SelectedPolicy);
+		}
+		else
+		{
+			FUERLPolicyPreviewTab::OpenForAsset(SelectedPolicy);
+		}
+	}
 }
 
 class FUERLPolicyEditorModule final : public IModuleInterface
@@ -120,10 +125,64 @@ public:
 	virtual void StartupModule() override
 	{
 		ReimportHandler = MakeUnique<FUERLPolicyArtifactReimportHandler>();
+
+		FPropertyEditorModule& PropertyModule =
+			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+		PropertyModule.RegisterCustomClassLayout(
+			UUERLPolicyAsset::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPolicyAssetDetails::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(
+			UUERLRobotMovementComponent::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLRobotMovementComponentDetails::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(
+			UUERLPhysicalControlComponent::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUERLPhysicalControlComponentDetails::MakeInstance));
+		PropertyModule.NotifyCustomizationModuleChanged();
+
+		BlueprintValidator = MakeUnique<FUERLPolicyBlueprintValidator>();
+		BlueprintValidator->Startup();
+
+		ViewportOverlay = MakeUnique<FUERLPolicyViewportOverlayController>();
+		ViewportOverlay->Startup();
+
+		if (!IsRunningCommandlet() && FSlateApplication::IsInitialized())
+		{
+			FUERLPolicyPreviewTab::RegisterTabSpawner();
+		}
+
+		UToolMenus::RegisterStartupCallback(
+			FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FUERLPolicyEditorModule::RegisterMenus));
 	}
 
 	virtual void ShutdownModule() override
 	{
+		UToolMenus::UnRegisterStartupCallback(this);
+		UToolMenus::UnregisterOwner(this);
+
+		if (!IsRunningCommandlet())
+		{
+			FUERLPolicyPreviewTab::UnregisterTabSpawner();
+		}
+
+		if (ViewportOverlay)
+		{
+			ViewportOverlay->Shutdown();
+			ViewportOverlay.Reset();
+		}
+		if (BlueprintValidator)
+		{
+			BlueprintValidator->Shutdown();
+			BlueprintValidator.Reset();
+		}
+		if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
+		{
+			FPropertyEditorModule& PropertyModule =
+				FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+			PropertyModule.UnregisterCustomClassLayout(UUERLPolicyAsset::StaticClass()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(UUERLRobotMovementComponent::StaticClass()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(UUERLPhysicalControlComponent::StaticClass()->GetFName());
+			PropertyModule.NotifyCustomizationModuleChanged();
+		}
 		if (ReimportHandler)
 		{
 			ReimportHandler.Reset();
@@ -131,7 +190,53 @@ public:
 	}
 
 private:
+	void RegisterMenus()
+	{
+		FToolMenuOwnerScoped OwnerScoped(this);
+		UToolMenu* ToolsMenu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
+		if (!ToolsMenu)
+		{
+			return;
+		}
+		FToolMenuSection& Section = ToolsMenu->FindOrAddSection(TEXT("UERL"));
+		Section.Label = NSLOCTEXT("UERL", "ToolsSectionLabel", "EmbodiedUE");
+		Section.AddSubMenu(
+			TEXT("UERLToolsSubMenu"),
+			NSLOCTEXT("UERL", "ToolsSubMenuLabel", "EmbodiedUE (UERL)"),
+			NSLOCTEXT("UERL", "ToolsSubMenuTooltip", "Autonomous robot Pawns, health diagnostics, physics settings diff, and behavior preview."),
+			FNewToolMenuDelegate::CreateLambda([](UToolMenu* SubMenu)
+			{
+				FToolMenuSection& SubSection = SubMenu->FindOrAddSection(TEXT("UERLActions"));
+				SubSection.AddMenuEntry(
+					TEXT("SpawnAutonomousRobotPawn"),
+					NSLOCTEXT("UERL", "SpawnPawnEntry", "Spawn Autonomous Robot Pawn (AUERLRobotPawn)"),
+					NSLOCTEXT("UERL", "SpawnPawnTooltip", "Place an autonomous physical robot Pawn (SkeletalMesh root + UERLRobotMovementComponent) in the current level."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+					FUIAction(FExecuteAction::CreateStatic(&SpawnAutonomousRobotPawnInLevel)));
+				SubSection.AddMenuEntry(
+					TEXT("RunProjectHealthCheck"),
+					NSLOCTEXT("UERL", "RunHealthCheckEntry", "Run Project Health Check (UERL.CheckProject)"),
+					NSLOCTEXT("UERL", "RunHealthCheckTooltip", "Run read-only runtime, packaging, artifact, and physics checks."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
+					FUIAction(FExecuteAction::CreateStatic(&RunProjectCheckFromMenu)));
+				SubSection.AddMenuEntry(
+					TEXT("ReviewPhysicsSettingsDiff"),
+					NSLOCTEXT("UERL", "ReviewPhysicsDiffEntry", "Review Project Physics Settings Diff..."),
+					NSLOCTEXT("UERL", "ReviewPhysicsDiffTooltip", "Inspect the Config/DefaultEngine.ini Chaos substepping diff and project-wide impact before applying."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings"),
+					FUIAction(FExecuteAction::CreateStatic(&ReviewPhysicsDiffFromMenu)));
+				SubSection.AddMenuEntry(
+					TEXT("OpenPolicyPreview"),
+					NSLOCTEXT("UERL", "OpenPolicyPreviewEntry", "Open Policy Behavior Preview"),
+					NSLOCTEXT("UERL", "OpenPolicyPreviewTooltip", "Open the live 3D Stand / Forward / Turn / Stop preview for the selected UERLPolicyAsset."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"),
+					FUIAction(FExecuteAction::CreateStatic(&OpenPolicyPreviewFromMenu)));
+			}));
+	}
+
 	TUniquePtr<FUERLPolicyArtifactReimportHandler> ReimportHandler;
+	TUniquePtr<FUERLPolicyBlueprintValidator> BlueprintValidator;
+	TUniquePtr<FUERLPolicyViewportOverlayController> ViewportOverlay;
 };
 
 IMPLEMENT_MODULE(FUERLPolicyEditorModule, UERLPolicyEditor);

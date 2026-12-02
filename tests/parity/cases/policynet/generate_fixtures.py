@@ -1,10 +1,10 @@
-"""Generate ONNX / UERLPOL2 fixtures for UE policy-network automation tests.
+"""Generate ONNX / .uerlpol fixtures for UE policy-network automation tests.
 
 Produces:
-  - mlp_2x64.uerlpol2          — 2-layer MLP, hidden 64 (AC_001 / AC_002)
-  - mlp_5x256.uerlpol2         — 5-layer MLP, hidden 256 (AC_002)
-  - mlp_norm_nontrivial.uerlpol2 + expected.json  — mean≠0, std≠1 (AC_003)
-  - phantomx_115.uerlpol2 + expected.json — UERLMLP1→ONNX parity (2e-5)
+  - mlp_2x64.uerlpol          — 2-layer MLP, hidden 64 (AC_001 / AC_002)
+  - mlp_5x256.uerlpol         — 5-layer MLP, hidden 256 (AC_002)
+  - mlp_norm_nontrivial.uerlpol + expected.json  — mean≠0, std≠1 (AC_003)
+  - phantomx_115.uerlpol + expected.json — UERLMLP1→ONNX parity (2e-5)
 
 Run from repo root:
   .venv/Scripts/python.exe tests/parity/cases/policynet/generate_fixtures.py
@@ -25,6 +25,7 @@ from uerl.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
+    ControlInterface,
     PolicyArtifact,
     RobotRuntime,
     RobotRuntimeActuator,
@@ -134,6 +135,7 @@ def _write_artifact(
         observation_plan=_observation_plan(obs),
         action_plan=_action_plan(act),
         robot_runtime=_robot_runtime(actuator_count=act),
+        control_interface=ControlInterface(kind="custom", channels=()),
         onnx=onnx_bytes,
         metadata=_metadata(),
         timing=timing,
@@ -301,9 +303,9 @@ def generate_phantomx_fixture() -> None:
     max_err = float(np.max(np.abs(actual - expected_p)))
     if max_err > 2.0e-5:
         raise RuntimeError(f"PhantomX torch/ONNX reference max abs err {max_err} > 2e-5")
-    source_timing = PolicyArtifact.read(_PHANTOMX_POLICY.with_suffix(".uerlpol2")).timing
+    source_timing = PolicyArtifact.read(_PHANTOMX_POLICY.with_suffix(".uerlpol")).timing
     _write_artifact(
-        _OUT / "phantomx_115.uerlpol2", obs=115, act=18, onnx_bytes=onnx_p,
+        _OUT / "phantomx_115.uerlpol", obs=115, act=18, onnx_bytes=onnx_p,
         timing=source_timing,
     )
     (_OUT / "phantomx_115.expected.json").write_text(
@@ -328,7 +330,7 @@ def main() -> None:
     model_2x64, onnx_2x64 = _seeded_mlp(
         in_width=8, out_width=4, hidden=64, n_layers=2, seed=201
     )
-    _write_artifact(_OUT / "mlp_2x64.uerlpol2", obs=8, act=4, onnx_bytes=onnx_2x64)
+    _write_artifact(_OUT / "mlp_2x64.uerlpol", obs=8, act=4, onnx_bytes=onnx_2x64)
     with torch.no_grad():
         out_2 = model_2x64(torch.zeros(1, 8)).numpy().reshape(-1).tolist()
     (_OUT / "mlp_2x64.expected.json").write_text(
@@ -340,7 +342,7 @@ def main() -> None:
     model_5x256, onnx_5x256 = _seeded_mlp(
         in_width=16, out_width=6, hidden=256, n_layers=5, seed=505
     )
-    _write_artifact(_OUT / "mlp_5x256.uerlpol2", obs=16, act=6, onnx_bytes=onnx_5x256)
+    _write_artifact(_OUT / "mlp_5x256.uerlpol", obs=16, act=6, onnx_bytes=onnx_5x256)
     with torch.no_grad():
         out_5 = model_5x256(torch.zeros(1, 16)).numpy().reshape(-1).tolist()
     (_OUT / "mlp_5x256.expected.json").write_text(
@@ -377,7 +379,7 @@ def main() -> None:
         if np.max(np.abs(double_out - np.asarray(expected, dtype=np.float32))) < 1e-3:
             raise RuntimeError("AC_003 fixture would not catch double-normalization")
     _write_artifact(
-        _OUT / "mlp_norm_nontrivial.uerlpol2", obs=in_w, act=out_w, onnx_bytes=onnx_norm
+        _OUT / "mlp_norm_nontrivial.uerlpol", obs=in_w, act=out_w, onnx_bytes=onnx_norm
     )
     (_OUT / "mlp_norm_nontrivial.expected.json").write_text(
         json.dumps(
@@ -397,7 +399,7 @@ def main() -> None:
     generate_phantomx_fixture()
 
     print("wrote fixtures to", _OUT)
-    for name in sorted(p.name for p in _OUT.iterdir() if p.suffix in {".uerlpol2", ".json"}):
+    for name in sorted(p.name for p in _OUT.iterdir() if p.suffix in {".uerlpol", ".json"}):
         print(" ", name)
 
 

@@ -1,15 +1,18 @@
 #include "UERLPolicyImportCommandlet.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Animation/Skeleton.h"
+#include "EditorFramework/AssetImportData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/FileHelper.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SoftObjectPath.h"
-#include "UERLPolicyArtifactAsset.h"
+#include "UERLPolicyAsset.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUERLPolicyImportCommandlet, Log, All);
 
@@ -26,7 +29,11 @@ namespace
 		}
 	};
 
-	bool ResolvePolicyAssetPath(const FString& Input, FPolicyAssetPath& OutPath, FString& OutError)
+	bool ResolvePolicyAssetPath(
+		const FString& Input,
+		bool bAllowPluginContent,
+		FPolicyAssetPath& OutPath,
+		FString& OutError)
 	{
 		if (Input.IsEmpty())
 		{
@@ -49,10 +56,12 @@ namespace
 				*PackageReason.ToString());
 			return false;
 		}
-		if (!OutPath.PackageName.StartsWith(TEXT("/Game/")))
+		const bool bAllowedRoot = OutPath.PackageName.StartsWith(TEXT("/Game/"))
+			|| (bAllowPluginContent && OutPath.PackageName.StartsWith(TEXT("/UERLEngine/")));
+		if (!bAllowedRoot)
 		{
 			OutError = FString::Printf(
-				TEXT("-asset must target project Content under /Game/, got '%s'"),
+				TEXT("-asset must target project Content under /Game/ (or /UERLEngine/ with -allowplugincontent), got '%s'"),
 				*OutPath.PackageName);
 			return false;
 		}
@@ -81,7 +90,7 @@ namespace
 		if (!Mesh)
 		{
 			OutError = FString::Printf(
-				TEXT("could not load SkeletalMesh '%s'; pass a package or object path such as /Game/Robots/PhantomX/SK_PhantomX"),
+				TEXT("could not load SkeletalMesh '%s'; pass a package or object path such as /Game/Robots/MyRobot/SK_MyRobot"),
 				*Input);
 		}
 		return Mesh;
@@ -93,8 +102,8 @@ namespace
 			LogUERLPolicyImportCommandlet,
 			Display,
 			TEXT("Usage: UnrealEditor.exe <Project.uproject> -run=UERLPolicyImport "
-			"-artifact=<file.uerlpol2> -asset=/Game/UERLEngine/Policies/Policy "
-			"-robotmesh=/Game/Robots/PhantomX/SK_PhantomX [-replaceexisting]"));
+			"-artifact=<file.uerlpol> -asset=/Game/UERLEngine/Policies/Policy "
+			"-robotmesh=/Game/Robots/MyRobot/SK_MyRobot [-replaceexisting]"));
 		UE_LOG(
 			LogUERLPolicyImportCommandlet,
 			Display,
@@ -106,7 +115,7 @@ namespace
 UUERLPolicyImportCommandlet::UUERLPolicyImportCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	HelpDescription = TEXT("Import one UERL .uerlpol2 artifact, bind its RobotMesh, validate it, and save a UE asset.");
+	HelpDescription = TEXT("Import one UERL .uerlpol artifact, bind its RobotMesh, validate it, and save a UE asset.");
 	HelpUsage = TEXT("-artifact=<file> -asset=/Game/Package/Asset -robotmesh=/Game/Robots/Mesh [-replaceexisting]");
 	IsClient = false;
 	IsServer = false;
@@ -130,6 +139,61 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
+	const FString RebindMeshParam = ParamValues.FindRef(TEXT("rebindmesh"));
+	if (!RebindMeshParam.IsEmpty())
+	{
+		const FString SkeletonParam = ParamValues.FindRef(TEXT("skeleton"));
+		const FString PhysicsAssetParam = ParamValues.FindRef(TEXT("physicsasset"));
+		FString RebindError;
+		USkeletalMesh* Mesh = LoadRobotMesh(RebindMeshParam, RebindError);
+		auto LoadAssetByPath = [](const FString& InPath) -> UObject*
+		{
+			UObject* Obj = FSoftObjectPath(InPath).TryLoad();
+			if (!Obj && !InPath.Contains(TEXT(".")))
+			{
+				Obj = FSoftObjectPath(InPath + TEXT(".") + FPackageName::GetShortName(InPath)).TryLoad();
+			}
+			return Obj;
+		};
+		USkeleton* Skeleton = Cast<USkeleton>(LoadAssetByPath(SkeletonParam));
+		UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(LoadAssetByPath(PhysicsAssetParam));
+		if (!Mesh || !Skeleton || !PhysicsAsset)
+		{
+			UE_LOG(
+				LogUERLPolicyImportCommandlet,
+				Error,
+				TEXT("rebindmesh failed to load mesh=%s skeleton=%s physicsasset=%s"),
+				*RebindMeshParam,
+				*SkeletonParam,
+				*PhysicsAssetParam);
+			return 1;
+		}
+		Mesh->SetSkeleton(Skeleton);
+		Mesh->SetPhysicsAsset(PhysicsAsset);
+		Mesh->SetAssetImportData(nullptr);
+		PhysicsAsset->SetPreviewMesh(Mesh, false);
+		Skeleton->SetPreviewMesh(Mesh, false);
+		auto SaveObj = [](UObject* Obj) -> bool
+		{
+			UPackage* Pkg = Obj->GetOutermost();
+			Pkg->MarkPackageDirty();
+			const FString Filename = FPackageName::LongPackageNameToFilename(
+				Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+			FSavePackageArgs Args;
+			Args.TopLevelFlags = RF_Public | RF_Standalone;
+			Args.Error = GWarn;
+			return UPackage::SavePackage(Pkg, Obj, *Filename, Args);
+		};
+		if (!SaveObj(Skeleton) || !SaveObj(PhysicsAsset) || !SaveObj(Mesh))
+		{
+			UE_LOG(LogUERLPolicyImportCommandlet, Error, TEXT("rebindmesh failed to save one or more packages"));
+			return 1;
+		}
+		UE_LOG(LogUERLPolicyImportCommandlet, Display, TEXT("[PASS] rebound mesh=%s skeleton=%s physicsasset=%s"),
+			*Mesh->GetPathName(), *Skeleton->GetPathName(), *PhysicsAsset->GetPathName());
+		return 0;
+	}
+
 	const FString ArtifactPathParam = ParamValues.FindRef(TEXT("artifact"));
 	const FString AssetPathParam = ParamValues.FindRef(TEXT("asset"));
 	const FString RobotMeshPathParam = ParamValues.FindRef(TEXT("robotmesh"));
@@ -140,9 +204,10 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
+	const bool bAllowPluginContent = Switches.Contains(TEXT("allowplugincontent"));
 	FPolicyAssetPath AssetPath;
 	FString Error;
-	if (!ResolvePolicyAssetPath(AssetPathParam, AssetPath, Error))
+	if (!ResolvePolicyAssetPath(AssetPathParam, bAllowPluginContent, AssetPath, Error))
 	{
 		UE_LOG(LogUERLPolicyImportCommandlet, Error, TEXT("%s"), *Error);
 		return 1;
@@ -165,7 +230,7 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 
 	const bool bReplaceExisting = Switches.Contains(TEXT("replaceexisting"));
 	const FString ObjectPath = AssetPath.ObjectPath();
-	UUERLPolicyArtifactAsset* Asset = LoadObject<UUERLPolicyArtifactAsset>(nullptr, *ObjectPath);
+	UUERLPolicyAsset* Asset = LoadObject<UUERLPolicyAsset>(nullptr, *ObjectPath);
 	UPackage* Package = nullptr;
 	bool bCreated = false;
 	if (Asset)
@@ -185,13 +250,16 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 	{
 		if (FPackageName::DoesPackageExist(AssetPath.PackageName))
 		{
-			UE_LOG(
-				LogUERLPolicyImportCommandlet,
-				Error,
-				TEXT("Package '%s' exists but does not contain '%s'; choose another -asset path"),
-				*AssetPath.PackageName,
-				*AssetPath.ObjectName);
-			return 1;
+			if (!bReplaceExisting)
+			{
+				UE_LOG(
+					LogUERLPolicyImportCommandlet,
+					Error,
+					TEXT("Package '%s' exists but does not contain UUERLPolicyAsset '%s'; pass -replaceexisting or choose another -asset path"),
+					*AssetPath.PackageName,
+					*AssetPath.ObjectName);
+				return 1;
+			}
 		}
 		Package = CreatePackage(*AssetPath.PackageName);
 		if (!Package)
@@ -199,7 +267,7 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 			UE_LOG(LogUERLPolicyImportCommandlet, Error, TEXT("Could not create package '%s'"), *AssetPath.PackageName);
 			return 1;
 		}
-		Asset = NewObject<UUERLPolicyArtifactAsset>(Package, *AssetPath.ObjectName, RF_Public | RF_Standalone);
+		Asset = NewObject<UUERLPolicyAsset>(Package, *AssetPath.ObjectName, RF_Public | RF_Standalone);
 		bCreated = true;
 	}
 
@@ -208,9 +276,13 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 		UE_LOG(LogUERLPolicyImportCommandlet, Error, TEXT("Artifact parse failed: %s"), *Error);
 		return 1;
 	}
-	Asset->RobotMesh = RobotMesh;
+	Asset->TargetMesh = RobotMesh;
 #if WITH_EDITORONLY_DATA
-	Asset->SourceFilePath = ArtifactPath;
+	if (!Asset->AssetImportData)
+	{
+		Asset->AssetImportData = NewObject<UAssetImportData>(Asset, TEXT("AssetImportData"));
+	}
+	Asset->AssetImportData->Update(ArtifactPath);
 #endif
 	if (!Asset->ValidateForDeployment(Error))
 	{
@@ -246,8 +318,8 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 		TEXT("[PASS] %s policy asset '%s' task=%s robot=%s mesh=%s source=%s"),
 		bCreated ? TEXT("created") : TEXT("updated"),
 		*ObjectPath,
-		*Asset->Summary.TaskId.ToString(),
-		*Asset->Summary.RobotId.ToString(),
+		*Asset->Overview.TaskId.ToString(),
+		*Asset->Overview.RobotId.ToString(),
 		*RobotMesh->GetPathName(),
 		*ArtifactPath);
 	return 0;

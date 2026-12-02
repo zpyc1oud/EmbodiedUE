@@ -116,6 +116,7 @@ class ReferencePolicyRunner:
         commands: Mapping[str, torch.Tensor],
         control_frame_dt: torch.Tensor | float | None = None,
         *,
+        episode_elapsed_s: torch.Tensor | float | None = None,
         reset_history: bool = False,
         previous_action: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
@@ -143,11 +144,23 @@ class ReferencePolicyRunner:
                 raise ValueError(
                     f"control_frame_dt must be scalar or shape (1, 1), got {tuple(dt.shape)}"
                 )
+        elapsed = None
+        if episode_elapsed_s is not None:
+            elapsed = torch.as_tensor(episode_elapsed_s, dtype=torch.float64)
+            if elapsed.ndim == 0:
+                elapsed = elapsed.reshape(1, 1)
+            elif elapsed.ndim == 1:
+                elapsed = elapsed.reshape(1, -1)
+            if elapsed.shape != (1, 1):
+                raise ValueError(
+                    f"episode_elapsed_s must be scalar or shape (1, 1), got {tuple(elapsed.shape)}"
+                )
         groups = self._obs.execute(
             PlanInputs(
                 raw_state=state,
                 commands=cmds,
                 control_frame_dt=dt,
+                episode_elapsed_s=elapsed,
                 previous_action=self._previous_action,
             )
         )

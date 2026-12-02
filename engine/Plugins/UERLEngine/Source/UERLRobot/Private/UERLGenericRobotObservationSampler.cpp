@@ -141,10 +141,17 @@ namespace
 		TConstArrayView<AActor*> ResolvedPermittedActors,
 		TConstArrayView<UPrimitiveComponent*> PermittedComponents)
 	{
-		return { Slot.Owner, Slot.CollisionProfile, Slot.TerrainQueryActors,
-			Slot.TerrainQueryPurpose, Slot.TerrainTraceHits,
-			!ResolvedPermittedActors.IsEmpty() ? ResolvedPermittedActors : Slot.ResolvedTerrainQueryActors,
-			PermittedComponents };
+		FUERLGroundQueryContext Context;
+		Context.IgnoredActor = Slot.Owner;
+		Context.CollisionProfile = Slot.CollisionProfile;
+		Context.PermittedActors = Slot.TerrainQueryActors;
+		Context.Purpose = Slot.TerrainQueryPurpose;
+		Context.GroundTraceChannel = Slot.GroundTraceChannel;
+		Context.ScratchHits = Slot.TerrainTraceHits;
+		Context.PermittedRawActors = !ResolvedPermittedActors.IsEmpty()
+			? ResolvedPermittedActors : Slot.ResolvedTerrainQueryActors;
+		Context.PermittedComponents = PermittedComponents;
+		return Context;
 	}
 
 	bool MeasureGroundClearanceWithTransform(
@@ -180,7 +187,7 @@ namespace
 		const double StartHeightCm = Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic
 			? DeploymentProbeStartHeightCm : 200.0;
 		const FVector Start = BodyLocation + FVector::UpVector * StartHeightCm;
-		const FVector End = BodyLocation - FVector::UpVector * 200.0;
+		const FVector End = BodyLocation - FVector::UpVector * 2000.0;
 		const FUERLGroundQueryContext QueryCtx = GroundQueryContext(
 			Slot, ResolvedPermittedActors, PermittedComponents);
 		FVector HitImpactPoint = FVector::ZeroVector;

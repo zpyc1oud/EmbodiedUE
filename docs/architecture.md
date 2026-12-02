@@ -5,6 +5,7 @@
 ## Contents
 
 - [Architecture and design rationale](#architecture)
+- [Target UE 5.8 native deployment evolution](#target-ue-58-native-deployment-evolution)
 - [EmbodiedUE Context](#context)
 - [Operator admission (UERLPolicy)](#operators)
 
@@ -24,7 +25,7 @@ Gameplay code supplies task-level commands to the controller.
 
 Use the [README](../README.md), [configuration guide](training.md#configuration), [training guide](training.md#phantomx-robust-training), [recording guide](training.md#record-video), and [deployment guide](deployment.md#in-game-deployment-guide) for executable procedures.
 For scene comparisons, use a fixed map, start, command sequence, and seed.
-Compare survival, Pursuit success, root height, and non-foot contact separately.
+Compare survival, command tracking, root height, and non-foot contact separately.
 The CLI reports metrics but does not automatically compare a baseline report.
 
 <a id="architecture-motivation-and-scope"></a>
@@ -121,10 +122,10 @@ Dependency tests enforce these boundaries.
 | `UERLProvider` | Robot/Environment interfaces and factories, Slot context, reset batches, faults, collision plans |
 | `UERLRobot` | Generic Skeletal Mesh reflection, actuation, kinematics, observations, contact, reset, deployment adapter |
 | `UERLTerrain` | Planes, heightfields, box arrays, and terrain atlases |
-| `UERLPolicy` | Artifact loading, C++ plan execution, NNE inference, control loop |
+| `UERLPolicy` | Artifact loading, C++ plan execution, NNE inference, single-runtime dual-pipeline hot-swap, 3-tier Blueprint policy component |
 | `UERLTransport` | Framing, sockets, JSON/canonical identities, binary layout compilation |
 | `UERLWorker` | Lifecycle, stepping, Slot pool, Environments, safety monitoring, viewport/recording |
-| `UERLPolicyEditor` | Editor-only import, reimport, asset checks, and project checks |
+| `UERLPolicyEditor` | Editor-only `.uerlpol` import/auto-match, Details customization, Viewport preflight overlay, Blueprint compile-time validator, and project checks |
 
 The host owns global physics settings that must be active before physics-scene creation.
 The plugin reads and validates those settings.
@@ -357,8 +358,8 @@ See the [training guide](training.md#phantomx-robust-training) for complete rule
 The deployment container has this structure:
 
 ```text
-magic        "UERLPOL2" (8 bytes)
-format_ver   uint32
+magic        "UERLPOL\0" (8 bytes)
+format_ver   uint32 (1)
 json_length  uint32
 json_bytes   plans, task/robot identity, timing, runtime metadata, input_contract
 onnx_length  uint64
@@ -366,9 +367,7 @@ onnx_bytes   network exported by the training framework
 ```
 
 The JSON does not duplicate network layers, weights, normalization, or deterministic output transforms already in ONNX.
-New exports use container format 2, whose `input_contract` is required even when
-its requirements list is empty. Format 1 policies retain their original semantics
-and cannot carry an input contract. Both Python and C++ readers enforce this rule.
+All `.uerlpol` artifacts use container format version 1, where `input_contract` is always required (even when its requirements list is empty). Both Python and C++ readers enforce this rule.
 Loading compares the observation-plan width with network input width.
 It compares network output width with the action-plan policy width.
 
@@ -392,7 +391,7 @@ Describe accepts declarations with empty field lists and resolves installed
 factories. Commit includes the exact effective segment returned by Describe;
 the existing Worker configuration identity covers it. Protocol 2.0 framing and
 Step payload layouts are unchanged. Older Workers reject the unknown segment.
-The Manifest and format 2 policy retain the resolved contract. Deployment rejects
+The Manifest and `.uerlpol` policy retain the resolved contract. Deployment rejects
 unavailable provider versions and changed field meaning before inference.
 
 `FUERLHostInputs` routes host snapshots and provider outputs into selected field
@@ -441,7 +440,7 @@ See [tests](../tests/README.md#test-suites) and [Write tests](../tests/README.md
 
 These values come from base Task YAML, not every registered Task.
 Continuous terrain has eight levels with noise ranges from ±0.015 to ±0.12 m.
-Discrete terrain has six levels, and Pursuit uses an authored map.
+Discrete terrain has six levels.
 Terrain Tasks default to 64 Slots.
 Deployment parity cases use `atol=rtol=2e-5`.
 That numerical limit is not a physical trajectory guarantee.
@@ -451,7 +450,7 @@ Next come the Step/Reset loop, checkpoints and manifest, evaluation, export, ass
 Video recording uses UE viewport frames without changes to the configured physics frequency.
 For a long training session, a prepared environment can avoid dependency synchronization at startup.
 
-Use the [README](../README.md), [configuration guide](training.md#configuration), [training guide](training.md#phantomx-robust-training), [recording guide](training.md#record-video), and [deployment guide](deployment.md#in-game-deployment-guide) for executable procedures. Use a fixed map, start, command sequence, and seed when comparing scene generalization. Compare survival, pursuit success, root height, and non-foot contact individually; the CLI reports metrics but does not automatically compare a baseline report.
+Use the [README](../README.md), [configuration guide](training.md#configuration), [training guide](training.md#phantomx-robust-training), [recording guide](training.md#record-video), and [deployment guide](deployment.md#in-game-deployment-guide) for executable procedures. Use a fixed map, start, command sequence, and seed when comparing scene generalization. Compare survival, command tracking, root height, and non-foot contact individually; the CLI reports metrics but does not automatically compare a baseline report.
 
 <a id="architecture-additional-terminology"></a>
 ### Additional terminology
@@ -464,6 +463,11 @@ Use the [README](../README.md), [configuration guide](training.md#configuration)
 | Policy artifact | Observation/action plans bound to an exported network and runtime contract |
 | Scene randomization | Training variation in ground friction and disturbances; terrain tiers are selected at reset |
 | Authored-map baseline | Repeatable evaluation on a fixed map/start/seed, compared metric by metric |
+
+<a id="target-ue-58-native-deployment-evolution"></a>
+## UE 5.8 native deployment layer (Layer 1)
+
+The in-game `UERLEngine` deployment layer implements the UE 5.8 native product form specified in [UE 5.8 native product form & deployment architecture](ue58-native-architecture.md): `UUERLPolicyAsset` (`UDataAsset` + `UAssetDefinition` + `UAssetImportData`), `UUERLRobotMovementComponent` (`UPawnMovementComponent`), `AUERLRobotPawn` (root `USkeletalMeshComponent` without detaching + filtered `CameraAnchor`), `UUERLPhysicalControlComponent` (fixed-base/non-Pawn mechanisms), PT/GT Chaos Async & Sync physics with `WorldTimeDilation`, `GroundTraceChannel`, `.uerlpol` `control_interface`, UE-native unit boundaries (`cm/s`, `deg/s`, `cm`, `deg`), reflection-driven Details panels, and the runtime `GameplayDebugger` category (`UERL`). See [deployment.md](deployment.md) for the operational workflow.
 
 <a id="context"></a>
 

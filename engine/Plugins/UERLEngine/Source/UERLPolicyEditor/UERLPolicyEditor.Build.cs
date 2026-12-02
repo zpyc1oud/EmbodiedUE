@@ -15,14 +15,25 @@ public class UERLPolicyEditor : ModuleRules
 		});
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
+			"AdvancedPreviewScene",
+			"AssetDefinition",
 			"AssetRegistry",
 			"AssetTools",
+			"BlueprintGraph",
+			"ContentBrowser",
 			"EditorFramework",
 			"EditorSubsystem",
+			"InputCore",
+			"Json",
+			"Kismet",
+			"KismetCompiler",
+			"LevelEditor",
 			"MessageLog",
 			"Projects",
+			"PropertyEditor",
 			"Slate",
 			"SlateCore",
+			"ToolMenus",
 			"UnrealEd",
 		});
 	}

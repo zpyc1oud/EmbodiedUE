@@ -17,14 +17,14 @@ _CASES_DIR = Path(__file__).resolve().parent / "cases" / "artifact"
 def _artifact_cases() -> list[Path]:
     """Traverse the corpus directory — do not hard-code case names."""
 
-    return sorted(_CASES_DIR.glob("*.uerlpol2"))
+    return sorted(_CASES_DIR.glob("*.uerlpol"))
 
 
 def test_artifact_parity_corpus_is_present() -> None:
     """Corpus absence must fail — empty traversal would otherwise go green."""
 
     assert _CASES_DIR.is_dir(), f"missing artifact corpus directory: {_CASES_DIR}"
-    assert _artifact_cases(), f"no *.uerlpol2 cases under {_CASES_DIR}"
+    assert _artifact_cases(), f"no *.uerlpol cases under {_CASES_DIR}"
 
 
 @pytest.mark.parametrize("artifact_path", _artifact_cases(), ids=lambda path: path.stem)
@@ -65,6 +65,7 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert len(artifact.onnx) == expected["onnx_nbytes"]
     assert hashlib.sha256(artifact.onnx).hexdigest() == expected["onnx_sha256"]
     assert artifact.timing.to_json() == expected["timing"]
+    assert artifact.control_interface.to_json() == expected["control_interface"]
     artifact.validate()
 
     # Exercise the writer at a separate temporary path, then read what it saved.
@@ -76,6 +77,7 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert rewritten.action_plan.to_json() == artifact.action_plan.to_json()
     assert rewritten.robot_runtime.to_json() == expected["robot_runtime"]
     assert rewritten.timing.to_json() == expected["timing"]
+    assert rewritten.control_interface.to_json() == expected["control_interface"]
     assert rewritten.metadata.to_json() == artifact.metadata.to_json()
     assert (rewritten.task_id, rewritten.robot_id) == (expected["task_id"], expected["robot_id"])
 
@@ -89,7 +91,7 @@ def test_legacy_policynet_generator_preserves_source_timing(
     monkeypatch.setattr(generate_fixtures, "_OUT", tmp_path)
     with torch.random.fork_rng(devices=[]):
         generate_fixtures.generate_phantomx_fixture()
-    artifact = PolicyArtifact.read(tmp_path / "phantomx_115.uerlpol2")
+    artifact = PolicyArtifact.read(tmp_path / "phantomx_115.uerlpol")
     assert artifact.timing.to_json() == {
         "physics_dt": 0.005, "decimation_min": 1, "decimation_max": 7,
     }

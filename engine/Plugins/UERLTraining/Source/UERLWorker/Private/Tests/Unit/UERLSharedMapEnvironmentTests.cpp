@@ -136,4 +136,83 @@ bool FUERLSharedMapEnvironmentPlacementTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLSharedMapMultiActorTerrainQueryTest,
+	"UERL.Unit.Worker.SharedMap.AC_UE_UNIT_SHARED_MAP_003.MultiActorTerrainQuery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLSharedMapMultiActorTerrainQueryTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.SetTransactional(false)
+			.SetEditor(false));
+	UWorld& World = *Scene->GetWorld();
+	UBoxComponent* FloorGround = CreateWorldStaticGround(World, FVector(500.0, 500.0, 50.0));
+	AActor* FloorActor = FloorGround ? FloorGround->GetOwner() : nullptr;
+
+	// Second separate WorldStatic actor (e.g., an adjacent ramp or rubble slab away from Slot spawn XY).
+	UBoxComponent* RampGround = CreateWorldStaticGround(World, FVector(150.0, 150.0, 25.0));
+	AActor* RampActor = RampGround ? RampGround->GetOwner() : nullptr;
+	if (RampActor)
+	{
+		RampActor->SetActorLocation(FVector(400.0, 400.0, 25.0));
+	}
+	TestNotNull(TEXT("floor actor exists"), FloorActor);
+	TestNotNull(TEXT("ramp actor exists"), RampActor);
+	if (!FloorActor || !RampActor)
+	{
+		return false;
+	}
+
+	TSharedRef<IUERLEnvironmentFactory> Factory = UERLSharedMap::MakeFactory();
+	FUERLProviderConfig Input;
+	Input.Scalars.Add(UERLSharedMap::SpacingX, 1.0);
+	Input.Scalars.Add(UERLSharedMap::SpacingY, 1.0);
+	Input.Scalars.Add(UERLSharedMap::Columns, 2.0);
+	Input.Scalars.Add(UERLSharedMap::TraceStartZ, 5.0);
+	Input.Scalars.Add(UERLSharedMap::TraceDepth, 10.0);
+	FUERLProviderConfig Effective;
+	FString Error;
+	TestTrue(TEXT("multi-actor config validates"), Factory->ValidateConfig(Input, Effective, Error));
+	TUniquePtr<IUERLEnvironment> Environment = Factory->Create(Effective);
+
+	TArray<FUERLSlotContext> Slots;
+	FUERLSlotCollisionPlan CollisionPlan;
+	TestTrue(TEXT("SharedWorld collision plan compiles"),
+		CollisionPlan.Compile(4, EUERLEnvironmentCollisionScope::SharedWorld, Error));
+	FUERLTerrainConfig EmptyTerrain;
+	TestTrue(TEXT("slots initialize on multi-actor authored world"),
+		Environment->CreateSlots(World, 4, CollisionPlan, EmptyTerrain, Slots, Error));
+	TestEqual(TEXT("created four slots"), Slots.Num(), 4);
+
+	for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
+	{
+		const FUERLSlotContext& Slot = Slots[SlotIdx];
+		bool bHasFloor = false;
+		bool bHasRamp = false;
+		for (const TWeakObjectPtr<AActor>& WeakActor : Slot.TerrainQueryActors)
+		{
+			if (WeakActor.Get() == FloorActor) { bHasFloor = true; }
+			if (WeakActor.Get() == RampActor) { bHasRamp = true; }
+		}
+		TestTrue(FString::Printf(TEXT("Slot %d TerrainQueryActors includes floor actor"), SlotIdx), bHasFloor);
+		TestTrue(FString::Printf(TEXT("Slot %d TerrainQueryActors includes adjacent ramp actor"), SlotIdx), bHasRamp);
+
+		bool bHasFloorComp = false;
+		bool bHasRampComp = false;
+		for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Slot.GroundComponents)
+		{
+			if (WeakComp.Get() == FloorGround) { bHasFloorComp = true; }
+			if (WeakComp.Get() == RampGround) { bHasRampComp = true; }
+		}
+		TestTrue(FString::Printf(TEXT("Slot %d GroundComponents includes floor"), SlotIdx), bHasFloorComp);
+		TestTrue(FString::Printf(TEXT("Slot %d GroundComponents includes adjacent ramp"), SlotIdx), bHasRampComp);
+	}
+	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-SHARED-MAP-003: multi-actor authored Worlds populate TerrainQueryActors and GroundComponents across all slots"));
+	return true;
+}
+
 #endif

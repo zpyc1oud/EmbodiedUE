@@ -124,17 +124,17 @@ def _direct_trace(
         for actuator, default in zip(task.robot_spec.actuators, DEFAULTS, strict=True):
             assert actuator.target_mode == "position"
             assert actuator.target_unit == "rad"
-            assert actuator.stiffness == pytest.approx(25.0)
-            assert actuator.damping == pytest.approx(0.5)
+            assert actuator.stiffness == pytest.approx(18.0)
+            assert actuator.damping == pytest.approx(0.45)
             assert actuator.effort_limit == pytest.approx(2.8)
-            assert actuator.action_scale == pytest.approx(0.20)
+            assert actuator.action_scale == pytest.approx(0.45)
             assert actuator.default_pos == pytest.approx(default)
         assert session.initialization is not None
         definitions = session.initialization.bridge_result.response["layouts"]
         layout = Layout.parse(next(d for d in definitions if d["layout_kind"] == "step_result"), batch_size=1)
         state_names = tuple(str(d["name"]) for d in task.schema.state_requirements)
         action = torch.linspace(-0.1, 0.1, 18).reshape(1, 18)
-        expected_targets = [q + 0.2 * float(a) for q, a in zip(DEFAULTS, action[0], strict=True)]
+        expected_targets = [q + 0.45 * float(a) for q, a in zip(DEFAULTS, action[0], strict=True)]
         assert config.worker.physics_dt == pytest.approx(0.005)
         steps = 1600 // decimation
         with patch.object(UERLSession, "step", capture_step):
@@ -165,7 +165,7 @@ def _direct_trace(
                 q = [float(state[f"robot.joint.{joint}.joint_position"][0, 0]) for joint in JOINTS]
                 qd = [float(state[f"robot.joint.{joint}.joint_velocity"][0, 0]) for joint in JOINTS]
                 policy = transition["observation_groups"]["policy"]
-                assert len(policy) == 109
+                assert len(policy) == 111
                 np.testing.assert_allclose(policy[54:72], np.asarray(q) - DEFAULTS, atol=1e-7, rtol=0)
                 np.testing.assert_array_equal(policy[72:90], qd)
                 for joint, target, position, velocity in zip(JOINTS, expected_targets, q, qd, strict=True):

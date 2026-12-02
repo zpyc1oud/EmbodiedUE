@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 
 class AActor;
 class UWorld;
@@ -13,6 +14,7 @@ struct UERLROBOT_API FUERLPhysicsSnapshot
 	/** Whether the supplied World currently owns a physics solver. */
 	bool bHasSolver = false;
 	bool bTickPhysicsAsync = false;
+	double AsyncFixedTimeStepSize = 0.0;
 	bool bSubsteppingAsync = false;
 	bool bSubstepping = false;
 	double MaxSubstepDeltaTime = 0.0;
@@ -49,11 +51,12 @@ UERLROBOT_API bool ReadUERLSolverClock(
 	FUERLSolverClockSnapshot& OutClock,
 	FString& OutError);
 
-/** Downward WorldStatic ground clearance in metres at Location along Up. */
+/** Downward ground clearance in metres at Location along Up on GroundTraceChannel. */
 UERLROBOT_API bool MeasureUERLWorldStaticClearanceMeters(
 	UWorld& World,
 	const FVector& Location,
 	const FVector& Up,
 	double& OutMeters,
 	FString& OutError,
-	const AActor* IgnoreActor = nullptr);
+	const AActor* IgnoreActor = nullptr,
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic);

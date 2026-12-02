@@ -90,9 +90,42 @@ namespace
 			OutSlots.Reset();
 			OutSlots.Reserve(NumSlots);
 			bProceduralTerrain = TerrainConfig.NumLevels > 0;
+			TArray<TWeakObjectPtr<AActor>> AuthoredWorldStaticActors;
+			TArray<TWeakObjectPtr<UPrimitiveComponent>> AuthoredWorldStaticComponents;
 			if (!bProceduralTerrain)
 			{
 				AuthoredGroundSamples.Reserve(NumSlots);
+				for (TActorIterator<AActor> ActorIt(&World); ActorIt; ++ActorIt)
+				{
+					AActor* Actor = *ActorIt;
+					if (!Actor || !IsValid(Actor))
+					{
+						continue;
+					}
+					TInlineComponentArray<UPrimitiveComponent*> Components;
+					Actor->GetComponents(Components);
+					bool bActorAdded = false;
+					for (UPrimitiveComponent* Component : Components)
+					{
+						const FBodyInstance* BodyInstance = Component ? Component->GetBodyInstance() : nullptr;
+						if (Component
+							&& Component->IsRegistered()
+							&& Component->IsQueryCollisionEnabled()
+							&& Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision
+							&& Component->GetCollisionObjectType() == ECC_WorldStatic
+							&& BodyInstance && BodyInstance->IsValidBodyInstance()
+							&& (Component->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block
+								|| Component->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block))
+						{
+							if (!bActorAdded)
+							{
+								AuthoredWorldStaticActors.AddUnique(Actor);
+								bActorAdded = true;
+							}
+							AuthoredWorldStaticComponents.AddUnique(Component);
+						}
+					}
+				}
 			}
 			const FCollisionObjectQueryParams WorldStaticObjects(ECC_WorldStatic);
 			FString AuthoredCollisionOwner;
@@ -147,10 +180,12 @@ namespace
 				Slot.GroundNormal = GroundNormal;
 				if (AuthoredGroundActor)
 				{
-					Slot.TerrainQueryActors.Add(AuthoredGroundActor);
+					Slot.TerrainQueryActors = AuthoredWorldStaticActors;
+					Slot.TerrainQueryActors.AddUnique(AuthoredGroundActor);
+					Slot.GroundComponents = AuthoredWorldStaticComponents;
 					if (AuthoredGroundComponent)
 					{
-						Slot.GroundComponents.Add(AuthoredGroundComponent);
+						Slot.GroundComponents.AddUnique(AuthoredGroundComponent);
 					}
 					FUERLTerrainSpawnSample& Sample = AuthoredGroundSamples.AddDefaulted_GetRef();
 					Sample.Origin = Origin;

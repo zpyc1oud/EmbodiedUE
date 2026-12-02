@@ -309,6 +309,25 @@ def check_control_frame_dt(op: PlanOp, *, path: str) -> None:
         )
 
 
+def check_phase_clock(op: PlanOp, *, path: str) -> None:
+    """Compile-time validation for the physical-time phase clock source."""
+
+    frequency_hz = op.params["frequency_hz"]
+    assert _is_numeric_scalar(frequency_hz)
+    if not math.isfinite(float(frequency_hz)) or float(frequency_hz) <= 0.0:
+        raise ConfigError(
+            "phase_clock frequency_hz must be finite and positive",
+            code="OP_PARAM",
+            path=f"{path}.params.frequency_hz",
+        )
+
+
+def _fixed_width_2(
+    _widths: Sequence[int], _params: Mapping[str, ParamValue]
+) -> int:
+    return 2
+
+
 def check_slice(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
     """Compile-time: ``start``/``width`` must be non-negative ints inside the input."""
 
@@ -469,6 +488,15 @@ register_operator(
         output_width=_fixed_width_1,
         evaluate=_SOURCE_EVALUATE,
         param_schema={"scale": float},
+    )
+)
+register_operator(
+    OperatorSpec(
+        name="phase_clock",
+        arity=0,
+        output_width=_fixed_width_2,
+        evaluate=_SOURCE_EVALUATE,
+        param_schema={"frequency_hz": (int, float)},
     )
 )
 register_operator(

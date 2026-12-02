@@ -23,7 +23,7 @@ def _write_checkpoint(path: Path) -> None:
     torch.save({"infos": {}}, path)
 
 
-@pytest.mark.parametrize("command", ["play", "export"])
+@pytest.mark.parametrize("command", ["play"])
 @pytest.mark.parametrize("mode", ["attach", "launch"])
 @pytest.mark.parametrize("map_source", ["recorded", "dotted", "flag"])
 def test_saved_configuration_reaches_session_after_launch_overrides(
@@ -59,7 +59,7 @@ def test_saved_configuration_reaches_session_after_launch_overrides(
         expected_map = "/Game/Maps/Flag"
 
     with pytest.raises(SessionBoundaryReached):
-        (play.main if command == "play" else export.main)(argv)
+        play.main(argv)
 
     config, = captured
     assert config.session.map_path == expected_map
@@ -71,7 +71,7 @@ def test_saved_configuration_reaches_session_after_launch_overrides(
     assert snapshot.read_bytes() == before
 
 
-@pytest.mark.parametrize("command", ["play", "export"])
+@pytest.mark.parametrize("command", ["play"])
 @pytest.mark.parametrize("checkpoint_source", ["run", "checkpoint"])
 def test_run_path_infers_task_and_checkpoint_identity(
     tmp_path: Path,
@@ -79,6 +79,7 @@ def test_run_path_infers_task_and_checkpoint_identity(
     command: str,
     checkpoint_source: str,
 ) -> None:
+    del command
     run = tmp_path / "run"
     run.mkdir()
     checkpoint = run / "model_final.pt"
@@ -103,7 +104,7 @@ def test_run_path_infers_task_and_checkpoint_identity(
         argv = ["--checkpoint", str(checkpoint), "--session.mode", "attach"]
 
     with pytest.raises(SessionBoundaryReached):
-        (play.main if command == "play" else export.main)(argv)
+        play.main(argv)
 
     config, = captured
     assert config.task_id == CARTPOLE_TASK_ID
@@ -111,12 +112,13 @@ def test_run_path_infers_task_and_checkpoint_identity(
     assert checkpoint.read_bytes() == checkpoint_before
 
 
-@pytest.mark.parametrize("command", ["play", "export"])
+@pytest.mark.parametrize("command", ["play"])
 def test_detached_checkpoint_infers_task_and_saved_settings_from_embedded_yaml(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
+    del command
     config = build_run_config(
         CARTPOLE_TASK_ID,
         overrides={"worker.decimation": "[3, 3]", "task.rew_scale_alive": "0.75"},
@@ -135,11 +137,9 @@ def test_detached_checkpoint_infers_task_and_saved_settings_from_embedded_yaml(
 
     monkeypatch.setattr(UERLSession, "open", capture)
     argv = ["--checkpoint", str(checkpoint), "--session.mode", "attach"]
-    if command == "export":
-        argv.extend(("--output", str(tmp_path / "policy.uerlpol2")))
 
     with pytest.raises(SessionBoundaryReached):
-        (play.main if command == "play" else export.main)(argv)
+        play.main(argv)
 
     (restored,) = captured
     assert restored.task_id == CARTPOLE_TASK_ID

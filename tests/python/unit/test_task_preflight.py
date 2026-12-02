@@ -54,7 +54,7 @@ def test_artifact_matching_and_timing_mismatch_use_real_file(tmp_path: Path) -> 
         robot_runtime=robot_runtime_from_config(config),
         timing=ArtifactTiming(config.worker.physics_dt, *config.worker.decimation),
     )
-    path = tmp_path / "policy.uerlpol2"
+    path = tmp_path / "policy.uerlpol"
     artifact.write(path)
     report, _ = _task_report(TASK, artifact_path=path)
     assert report["artifact"] is not None
@@ -82,7 +82,7 @@ def test_artifact_identity_or_actuator_mismatch_names_field(tmp_path: Path, fiel
         first, *rest = artifact.robot_runtime.actuators
         runtime = replace(artifact.robot_runtime, actuators=(replace(first, damping=first.damping + 1), *rest))
         artifact = replace(artifact, robot_runtime=runtime)
-    path = tmp_path / "mismatch.uerlpol2"
+    path = tmp_path / "mismatch.uerlpol"
     artifact.write(path)
     with pytest.raises(ConfigError) as error:
         _task_report(TASK, artifact_path=path)

@@ -2,13 +2,20 @@ repos:
   - repo: local
     hooks:
       - id: documentation
-        name: check project documentation
+        name: check project documentation and native skills
         entry: uv run python scripts/check_docs.py
         language: system
         pass_filenames: false
         files: \.md$|^scripts/check_docs\.py$|^src/uerl/cli/
-        exclude: ^\.agents/
+        exclude: ^\.agents/skills/(?!embodied-)
         stages: [pre-commit]
+      - id: arch-boundaries
+        name: enforce architectural boundaries
+        entry: uv run python scripts/check_arch_boundaries.py --strict
+        language: system
+        pass_filenames: false
+        files: ^(src|engine/Plugins)/|^scripts/check_arch_boundaries\.py$
+        stages: [pre-commit, pre-push]
       - id: ruff
         name: run Ruff checks
         entry: uv run ruff check
@@ -21,24 +28,17 @@ repos:
         language: system
         types: [python]
         stages: [pre-commit]
-      - id: fast-tests
-        name: run fast tests for code changes
-        entry: uv run pytest -q
-        language: system
-        pass_filenames: false
-        files: ^(src|scripts|tests)/|^pyproject\.toml$
-        stages: [pre-commit]
       - id: mypy-push
         name: run Mypy on src and tests
         entry: uv run mypy src tests
         language: system
         pass_filenames: false
-        files: ^(src|tests|engine)/|^pyproject\.toml$
+        files: ^(src|tests|scripts|engine)/|^pyproject\.toml$
         stages: [pre-push]
-      - id: full-tests
-        name: run full test suite
-        entry: uv run python scripts/run_all_tests.py
+      - id: fast-tests-push
+        name: run fast Python test suite
+        entry: uv run pytest -q
         language: system
         pass_filenames: false
-        files: ^(src|tests|engine)/|^pyproject\.toml$
+        files: ^(src|scripts|tests|engine)/|^pyproject\.toml$
         stages: [pre-push]

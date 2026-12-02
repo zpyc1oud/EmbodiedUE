@@ -5,7 +5,7 @@
 
 #include "UERLPolicyImportCommandlet.generated.h"
 
-/** Import and validate one .uerlpol2 asset without opening the UE Editor UI. */
+/** Import and validate one .uerlpol asset without opening the UE Editor UI. */
 UCLASS()
 class UERLPOLICYEDITOR_API UUERLPolicyImportCommandlet final : public UCommandlet
 {

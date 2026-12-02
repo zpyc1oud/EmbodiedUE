@@ -13,7 +13,6 @@ from uerl.policy.artifact import PolicyArtifact
 from uerl.tasks.phantomx.config import (
     PHANTOMX_DISCRETE_TERRAIN_TASK_ID,
     PHANTOMX_JOINTS,
-    PHANTOMX_PURSUIT_TASK_ID,
     PHANTOMX_TASK_ID,
     PHANTOMX_TERRAIN_TASK_ID,
 )
@@ -27,7 +26,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # not required to close this ticket once the smoke gate is green.
 _VARIANT_TASKS = (
     # Walk is trained by the train/export test below.
-    PHANTOMX_PURSUIT_TASK_ID,
     PHANTOMX_TERRAIN_TASK_ID,
     PHANTOMX_DISCRETE_TERRAIN_TASK_ID,
 )
@@ -88,8 +86,8 @@ def test_phantomx_composed_variant_trains_one_iteration(task_id: str, tmp_path: 
     assert (run_directory / "model_final.pt").is_file(), output[-2000:]
 
 
-def test_phantomx_walk_export_produces_valid_uerlpol2(tmp_path: Path) -> None:
-    """Train walk once, export UERLPOL2 from the DirectTask plan path, reload artifact."""
+def test_phantomx_walk_export_produces_valid_uerlpol(tmp_path: Path) -> None:
+    """Train walk once, export .uerlpol offline from export_contract.yaml, reload artifact."""
 
     run_directory = tmp_path / "walk-export-train"
     train = run_owned_command(
@@ -124,16 +122,12 @@ def test_phantomx_walk_export_produces_valid_uerlpol2(tmp_path: Path) -> None:
 
     runtime_path = tmp_path / "robot_runtime.json"
     _write_robot_runtime(runtime_path)
-    artifact_path = tmp_path / "phantomx_walk_composed.uerlpol2"
+    artifact_path = tmp_path / "phantomx_walk_composed.uerlpol"
     export = run_owned_command(
         [
             sys.executable,
             "-m",
             "uerl.cli.export",
-            "--ue-executable",
-            UE_CMD,
-            "--project",
-            UPROJECT,
             "--task",
             PHANTOMX_TASK_ID,
             "--checkpoint",
@@ -142,10 +136,6 @@ def test_phantomx_walk_export_produces_valid_uerlpol2(tmp_path: Path) -> None:
             str(artifact_path),
             "--robot-runtime",
             str(runtime_path),
-            "--presentation",
-            "none",
-            "--worker.slot_count",
-            "1",
         ],
         cwd=REPO_ROOT,
         timeout=480,
@@ -155,7 +145,7 @@ def test_phantomx_walk_export_produces_valid_uerlpol2(tmp_path: Path) -> None:
     assert artifact_path.is_file()
     artifact = PolicyArtifact.read(artifact_path)
     artifact.validate()
-    assert artifact.observation_plan.group_widths["policy"] == 109
+    assert artifact.observation_plan.group_widths["policy"] == 111
     assert not any(
         "contact_force" in name for name in artifact.observation_plan.state_requirements
     )

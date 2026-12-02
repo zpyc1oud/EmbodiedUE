@@ -2,6 +2,8 @@
 
 [Project home](../README.md) · [Training guide](training.md)
 
+> **Export contract (`control_interface`)**: Exported `.uerlpol` policies include a top-level `control_interface` declaration (control kind, channel defaults, recommended bounds, and SI units) that drives `UUERLPolicyAsset`, UE 5.8 Details panels, and `UUERLRobotMovementComponent` without robot-specific glue. See [ue58-native-architecture.md](ue58-native-architecture.md#artifact-control-interface-contract).
+
 ## Contents
 
 - [Adding a robot](#add-a-robot)
@@ -29,17 +31,6 @@ See [external Tasks](#external-tasks) if you want to keep your Task in a separat
 
 The result of this guide is a registered integration ready for training and physical validation.
 Generating files alone does not validate the robot's dynamics.
-
-### Import a frozen Isaac Lab map
-
-Export the Go2 flat surface and one frozen rough tile with Isaac Lab 2.3.2. The fixtures capture the collision triangles, spawn origin, physical material, and PhysX ray probes. Enable the Python Editor Script Plugin in the destination UE 5.8 project.
-
-```powershell
-& '<Isaac Lab Python executable>' scripts/export_isaac_go2_terrain.py --output '<fixture-directory>'
-uv run python scripts/import_isaac_terrain.py --fixture '<fixture-directory>/slope.json' --project '<project.uproject>' --ue-executable '<UnrealEditor-Cmd.exe>' --level /Game/Maps/IsaacLabSlope --report-dir '<report-directory>'
-```
-
-Use `flat.json` for the 24 m × 24 m flat surface. Choose a new UE level package for each import. The importer reopens each saved level to check the bounds, spawn marker, physical material, and collision rays. Use the marked origin when configuring the authored-map spawn.
 
 <a id="add-a-robot-create-starter-files"></a>
 ### Create starter files
@@ -96,7 +87,7 @@ Python preflight does not establish correct asset reflection or Chaos behavior.
 ### 4. Train and deploy
 
 Train through the same CLI.
-Export a `.uerlpol2` artifact.
+Export a `.uerlpol` artifact.
 Compare its observation and action dimensions, topology, and timing with the intended deployment mesh.
 Use the [deployment guide](deployment.md#in-game-deployment-guide) and applicable [test layers](../tests/README.md#test-suites).
 
@@ -265,7 +256,7 @@ intend to ship.
 Built-in training and terrain YAML files are under `src/uerl/configs/`.
 Wheels and source distributions include these files.
 The existing loaders read this installed location.
-Logical resource IDs, such as `environments/terrains/cartpole/flat.yaml`, remain unchanged.
+Logical resource IDs, such as `cartpole/terrain_flat.yaml`, remain unchanged.
 
 Use Task loaders instead of the old checkout path `configs/tasks/...`.
 The function `repository_config_root()` now returns the package resource root for standard wheel and editable installations.

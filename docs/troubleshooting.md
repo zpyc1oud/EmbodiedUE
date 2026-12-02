@@ -113,9 +113,9 @@ Do not replay a Step without a valid recovery decision.
 <a id="troubleshooting-deployment-physics-gate-failure"></a>
 ### Deployment physics gate failure
 
-Run `UERL.CheckProject` in the Editor.
-Use the [synchronous substep settings](deployment.md#in-game-deployment-guide-game-physics-settings).
-The runtime gate reads the actual solver.
+Run `UERL.CheckProject` in the Editor or `uv run uerl deploy --project '<target-project-directory>' --check --strict-physics` from the CLI.
+Inspect the [synchronous substep settings](deployment.md#in-game-deployment-guide-game-physics-settings) via `uv run uerl deploy --project '<target-project-directory>' --apply-physics --dry-run` or **Review & Apply Physics Settings...** in Details / Viewport overlay.
+The runtime gate reads the actual solver (`TimingWarning` and `InstabilityRisk` still run in PIE unless `bStrictPhysicsTimingCheck = true`).
 
 <a id="troubleshooting-imported-artifact-has-no-robotmesh"></a>
 ### Imported artifact has no RobotMesh
@@ -126,7 +126,7 @@ The `robot_id` value does not replace a mesh reference.
 <a id="troubleshooting-packaged-game-cannot-find-uerlinterface"></a>
 ### Packaged game cannot find UERLInterface
 
-Build through a project with a C++ Game Target.
+Add any empty C++ class via **Tools > New C++ Class**, or run `uv run uerl deploy --project '<target-project-directory>' --init-cpp-target` to scaffold a minimal C++ Game Target.
 Editor-only precompiled plugin binaries do not replace that target.
 
 <a id="troubleshooting-slow-or-unusable-video"></a>
@@ -217,7 +217,7 @@ or compare them directly with physical-time-weighted evaluation RMSE.
 ```powershell
 uv run uerl check task UERL-PhantomX-Walk-v0 --yaml --worker.physics_dt 0.005 --worker.decimation "[4, 4]"
 uv run uerl check task UERL-PhantomX-Walk-v0 --run runs/example --yaml
-uv run uerl check task UERL-PhantomX-Walk-v0 --run runs/example --artifact runs/example/exported/policy.uerlpol2 --yaml
+uv run uerl check task UERL-PhantomX-Walk-v0 --run runs/example --artifact runs/example/exported/policy.uerlpol --yaml
 ```
 
 The first command checks resolved defaults plus typed overrides. A saved-Run check

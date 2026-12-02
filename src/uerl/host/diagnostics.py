@@ -1,8 +1,9 @@
-"""Read-only filesystem checks for the bundled Windows/UE CartPole host."""
+"""Read-only filesystem checks for the Windows/UE 5.8 EmbodiedUE training host."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,11 +32,25 @@ class HostReport:
         return all(check.ok for check in self.checks)
 
 
-def check_host(profile: HostProfile) -> HostReport:
+def _ue_asset_to_filesystem(project_root: Path, asset_path: str) -> Path | None:
+    package = asset_path.split(".", 1)[0]
+    if package.startswith("/Game/"):
+        return project_root / "Content" / f"{package.removeprefix('/Game/')}.uasset"
+    if package.startswith("/UERLEngine/"):
+        return project_root / "Plugins/UERLEngine/Content" / f"{package.removeprefix('/UERLEngine/')}.uasset"
+    return None
+
+
+def check_host(
+    profile: HostProfile,
+    *,
+    robot_ids: Sequence[str] = (),
+) -> HostReport:
     """Inspect the selected host without launching processes or changing files.
 
-    This bounded preflight checks the bundled CartPole content and required plugin
-    descriptors. UE still owns asset loading, transitive dependencies and build ABI.
+    Checks host executables, project/plugin descriptors, and compiled host/worker
+    binaries. Pass ``robot_ids`` to additionally verify specific registered robot
+    assets resolved dynamically from ``uerl.assets.robots``.
     """
 
     checks: list[HostCheck] = []
@@ -123,11 +138,41 @@ def check_host(profile: HostProfile) -> HostReport:
     build_action = "Build UERLHostEditor Win64 Development with the selected UE 5.8 installation; see README.md."
     file_check(profile.project.parent / "Binaries/Win64/UnrealEditor-UERLHost.dll", "HOST_BUILD", build_action)
     file_check(training_plugin_root / "Binaries/Win64/UnrealEditor-UERLWorker.dll", "WORKER_BUILD", build_action)
-    content_action = "Run git lfs pull in the host checkout and restore the bundled CartPole content."
-    for name in ("SK_CartPole", "SKM_CartPole", "PA_CartPole", "CartPole"):
-        file_check(
-            profile.project.parent / f"Content/Robots/CartPole/{name}.uasset", "CARTPOLE_CONTENT", content_action
-        )
+    if robot_ids:
+        from ..assets.robots import ROBOT_ASSETS
+
+        by_name = {cfg.name.lower(): cfg for cfg in ROBOT_ASSETS.values()}
+        for robot_name in robot_ids:
+            asset = ROBOT_ASSETS.get(robot_name) or by_name.get(robot_name.lower())
+            if asset is None:
+                available = ", ".join(sorted(by_name))
+                checks.append(
+                    HostCheck(
+                        "ROBOT_UNKNOWN",
+                        False,
+                        robot_name,
+                        f"Unknown robot {robot_name!r}; registered robots: {available}.",
+                        f"Pass a registered robot name via --robot ({available}).",
+                    )
+                )
+                continue
+            fs_path = _ue_asset_to_filesystem(profile.project.parent, asset.asset_path)
+            if fs_path is None:
+                checks.append(
+                    HostCheck(
+                        "ROBOT_ASSET_UNMAPPED",
+                        False,
+                        asset.asset_path,
+                        f"Cannot map UE package path {asset.asset_path!r} to a project file.",
+                        "Use a /Game/ or /UERLEngine/ asset path.",
+                    )
+                )
+            else:
+                file_check(
+                    fs_path,
+                    "ROBOT_CONTENT",
+                    f"Run git lfs pull and verify robot asset for '{robot_name}'.",
+                )
 
     executable = profile.ue_executable
     if (

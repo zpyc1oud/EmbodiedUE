@@ -45,7 +45,7 @@ def test_config_identity_is_independent_of_cwd(tmp_path: Path, monkeypatch: pyte
     assert first.normalized_hash == second.normalized_hash
     robot_config_path = first.worker.robot_config_path
     assert robot_config_path is not None
-    assert robot_config_path == Path("robots/cartpole/robot.yaml")
+    assert robot_config_path == Path("cartpole")
     assert not robot_config_path.is_absolute()
 
 
@@ -54,7 +54,7 @@ def test_terrain_source_identity_is_logical() -> None:
 
     terrain_config_path = config.worker.terrain_config_path
     assert terrain_config_path is not None
-    assert terrain_config_path == Path("environments/terrains/phantomx/continuous.yaml")
+    assert terrain_config_path == Path("phantomx/terrain_continuous.yaml")
     assert not terrain_config_path.is_absolute()
 
 

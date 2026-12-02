@@ -56,7 +56,8 @@ def test_export_missing_robot_runtime_reports_yaml_input(
             return RunConfig(config, config.normalized_hash, False, "test Run config")
 
     source = RunConfigSource()
-    monkeypatch.setattr(export_cli, "find_run_directory_for_checkpoint", lambda _: None)
+    (tmp_path / "export_contract.yaml").write_text("schema_version: 2\n", encoding="utf-8")
+    monkeypatch.setattr(export_cli, "find_run_directory_for_checkpoint", lambda _: tmp_path)
     monkeypatch.setattr(export_cli, "load_run_config_source", lambda *args, **kwargs: source)
 
     with pytest.raises(SystemExit) as error:
@@ -65,9 +66,7 @@ def test_export_missing_robot_runtime_reports_yaml_input(
                 "--checkpoint",
                 str(checkpoint),
                 "--output",
-                str(tmp_path / "policy.uerlpol2"),
-                "--session.mode",
-                "attach",
+                str(tmp_path / "policy.uerlpol"),
                 "--robot-runtime",
                 str(tmp_path / "missing-runtime.yaml"),
             ]

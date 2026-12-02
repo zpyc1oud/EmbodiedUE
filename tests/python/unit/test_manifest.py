@@ -30,8 +30,8 @@ def _config() -> ResolvedRunConfig:
         worker=WorkerConfig(
             environment_id="environment",
             robot_id="robot",
-            robot_config_path=Path("robots/cartpole/robot.yaml"),
-            terrain_config_path=Path("environments/terrains/phantomx/continuous.yaml"),
+            robot_config_path=Path("cartpole"),
+            terrain_config_path=Path("phantomx/terrain_continuous.yaml"),
             run_seed=7,
         ),
         task=DirectTaskConfig(state_requirements=("state.value",)),
@@ -67,9 +67,9 @@ def test_manifest_identity_excludes_only_local_run_directory(tmp_path: Path) -> 
     assert first_hash == second_hash
     first_payload = load_unique_yaml((first_directory / "manifest.yaml").read_text(encoding="utf-8"))
     assert isinstance(first_payload, dict)
-    assert first_payload["resolved_config"]["worker"]["robot_config_path"] == "robots/cartpole/robot.yaml"
+    assert first_payload["resolved_config"]["worker"]["robot_config_path"] == "cartpole"
     assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == (
-        "environments/terrains/phantomx/continuous.yaml"
+        "phantomx/terrain_continuous.yaml"
     )
     assert first_payload["git_identity"] == {
         "commit": "a" * 40,

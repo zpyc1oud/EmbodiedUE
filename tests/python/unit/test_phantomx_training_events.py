@@ -15,7 +15,6 @@ from uerl.core.mdp.lib.events import RecordingEventBridge
 from uerl.tasks.cartpole.config import CARTPOLE_TASK_ID
 from uerl.tasks.phantomx.config import (
     PHANTOMX_DISCRETE_TERRAIN_TASK_ID,
-    PHANTOMX_PURSUIT_TASK_ID,
     PHANTOMX_TASK_ID,
     PHANTOMX_TERRAIN_TASK_ID,
     load_phantomx_training_config,
@@ -78,7 +77,6 @@ def test_only_phantomx_tasks_register_training_events() -> None:
         PHANTOMX_TASK_ID,
         PHANTOMX_TERRAIN_TASK_ID,
         PHANTOMX_DISCRETE_TERRAIN_TASK_ID,
-        PHANTOMX_PURSUIT_TASK_ID,
     ):
         assert registry.resolve(task_id).event_manager_factory is create_phantomx_event_manager
 

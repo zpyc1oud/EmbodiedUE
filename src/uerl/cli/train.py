@@ -43,10 +43,6 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--resume-normalization", choices=("update", "frozen"),
-        help="Recover the normalization update policy of an old Run with no recorded policy.",
-    )
-    parser.add_argument(
         "--run-name",
         help="Readable name used in the default Run directory.",
     )
@@ -108,8 +104,6 @@ def main(argv: list[str] | None = None) -> int:
     if reference is not None:
         checkpoint = resolve_resume_checkpoint(reference, task_id=args.task)
         continuation = Continuation.open(args.task, checkpoint)
-    elif args.resume_normalization is not None:
-        parser.error("--resume-normalization requires --resume or --runner.checkpoint")
     if args.map_name:
         direct_overrides["session.map_path"] = args.map_name
     base_config = (
@@ -117,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         else build_run_config(args.task, overrides=direct_overrides)
     )
     resume_state = None if continuation is None else inspect_resume_checkpoint(
-        base_config, terrain_level=args.terrain_level, normalization=args.resume_normalization,
+        base_config, terrain_level=args.terrain_level,
     )
     map_name = base_config.session.map_path
     launch_overrides: dict[str, str] = {}

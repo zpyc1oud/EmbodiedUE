@@ -7,6 +7,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
+import pytest
 import torch
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
@@ -21,6 +22,8 @@ from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.tasks.registry import create_default_registry
 from uerl.training import build_launch_overrides, build_run_config
 from uerl.training.runner import ENVIRONMENT_DEVICE
+
+pytestmark = pytest.mark.heavy_memory
 
 SLOT_COUNT = 64
 

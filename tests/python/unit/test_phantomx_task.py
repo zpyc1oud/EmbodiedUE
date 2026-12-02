@@ -35,7 +35,7 @@ from uerl.tasks.phantomx.pursuit import PHANTOMX_PURSUIT_TARGET_FIELD
 from uerl.tasks.phantomx.task import PhantomXTask, create_phantomx_pursuit_direct_task
 
 ROOT = Path(__file__).resolve().parents[3]
-TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "tasks" / "phantomx" / "training.yaml"
+TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "phantomx" / "flat.yaml"
 SHAPES = generic_robot_observation_shapes()
 TERRAIN_SHAPE = SHAPES.shape_for(ObsType.TERRAIN_HEIGHT)
 
@@ -230,7 +230,7 @@ def test_phantomx_config_rejects_duplicate_yaml_keys() -> None:
     text = TRAINING_PATH.read_text(encoding="utf-8")
 
     with pytest.raises(ConfigError) as raised:
-        parse_phantomx_training_config(text.replace("  slot_count: 512", "  slot_count: 512\n  slot_count: 32"))
+        parse_phantomx_training_config(text.replace("  slot_count: 256", "  slot_count: 256\n  slot_count: 32"))
 
     assert raised.value.code == "CONFIG_INVALID_YAML"
 
@@ -242,7 +242,7 @@ def test_phantomx_task_maps_actions_through_robot_spec() -> None:
 
     assert tuple(commands.values) == (ROBOT_ACTUATOR_TARGET_FIELD,)
     assert torch.allclose(commands[ROBOT_ACTUATOR_TARGET_FIELD][0], defaults)
-    assert torch.allclose(commands[ROBOT_ACTUATOR_TARGET_FIELD][1], defaults + 0.20)
+    assert torch.allclose(commands[ROBOT_ACTUATOR_TARGET_FIELD][1], defaults + 0.45)
 
 
 def test_phantomx_reset_joint_references_match_actuator_defaults() -> None:
@@ -283,12 +283,13 @@ def test_phantomx_observation_is_body_relative_and_includes_previous_actions() -
 
     policy = task.build_observations(state, torch.ones(2, dtype=torch.bool), previous_actions)["policy"]
 
-    assert policy.shape == (2, 109)
+    assert policy.shape == (2, 111)
     assert torch.allclose(policy[0, :90], policy[1, :90])
     assert torch.allclose(policy[:, 9:12], torch.tensor([[0.4, -0.2, 0.0], [0.4, -0.2, 0.0]]))
-    assert torch.equal(policy[:, 90:-1], previous_actions)
+    assert torch.equal(policy[:, 90:108], previous_actions)
     # Direct-call dt fallback is the bootstrap contract: DtMin = 5 ms × scale 100.
-    assert torch.equal(policy[:, -1], torch.full((2,), 0.5))
+    assert torch.equal(policy[:, 108], torch.full((2,), 0.5))
+    assert torch.allclose(policy[:, 109:111], torch.tensor([[0.0, 1.0], [0.0, 1.0]]))
 
 
 def test_phantomx_policy_receives_terrain_height_and_foot_contact() -> None:
@@ -319,10 +320,10 @@ def test_phantomx_policy_receives_terrain_height_and_foot_contact() -> None:
     contact_start = terrain_end + 1
     assert torch.allclose(policy[:, 12:terrain_end], terrain_height)
     assert torch.equal(policy[:, contact_start : contact_start + 6], contact)
-    assert policy.shape[1] == 109
-    assert critic.shape == (2, 116)
-    assert torch.equal(critic[:, :109], policy)
-    assert torch.equal(critic[:, 109:], contact_force)
+    assert policy.shape[1] == 111
+    assert critic.shape == (2, 118)
+    assert torch.equal(critic[:, :111], policy)
+    assert torch.equal(critic[:, 111:], contact_force)
     assert not any("contact_force" in name for name in task.observation_plan.state_requirements)
 
 
@@ -441,7 +442,7 @@ def test_phantomx_pursuit_preserves_policy_width_and_steers_toward_player() -> N
         state, torch.ones(3, dtype=torch.bool), torch.zeros(3, 18)
     )["policy"]
 
-    assert policy.shape == (3, 109)
+    assert policy.shape == (3, 111)
     assert torch.allclose(policy[0, 9:12], torch.tensor([0.45, 0.0, 0.0]), atol=1e-6)
     assert torch.allclose(
         policy[1, 9:12], torch.tensor([0.45, 0.0, torch.pi / 4]), atol=1e-6
@@ -515,7 +516,7 @@ def test_phantomx_reward_prefers_tracking_and_penalizes_action_changes() -> None
 
     assert tracking.item() > 0.0
     assert changed.item() == pytest.approx(
-        tracking.item() - 18 * task.phantomx_config.action_rate_weight
+        tracking.item() + 18 * task.phantomx_config.action_rate_l2_weight
     )
 
 
@@ -628,8 +629,8 @@ def test_training_noise_spares_the_command_and_keeps_the_critic_clean() -> None:
 
     assert not torch.equal(noisy["policy"][:, :3], clean["policy"][:, :3])
     assert torch.equal(noisy["policy"][:, 9:12], clean["policy"][:, 9:12])
-    assert torch.equal(noisy["critic"][:, :109], clean["policy"])
-    assert torch.equal(noisy["critic"][:, 109:], clean["critic"][:, 109:])
+    assert torch.equal(noisy["critic"][:, :111], clean["policy"])
+    assert torch.equal(noisy["critic"][:, 111:], clean["critic"][:, 111:])
 
 
 def test_clean_phantomx_actor_matches_export_plan_and_noise_keeps_export_unknown() -> None:
@@ -645,6 +646,7 @@ def test_clean_phantomx_actor_matches_export_plan_and_noise_keeps_export_unknown
             commands=task.command_source.current(),
             previous_action=previous_action,
             control_frame_dt=dt.reshape(-1, 1),
+            episode_elapsed_s=torch.zeros((2, 1), dtype=torch.float64),
         )
     )
     torch.testing.assert_close(clean["policy"], planned["policy"], atol=0, rtol=0)
@@ -684,8 +686,11 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
     exported_plan = ObservationPlan.from_json(task.observation_plan.to_json())
     exported = PlanExecutor(exported_plan, command_channels=task.command_source.channels()).execute(
         PlanInputs(
-            raw_state=state, commands=task.command_source.current(), previous_action=actions,
+            raw_state=state,
+            commands=task.command_source.current(),
+            previous_action=actions,
             control_frame_dt=torch.full((1, 1), 0.005),
+            episode_elapsed_s=torch.zeros((1, 1), dtype=torch.float64),
         )
     )
     assert torch.allclose(exported["policy"][:, joint_start:joint_start + 18], expected_relative, atol=1e-7)

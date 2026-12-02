@@ -18,6 +18,8 @@ from uerl.runtime.session import UERLSession
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID, registration
 from uerl.tasks.cartpole.config import load_cartpole_training_config
 from uerl.training import build_run_config
+from uerl.training.checkpoint import TrainingOptions
+from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
 
 
 @pytest.mark.parametrize("reference", ["run", "file", "latest", "dotted"])
@@ -53,7 +55,10 @@ def test_resume_preserves_semantics_at_final_session_and_reports_exact_budget_di
             "critic_state_dict": {"weight": torch.zeros(1)},
             "optimizer_state_dict": {"state": {}, "param_groups": [{"params": [0], "lr": 0.001}]},
             "iter": 12,
-            "infos": {"uerl_curriculum": {"terrain": dict(term.state_dict())}},
+            "infos": {
+                "uerl_curriculum": {"terrain": dict(term.state_dict())},
+                TRAINING_OPTIONS_KEY: TrainingOptions().to_dict(),
+            },
         },
         checkpoint,
     )

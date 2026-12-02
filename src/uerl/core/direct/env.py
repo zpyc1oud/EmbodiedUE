@@ -317,6 +317,7 @@ class UERLDirectEnv:
                 post_reset.state_valid,
                 self._previous_policy_actions,
                 self._action_interval_dt,
+                self.episode_solver_steps.to(dtype=torch.float64) * self._physics_dt,
             )
         )
         info: dict[str, Any] = {"episode_index": post_reset.episode_index.clone()}
@@ -566,6 +567,7 @@ class UERLDirectEnv:
                     task_valid,
                     policy_actions,
                     next_action_interval_dt,
+                    episode_elapsed_s,
                 )
             )
             if not all_valid:
@@ -660,6 +662,7 @@ class UERLDirectEnv:
                     next_state_valid,
                     self._previous_policy_actions,
                     self._action_interval_dt,
+                    self.episode_solver_steps.to(dtype=torch.float64) * self._physics_dt,
                 )
             )
         self._last_observations = _clone_observations(observations)

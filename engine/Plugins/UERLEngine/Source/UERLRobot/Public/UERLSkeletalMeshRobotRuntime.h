@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLInputContract.h"
 #include "UERLPhysicsSnapshot.h"
@@ -48,6 +49,8 @@ struct FUERLSkeletalMeshRobotRuntimeConfig
 	TWeakObjectPtr<AActor> GroundQueryIgnoreActor;
 	double InitialRootHeightMeters = 0.0;
 	bool bClaimAuthoredActor = true;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+	bool bPreserveAuthoredCollisionProfile = true;
 };
 
 /**
@@ -83,6 +86,11 @@ public:
 	/** Claimed mesh component when the claim path is active; null for spawned robots. */
 	USkeletalMeshComponent* GetControlledMeshComponent() const;
 	bool ApplyActuatorTargets(TConstArrayView<float> Targets, FString& OutError);
+	/** Scale actuator gains/effort limits in [0, 2]; 1.0 bypasses, 0.0 is free ragdoll. */
+	bool SetTorqueScale(float Scale, FString& OutError);
+	float GetTorqueScale() const;
+	/** Reconfigure observations/inputs/actuators on the live mesh without resetting pose. */
+	bool ReconfigureInPlace(const FUERLSkeletalMeshRobotRuntimeConfig& NewConfig, FString& OutError);
 	/** Reset the live Robot to its captured reference pose without destroying it. */
 	bool ResetToReferencePose(FString& OutError);
 	void Reset();
@@ -90,6 +98,9 @@ public:
 	int32 StateWidth() const;
 	int32 ActuatorCount() const;
 	bool IsInitialized() const;
+	FName GetRootBodyName() const;
+	bool IsFixedBase() const;
+	const FUERLRobotTopology& GetTopology() const;
 	const TArray<FUERLFieldDescriptor>& SelectedStateFields() const;
 
 private:

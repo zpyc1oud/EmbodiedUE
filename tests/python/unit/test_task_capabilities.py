@@ -34,8 +34,9 @@ class _PythonTask(DirectTask):
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
-        del state_valid, previous_policy_actions, control_frame_dt
+        del state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
         return {"policy": raw_state["test.state"]}
 
     def compute_rewards(
@@ -67,12 +68,14 @@ class _ManagerTaskWithPythonObservation(DirectTask):
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         return super().build_observations(
             raw_state,
             state_valid,
             previous_policy_actions,
             control_frame_dt,
+            episode_elapsed_s,
         )
 
 

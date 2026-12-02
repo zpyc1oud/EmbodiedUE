@@ -102,8 +102,8 @@ def test_automation_requires_current_log_and_completion(tmp_path: Path, content:
 
 
 def test_e2e_command_preserves_selection() -> None:
-    assert run_e2e.pytest_command("p1", "timeout") == [
-        sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e/test_p1_session.py", "-k", "timeout",
+    assert run_e2e.pytest_command("session", "timeout") == [
+        sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e/test_session_lifecycle.py", "-k", "timeout",
     ]
 
 
@@ -196,7 +196,8 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
 def test_native_registrations_have_one_execution_owner() -> None:
     groups = run_all_tests.selected_automation_cases()
     assert "UERL.Integration.Policy.DeclaredInputs.GameContract" in groups[0]
-    assert "UERL.Integration.Policy.DeclaredInputs.ComponentGroundBinding" in groups[0]
+    assert "UERL.Integration.Policy.RobotMovement.ZeroCodeStandingNavInputAndAIController" in groups[0]
+    assert "UERL.Integration.Robot.GenericSkeletalMesh.DeploymentPreservesCollisionAndUsesGroundChannel" in groups[1]
     assert run_all_tests.PHYSICS_RESPONSE_CASES
     assert all(name.startswith("UERL.Integration.PhysicsResponse.") for name in run_all_tests.PHYSICS_RESPONSE_CASES)
 

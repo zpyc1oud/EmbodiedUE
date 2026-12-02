@@ -22,6 +22,7 @@ from uerl.core.mdp.terms import (
     RewTermCfg,
     TerminationCfg,
 )
+from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
 from uerl.tasks.phantomx import mdp_terms as px_mdp
 from uerl.tasks.phantomx.config import (
     PHANTOMX_CONTROL_FRAME_DT_SCALE,
@@ -34,7 +35,11 @@ from uerl.tasks.phantomx.config import (
 from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
 
 
-def build_phantomx_observation_cfg(robot_spec: RobotSpec) -> ObservationCfg:
+def build_phantomx_observation_cfg(
+    robot_spec: RobotSpec,
+    *,
+    gait_frequency_hz: float = 2.0,
+) -> ObservationCfg:
     """Declarative observation terms matching ticket 11 / ``build_phantomx_observation_plan``."""
 
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
@@ -111,6 +116,9 @@ def build_phantomx_observation_cfg(robot_spec: RobotSpec) -> ObservationCfg:
     terms["control_frame_dt"] = ObsTermCfg(
         op="control_frame_dt", params={"scale": PHANTOMX_CONTROL_FRAME_DT_SCALE}
     )
+    terms["gait_phase"] = ObsTermCfg(
+        op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)}
+    )
 
     members = (
         "lin_vel_b",
@@ -124,6 +132,7 @@ def build_phantomx_observation_cfg(robot_spec: RobotSpec) -> ObservationCfg:
         "joint_vel",
         "prev_action",
         "control_frame_dt",
+        "gait_phase",
     )
     return ObservationCfg(groups={"policy": ObsGroupCfg(terms=terms, members=members)})
 
@@ -151,6 +160,8 @@ def build_phantomx_walk_cfg(
     """Flat-walk composed task (pursuit reuses this MDP; terrain variants ``replace`` it)."""
 
     base = RobotEntityCfg(body_names="base_link")
+    tripod_a = RobotEntityCfg(body_names=("tibia_rf", "tibia_lm", "tibia_rr"))
+    tripod_b = RobotEntityCfg(body_names=("tibia_lf", "tibia_rm", "tibia_lr"))
     joints = RobotEntityCfg(joint_names=tuple(PHANTOMX_JOINTS))
 
     terminations = TerminationCfg(
@@ -173,9 +184,9 @@ def build_phantomx_walk_cfg(
     rewards = RewardCfg(
         reference_dt_s=params.reference_dt_s,
         terms={
-            "lin_vel_tracking": RewTermCfg(
-                func=px_mdp.lin_vel_tracking,
-                weight=params.linear_velocity_tracking_weight,
+            "track_lin_vel_xy": RewTermCfg(
+                func=mdp.rewards.track_lin_vel_xy,
+                weight=params.track_lin_vel_xy_weight,
                 time_mode="rate",
                 params={
                     "entity": base,
@@ -183,19 +194,9 @@ def build_phantomx_walk_cfg(
                     "std": params.velocity_tracking_std,
                 },
             ),
-            "lin_vel_progress": RewTermCfg(
-                func=px_mdp.lin_vel_progress,
-                weight=params.linear_velocity_progress_weight,
-                time_mode="rate",
-                params={
-                    "entity": base,
-                    "command_channel": "velocity",
-                    "moving_threshold": params.moving_command_threshold,
-                },
-            ),
-            "yaw_rate_tracking": RewTermCfg(
-                func=px_mdp.yaw_rate_tracking,
-                weight=params.yaw_rate_tracking_weight,
+            "track_ang_vel_z": RewTermCfg(
+                func=mdp.rewards.track_ang_vel_z,
+                weight=params.track_ang_vel_z_weight,
                 time_mode="rate",
                 params={
                     "entity": base,
@@ -203,68 +204,96 @@ def build_phantomx_walk_cfg(
                     "std": params.yaw_rate_tracking_std,
                 },
             ),
-            "yaw_rate_progress": RewTermCfg(
-                func=px_mdp.yaw_rate_progress,
-                weight=params.yaw_rate_progress_weight,
+            "lin_vel_z_l2": RewTermCfg(
+                func=mdp.rewards.lin_vel_z_l2,
+                weight=params.lin_vel_z_l2_weight,
                 time_mode="rate",
-                params={
-                    "entity": base,
-                    "command_channel": "velocity",
-                    "moving_threshold": params.moving_command_threshold,
-                },
+                params={"entity": base},
             ),
-            "vertical_velocity": RewTermCfg(
-                func=px_mdp.vertical_velocity_l2,
-                weight=-params.vertical_velocity_weight,
+            "ang_vel_xy_l2": RewTermCfg(
+                func=mdp.rewards.ang_vel_xy_l2,
+                weight=params.ang_vel_xy_l2_weight,
                 time_mode="rate",
-                params={"entity": base, "config": params},
+                params={"entity": base},
             ),
-            "body_angular_velocity": RewTermCfg(
-                func=px_mdp.body_angular_xy_l2,
-                weight=-params.body_angular_velocity_weight,
+            "flat_orientation_l2": RewTermCfg(
+                func=mdp.rewards.flat_orientation_l2,
+                weight=params.flat_orientation_l2_weight,
                 time_mode="rate",
-                params={"entity": base, "config": params},
+                params={"entity": base},
             ),
-            "upright": RewTermCfg(
-                func=px_mdp.upright_penalty,
-                weight=-params.upright_weight,
-                time_mode="rate",
-                params={"entity": base, "config": params},
-            ),
-            "body_clearance": RewTermCfg(
-                func=px_mdp.body_clearance_penalty,
-                weight=-params.body_clearance_weight,
-                time_mode="rate",
-                params={"entity": base, "config": params},
-            ),
-            "action_rate": RewTermCfg(
+            "action_rate_l2": RewTermCfg(
                 func=mdp.rewards.action_rate_l2,
-                weight=-params.action_rate_weight,
+                weight=params.action_rate_l2_weight,
                 time_mode="rate",
                 params={},
             ),
-            "joint_velocity": RewTermCfg(
-                func=px_mdp.joint_velocity_mean_l2,
-                weight=-params.joint_velocity_penalty,
+            "dof_vel_l2": RewTermCfg(
+                func=mdp.rewards.joint_vel_l2,
+                weight=params.dof_vel_l2_weight,
                 time_mode="rate",
-                params={"entity": joints, "config": params},
+                params={"entity": joints},
             ),
-            "fall": RewTermCfg(
-                func=px_mdp.fall_contact,
-                weight=-params.fall_penalty,
-                params={"entity": base, "config": params},
+            "dof_acc_l2": RewTermCfg(
+                func=mdp.rewards.joint_acc_l2,
+                weight=params.dof_acc_l2_weight,
+                time_mode="rate",
+                params={"entity": joints},
+            ),
+            "gait_phase_contact": RewTermCfg(
+                func=mdp.rewards.gait_phase_contact,
+                weight=params.gait_phase_contact_weight,
+                time_mode="rate",
+                params={
+                    "group_a": tripod_a,
+                    "group_b": tripod_b,
+                    "command_channel": "velocity",
+                    "frequency_hz": params.gait_frequency_hz,
+                    "contact_semantic": "contact_force",
+                    "contact_threshold": 0.25,
+                },
             ),
         }
+    )
+
+    max_lin = max(params.command.initial_speed_max, params.command.post_turn_speed_max)
+    max_lat = max(abs(params.command.lateral_speed_min), abs(params.command.lateral_speed_max))
+    max_yaw = max(params.max_yaw_rate, abs(params.command.yaw_rate_min), abs(params.command.yaw_rate_max))
+    control_interface = ControlInterface(
+        kind="planar_locomotion",
+        channels=(
+            ControlChannelSpec(
+                name="velocity",
+                width=3,
+                default_values=(0.0, 0.0, 0.0),
+                recommended_min=(
+                    -max_lin if max_lin else 0.0,
+                    -max_lat if max_lat else 0.0,
+                    -max_yaw if max_yaw else 0.0,
+                ),
+                recommended_max=(max_lin, max_lat, max_yaw),
+                units=("m/s", "m/s", "rad/s"),
+            ),
+        ),
+        locomotion=LocomotionMapping(
+            channel="velocity",
+            forward_index=0,
+            lateral_index=1,
+            yaw_rate_index=2,
+        ),
     )
 
     return DirectTaskCfg(
         task=params,
         actions=build_phantomx_action_cfg(robot_spec, action_clip=params.action_clip),
-        observations=build_phantomx_observation_cfg(robot_spec),
+        observations=build_phantomx_observation_cfg(
+            robot_spec, gait_frequency_hz=params.gait_frequency_hz
+        ),
         terminations=terminations,
         rewards=rewards,
         curriculum=_phantomx_command_curriculum_cfg(),
         terrain_config_path=None,
+        control_interface=control_interface,
     )
 
 

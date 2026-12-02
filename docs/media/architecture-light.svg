@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-light-title architecture-light-desc" id="architecture-light-root">
+        <title id="architecture-light-title">EmbodiedUE decoupled training and UE 5.8 deployment architecture</title>
+        <desc id="architecture-light-desc">Architecture showing Python and UE 5.8 Chaos Worker RL training exporting a .uerlpol contract artifact for zero-Python native Unreal Engine 5.8 runtime deployment.</desc>
+        <defs>
+      <style>#architecture-light-root { --color-paper:  #f6f8fa;
+      --color-ink:    #1f2328;
+      --color-muted:  #475569;
+      --color-accent: #bf4520;
+      --font-sans:    'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+      --font-mono:    'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace; }
+      #architecture-light-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #architecture-light-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#architecture-light-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="architecture-light-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#475569"/>
+          </marker>
+          <marker id="architecture-light-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="architecture-light-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#0969da"/>
+          </marker>
+        </defs>
+
+        <!-- Paper surface -->
+        <rect width="100%" height="100%" rx="8" fill="#f6f8fa"/>
+        <rect x="0.5" y="0.5" width="959" height="543" rx="8" fill="none" stroke="#d0d7de" stroke-width="1"/>
+
+        <!-- In-figure editorial header -->
+        <text x="40" y="32" fill="#57606a" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" letter-spacing="0.16em">EMBODIEDUE ARCHITECTURE</text>
+        <text x="920" y="32" fill="#57606a" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" letter-spacing="0.12em" text-anchor="end">UE 5.8 CHAOS · RSL-RL · ONNX / NNE</text>
+        <text x="40" y="56" fill="#1f2328" font-size="18" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Train in UE 5.8 Chaos, Deploy in Game with Zero Python</text>
+        <line x1="40" y1="72" x2="920" y2="72" stroke="#d0d7de" stroke-width="1"/>
+
+        <!-- Zones (drawn before arrows and nodes) -->
+        <rect x="40" y="92" width="256" height="368" rx="8" fill="#1f2328" stroke="#d0d7de" stroke-width="1" fill-opacity="0.025"/>
+        <text x="56" y="112" fill="#57606a" font-size="7.5" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" letter-spacing="0.12em">RL TRAINING · PYTHON</text>
+
+        <rect x="592" y="92" width="328" height="368" rx="8" fill="#0969da" stroke="#0969da" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.28"/>
+        <text x="612" y="112" fill="#0969da" font-size="7.5" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" letter-spacing="0.12em">GAME RUNTIME · UE 5.8</text>
+
+        <!-- Connectors (drawn before nodes) -->
+        <!-- Training loop: Node 1 <-> Node 2 -->
+        <line x1="136" y1="228" x2="136" y2="330" stroke="#475569" stroke-width="1.3" marker-end="url(#architecture-light-arrow)"/>
+        <path d="M 200,332 V 230" fill="none" stroke="#475569" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#architecture-light-arrow)"/>
+
+        <!-- Offline Export: Node 1 -> Node 3 (focal accent) -->
+        <path d="M 280,180 H 436 Q 444,180 444,188 V 218" fill="none" stroke="#bf4520" stroke-width="1.6" marker-end="url(#architecture-light-arrow-accent)"/>
+
+        <!-- Drag & Drop Import: Node 3 -> Node 4 -->
+        <path d="M 536,274 H 552 Q 560,274 560,266 V 172 Q 560,164 568,164 H 610" fill="none" stroke="#0969da" stroke-width="1.5" marker-end="url(#architecture-light-arrow-link)"/>
+
+        <!-- Shared Chaos physics backend equivalence bridge -->
+        <path d="M 280,384 H 560 Q 568,384 568,376 V 300 Q 568,292 576,292 H 612" fill="none" stroke="#57606a" stroke-width="1.1" stroke-dasharray="4,3"/>
+
+        <!-- Asset bind: Node 4 -> Node 5 -->
+        <line x1="756" y1="200" x2="756" y2="226" stroke="#0969da" stroke-width="1.4" marker-end="url(#architecture-light-arrow-link)"/>
+
+        <!-- Gameplay loop: Node 6 -> Node 5 (commands) and Node 5 -> Node 6 (motion) -->
+        <line x1="704" y1="360" x2="704" y2="310" stroke="#0969da" stroke-width="1.4" marker-end="url(#architecture-light-arrow-link)"/>
+        <line x1="808" y1="308" x2="808" y2="358" stroke="#475569" stroke-width="1.3" marker-end="url(#architecture-light-arrow)"/>
+
+        <!-- Arrow labels (clear of lines and nodes; mask only where crossing zone border) -->
+        <text x="98" y="283" fill="#475569" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">ACTIONS</text>
+
+        <text x="244" y="283" fill="#475569" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">OBS · REW</text>
+
+        <text x="370" y="169" fill="#bf4520" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">OFFLINE EXPORT</text>
+
+        <rect x="568" y="212" width="44" height="12" rx="2" fill="#f6f8fa"/>
+        <text x="590" y="221" fill="#0969da" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">IMPORT</text>
+
+        <text x="444" y="373" fill="#57606a" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">SHARED CHAOS</text>
+
+        <text x="664" y="337" fill="#0969da" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">COMMANDS</text>
+
+        <text x="844" y="337" fill="#475569" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">MOTION</text>
+
+        <!-- Node 1: Python Task & MDP -->
+        <rect x="56" y="132" width="224" height="96" rx="6" fill="#f6f8fa"/>
+        <rect x="56" y="132" width="224" height="96" rx="6" fill="#ffffff" stroke="#1f2328" stroke-width="1"/>
+        <rect x="68" y="142" width="52" height="14" rx="2" fill="#1f2328" stroke="#8c959f" stroke-width="0.8" fill-opacity="0.04"/>
+        <text x="94" y="152" fill="#475569" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">AUTHOR</text>
+        <text x="168" y="178" fill="#1f2328" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Python Task &amp; MDP</text>
+        <text x="168" y="196" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Isaac Lab-style tasks · PPO</text>
+        <text x="168" y="212" fill="#57606a" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Zero UE C++ or Chaos coding</text>
+
+        <!-- Node 2: UE 5.8 Chaos Worker -->
+        <rect x="56" y="332" width="224" height="104" rx="6" fill="#f6f8fa"/>
+        <rect x="56" y="332" width="224" height="104" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1"/>
+        <rect x="68" y="342" width="52" height="14" rx="2" fill="#475569" stroke="#8c959f" stroke-width="0.8" fill-opacity="0.06"/>
+        <text x="94" y="352" fill="#475569" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">WORKER</text>
+        <text x="168" y="378" fill="#1f2328" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">UE 5.8 Chaos Worker</text>
+        <text x="168" y="396" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Batched sims (≤ 512 Slots)</text>
+        <text x="168" y="412" fill="#57606a" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">5 ms step · 1-7x decimation</text>
+
+        <!-- Node 3: .uerlpol Artifact (Focal Coral) -->
+        <rect x="352" y="220" width="184" height="108" rx="6" fill="#f6f8fa"/>
+        <rect x="352" y="220" width="184" height="108" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.4" fill-opacity="0.08"/>
+        <rect x="364" y="230" width="64" height="14" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="0.8" fill-opacity="0.10" stroke-opacity="0.45"/>
+        <text x="396" y="240" fill="#bf4520" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">CONTRACT</text>
+        <text x="444" y="266" fill="#1f2328" font-size="13" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">.uerlpol Artifact</text>
+        <text x="444" y="286" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">ONNX + Obs/Action plans</text>
+        <text x="444" y="302" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Timing + control_interface</text>
+        <text x="444" y="318" fill="#bf4520" font-size="8.5" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Python/C++ operator parity</text>
+
+        <!-- Node 4: UUERLPolicyAsset -->
+        <rect x="612" y="128" width="288" height="72" rx="6" fill="#f6f8fa"/>
+        <rect x="612" y="128" width="288" height="72" rx="6" fill="#ffffff" stroke="#0969da" stroke-width="1"/>
+        <rect x="624" y="138" width="44" height="14" rx="2" fill="#0969da" stroke="#0969da" stroke-width="0.8" fill-opacity="0.06" stroke-opacity="0.35"/>
+        <text x="646" y="148" fill="#0969da" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">ASSET</text>
+        <text x="756" y="168" fill="#1f2328" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">UUERLPolicyAsset</text>
+        <text x="756" y="186" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Native UDataAsset · Drag-and-drop</text>
+
+        <!-- Node 5: AUERLRobotPawn & Movement -->
+        <rect x="612" y="228" width="288" height="80" rx="6" fill="#f6f8fa"/>
+        <rect x="612" y="228" width="288" height="80" rx="6" fill="#ffffff" stroke="#0969da" stroke-width="1"/>
+        <rect x="624" y="238" width="56" height="14" rx="2" fill="#0969da" stroke="#0969da" stroke-width="0.8" fill-opacity="0.06" stroke-opacity="0.35"/>
+        <text x="652" y="248" fill="#0969da" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">RUNTIME</text>
+        <text x="756" y="268" fill="#1f2328" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">AUERLRobotPawn &amp; Movement</text>
+        <text x="756" y="284" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">NNERuntimeORT (GT) ↔ Chaos (PT)</text>
+        <text x="756" y="298" fill="#57606a" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Zero Python · Zero INI edits</text>
+
+        <!-- Node 6: Standard UE 5.8 Gameplay -->
+        <rect x="612" y="360" width="288" height="80" rx="6" fill="#f6f8fa"/>
+        <rect x="612" y="360" width="288" height="80" rx="6" fill="#0969da" stroke="#475569" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="624" y="370" width="60" height="14" rx="2" fill="#475569" stroke="#8c959f" stroke-width="0.8" fill-opacity="0.08"/>
+        <text x="654" y="380" fill="#475569" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">GAMEPLAY</text>
+        <text x="756" y="398" fill="#1f2328" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Standard UE 5.8 Gameplay</text>
+        <text x="756" y="416" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">AddMovementInput · MoveTo · NavMesh</text>
+        <text x="756" y="430" fill="#57606a" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Ragdoll recovery · BossArena demo</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="476" x2="920" y2="476" stroke="#d0d7de" stroke-width="1"/>
+        <text x="40" y="496" fill="#57606a" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="40" y="508" width="14" height="10" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="60" y="516" fill="#475569" font-size="9" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Contract (.uerlpol)</text>
+
+        <rect x="192" y="508" width="14" height="10" rx="2" fill="#ffffff" stroke="#0969da" stroke-width="1"/>
+        <text x="212" y="516" fill="#475569" font-size="9" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">UE 5.8 Native Runtime</text>
+
+        <line x1="356" y1="513" x2="384" y2="513" stroke="#475569" stroke-width="1.3" marker-end="url(#architecture-light-arrow)"/>
+        <text x="392" y="516" fill="#475569" font-size="9" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Training / Motion</text>
+
+        <line x1="512" y1="513" x2="540" y2="513" stroke="#57606a" stroke-width="1.1" stroke-dasharray="4,3"/>
+        <text x="548" y="516" fill="#475569" font-size="9" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Obs / Shared Chaos</text>
+
+        <text x="920" y="516" fill="#57606a" font-size="8.5" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="end">Zero Python in game · Zero Sim2Sim gap</text>
+      </svg>

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "UERLPolicyArtifact.h"
 #include "UERLPolicyNetwork.h"
 #include "UERLPolicyPlanRuntime.h"
@@ -53,6 +55,8 @@ struct UERLPOLICY_API FUERLPolicyControllerConfig
 	/** Spawn placement supplied by a component owner. */
 	FTransform PlacementTransform = FTransform::Identity;
 	bool bHasPlacementTransform = false;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+	bool bPreserveAuthoredCollisionProfile = true;
 };
 
 /** Timing for one completed control window and its last solver sub-step. */
@@ -71,19 +75,56 @@ struct UERLPOLICY_API FUERLControlTiming
 	}
 };
 
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+/** Aligned control-step snapshot emitted to C++ internal trace probes only (not reflected to Blueprint). */
+struct UERLPOLICY_API FUERLPolicyStepTrace
+{
+	double ObservationDtSeconds = 0.0;
+	double LastSolverStepSeconds = 0.0;
+	double EpisodeElapsedSeconds = 0.0;
+	double InferenceTimeMs = 0.0;
+	bool bBootstrap = false;
+	TConstArrayView<float> RawState;
+	TConstArrayView<float> Observation;
+	TConstArrayView<float> PreviousAction;
+	TConstArrayView<float> Action;
+	TConstArrayView<float> ActuatorTargets;
+	const TMap<FName, TArray<float>>* Commands = nullptr;
+};
+#endif
+
 /**
  * Robot-agnostic policy control loop:
- * collect state → observation plan → NNE → action plan → apply commands.
+ * collect state -> observation plan -> NNE -> action plan -> apply commands.
  */
 class UERLPOLICY_API FUERLPolicyController
 {
 public:
+	FUERLPolicyController();
+	~FUERLPolicyController();
+
+	FUERLPolicyController(const FUERLPolicyController&) = delete;
+	FUERLPolicyController& operator=(const FUERLPolicyController&) = delete;
+
 	bool Initialize(UWorld& World, const FUERLPolicyControllerConfig& Config, FString& OutError);
-	/** Initialize from cooked asset bytes; no source .uerlpol2 file is required. */
+	/** Initialize from cooked asset bytes; no source .uerlpol file is required. */
 	bool InitializeFromBytes(
 		UWorld& World,
 		TConstArrayView<uint8> ArtifactBytes,
 		const FUERLPolicyControllerConfig& Config,
+		FString& OutError);
+
+	/**
+	 * Hot-swap to a new policy artifact on the live robot without resetting physics pose.
+	 * When BlendDurationSeconds <= 0, swaps immediately; otherwise smoothstep-crossfades
+	 * decoded targets while running both pipelines against the shared robot runtime.
+	 */
+	bool BeginHotSwap(
+		UWorld& World,
+		TConstArrayView<uint8> NewArtifactBytes,
+		const FUERLPolicyControllerConfig& NewConfig,
+		float BlendDurationSeconds,
+		bool& bOutCompletedImmediately,
 		FString& OutError);
 
 	/** One control step. Missing command channels error; optionally retain snapshot-only inputs. */
@@ -92,7 +133,12 @@ public:
 		const FUERLControlTiming& Timing,
 		FString& OutError,
 		bool bCaptureDiagnostics = false,
-		bool bBootstrap = false);
+		bool bBootstrap = false,
+		const TFunctionRef<bool(TArray<float>&, FString&)>* TargetModifier = nullptr);
+
+	/** Scale actuator gains/effort limits in [0, 2]; 1.0 bypasses, 0.0 is free ragdoll. */
+	bool SetTorqueScale(float Scale, FString& OutError);
+	float GetTorqueScale() const { return CurrentTorqueScale; }
 
 	/** Clear previous-action / working buffers; robot pose is left to the host. */
 	void Reset();
@@ -117,20 +163,38 @@ public:
 	}
 
 	/** Artifact-required command channels and widths for host self-check. */
-	const TArray<FUERLPolicyCommandChannel>& RequiredCommands() const { return RequiredCommandChannels; }
+	const TArray<FUERLPolicyCommandChannel>& RequiredCommands() const;
+	/** Union of active + pending required command channels during crossfade. */
+	TArray<FUERLPolicyCommandChannel> EffectiveRequiredCommands() const;
 	/** Timing consumed by the most recent successful control step. */
 	const FUERLControlTiming& LastControlTiming() const { return LastTiming; }
+	const FUERLPolicyArtifactTiming& ActiveTiming() const;
+	const FUERLPolicyArtifact& ActiveArtifact() const;
+	const TArray<float>& BaselineActuatorTargets() const;
+	FName GetRootBodyName() const { return Robot.GetRootBodyName(); }
+	bool IsFixedBase() const { return Robot.IsFixedBase(); }
+	double LastInferenceTimeMs() const { return LastInferenceMilliseconds; }
+	bool IsCrossfading() const { return PendingPipeline.IsValid(); }
+	/** Returns true once on the Step that promoted a crossfading PendingPipeline to Active. */
+	bool ConsumeHotSwapCompleted();
 
 	/** State field layout matching ``CollectState`` (same order as observation plan requirements). */
-	const TArray<FUERLFieldDescriptor>& GetSelectedStateFields() const { return SelectedStateFields; }
-	const TArray<float>& LastRawState() const { return RawState; }
-	const TArray<float>& LastObservation() const { return Observation; }
+	const TArray<FUERLFieldDescriptor>& GetSelectedStateFields() const;
+	const TArray<float>& LastRawState() const;
+	const TArray<float>& LastObservation() const;
 	/** Empty after steps that did not request diagnostic capture. */
 	const TArray<float>& LastPreviousAction() const { return LastPreviousActionInput; }
-	const TArray<float>& LastAction() const { return Action; }
-	const TArray<float>& LastActuatorTargets() const { return Targets; }
+	const TArray<float>& LastAction() const;
+	const TArray<float>& LastActuatorTargets() const;
 	/** Empty after steps that did not request diagnostic capture. */
 	const TMap<FName, TArray<float>>& LastCommands() const { return LastStepCommands; }
+
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	using FTraceStepCallback = TFunction<void(const FUERLPolicyStepTrace&)>;
+	/** Attach or clear an internal C++ step trace probe (preserved across Reset, cleared on Shutdown). */
+	void SetTraceStepCallback(FTraceStepCallback InCallback);
+	bool HasTraceStepCallback() const { return static_cast<bool>(TraceStepCallback); }
+#endif
 
 	bool IsInitialized() const { return bInitialized; }
 
@@ -138,23 +202,72 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FUERLPolicyControllerResetBuffersTest;
 #endif
+	struct FStateCopySpan
+	{
+		int32 SrcOffset = 0;
+		int32 DstOffset = 0;
+		int32 Width = 0;
+	};
+
+	struct FPolicyPipeline
+	{
+		FUERLPolicyArtifact Artifact;
+		FUERLPlanRuntime ObservationRuntime;
+		FUERLPlanRuntime ActionRuntime;
+		FUERLPolicyNetwork Network;
+		TArray<FUERLFieldDescriptor> SelectedStateFields;
+		TArray<FUERLPolicyCommandChannel> RequiredCommandChannels;
+		TArray<float> BaselineTargets;
+		TArray<float> RawState;
+		TArray<float> Observation;
+		TArray<float> Action;
+		TArray<float> Targets;
+		TArray<float> PreviousAction;
+		TArray<FStateCopySpan> UnionStateCopyMap;
+		TArray<int32> ActuatorRemap;
+
+		void Reset();
+		void ClearHistoryBuffers();
+	};
+
+	bool BuildRuntimeConfigFromArtifact(
+		const FUERLPolicyArtifact& InArtifact,
+		const FUERLPolicyControllerConfig& Config,
+		FUERLSkeletalMeshRobotRuntimeConfig& OutRuntimeConfig,
+		FString& OutError) const;
+	bool CompilePipeline(
+		FPolicyPipeline& Pipeline,
+		const TArray<FUERLFieldDescriptor>& AvailableStateFields,
+		int32 ActuatorCount,
+		FString& OutError) const;
+	bool EvaluatePipeline(
+		FPolicyPipeline& Pipeline,
+		const FUERLPolicyCommands& Commands,
+		double ObservationDtSeconds,
+		bool bCaptureDiagnostics,
+		TMap<FName, TArray<float>>& OutStepCommands,
+		double& InOutInferenceMs,
+		FString& OutError);
 
 	bool bInitialized = false;
+	bool bHotSwapJustCompleted = false;
+	float CurrentTorqueScale = 1.0f;
+	double LastInferenceMilliseconds = 0.0;
+	float CrossfadeDurationSeconds = 0.0f;
+	float CrossfadeElapsedSeconds = 0.0f;
+	double EpisodeElapsedSeconds = 0.0;
 	FUERLControlTiming LastTiming;
 
-	FUERLPolicyArtifact Artifact;
-	FUERLPlanRuntime ObservationRuntime;
-	FUERLPlanRuntime ActionRuntime;
-	FUERLPolicyNetwork Network;
 	FUERLSkeletalMeshRobotRuntime Robot;
-	TArray<FUERLFieldDescriptor> SelectedStateFields;
-	TArray<FUERLPolicyCommandChannel> RequiredCommandChannels;
-
-	TArray<float> RawState;
-	TArray<float> Observation;
-	TArray<float> Action;
-	TArray<float> Targets;
-	TArray<float> PreviousAction;
+	FPolicyPipeline ActivePipeline;
+	TUniquePtr<FPolicyPipeline> PendingPipeline;
+	FUERLSkeletalMeshRobotRuntimeConfig PendingFinalRuntimeConfig;
+	TArray<float> UnionRawState;
+	TArray<float> AppliedTargets;
+	bool bUseAppliedTargets = false;
 	TArray<float> LastPreviousActionInput;
 	TMap<FName, TArray<float>> LastStepCommands;
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+	FTraceStepCallback TraceStepCallback;
+#endif
 };

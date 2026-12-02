@@ -18,6 +18,7 @@ from uerl.core.mdp.terms import (
     TerminationCfg,
 )
 from uerl.errors import ConfigError
+from uerl.policy.artifact import ControlInterface
 from uerl.tasks.cartpole.config import CartPoleTaskConfig
 
 
@@ -142,6 +143,7 @@ def build_cartpole_composed_cfg(params: CartPoleTaskConfig, robot_spec: RobotSpe
                 ),
             }
         ),
+        control_interface=ControlInterface(kind="custom", channels=()),
     )
 
 

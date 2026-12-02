@@ -81,10 +81,11 @@ class _FakeTask(DirectTask):
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         """Clone the named state field into the policy observation group."""
 
-        del state_valid, previous_policy_actions, control_frame_dt
+        del state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
         return {"policy": raw_state["robot.position"].clone()}
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:

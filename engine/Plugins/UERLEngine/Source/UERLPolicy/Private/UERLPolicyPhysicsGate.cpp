@@ -18,11 +18,6 @@ namespace
 		Entry.Change = Change;
 	}
 
-	FString BoolText(bool Value)
-	{
-		return Value ? TEXT("true") : TEXT("false");
-	}
-
 	FString FormatDouble(double Value)
 	{
 		return FMath::IsFinite(Value)
@@ -34,15 +29,48 @@ namespace
 	{
 		return FMath::Max(GateTolerance, 8.0 * UE_DOUBLE_SMALL_NUMBER * FMath::Max(1.0, FMath::Abs(Quotient)));
 	}
+	void EscalateTier(EUERLPhysicsCompatibilityTier& InOutTier, EUERLPhysicsCompatibilityTier Candidate)
+	{
+		if (static_cast<uint8>(Candidate) > static_cast<uint8>(InOutTier))
+		{
+			InOutTier = Candidate;
+		}
+	}
+}
+
+const TCHAR* FUERLPhysicsGateReport::TierToString(EUERLPhysicsCompatibilityTier InTier)
+{
+	switch (InTier)
+	{
+	case EUERLPhysicsCompatibilityTier::Ready:
+		return TEXT("Ready");
+	case EUERLPhysicsCompatibilityTier::TimingWarning:
+		return TEXT("TimingWarning");
+	case EUERLPhysicsCompatibilityTier::InstabilityRisk:
+		return TEXT("InstabilityRisk");
+	case EUERLPhysicsCompatibilityTier::Unsupported:
+		return TEXT("Unsupported");
+	default:
+		return TEXT("Unknown");
+	}
 }
 
 FString FUERLPhysicsGateReport::ToString() const
 {
-	FString Result = bPassed ? TEXT("deployment physics gate passed") : TEXT("deployment physics gate failed");
+	FString Result = FString::Printf(
+		TEXT("deployment physics gate %s (tier=%s)"),
+		bPassed ? TEXT("passed") : TEXT("failed"),
+		TierToString(Tier));
 	for (const FUERLPhysicsGateItem& Entry : Failures)
 	{
 		Result += FString::Printf(
-			TEXT("\n%s: actual=%s; requirement=%s; change=%s"),
+			TEXT("\n[FAIL] %s: actual=%s; requirement=%s; change=%s"),
+			*Entry.Item.ToString(), *Entry.Actual, *Entry.Requirement, *Entry.Change);
+	}
+	for (const FUERLPhysicsGateItem& Entry : Warnings)
+	{
+		Result += FString::Printf(
+			TEXT("\n[WARN] %s: actual=%s; requirement=%s; change=%s"),
 			*Entry.Item.ToString(), *Entry.Actual, *Entry.Requirement, *Entry.Change);
 	}
 	for (const FUERLPhysicsGateItem& Entry : Diagnostics)
@@ -62,26 +90,51 @@ const FUERLPhysicsGateItem* FUERLPhysicsGateReport::FindFailure(FName Item) cons
 	});
 }
 
+const FUERLPhysicsGateItem* FUERLPhysicsGateReport::FindWarning(FName Item) const
+{
+	return Warnings.FindByPredicate([Item](const FUERLPhysicsGateItem& Entry)
+	{
+		return Entry.Item == Item;
+	});
+}
+
 FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 	const FUERLPhysicsSnapshot& Snapshot,
-	const FUERLPolicyArtifactTiming& Timing)
+	const FUERLPolicyArtifactTiming& Timing,
+	bool bStrictPhysicsTimingCheck)
 {
 	FUERLPhysicsGateReport Report;
-	auto Fail = [&Report](
+	auto FailUnsupported = [&Report](
 		FName Item,
 		const FString& Actual,
 		const FString& Requirement,
 		const FString& Change)
 	{
 		Report.bPassed = false;
+		EscalateTier(Report.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
 		AddItem(Report.Failures, Item, Actual, Requirement, Change);
+	};
+	auto ReportTimingIssue = [&Report, bStrictPhysicsTimingCheck](
+		EUERLPhysicsCompatibilityTier IssueTier,
+		FName Item,
+		const FString& Actual,
+		const FString& Requirement,
+		const FString& Change)
+	{
+		EscalateTier(Report.Tier, IssueTier);
+		AddItem(Report.Warnings, Item, Actual, Requirement, Change);
+		if (bStrictPhysicsTimingCheck)
+		{
+			Report.bPassed = false;
+			AddItem(Report.Failures, Item, Actual, Requirement, Change);
+		}
 	};
 
 	const bool bTimingDtValid = FMath::IsFinite(Timing.PhysicsDt) && Timing.PhysicsDt > 0.0;
 	const bool bTimingRangeValid = Timing.DecimationMin > 0 && Timing.DecimationMax >= Timing.DecimationMin;
 	if (!bTimingDtValid)
 	{
-		Fail(
+		FailUnsupported(
 			TEXT("timing.physics_dt"),
 			FormatDouble(Timing.PhysicsDt),
 			TEXT("finite and > 0"),
@@ -89,7 +142,7 @@ FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 	}
 	if (!bTimingRangeValid)
 	{
-		Fail(
+		FailUnsupported(
 			TEXT("timing.decimation"),
 			FString::Printf(TEXT("[%d,%d]"), Timing.DecimationMin, Timing.DecimationMax),
 			TEXT("positive closed range with min <= max"),
@@ -98,124 +151,148 @@ FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 
 	if (!Snapshot.bHasSolver || Snapshot.SolverPath != FName(TEXT("Chaos")))
 	{
-		Fail(
+		FailUnsupported(
 			TEXT("solver_path"),
 			Snapshot.bHasSolver ? Snapshot.SolverPath.ToString() : TEXT("none"),
 			TEXT("the current World Chaos solver"),
-			TEXT("run deployment in the World that owns the synchronous Chaos solver"));
-	}
-	if (Snapshot.bTickPhysicsAsync)
-	{
-		Fail(
-			TEXT("bTickPhysicsAsync"),
-			BoolText(Snapshot.bTickPhysicsAsync),
-			TEXT("false"),
-			TEXT("Project Settings > Engine > Physics > tick physics synchronously"));
-	}
-	if (Snapshot.bSubsteppingAsync)
-	{
-		Fail(
-			TEXT("bSubsteppingAsync"),
-			BoolText(Snapshot.bSubsteppingAsync),
-			TEXT("false"),
-			TEXT("Project Settings > Engine > Physics > disable async substepping"));
-	}
-	if (!Snapshot.bSubstepping)
-	{
-		Fail(
-			TEXT("bSubstepping"),
-			BoolText(Snapshot.bSubstepping),
-			TEXT("true"),
-			TEXT("Project Settings > Engine > Physics > enable synchronous substepping"));
+			TEXT("run deployment in a World backed by the Chaos physics solver"));
 	}
 
-	const bool bSubstepDeltaValid = FMath::IsFinite(Snapshot.MaxSubstepDeltaTime)
-		&& Snapshot.MaxSubstepDeltaTime > 0.0
-		&& bTimingDtValid
-		&& Snapshot.MaxSubstepDeltaTime <= Timing.PhysicsDt + GateTolerance;
-	if (!bSubstepDeltaValid)
+	if (!FMath::IsFinite(Snapshot.WorldTimeDilation) || Snapshot.WorldTimeDilation < 0.0)
 	{
-		Fail(
-			TEXT("MaxSubstepDeltaTime"),
-			FormatDouble(Snapshot.MaxSubstepDeltaTime),
-			FString::Printf(TEXT("finite, > 0, and <= physics_dt %s"), *FormatDouble(Timing.PhysicsDt)),
-			TEXT("Project Settings > Engine > Physics > Max Substep Delta Time"));
-	}
-
-	if (Snapshot.MaxSubsteps < 0)
-	{
-		Fail(
-			TEXT("MaxSubsteps"),
-			FString::FromInt(Snapshot.MaxSubsteps),
-			TEXT("a positive finite substep capacity"),
-			TEXT("Project Settings > Engine > Physics > Max Substeps"));
-	}
-	if (bSubstepDeltaValid && bTimingRangeValid)
-	{
-		const double RequiredRatio = Timing.DtMax() / Snapshot.MaxSubstepDeltaTime;
-		const int32 RequiredSubsteps = FMath::Max(2, FMath::CeilToInt(RequiredRatio - BoundaryTolerance(RequiredRatio)));
-		if (Snapshot.MaxSubsteps < RequiredSubsteps)
-		{
-			Fail(
-				TEXT("MaxSubsteps"),
-				FString::Printf(TEXT("%d"), Snapshot.MaxSubsteps),
-				FString::Printf(TEXT(">= %d for DtMax=%s / h=%s"),
-					RequiredSubsteps, *FormatDouble(Timing.DtMax()), *FormatDouble(Snapshot.MaxSubstepDeltaTime)),
-				TEXT("Project Settings > Engine > Physics > Max Substeps"));
-		}
+		FailUnsupported(
+			TEXT("world_time_dilation"),
+			FormatDouble(Snapshot.WorldTimeDilation),
+			TEXT("finite and >= 0.0"),
+			TEXT("World Settings > Time Dilation"));
 	}
 
 	const bool bMinDeltaValid = FMath::IsFinite(Snapshot.MinPhysicsDeltaTime)
 		&& Snapshot.MinPhysicsDeltaTime >= 0.0;
 	if (!bMinDeltaValid)
 	{
-		Fail(
+		FailUnsupported(
 			TEXT("MinPhysicsDeltaTime"),
 			FormatDouble(Snapshot.MinPhysicsDeltaTime),
 			TEXT("finite and >= 0"),
 			TEXT("Project Settings > Engine > Physics > Min Physics Delta Time"));
 	}
-	else if (bTimingDtValid && bTimingRangeValid && Snapshot.MinPhysicsDeltaTime > Timing.DtMin() + GateTolerance)
+
+	// Determine the effective Chaos solver step size for the project's active ticking mode.
+	FName EffectiveDtItem = TEXT("MaxPhysicsDeltaTime");
+	FString EffectiveDtChange = TEXT("Project Settings > Engine > Physics > Async Fixed Time Step Size or Substepping");
+	if (Snapshot.bTickPhysicsAsync)
 	{
-		Fail(
+		Report.EffectiveSolverDt = Snapshot.AsyncFixedTimeStepSize;
+		EffectiveDtItem = TEXT("AsyncFixedTimeStepSize");
+		EffectiveDtChange = TEXT("Project Settings > Engine > Physics > Async Fixed Time Step Size");
+	}
+	else if (Snapshot.bSubstepping)
+	{
+		Report.EffectiveSolverDt = Snapshot.MaxSubstepDeltaTime;
+		EffectiveDtItem = TEXT("MaxSubstepDeltaTime");
+		EffectiveDtChange = TEXT("Project Settings > Engine > Physics > Max Substep Delta Time");
+	}
+	else
+	{
+		Report.EffectiveSolverDt = Snapshot.MaxPhysicsDeltaTime;
+		EffectiveDtItem = TEXT("MaxPhysicsDeltaTime");
+		EffectiveDtChange = TEXT("Project Settings > Engine > Physics > enable Substepping or Async Physics with step <= artifact physics_dt");
+	}
+
+	const bool bEffectiveDtValid = FMath::IsFinite(Report.EffectiveSolverDt) && Report.EffectiveSolverDt > 0.0;
+	if (!bEffectiveDtValid)
+	{
+		FailUnsupported(
+			EffectiveDtItem,
+			FormatDouble(Report.EffectiveSolverDt),
+			TEXT("finite and > 0"),
+			EffectiveDtChange);
+	}
+	else if (bTimingDtValid && bTimingRangeValid && Report.EffectiveSolverDt > Timing.PhysicsDt + GateTolerance)
+	{
+		const double SolverRatio = Report.EffectiveSolverDt / Timing.PhysicsDt;
+		const EUERLPhysicsCompatibilityTier StepTier =
+			(Report.EffectiveSolverDt > Timing.DtMax() + GateTolerance || SolverRatio > 2.0 + GateTolerance)
+			? EUERLPhysicsCompatibilityTier::InstabilityRisk
+			: EUERLPhysicsCompatibilityTier::TimingWarning;
+		ReportTimingIssue(
+			StepTier,
+			TEXT("solver_step_dt"),
+			FString::Printf(TEXT("%s (%s)"), *FormatDouble(Report.EffectiveSolverDt), *EffectiveDtItem.ToString()),
+			FString::Printf(TEXT("<= artifact physics_dt %s (DtMax=%s)"),
+				*FormatDouble(Timing.PhysicsDt), *FormatDouble(Timing.DtMax())),
+			EffectiveDtChange);
+	}
+
+	if (!Snapshot.bTickPhysicsAsync && Snapshot.bSubstepping)
+	{
+		if (Snapshot.MaxSubsteps < 0)
+		{
+			ReportTimingIssue(
+				EUERLPhysicsCompatibilityTier::TimingWarning,
+				TEXT("MaxSubsteps"),
+				FString::FromInt(Snapshot.MaxSubsteps),
+				TEXT("a positive finite substep capacity"),
+				TEXT("Project Settings > Engine > Physics > Max Substeps"));
+		}
+		else if (bEffectiveDtValid && bTimingRangeValid)
+		{
+			const double RequiredRatio = Timing.DtMax() / Snapshot.MaxSubstepDeltaTime;
+			const int32 RequiredSubsteps = FMath::Max(2, FMath::CeilToInt(RequiredRatio - BoundaryTolerance(RequiredRatio)));
+			if (Snapshot.MaxSubsteps < RequiredSubsteps)
+			{
+				ReportTimingIssue(
+					EUERLPhysicsCompatibilityTier::TimingWarning,
+					TEXT("MaxSubsteps"),
+					FString::Printf(TEXT("%d"), Snapshot.MaxSubsteps),
+					FString::Printf(TEXT(">= %d for DtMax=%s / h=%s"),
+						RequiredSubsteps, *FormatDouble(Timing.DtMax()), *FormatDouble(Snapshot.MaxSubstepDeltaTime)),
+					TEXT("Project Settings > Engine > Physics > Max Substeps"));
+			}
+		}
+	}
+
+	if (bMinDeltaValid && bTimingDtValid && bTimingRangeValid
+		&& Snapshot.MinPhysicsDeltaTime > Timing.DtMin() + GateTolerance)
+	{
+		ReportTimingIssue(
+			EUERLPhysicsCompatibilityTier::TimingWarning,
 			TEXT("MinPhysicsDeltaTime"),
 			FormatDouble(Snapshot.MinPhysicsDeltaTime),
 			FString::Printf(TEXT("<= declared DtMin %s"), *FormatDouble(Timing.DtMin())),
 			TEXT("Project Settings > Engine > Physics > Min Physics Delta Time"));
 	}
 
-	if (!FMath::IsFinite(Snapshot.WorldTimeDilation)
-		|| !FMath::IsNearlyEqual(Snapshot.WorldTimeDilation, 1.0, GateTolerance))
+	if (Snapshot.bOwnerTimeDilationKnown
+		&& (!FMath::IsFinite(Snapshot.OwnerTimeDilation)
+			|| !FMath::IsNearlyEqual(Snapshot.OwnerTimeDilation, 1.0, GateTolerance)))
 	{
-		Fail(
-			TEXT("world_time_dilation"),
-			FormatDouble(Snapshot.WorldTimeDilation),
-			TEXT("1.0"),
-			TEXT("World Settings > Time Dilation"));
-	}
-	if (!Snapshot.bOwnerTimeDilationKnown)
-	{
-		Fail(
-			TEXT("owner_time_dilation"),
-			TEXT("unknown"),
-			TEXT("known and 1.0"),
-			TEXT("pass the deployed actor owner to the World physics snapshot helper"));
-	}
-	else if (!FMath::IsFinite(Snapshot.OwnerTimeDilation)
-		|| !FMath::IsNearlyEqual(Snapshot.OwnerTimeDilation, 1.0, GateTolerance))
-	{
-		Fail(
+		ReportTimingIssue(
+			EUERLPhysicsCompatibilityTier::TimingWarning,
 			TEXT("owner_time_dilation"),
 			FormatDouble(Snapshot.OwnerTimeDilation),
-			TEXT("1.0"),
+			TEXT("1.0 (UE CustomTimeDilation scales actor tick without scaling Chaos solver; control stays anchored to SolverTime)"),
 			TEXT("deployed actor > Custom Time Dilation"));
 	}
 
 	AddItem(
 		Report.Diagnostics,
+		TEXT("effective_solver_dt"),
+		FString::Printf(TEXT("%s (%s)"), *FormatDouble(Report.EffectiveSolverDt), Snapshot.bTickPhysicsAsync ? TEXT("Async") : (Snapshot.bSubstepping ? TEXT("SyncSubstep") : TEXT("SyncFrame"))),
+		TEXT("matches artifact physics_dt for optimal parity"),
+		TEXT("no change required for non-strict deployment"));
+	AddItem(
+		Report.Diagnostics,
+		TEXT("world_time_dilation"),
+		FormatDouble(Snapshot.WorldTimeDilation),
+		TEXT(">= 0.0 (slow-motion, pause, and fast-forward are tracked through SolverTime)"),
+		TEXT("no change required"));
+	AddItem(
+		Report.Diagnostics,
 		TEXT("MaxPhysicsDeltaTime"),
 		FormatDouble(Snapshot.MaxPhysicsDeltaTime),
-		TEXT("display actual value; no failure in synchronous substep mode"),
+		TEXT("display actual value"),
 		TEXT("no change required by this gate"));
 	AddItem(
 		Report.Diagnostics,

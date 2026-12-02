@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "Engine/HitResult.h"
 #include "UERLInterfaceTypes.h"
+#include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
 
 #include "UERLGenericRobotContactListener.generated.h"
@@ -49,8 +50,8 @@ UERLROBOT_API void SampleGenericRobotContactForces(
 	double SolverStepSeconds);
 
 /**
- * Probe geometric terrain support beneath one body. SharedWorld accepts any
- * blocking WorldStatic hit; isolated mode uses the Slot collision channel.
+ * Probe geometric terrain support beneath one body. SharedWorld training accepts any
+ * blocking WorldStatic hit; deployment uses GroundTraceChannel; isolated mode uses the Slot channel.
  */
 UERLROBOT_API bool IsGenericRobotBodySupportedByTerrain(
 	USkeletalMeshComponent& Component,
@@ -60,7 +61,9 @@ UERLROBOT_API bool IsGenericRobotBodySupportedByTerrain(
 	const FQuat& GroundRotation,
 	const FTransform& RootCanonicalSlotTransform,
 	int32 BodyIndex,
-	TArray<FHitResult>& ScratchHits);
+	TArray<FHitResult>& ScratchHits,
+	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned,
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic);
 
 /** Physics-locked snapshot of one support probe geometry before running unlocked world queries. */
 struct FGenericRobotSupportProbeInput
@@ -91,7 +94,9 @@ UERLROBOT_API void ResolveGenericRobotSlotSupportContacts(
 	const FQuat& GroundRotation,
 	TConstArrayView<FGenericRobotSupportProbeInput> SupportInputs,
 	FGenericRobotContactState& ContactState,
-	TArray<FHitResult>& ScratchHits);
+	TArray<FHitResult>& ScratchHits,
+	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned,
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic);
 
 /**
  * Snapshot support geometry and accumulated Chaos collision impulses under a single
@@ -111,7 +116,9 @@ UERLROBOT_API void SampleGenericRobotSlotPhysicsContacts(
 	FGenericRobotContactState& ContactState,
 	EUERLEnvironmentCollisionScope CollisionScope,
 	double SolverStepSeconds,
-	TArray<FHitResult>& ScratchHits);
+	TArray<FHitResult>& ScratchHits,
+	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned,
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic);
 
 /** Hold event flags plus the one completed solver-step contact sample for one Robot Slot. */
 struct FGenericRobotContactState

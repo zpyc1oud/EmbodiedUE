@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Templates/UniquePtr.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLSlotCollisionPlan.h"
@@ -80,6 +81,10 @@ struct FUERLSlotContext
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	/** Distinguish the training owner filter from direct deployment WorldStatic queries. */
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	/** Collision trace channel used when TerrainQueryPurpose is DeploymentWorldStatic. */
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+	/** Preserve the skeletal mesh's authored collision profile instead of resetting responses. */
+	bool bPreserveAuthoredCollisionProfile = false;
 	/** Store the active generated terrain patch half-extents in UE centimetres. */
 	FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
 	/** Store the generated patch center relative to the Slot origin. */
@@ -196,6 +201,24 @@ public:
 	}
 	/** Apply the selected physical command fields to the Robot Slots. */
 	virtual bool ApplyCommands(const FUERLNamedActionReader& Reader, FString& OutError) = 0;
+	/** Scale actuator gains/effort limits in [0, 2]; 1.0 bypasses, 0.0 is free ragdoll. */
+	virtual bool SetTorqueScale(float Scale, FString& OutError)
+	{
+		(void)Scale;
+		OutError = TEXT("Robot does not support runtime TorqueScale");
+		return false;
+	}
+	/** Reconfigure observations and actuators on the live physics actor without resetting pose. */
+	virtual bool ReconfigureInPlace(
+		const TArray<FUERLFieldDescriptor>& SelectedStateFields,
+		TConstArrayView<FUERLActuatorConfig> NewActuators,
+		FString& OutError)
+	{
+		(void)SelectedStateFields;
+		(void)NewActuators;
+		OutError = TEXT("Robot does not support in-place reconfiguration");
+		return false;
+	}
 	/** Return whether this Robot requires the same command to be applied before every physics frame. */
 	virtual bool RequiresCommandsEveryPhysicsFrame() const { return true; }
 	/** Sample terminal support and the latest completed solver-step force. */
@@ -213,6 +236,16 @@ public:
 	{
 		OutTransform = FTransform::Identity;
 		OutError = TEXT("Robot does not expose a primary actor transform");
+		return false;
+	}
+	/** Return the primary Slot actor (if any) so deployment ground queries can ignore the robot itself. */
+	virtual AActor* GetPrimaryActor() const { return nullptr; }
+	/** Read the PT->GT double-buffered completed solver clock when backed by a solver callback. */
+	virtual bool ReadSolverStepClock(int32& OutCompletedSteps, double& OutSolverTime, double& OutLastDt) const
+	{
+		(void)OutCompletedSteps;
+		(void)OutSolverTime;
+		(void)OutLastDt;
 		return false;
 	}
 	/** Clear contact samples owned by the Robot, including direct-runtime reset paths. */

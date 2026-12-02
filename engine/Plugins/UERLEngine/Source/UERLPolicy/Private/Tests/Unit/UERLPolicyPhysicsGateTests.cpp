@@ -11,6 +11,8 @@ namespace UERLPolicyPhysicsGateTestsPrivate
 		FUERLPhysicsSnapshot Snapshot;
 		Snapshot.SolverPath = FName(TEXT("Chaos"));
 		Snapshot.bHasSolver = true;
+		Snapshot.bTickPhysicsAsync = false;
+		Snapshot.AsyncFixedTimeStepSize = 0.005;
 		Snapshot.bSubstepping = true;
 		Snapshot.MaxSubstepDeltaTime = 0.005;
 		Snapshot.MaxSubsteps = 7;
@@ -45,44 +47,85 @@ namespace UERLPolicyPhysicsGateTestsPrivate
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyPhysicsGateBaselineTest,
-	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_001.SynchronousDeploymentPasses",
+	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_001.SynchronousAndAsyncDeploymentPassReady",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FUERLPolicyPhysicsGateBaselineTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyPhysicsGateTestsPrivate;
-	const FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(GoodSnapshot(), GoodTiming());
-	TestTrue(TEXT("synchronous deployment baseline passes"), Report.bPassed);
-	TestTrue(TEXT("baseline has no failures"), Report.Failures.IsEmpty());
-	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-001: synchronous Chaos substep deployment baseline passes"));
-	return Report.bPassed;
+	const FUERLPhysicsGateReport SyncReport = CheckDeployPhysicsRequirements(GoodSnapshot(), GoodTiming());
+	TestTrue(TEXT("synchronous deployment baseline passes"), SyncReport.bPassed);
+	TestEqual(TEXT("synchronous deployment tier is Ready"), SyncReport.Tier, EUERLPhysicsCompatibilityTier::Ready);
+	TestTrue(TEXT("sync baseline has no failures"), SyncReport.Failures.IsEmpty());
+	TestTrue(TEXT("sync baseline has no warnings"), SyncReport.Warnings.IsEmpty());
+
+	FUERLPhysicsSnapshot AsyncSnapshot = GoodSnapshot();
+	AsyncSnapshot.bTickPhysicsAsync = true;
+	AsyncSnapshot.AsyncFixedTimeStepSize = 0.005;
+	AsyncSnapshot.bSubstepping = false;
+	const FUERLPhysicsGateReport AsyncReport = CheckDeployPhysicsRequirements(AsyncSnapshot, GoodTiming(), true);
+	TestTrue(TEXT("async deployment with matching fixed dt passes even in strict mode"), AsyncReport.bPassed);
+	TestEqual(TEXT("async deployment tier is Ready"), AsyncReport.Tier, EUERLPhysicsCompatibilityTier::Ready);
+	TestTrue(TEXT("async baseline has no warnings"), AsyncReport.Warnings.IsEmpty());
+	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-001: synchronous and async Chaos deployment baselines both pass as Ready"));
+	return SyncReport.bPassed && AsyncReport.bPassed;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLPolicyPhysicsGateSubstepRequiredTest,
-	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_002.SubsteppingRequired",
+	FUERLPolicyPhysicsGateTieredWarningAndRiskTest,
+	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_002.TieredWarningAndInstabilityRisk",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FUERLPolicyPhysicsGateSubstepRequiredTest::RunTest(const FString& Parameters)
+bool FUERLPolicyPhysicsGateTieredWarningAndRiskTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyPhysicsGateTestsPrivate;
-	FUERLPhysicsSnapshot Snapshot = GoodSnapshot();
-	Snapshot.bSubstepping = false;
-	const FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	const FUERLPhysicsGateItem* Failure = Report.FindFailure(TEXT("bSubstepping"));
-	TestFalse(TEXT("disabled synchronous substepping is rejected"), Report.bPassed);
-	TestNotNull(TEXT("substepping report names the item"), Failure);
-	if (Failure)
-	{
-		TestEqual(TEXT("report actual value"), Failure->Actual, FString(TEXT("false")));
-		TestEqual(TEXT("report required value"), Failure->Requirement, FString(TEXT("true")));
-		TestTrue(TEXT("report includes a concrete settings location"), Failure->Change.Contains(TEXT("Project Settings")));
-	}
-	TestTrue(TEXT("formatted report carries actual/requirement/change"),
-		Report.ToString().Contains(TEXT("actual=false"))
-			&& Report.ToString().Contains(TEXT("requirement=true"))
-			&& Report.ToString().Contains(TEXT("change=Project Settings")));
-	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-002: disabled synchronous substepping reports an actionable failure"));
+
+	// 1. TimingWarning: solver_step_dt = 0.008 (1.6x of 0.005, <= DtMax=0.035).
+	FUERLPhysicsSnapshot WarnSnapshot = GoodSnapshot();
+	WarnSnapshot.bTickPhysicsAsync = true;
+	WarnSnapshot.AsyncFixedTimeStepSize = 0.008;
+	const FUERLPhysicsGateReport WarnNonStrict = CheckDeployPhysicsRequirements(WarnSnapshot, GoodTiming(), false);
+	TestTrue(TEXT("TimingWarning passes in non-strict mode"), WarnNonStrict.bPassed);
+	TestEqual(TEXT("tier is TimingWarning"), WarnNonStrict.Tier, EUERLPhysicsCompatibilityTier::TimingWarning);
+	TestNotNull(TEXT("solver_step_dt reported in warnings"), WarnNonStrict.FindWarning(TEXT("solver_step_dt")));
+	TestTrue(TEXT("non-strict has no failures"), WarnNonStrict.Failures.IsEmpty());
+
+	const FUERLPhysicsGateReport WarnStrict = CheckDeployPhysicsRequirements(WarnSnapshot, GoodTiming(), true);
+	TestFalse(TEXT("TimingWarning fails in strict mode"), WarnStrict.bPassed);
+	TestNotNull(TEXT("solver_step_dt promoted to failure in strict mode"), WarnStrict.FindFailure(TEXT("solver_step_dt")));
+
+	// 2. InstabilityRisk: UE 5.8 default Async 1/30s (33.33ms vs 5ms -> 6.67x > 2x).
+	FUERLPhysicsSnapshot RiskSnapshot = GoodSnapshot();
+	RiskSnapshot.bTickPhysicsAsync = true;
+	RiskSnapshot.AsyncFixedTimeStepSize = 1.0 / 30.0;
+	const FUERLPhysicsGateReport RiskNonStrict = CheckDeployPhysicsRequirements(RiskSnapshot, GoodTiming(), false);
+	TestTrue(TEXT("InstabilityRisk still passes in non-strict mode"), RiskNonStrict.bPassed);
+	TestEqual(TEXT("tier is InstabilityRisk"), RiskNonStrict.Tier, EUERLPhysicsCompatibilityTier::InstabilityRisk);
+	TestNotNull(TEXT("solver_step_dt warning names risk"), RiskNonStrict.FindWarning(TEXT("solver_step_dt")));
+	TestTrue(TEXT("formatted report includes tier and actual/requirement/change"),
+		RiskNonStrict.ToString().Contains(TEXT("tier=InstabilityRisk"))
+			&& RiskNonStrict.ToString().Contains(TEXT("actual="))
+			&& RiskNonStrict.ToString().Contains(TEXT("change=Project Settings")));
+
+	const FUERLPhysicsGateReport RiskStrict = CheckDeployPhysicsRequirements(RiskSnapshot, GoodTiming(), true);
+	TestFalse(TEXT("InstabilityRisk fails in strict mode"), RiskStrict.bPassed);
+	TestNotNull(TEXT("InstabilityRisk promotes solver_step_dt to failure in strict mode"),
+		RiskStrict.FindFailure(TEXT("solver_step_dt")));
+
+	// 3. Disabled substepping with 1/30 MaxPhysicsDeltaTime is InstabilityRisk (non-strict passes, strict fails).
+	FUERLPhysicsSnapshot NoSubstepSnapshot = GoodSnapshot();
+	NoSubstepSnapshot.bSubstepping = false;
+	NoSubstepSnapshot.MaxPhysicsDeltaTime = 1.0 / 30.0;
+	const FUERLPhysicsGateReport NoSubstepNonStrict = CheckDeployPhysicsRequirements(NoSubstepSnapshot, GoodTiming(), false);
+	TestTrue(TEXT("disabled substepping runs in non-strict mode with InstabilityRisk"), NoSubstepNonStrict.bPassed);
+	TestEqual(TEXT("disabled substepping tier is InstabilityRisk"),
+		NoSubstepNonStrict.Tier, EUERLPhysicsCompatibilityTier::InstabilityRisk);
+	const FUERLPhysicsGateReport NoSubstepStrict = CheckDeployPhysicsRequirements(NoSubstepSnapshot, GoodTiming(), true);
+	TestFalse(TEXT("disabled substepping fails in strict mode"), NoSubstepStrict.bPassed);
+	TestNotNull(TEXT("strict disabled substepping fails solver_step_dt"),
+		NoSubstepStrict.FindFailure(TEXT("solver_step_dt")));
+
+	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-002: Option A TimingWarning and InstabilityRisk pass non-strict and fail strict"));
 	return true;
 }
 
@@ -94,57 +137,86 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyPhysicsGateCapacityAndDilationTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyPhysicsGateTestsPrivate;
+
+	// Non-positive substep dt is Unsupported even in non-strict mode.
 	FUERLPhysicsSnapshot Snapshot = GoodSnapshot();
 	Snapshot.MaxSubstepDeltaTime = 0.0;
-	FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestNotNull(TEXT("illegal substep dt is rejected"), Report.FindFailure(TEXT("MaxSubstepDeltaTime")));
+	FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), false);
+	TestFalse(TEXT("illegal substep dt is rejected as Unsupported"), Report.bPassed);
+	TestEqual(TEXT("illegal substep dt tier is Unsupported"), Report.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
+	TestNotNull(TEXT("illegal substep dt names MaxSubstepDeltaTime"), Report.FindFailure(TEXT("MaxSubstepDeltaTime")));
 
+	// Insufficient MaxSubsteps is TimingWarning (passes non-strict, fails strict).
 	Snapshot = GoodSnapshot();
 	Snapshot.MaxSubsteps = 6;
-	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestNotNull(TEXT("insufficient substep capacity is rejected"), Report.FindFailure(TEXT("MaxSubsteps")));
+	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), false);
+	TestTrue(TEXT("insufficient MaxSubsteps passes non-strict"), Report.bPassed);
+	TestEqual(TEXT("insufficient MaxSubsteps tier is TimingWarning"), Report.Tier, EUERLPhysicsCompatibilityTier::TimingWarning);
+	TestNotNull(TEXT("insufficient MaxSubsteps warning reported"), Report.FindWarning(TEXT("MaxSubsteps")));
+	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), true);
+	TestFalse(TEXT("insufficient MaxSubsteps fails strict"), Report.bPassed);
+	TestNotNull(TEXT("insufficient MaxSubsteps fails in strict mode"), Report.FindFailure(TEXT("MaxSubsteps")));
 
+	// WorldTimeDilation >= 0.0 (paused=0.0, slow-mo=0.5, fast=2.0) is Ready even in strict mode.
+	for (const double Dilation : { 0.0, 0.5, 2.0 })
+	{
+		Snapshot = GoodSnapshot();
+		Snapshot.WorldTimeDilation = Dilation;
+		Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), true);
+		TestTrue(FString::Printf(TEXT("WorldTimeDilation=%.2f passes strict"), Dilation), Report.bPassed);
+		TestEqual(FString::Printf(TEXT("WorldTimeDilation=%.2f tier is Ready"), Dilation),
+			Report.Tier, EUERLPhysicsCompatibilityTier::Ready);
+	}
+
+	// Negative WorldTimeDilation is Unsupported.
 	Snapshot = GoodSnapshot();
-	Snapshot.WorldTimeDilation = 0.5;
-	Snapshot.OwnerTimeDilation = 0.5;
-	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestNotNull(TEXT("world dilation is rejected"), Report.FindFailure(TEXT("world_time_dilation")));
-	TestNotNull(TEXT("owner dilation is rejected"), Report.FindFailure(TEXT("owner_time_dilation")));
+	Snapshot.WorldTimeDilation = -0.5;
+	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), false);
+	TestFalse(TEXT("negative WorldTimeDilation is Unsupported"), Report.bPassed);
+	TestEqual(TEXT("negative WorldTimeDilation tier"), Report.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
+	TestNotNull(TEXT("negative WorldTimeDilation failure item"), Report.FindFailure(TEXT("world_time_dilation")));
 
-	// These decimal settings are represented by float in UE PhysicsSettings.
-	// The comparison tolerance must not turn 35ms / 5ms into an eighth step.
+	// OwnerTimeDilation != 1.0 is TimingWarning (never hard-fails non-strict).
+	Snapshot = GoodSnapshot();
+	Snapshot.OwnerTimeDilation = 0.5;
+	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), false);
+	TestTrue(TEXT("owner CustomTimeDilation passes non-strict"), Report.bPassed);
+	TestEqual(TEXT("owner CustomTimeDilation tier is TimingWarning"), Report.Tier, EUERLPhysicsCompatibilityTier::TimingWarning);
+	TestNotNull(TEXT("owner CustomTimeDilation warning item"), Report.FindWarning(TEXT("owner_time_dilation")));
+
+	// 35ms / 5ms float boundary must not require an 8th substep.
 	Snapshot = GoodSnapshot();
 	Snapshot.MaxSubstepDeltaTime = 0.005f;
 	Snapshot.MaxSubsteps = 7;
-	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
+	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), true);
 	TestTrue(TEXT("35ms/5ms float boundary passes with seven substeps"), Report.bPassed);
-	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-003: invalid h/capacity/dilation fail and float boundary remains exact"));
+	TestEqual(TEXT("35ms/5ms float boundary tier is Ready"), Report.Tier, EUERLPhysicsCompatibilityTier::Ready);
+	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-003: capacity, WorldTimeDilation, owner dilation, and float boundary verified"));
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyPhysicsGateAsyncSolverTest,
-	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_004.AsyncAndSolverPath",
+	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_004.UnsupportedSolverAndTiming",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FUERLPolicyPhysicsGateAsyncSolverTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyPhysicsGateTestsPrivate;
 	FUERLPhysicsSnapshot Snapshot = GoodSnapshot();
-	Snapshot.bTickPhysicsAsync = true;
-	FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestNotNull(TEXT("async physics tick is rejected"), Report.FindFailure(TEXT("bTickPhysicsAsync")));
-
-	Snapshot = GoodSnapshot();
-	Snapshot.bSubsteppingAsync = true;
-	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestNotNull(TEXT("async substepping is rejected"), Report.FindFailure(TEXT("bSubsteppingAsync")));
-
-	Snapshot = GoodSnapshot();
 	Snapshot.SolverPath = FName(TEXT("Unsupported"));
-	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestNotNull(TEXT("unsupported solver path is rejected"), Report.FindFailure(TEXT("solver_path")));
-	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-004: async switches and unsupported solver paths are rejected"));
+	FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), false);
+	TestFalse(TEXT("unsupported solver path fails even non-strict"), Report.bPassed);
+	TestEqual(TEXT("unsupported solver path tier"), Report.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
+	TestNotNull(TEXT("unsupported solver path item"), Report.FindFailure(TEXT("solver_path")));
+
+	FUERLPolicyArtifactTiming BadTiming = GoodTiming();
+	BadTiming.PhysicsDt = 0.0;
+	Report = CheckDeployPhysicsRequirements(GoodSnapshot(), BadTiming, false);
+	TestFalse(TEXT("non-positive artifact physics_dt fails even non-strict"), Report.bPassed);
+	TestEqual(TEXT("non-positive artifact physics_dt tier"), Report.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
+	TestNotNull(TEXT("non-positive artifact physics_dt item"), Report.FindFailure(TEXT("timing.physics_dt")));
+	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-004: unsupported solver path and invalid artifact timing always fail"));
 	return true;
 }
 
@@ -161,6 +233,8 @@ bool FUERLPolicyPhysicsGateReadOnlyTest::RunTest(const FString& Parameters)
 	const FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(After, GoodTiming());
 	TestTrue(TEXT("baseline still passes"), Report.bPassed);
 	TestEqual(TEXT("solver path is unchanged"), After.SolverPath, Before.SolverPath);
+	TestEqual(TEXT("async flag is unchanged"), After.bTickPhysicsAsync, Before.bTickPhysicsAsync);
+	TestEqual(TEXT("async fixed dt is unchanged"), After.AsyncFixedTimeStepSize, Before.AsyncFixedTimeStepSize);
 	TestEqual(TEXT("substep flag is unchanged"), After.bSubstepping, Before.bSubstepping);
 	TestEqual(TEXT("substep dt is unchanged"), After.MaxSubstepDeltaTime, Before.MaxSubstepDeltaTime);
 	TestEqual(TEXT("substep capacity is unchanged"), After.MaxSubsteps, Before.MaxSubsteps);
@@ -173,25 +247,8 @@ bool FUERLPolicyPhysicsGateReadOnlyTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLPolicyPhysicsGateTrainingBaselineTest,
-	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_006.TrainingBaselineRejected",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FUERLPolicyPhysicsGateTrainingBaselineTest::RunTest(const FString& Parameters)
-{
-	using namespace UERLPolicyPhysicsGateTestsPrivate;
-	FUERLPhysicsSnapshot TrainingSnapshot = GoodSnapshot();
-	TrainingSnapshot.bSubstepping = false;
-	const FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(TrainingSnapshot, GoodTiming());
-	TestFalse(TEXT("training fixed-frame baseline cannot satisfy deployment gate"), Report.bPassed);
-	TestNotNull(TEXT("training baseline failure names synchronous substepping"), Report.FindFailure(TEXT("bSubstepping")));
-	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-006: training gate remains separate from deployment synchronous-substep requirements"));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyPhysicsGateMaxDeltaTest,
-	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_007.MaxPhysicsDeltaIsDiagnostic",
+	"UERL.Unit.Policy.PhysicsGate.AC_UE_UNIT_BASELINE_007.MaxPhysicsDeltaIsDiagnosticWhenSubstepping",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FUERLPolicyPhysicsGateMaxDeltaTest::RunTest(const FString& Parameters)
@@ -199,14 +256,14 @@ bool FUERLPolicyPhysicsGateMaxDeltaTest::RunTest(const FString& Parameters)
 	using namespace UERLPolicyPhysicsGateTestsPrivate;
 	FUERLPhysicsSnapshot Snapshot = GoodSnapshot();
 	Snapshot.MaxPhysicsDeltaTime = 1.0 / 30.0;
-	FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
+	FUERLPhysicsGateReport Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), true);
 	TestTrue(TEXT("default 1/30 max physics dt does not reject valid substeps"), Report.bPassed);
 	TestNotNull(TEXT("max physics dt is reported as a diagnostic"), FindDiagnostic(Report, TEXT("MaxPhysicsDeltaTime")));
 
 	Snapshot.MaxSubsteps = 6;
-	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming());
-	TestFalse(TEXT("changing substep capacity changes the gate"), Report.bPassed);
-	TestNotNull(TEXT("capacity failure is explicit"), Report.FindFailure(TEXT("MaxSubsteps")));
+	Report = CheckDeployPhysicsRequirements(Snapshot, GoodTiming(), true);
+	TestFalse(TEXT("changing substep capacity changes strict gate"), Report.bPassed);
+	TestNotNull(TEXT("capacity failure is explicit in strict mode"), Report.FindFailure(TEXT("MaxSubsteps")));
 	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-007: MaxPhysicsDeltaTime is diagnostic while substep capacity remains decisive"));
 	return true;
 }

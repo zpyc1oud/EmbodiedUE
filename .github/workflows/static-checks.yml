@@ -36,7 +36,7 @@ jobs:
           enable-cache: true
 
       - name: Install locked dependencies
-        run: uv sync --locked --group dev
+        run: uv sync --locked --extra cpu --group dev
 
       - name: Run Ruff
         run: uv run --no-sync ruff check src scripts tests
@@ -46,6 +46,12 @@ jobs:
 
       - name: Run documentation checks
         run: uv run --no-sync python scripts/check_docs.py
+
+      - name: Fetch plugin content for boundary checks
+        run: git lfs pull --include='engine/Plugins/UERLEngine/Content/**' --exclude='' origin
+
+      - name: Run architecture boundary checks
+        run: uv run --no-sync python scripts/check_arch_boundaries.py --strict
 
       - name: Run Python test suite
         run: uv run --no-sync pytest -q

@@ -9,13 +9,460 @@ namespace
 {
 	constexpr int32 GUERLPolicyArtifactMagicSize = 8;
 	constexpr ANSICHAR GUERLPolicyArtifactMagic[GUERLPolicyArtifactMagicSize] = {
-		'U', 'E', 'R', 'L', 'P', 'O', 'L', '2'};
-	constexpr uint32 GUERLPolicyArtifactFormatVersion = 2;
+		'U', 'E', 'R', 'L', 'P', 'O', 'L', '\0'};
+	constexpr uint32 GUERLPolicyArtifactFormatVersion = 1;
+	const TCHAR* GUERLControlCoordinateFrame = TEXT("ue_left_handed_z_up");
 
 	bool ArtifactFail(FString& OutError, const FString& Message)
 	{
 		OutError = Message;
 		return false;
+	}
+
+	bool RejectUnknownKeys(
+		const TSharedPtr<FJsonObject>& Object,
+		TConstArrayView<const TCHAR*> AllowedKeys,
+		const TCHAR* Context,
+		FString& OutError)
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Object->Values)
+		{
+			bool bAllowed = false;
+			for (const TCHAR* Allowed : AllowedKeys)
+			{
+				if (Pair.Key.Equals(Allowed, ESearchCase::CaseSensitive))
+				{
+					bAllowed = true;
+					break;
+				}
+			}
+			if (!bAllowed)
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(TEXT("%s contains unknown key '%s'"), Context, *Pair.Key));
+			}
+		}
+		return true;
+	}
+
+	bool TryGetStrictString(
+		const TSharedPtr<FJsonObject>& Object,
+		const TCHAR* Field,
+		FString& OutText)
+	{
+		const TSharedPtr<FJsonValue> Value = Object->TryGetField(Field);
+		return Value.IsValid() && Value->Type == EJson::String && Value->TryGetString(OutText);
+	}
+
+	bool TryGetStrictInt32(
+		const TSharedPtr<FJsonValue>& Value,
+		int32 MinValue,
+		int32& OutInt)
+	{
+		if (!Value.IsValid() || Value->Type != EJson::Number)
+		{
+			return false;
+		}
+		double Number = 0.0;
+		if (!Value->TryGetNumber(Number) || !FMath::IsFinite(Number))
+		{
+			return false;
+		}
+		if (FMath::FloorToDouble(Number) != Number
+			|| Number < static_cast<double>(MinValue)
+			|| Number > static_cast<double>(TNumericLimits<int32>::Max()))
+		{
+			return false;
+		}
+		OutInt = static_cast<int32>(Number);
+		return true;
+	}
+
+	bool ParseFiniteFloatArray(
+		const TSharedPtr<FJsonObject>& Object,
+		const TCHAR* Field,
+		int32 ExpectedWidth,
+		const FString& ChannelName,
+		TArray<float>& OutValues,
+		FString& OutError)
+	{
+		const TSharedPtr<FJsonValue> FieldValue = Object->TryGetField(Field);
+		if (!FieldValue.IsValid() || FieldValue->Type != EJson::Array)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(TEXT("control_interface.channels.%s.%s must be an array"), *ChannelName, Field));
+		}
+		const TArray<TSharedPtr<FJsonValue>>& Items = FieldValue->AsArray();
+		if (Items.Num() != ExpectedWidth)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("control_interface.channels.%s.%s length %d != width %d"),
+					*ChannelName,
+					Field,
+					Items.Num(),
+					ExpectedWidth));
+		}
+		OutValues.Reset(ExpectedWidth);
+		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		{
+			const TSharedPtr<FJsonValue>& Item = Items[Index];
+			if (!Item.IsValid() || Item->Type != EJson::Number)
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(
+						TEXT("control_interface.channels.%s.%s[%d] must be a finite number"),
+						*ChannelName,
+						Field,
+						Index));
+			}
+			double Number = 0.0;
+			if (!Item->TryGetNumber(Number) || !FMath::IsFinite(Number))
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(
+						TEXT("control_interface.channels.%s.%s[%d] must be finite"),
+						*ChannelName,
+						Field,
+						Index));
+			}
+			const float FloatValue = static_cast<float>(Number);
+			if (!FMath::IsFinite(FloatValue))
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(
+						TEXT("control_interface.channels.%s.%s[%d] overflows float"),
+						*ChannelName,
+						Field,
+						Index));
+			}
+			OutValues.Add(FloatValue);
+		}
+		return true;
+	}
+
+	bool IsSupportedControlUnit(const FString& UnitText)
+	{
+		static constexpr const TCHAR* SupportedUnits[] = {
+			TEXT("m/s"),
+			TEXT("rad/s"),
+			TEXT("m"),
+			TEXT("rad"),
+			TEXT("scalar"),
+		};
+		for (const TCHAR* Unit : SupportedUnits)
+		{
+			if (UnitText.Equals(Unit, ESearchCase::CaseSensitive))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ParseControlUnitArray(
+		const TSharedPtr<FJsonObject>& Object,
+		int32 ExpectedWidth,
+		const FString& ChannelName,
+		TArray<FName>& OutUnits,
+		FString& OutError)
+	{
+		const TSharedPtr<FJsonValue> FieldValue = Object->TryGetField(TEXT("units"));
+		if (!FieldValue.IsValid() || FieldValue->Type != EJson::Array)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(TEXT("control_interface.channels.%s.units must be an array"), *ChannelName));
+		}
+		const TArray<TSharedPtr<FJsonValue>>& Items = FieldValue->AsArray();
+		if (Items.Num() != ExpectedWidth)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("control_interface.channels.%s.units length %d != width %d"),
+					*ChannelName,
+					Items.Num(),
+					ExpectedWidth));
+		}
+		OutUnits.Reset(ExpectedWidth);
+		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		{
+			const TSharedPtr<FJsonValue>& Item = Items[Index];
+			FString UnitText;
+			if (!Item.IsValid() || Item->Type != EJson::String || !Item->TryGetString(UnitText) || !IsSupportedControlUnit(UnitText))
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(
+						TEXT("control_interface.channels.%s.units[%d] has unsupported unit '%s'"),
+						*ChannelName,
+						Index,
+						*UnitText));
+			}
+			OutUnits.Add(FName(*UnitText));
+		}
+		return true;
+	}
+
+	bool ParseControlInterface(
+		const TSharedPtr<FJsonObject>& Object,
+		FUERLControlInterface& OutControl,
+		FString& OutError)
+	{
+		OutControl.Reset();
+		static constexpr const TCHAR* ControlInterfaceKeys[] = {
+			TEXT("kind"),
+			TEXT("coordinate_frame"),
+			TEXT("channels"),
+			TEXT("locomotion"),
+		};
+		if (!RejectUnknownKeys(Object, ControlInterfaceKeys, TEXT("control_interface"), OutError))
+		{
+			return false;
+		}
+
+		FString KindText;
+		if (!TryGetStrictString(Object, TEXT("kind"), KindText))
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.kind must be a string"));
+		}
+		if (KindText.Equals(TEXT("custom"), ESearchCase::CaseSensitive))
+		{
+			OutControl.Kind = EUERLControlInterfaceKind::Custom;
+		}
+		else if (KindText.Equals(TEXT("planar_locomotion"), ESearchCase::CaseSensitive))
+		{
+			OutControl.Kind = EUERLControlInterfaceKind::PlanarLocomotion;
+		}
+		else
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(TEXT("unsupported control_interface.kind '%s'"), *KindText));
+		}
+
+		FString FrameText;
+		if (!TryGetStrictString(Object, TEXT("coordinate_frame"), FrameText)
+			|| !FrameText.Equals(GUERLControlCoordinateFrame, ESearchCase::CaseSensitive))
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("unsupported control_interface.coordinate_frame '%s'; expected '%s'"),
+					*FrameText,
+					GUERLControlCoordinateFrame));
+		}
+		OutControl.CoordinateFrame = FName(*FrameText);
+
+		const TSharedPtr<FJsonValue> ChannelsValue = Object->TryGetField(TEXT("channels"));
+		if (!ChannelsValue.IsValid() || ChannelsValue->Type != EJson::Array)
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.channels must be an array"));
+		}
+		const TArray<TSharedPtr<FJsonValue>>& ChannelsJson = ChannelsValue->AsArray();
+		OutControl.Channels.Reserve(ChannelsJson.Num());
+
+		static constexpr const TCHAR* ChannelKeys[] = {
+			TEXT("name"),
+			TEXT("width"),
+			TEXT("default_values"),
+			TEXT("recommended_min"),
+			TEXT("recommended_max"),
+			TEXT("units"),
+		};
+		TSet<FName> SeenChannelNames;
+		for (int32 Index = 0; Index < ChannelsJson.Num(); ++Index)
+		{
+			const TSharedPtr<FJsonValue>& Entry = ChannelsJson[Index];
+			const TSharedPtr<FJsonObject>* ChannelObj = nullptr;
+			if (!Entry.IsValid() || Entry->Type != EJson::Object || !Entry->TryGetObject(ChannelObj) || !ChannelObj || !ChannelObj->IsValid())
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(TEXT("control_interface.channels[%d] must be an object"), Index));
+			}
+			const FString ChannelCtx = FString::Printf(TEXT("control_interface.channels[%d]"), Index);
+			if (!RejectUnknownKeys(*ChannelObj, ChannelKeys, *ChannelCtx, OutError))
+			{
+				return false;
+			}
+
+			FString NameText;
+			if (!TryGetStrictString(*ChannelObj, TEXT("name"), NameText) || NameText.IsEmpty())
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(TEXT("control_interface.channels[%d].name must be a non-empty string"), Index));
+			}
+			const FName ChannelName(*NameText);
+			if (SeenChannelNames.Contains(ChannelName))
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(TEXT("duplicate control_interface channel '%s'"), *NameText));
+			}
+			SeenChannelNames.Add(ChannelName);
+
+			int32 Width = 0;
+			if (!TryGetStrictInt32((*ChannelObj)->TryGetField(TEXT("width")), 1, Width))
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(TEXT("control_interface.channels.%s.width must be a positive integer"), *NameText));
+			}
+
+			FUERLControlChannelSpec Spec;
+			Spec.Name = ChannelName;
+			Spec.Width = Width;
+			if (!ParseFiniteFloatArray(*ChannelObj, TEXT("default_values"), Width, NameText, Spec.DefaultValues, OutError)
+				|| !ParseFiniteFloatArray(*ChannelObj, TEXT("recommended_min"), Width, NameText, Spec.RecommendedMin, OutError)
+				|| !ParseFiniteFloatArray(*ChannelObj, TEXT("recommended_max"), Width, NameText, Spec.RecommendedMax, OutError)
+				|| !ParseControlUnitArray(*ChannelObj, Width, NameText, Spec.Units, OutError))
+			{
+				return false;
+			}
+
+			for (int32 ElemIndex = 0; ElemIndex < Width; ++ElemIndex)
+			{
+				if (Spec.RecommendedMin[ElemIndex] > Spec.DefaultValues[ElemIndex])
+				{
+					return ArtifactFail(
+						OutError,
+						FString::Printf(
+							TEXT("control_interface.channels.%s[%d] violates recommended_min <= default_values"),
+							*NameText,
+							ElemIndex));
+				}
+				if (Spec.DefaultValues[ElemIndex] > Spec.RecommendedMax[ElemIndex])
+				{
+					return ArtifactFail(
+						OutError,
+						FString::Printf(
+							TEXT("control_interface.channels.%s[%d] violates default_values <= recommended_max"),
+							*NameText,
+							ElemIndex));
+				}
+			}
+
+			OutControl.Channels.Add(MoveTemp(Spec));
+		}
+
+		const TSharedPtr<FJsonValue> LocomotionValue = Object->TryGetField(TEXT("locomotion"));
+		if (OutControl.Kind == EUERLControlInterfaceKind::Custom)
+		{
+			if (LocomotionValue.IsValid() && LocomotionValue->Type != EJson::Null)
+			{
+				return ArtifactFail(OutError, TEXT("custom control_interface must not declare locomotion"));
+			}
+			OutControl.Locomotion.Reset();
+			return true;
+		}
+
+		if (!LocomotionValue.IsValid() || LocomotionValue->Type != EJson::Object)
+		{
+			return ArtifactFail(OutError, TEXT("planar_locomotion control_interface requires a locomotion object"));
+		}
+		const TSharedPtr<FJsonObject> LocoObj = LocomotionValue->AsObject();
+		if (!LocoObj.IsValid())
+		{
+			return ArtifactFail(OutError, TEXT("planar_locomotion control_interface requires a valid locomotion object"));
+		}
+		static constexpr const TCHAR* LocomotionKeys[] = {
+			TEXT("channel"),
+			TEXT("forward_index"),
+			TEXT("lateral_index"),
+			TEXT("yaw_rate_index"),
+		};
+		if (!RejectUnknownKeys(LocoObj, LocomotionKeys, TEXT("control_interface.locomotion"), OutError))
+		{
+			return false;
+		}
+
+		FString LocoChannelText;
+		if (!TryGetStrictString(LocoObj, TEXT("channel"), LocoChannelText) || LocoChannelText.IsEmpty())
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion.channel must be a non-empty string"));
+		}
+		OutControl.Locomotion.Channel = FName(*LocoChannelText);
+
+		if (!TryGetStrictInt32(LocoObj->TryGetField(TEXT("forward_index")), 0, OutControl.Locomotion.ForwardIndex))
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion.forward_index must be a non-negative integer"));
+		}
+		if (!TryGetStrictInt32(LocoObj->TryGetField(TEXT("yaw_rate_index")), 0, OutControl.Locomotion.YawRateIndex))
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion.yaw_rate_index must be a non-negative integer"));
+		}
+
+		const TSharedPtr<FJsonValue> LateralValue = LocoObj->TryGetField(TEXT("lateral_index"));
+		if (!LateralValue.IsValid() || LateralValue->Type == EJson::Null)
+		{
+			OutControl.Locomotion.bHasLateral = false;
+			OutControl.Locomotion.LateralIndex = INDEX_NONE;
+		}
+		else if (TryGetStrictInt32(LateralValue, 0, OutControl.Locomotion.LateralIndex))
+		{
+			OutControl.Locomotion.bHasLateral = true;
+		}
+		else
+		{
+			return ArtifactFail(
+				OutError,
+				TEXT("control_interface.locomotion.lateral_index must be a non-negative integer or null"));
+		}
+
+		if (OutControl.Locomotion.ForwardIndex == OutControl.Locomotion.YawRateIndex
+			|| (OutControl.Locomotion.bHasLateral
+				&& (OutControl.Locomotion.LateralIndex == OutControl.Locomotion.ForwardIndex
+					|| OutControl.Locomotion.LateralIndex == OutControl.Locomotion.YawRateIndex)))
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion axis indices must be distinct"));
+		}
+
+		const FUERLControlChannelSpec* TargetChannel = OutControl.FindChannel(OutControl.Locomotion.Channel);
+		if (TargetChannel == nullptr)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("control_interface.locomotion.channel '%s' is not declared in channels"),
+					*LocoChannelText));
+		}
+		if (OutControl.Locomotion.ForwardIndex >= TargetChannel->Width
+			|| OutControl.Locomotion.YawRateIndex >= TargetChannel->Width
+			|| (OutControl.Locomotion.bHasLateral && OutControl.Locomotion.LateralIndex >= TargetChannel->Width))
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("control_interface.locomotion axis index out of bounds for channel '%s' width %d"),
+					*LocoChannelText,
+					TargetChannel->Width));
+		}
+		static const FName UnitMetersPerSec(TEXT("m/s"));
+		static const FName UnitRadPerSec(TEXT("rad/s"));
+		if (TargetChannel->Units[OutControl.Locomotion.ForwardIndex] != UnitMetersPerSec)
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion forward_index unit must be 'm/s'"));
+		}
+		if (TargetChannel->Units[OutControl.Locomotion.YawRateIndex] != UnitRadPerSec)
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion yaw_rate_index unit must be 'rad/s'"));
+		}
+		if (OutControl.Locomotion.bHasLateral
+			&& TargetChannel->Units[OutControl.Locomotion.LateralIndex] != UnitMetersPerSec)
+		{
+			return ArtifactFail(OutError, TEXT("control_interface.locomotion lateral_index unit must be 'm/s'"));
+		}
+
+		return true;
 	}
 
 	class FArtifactReader
@@ -65,6 +512,26 @@ namespace
 	};
 }
 
+const FUERLControlChannelSpec* FUERLControlInterface::FindChannel(FName Name) const
+{
+	for (const FUERLControlChannelSpec& Channel : Channels)
+	{
+		if (Channel.Name == Name)
+		{
+			return &Channel;
+		}
+	}
+	return nullptr;
+}
+
+void FUERLControlInterface::Reset()
+{
+	Kind = EUERLControlInterfaceKind::Custom;
+	CoordinateFrame = NAME_None;
+	Channels.Reset();
+	Locomotion.Reset();
+}
+
 void FUERLPolicyArtifact::Reset()
 {
 	bLoaded = false;
@@ -74,6 +541,7 @@ void FUERLPolicyArtifact::Reset()
 	Observation.Reset();
 	Action.Reset();
 	Runtime.Reset();
+	Control.Reset();
 	Inputs.Reset();
 	ArtifactTiming = FUERLPolicyArtifactTiming();
 	Onnx.Reset();
@@ -105,7 +573,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	}
 	if (FMemory::Memcmp(Magic, GUERLPolicyArtifactMagic, GUERLPolicyArtifactMagicSize) != 0)
 	{
-		return ArtifactFail(OutError, TEXT("artifact magic does not match UERLPOL2"));
+		return ArtifactFail(OutError, TEXT("artifact magic does not match UERLPOL"));
 	}
 
 	uint32 FormatVersion = 0;
@@ -114,7 +582,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	{
 		return ArtifactFail(OutError, TEXT("artifact header is truncated"));
 	}
-	if (FormatVersion != 1 && FormatVersion != GUERLPolicyArtifactFormatVersion)
+	if (FormatVersion != GUERLPolicyArtifactFormatVersion)
 	{
 		return ArtifactFail(
 			OutError,
@@ -156,15 +624,31 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return ArtifactFail(OutError, TEXT("JSON segment is truncated or invalid"));
 	}
 
-	if (FormatVersion == 2)
+	static constexpr const TCHAR* RootKeys[] = {
+		TEXT("task_id"),
+		TEXT("robot_id"),
+		TEXT("observation_plan"),
+		TEXT("action_plan"),
+		TEXT("robot_runtime"),
+		TEXT("control_interface"),
+		TEXT("timing"),
+		TEXT("metadata"),
+		TEXT("input_contract"),
+	};
+	if (!RejectUnknownKeys(Root, RootKeys, TEXT("artifact root"), OutError))
 	{
-		const TSharedPtr<FJsonObject>* Contract = nullptr;
-		if (!Root->TryGetObjectField(TEXT("input_contract"), Contract))
-		{ return ArtifactFail(OutError, TEXT("format 2 requires input_contract")); }
-		if (!ParseUERLInputContract(*Contract, Inputs, true, OutError)) { return false; }
+		return false;
 	}
-	else if (Root->HasField(TEXT("input_contract")))
-	{ return ArtifactFail(OutError, TEXT("format 1 cannot carry input_contract")); }
+
+	const TSharedPtr<FJsonObject>* Contract = nullptr;
+	if (!Root->TryGetObjectField(TEXT("input_contract"), Contract))
+	{
+		return ArtifactFail(OutError, TEXT("missing required field 'input_contract'"));
+	}
+	if (!ParseUERLInputContract(*Contract, Inputs, true, OutError))
+	{
+		return false;
+	}
 	FString TaskText;
 	FString RobotText;
 	if (!Root->TryGetStringField(TEXT("task_id"), TaskText) || TaskText.IsEmpty())
@@ -193,6 +677,19 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		|| !RobotRuntimeObject->IsValid())
 	{
 		return ArtifactFail(OutError, TEXT("missing required field 'robot_runtime'"));
+	}
+
+	const TSharedPtr<FJsonObject>* ControlInterfaceObject = nullptr;
+	if (!Root->TryGetObjectField(TEXT("control_interface"), ControlInterfaceObject)
+		|| !ControlInterfaceObject
+		|| !ControlInterfaceObject->IsValid())
+	{
+		return ArtifactFail(OutError, TEXT("missing required field 'control_interface'"));
+	}
+	FUERLControlInterface ParsedControlInterface;
+	if (!ParseControlInterface(*ControlInterfaceObject, ParsedControlInterface, OutError))
+	{
+		return false;
 	}
 
 	const TSharedPtr<FJsonObject>* TimingObject = nullptr;
@@ -288,12 +785,50 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return false;
 	}
 
+	for (int32 OpIndex = 0; OpIndex < ParsedObservation.Ops.Num(); ++OpIndex)
+	{
+		const FUERLPlanOp& Op = ParsedObservation.Ops[OpIndex];
+		if (Op.Op != FName(TEXT("command")))
+		{
+			continue;
+		}
+		const FString* ChannelText = Op.Params.Strings.Find(FName(TEXT("channel")));
+		if (ChannelText == nullptr || ChannelText->IsEmpty())
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(TEXT("observation_plan.ops[%d] command op is missing params.channel"), OpIndex));
+		}
+		const FUERLControlChannelSpec* ChannelSpec = ParsedControlInterface.FindChannel(FName(**ChannelText));
+		if (ChannelSpec == nullptr)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("observation_plan.ops[%d] command op references unknown control channel '%s'"),
+					OpIndex,
+					**ChannelText));
+		}
+		if (Op.Width != ChannelSpec->Width)
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("observation_plan.ops[%d] command op width %d != control channel '%s' width %d"),
+					OpIndex,
+					Op.Width,
+					**ChannelText,
+					ChannelSpec->Width));
+		}
+	}
+
 	Version = FormatVersion;
 	Task = FName(*TaskText);
 	Robot = FName(*RobotText);
 	Observation = MoveTemp(ParsedObservation);
 	Action = MoveTemp(ParsedAction);
 	Runtime = MoveTemp(ParsedRuntime);
+	Control = MoveTemp(ParsedControlInterface);
 	ArtifactTiming = ParsedTiming;
 	Onnx = MoveTemp(OnnxBytes);
 	bLoaded = true;

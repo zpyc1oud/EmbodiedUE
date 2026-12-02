@@ -102,6 +102,7 @@ void PrepareUERLPermittedGroundTargets_AssumesLocked(
 				TargetBI->GetAllShapes_AssumesLocked(Shapes);
 				FUERLPreparedGroundBodyTarget& Target = OutTargets.BodyTargets.AddDefaulted_GetRef();
 				Target.OwnerActor = Comp->GetOwner();
+				Target.WorldBounds = Comp->Bounds.GetBox();
 				const auto& ActorAPI = RigidBody->GetGameThreadAPI();
 				Target.WorldTM = FTransform(ActorAPI.R(), ActorAPI.X());
 				Target.SimpleGeometries.Reserve(Shapes.Num());
@@ -151,6 +152,7 @@ bool QueryUERLGroundHit_PreparedLocked(
 		return false;
 	}
 	const FVector WorldDir = Delta / DeltaMag;
+	const FBox RayBounds = FBox(FVector::Min(Start, End), FVector::Max(Start, End)).ExpandBy(FVector(1.0, 1.0, 1.0));
 	double BestDistance = TNumericLimits<double>::Max();
 	FVector BestImpactPoint = FVector::ZeroVector;
 	bool bFound = false;
@@ -158,6 +160,12 @@ bool QueryUERLGroundHit_PreparedLocked(
 	for (const FUERLPreparedGroundBodyTarget& Target : Targets.BodyTargets)
 	{
 		if (Target.OwnerActor == Query.IgnoredActor || Target.SimpleGeometries.IsEmpty())
+		{
+			continue;
+		}
+		if (Target.WorldBounds.IsValid
+			&& !Target.WorldBounds.GetExtent().IsNearlyZero()
+			&& !Target.WorldBounds.Intersect(RayBounds))
 		{
 			continue;
 		}
@@ -264,9 +272,15 @@ bool QueryUERLGroundHit(
 		float BestTime = TNumericLimits<float>::Max();
 		FHitResult BestHit;
 		FHitResult CandidateHit;
+		const FBox RayBounds = FBox(FVector::Min(Start, End), FVector::Max(Start, End)).ExpandBy(FVector(1.0, 1.0, 1.0));
 		for (UPrimitiveComponent* Comp : Components)
 		{
 			if (!Comp || Comp->GetOwner() == Query.IgnoredActor)
+			{
+				continue;
+			}
+			const FBox CompBox = Comp->Bounds.GetBox();
+			if (CompBox.IsValid && !CompBox.GetExtent().IsNearlyZero() && !CompBox.Intersect(RayBounds))
 			{
 				continue;
 			}
@@ -293,8 +307,11 @@ bool QueryUERLGroundHit(
 	TArray<FHitResult> LocalHits;
 	TArray<FHitResult>* Hits = Query.ScratchHits ? Query.ScratchHits : &LocalHits;
 	Hits->Reset();
-	const bool bHit = World.LineTraceMultiByObjectType(
-		*Hits, Start, End, FCollisionObjectQueryParams(bSharedWorld ? ECC_WorldStatic : Query.CollisionProfile.Channel()), QueryParams);
+	const ECollisionChannel TraceChannel = bDeploymentWorldStatic
+		? Query.GroundTraceChannel
+		: Query.CollisionProfile.Channel();
+	const bool bHit = World.LineTraceMultiByChannel(
+		*Hits, Start, End, TraceChannel, QueryParams);
 	const FHitResult* MatchedHit = nullptr;
 	if (bHit)
 	{
@@ -310,7 +327,7 @@ bool QueryUERLGroundHit(
 	if (!MatchedHit)
 	{
 		OutError = FString::Printf(
-			TEXT("generic Robot %s query found no permitted WorldStatic ground"), QueryName);
+			TEXT("generic Robot %s query found no ground on trace channel"), QueryName);
 		return false;
 	}
 	OutHit = *MatchedHit;

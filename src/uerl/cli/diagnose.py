@@ -76,35 +76,6 @@ def _exec_training_trace(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_training_debug(argv: list[str] | None = None) -> int:
-    """Standalone entry point for ``check_training_debug.py``."""
-
-    parser = _add_training_debug_args(
-        argparse.ArgumentParser(description="Check a bounded all-Slot training capture without starting UE.")
-    )
-    return _exec_training_debug(parser.parse_args(argv))
-
-
-def run_compare_traces(argv: list[str] | None = None) -> int:
-    """Standalone entry point for ``compare_policy_traces.py``."""
-
-    parser = _add_compare_traces_args(
-        argparse.ArgumentParser(description="Compare saved Task and Unreal Engine policy-frame YAML traces.")
-    )
-    return _exec_compare_traces(parser.parse_args(argv))
-
-
-def run_training_trace(argv: list[str] | None = None) -> int:
-    """Standalone entry point for ``diagnose_training_trace.py``."""
-
-    parser = _add_training_trace_args(
-        argparse.ArgumentParser(
-            description="Report motion, tracking, actions and force observations from a Task YAML trace."
-        )
-    )
-    return _exec_training_trace(parser.parse_args(argv))
-
-
 _SUBCOMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "training-debug": _exec_training_debug,
     "compare-traces": _exec_compare_traces,

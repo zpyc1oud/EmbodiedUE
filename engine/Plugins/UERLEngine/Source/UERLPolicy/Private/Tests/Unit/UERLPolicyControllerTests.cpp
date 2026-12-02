@@ -34,7 +34,7 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	Mesh->SetCollisionObjectType(ECC_WorldStatic);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	FUERLPolicyControllerConfig Config;
-	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol2"));
+	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"));
 	Config.AssetPath = TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole");
 	Config.bClaimAuthoredActor = false;
 	Config.TerrainQueryActors.Add(Ground);
@@ -54,7 +54,26 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	TestTrue(TEXT("reset permits fresh bootstrap"), Controller.Step(Commands, {1.0/60.0, 0}, Error, false, true));
 	Controller.Shutdown();
 	Config.TerrainQueryActors.Reset();
-	TestFalse(TEXT("required ground cannot bind implicitly"), Controller.Initialize(*World, Config, Error));
+	Config.GroundTraceChannel = ECC_GameTraceChannel1;
+	Mesh->SetCollisionObjectType(ECC_WorldDynamic);
+	Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Mesh->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	Mesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	if (!TestTrue(TEXT("deployment declared inputs bind via GroundTraceChannel when TerrainQueryActors is empty"),
+		Controller.Initialize(*World, Config, Error)))
+	{ AddError(Error); return false; }
+	if (!TestTrue(TEXT("deployment declared inputs sample GroundTraceChannel floor"),
+		Controller.Step(Commands, {1.0/60.0, 0}, Error, false, true)))
+	{ AddError(Error); return false; }
+	TestTrue(TEXT("deployment GroundTraceChannel ray clearance matches 0.25m"),
+		FMath::IsNearlyEqual(Controller.LastRawState()[0], 0.25f, 1.e-5f));
+	Controller.Shutdown();
+	Config.GroundTraceChannel = ECC_GameTraceChannel2;
+	if (!TestTrue(TEXT("initialization succeeds before trace sampling even if channel has no floor yet"),
+		Controller.Initialize(*World, Config, Error)))
+	{ AddError(Error); return false; }
+	TestFalse(TEXT("sampling missing GroundTraceChannel ground fails cleanly"),
+		Controller.Step(Commands, {1.0/60.0, 0}, Error, false, true));
 	Controller.Shutdown();
 	return true;
 }
@@ -102,14 +121,14 @@ namespace UERLPolicyControllerTestsPrivate
 			TEXT("parity"),
 			TEXT("cases"),
 			TEXT("controller"),
-			TEXT("cartpole_controller.uerlpol2"))));
+			TEXT("cartpole_controller.uerlpol"))));
 		Candidates.Add(FPaths::ConvertRelativePathToFull(FPaths::Combine(
 			FPaths::ProjectDir(),
 			TEXT("tests"),
 			TEXT("parity"),
 			TEXT("cases"),
 			TEXT("controller"),
-			TEXT("cartpole_controller.uerlpol2"))));
+			TEXT("cartpole_controller.uerlpol"))));
 
 		for (const FString& Candidate : Candidates)
 		{
@@ -186,16 +205,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyControllerResetBuffersTest::RunTest(const FString& Parameters)
 {
 	FUERLPolicyController Controller;
-	Controller.PreviousAction = {0.75f, -0.25f};
+	Controller.ActivePipeline.PreviousAction = {0.75f, -0.25f};
 
 	Controller.Reset();
 
-	if (!TestEqual(TEXT("Reset preserves previous-action width"), Controller.PreviousAction.Num(), 2))
+	if (!TestEqual(TEXT("Reset preserves previous-action width"), Controller.ActivePipeline.PreviousAction.Num(), 2))
 	{
 		return false;
 	}
-	TestEqual(TEXT("Reset clears positive previous action"), Controller.PreviousAction[0], 0.0f);
-	TestEqual(TEXT("Reset clears negative previous action"), Controller.PreviousAction[1], 0.0f);
+	TestEqual(TEXT("Reset clears positive previous action"), Controller.ActivePipeline.PreviousAction[0], 0.0f);
+	TestEqual(TEXT("Reset clears negative previous action"), Controller.ActivePipeline.PreviousAction[1], 0.0f);
 	return true;
 }
 
@@ -402,7 +421,7 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
 
 	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol2"));
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
 	TestTrue(TEXT("PhantomX deploy artifact exists"), FPaths::FileExists(ArtifactPath));
 	if (!FPaths::FileExists(ArtifactPath))
 	{
@@ -476,6 +495,170 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 		"[VERIFY] AC_UE_INT_POLICY_003: pursuit demo control loop starts, runs steps with "
 		"finite state, and velocity command channel is host-supplied. Visual chase/no-fall "
 		"on Stylized_Egypt_Demo is not asserted here."));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyControllerInternalTraceHookTest,
+	"UERL.Unit.Policy.Controller.InternalTraceHook",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyControllerInternalTraceHookTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLPolicyControllerTestsPrivate;
+
+	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
+	if (!TestTrue(TEXT("PhantomX deploy artifact exists"), FPaths::FileExists(ArtifactPath)))
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true)
+			.SetTransactional(false)
+			.SetEditor(false));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("trace hook test world created"), World))
+	{
+		return false;
+	}
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("WorldStatic ground created"), Ground))
+	{
+		return false;
+	}
+
+	FUERLPolicyControllerConfig Config;
+	Config.ArtifactPath = ArtifactPath;
+	Config.AssetPath = TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX");
+	Config.GroundOrigin = FVector(0.0, 0.0, 0.0);
+	Config.GroundNormal = FVector::UpVector;
+	Config.TerrainQueryActors.Add(Ground);
+	Config.InitialRootHeightMeters = 0.18;
+	Config.bClaimAuthoredActor = false;
+
+	FString Error;
+	FUERLPolicyController Controller;
+	if (!TestTrue(TEXT("controller initializes"), Controller.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestFalse(TEXT("trace callback is initially unbound"), Controller.HasTraceStepCallback());
+
+	FUERLPolicyCommands Commands;
+	const float Vel0[] = { 0.25f, -0.1f, 0.05f };
+	Commands.Set(TEXT("velocity"), Vel0);
+
+	// Step without callback and bCaptureDiagnostics=false: zero diagnostic retention.
+	TestTrue(TEXT("fast-path step succeeds without callback"),
+		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.0 }, Error, false, true));
+	TestTrue(TEXT("fast-path leaves LastPreviousAction empty"), Controller.LastPreviousAction().IsEmpty());
+	TestTrue(TEXT("fast-path leaves LastCommands empty"), Controller.LastCommands().IsEmpty());
+
+	struct FRecordedTrace
+	{
+		double ObsDt = 0.0;
+		double SolverDt = 0.0;
+		double Elapsed = 0.0;
+		double InferenceMs = -1.0;
+		bool bBootstrap = false;
+		TArray<float> RawState;
+		TArray<float> Observation;
+		TArray<float> PreviousAction;
+		TArray<float> Action;
+		TArray<float> Targets;
+		TArray<float> VelocityCmd;
+	};
+	TArray<FRecordedTrace> Recorded;
+	Controller.SetTraceStepCallback([&Recorded](const FUERLPolicyStepTrace& Trace)
+	{
+		FRecordedTrace& Entry = Recorded.AddDefaulted_GetRef();
+		Entry.ObsDt = Trace.ObservationDtSeconds;
+		Entry.SolverDt = Trace.LastSolverStepSeconds;
+		Entry.Elapsed = Trace.EpisodeElapsedSeconds;
+		Entry.InferenceMs = Trace.InferenceTimeMs;
+		Entry.bBootstrap = Trace.bBootstrap;
+		Entry.RawState.Append(Trace.RawState.GetData(), Trace.RawState.Num());
+		Entry.Observation.Append(Trace.Observation.GetData(), Trace.Observation.Num());
+		Entry.PreviousAction.Append(Trace.PreviousAction.GetData(), Trace.PreviousAction.Num());
+		Entry.Action.Append(Trace.Action.GetData(), Trace.Action.Num());
+		Entry.Targets.Append(Trace.ActuatorTargets.GetData(), Trace.ActuatorTargets.Num());
+		if (Trace.Commands)
+		{
+			if (const TArray<float>* Vel = Trace.Commands->Find(TEXT("velocity")))
+			{
+				Entry.VelocityCmd = *Vel;
+			}
+		}
+	});
+	TestTrue(TEXT("trace callback is bound"), Controller.HasTraceStepCallback());
+
+	// Reset must preserve the callback while clearing history buffers.
+	Controller.Reset();
+	TestTrue(TEXT("Reset preserves trace callback"), Controller.HasTraceStepCallback());
+
+	TestTrue(TEXT("bootstrap step succeeds with callback"),
+		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.0 }, Error, false, true));
+	TestTrue(TEXT("step 1 succeeds with callback"),
+		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.005 }, Error, false, false));
+	TestTrue(TEXT("step 2 succeeds with callback"),
+		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.005 }, Error, false, false));
+
+	if (!TestEqual(TEXT("3 trace snapshots captured"), Recorded.Num(), 3))
+	{
+		return false;
+	}
+	TestTrue(TEXT("snapshot 0 is bootstrap"), Recorded[0].bBootstrap);
+	TestFalse(TEXT("snapshot 1 is not bootstrap"), Recorded[1].bBootstrap);
+	TestFalse(TEXT("snapshot 2 is not bootstrap"), Recorded[2].bBootstrap);
+	TestTrue(TEXT("bootstrap elapsed is 0"), FMath::IsNearlyEqual(Recorded[0].Elapsed, 0.0, 1.0e-9));
+	TestTrue(TEXT("step 1 elapsed is 0.02"), FMath::IsNearlyEqual(Recorded[1].Elapsed, 0.02, 1.0e-9));
+	TestTrue(TEXT("step 2 elapsed is 0.04"), FMath::IsNearlyEqual(Recorded[2].Elapsed, 0.04, 1.0e-9));
+	TestTrue(TEXT("inference timing is non-negative"), Recorded[0].InferenceMs >= 0.0 && Recorded[1].InferenceMs >= 0.0);
+	TestEqual(TEXT("commands propagated to trace"), Recorded[0].VelocityCmd.Num(), 3);
+	if (Recorded[0].VelocityCmd.Num() == 3)
+	{
+		TestTrue(TEXT("command values match supplied velocity"),
+			FMath::IsNearlyEqual(Recorded[0].VelocityCmd[0], 0.25f)
+			&& FMath::IsNearlyEqual(Recorded[0].VelocityCmd[1], -0.1f)
+			&& FMath::IsNearlyEqual(Recorded[0].VelocityCmd[2], 0.05f));
+	}
+
+	bool bBootstrapPrevZero = !Recorded[0].PreviousAction.IsEmpty();
+	for (float Value : Recorded[0].PreviousAction)
+	{
+		bBootstrapPrevZero = bBootstrapPrevZero && Value == 0.0f;
+	}
+	TestTrue(TEXT("bootstrap trace PreviousAction is all zeros"), bBootstrapPrevZero);
+	TestEqual(TEXT("step 1 PreviousAction matches step 0 Action before overwrite"),
+		Recorded[1].PreviousAction, Recorded[0].Action);
+	TestEqual(TEXT("step 2 PreviousAction matches step 1 Action before overwrite"),
+		Recorded[2].PreviousAction, Recorded[1].Action);
+	TestEqual(TEXT("step 2 RawState matches LastRawState"), Recorded[2].RawState, Controller.LastRawState());
+	TestEqual(TEXT("step 2 Observation matches LastObservation"), Recorded[2].Observation, Controller.LastObservation());
+	TestEqual(TEXT("step 2 Action matches LastAction"), Recorded[2].Action, Controller.LastAction());
+	TestEqual(TEXT("step 2 Targets match LastActuatorTargets"), Recorded[2].Targets, Controller.LastActuatorTargets());
+	TestTrue(TEXT("bCaptureDiagnostics=false still keeps LastPreviousAction empty"),
+		Controller.LastPreviousAction().IsEmpty());
+
+	// Unbinding stops invocation cleanly.
+	Controller.SetTraceStepCallback(nullptr);
+	TestFalse(TEXT("trace callback is unbound after nullptr"), Controller.HasTraceStepCallback());
+	TestTrue(TEXT("step after unbind succeeds"),
+		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.005 }, Error, false, false));
+	TestEqual(TEXT("no additional trace captured after unbind"), Recorded.Num(), 3);
+
+	// Shutdown clears any bound callback.
+	Controller.SetTraceStepCallback([&Recorded](const FUERLPolicyStepTrace&) { Recorded.AddDefaulted(); });
+	TestTrue(TEXT("rebound callback active before Shutdown"), Controller.HasTraceStepCallback());
+	Controller.Shutdown();
+	TestFalse(TEXT("Shutdown clears trace callback"), Controller.HasTraceStepCallback());
 	return true;
 }
 

@@ -29,12 +29,14 @@ class ObservationManager:
         policy_width: int,
         observation_shapes: ObservationShapeTable,
         command_channels: Mapping[str, int] | None = None,
+        extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
         self._plan = compile_observation_plan(
             cfg,
             spec,
             policy_width=policy_width,
             observation_shapes=observation_shapes,
+            extra_field_widths=extra_field_widths,
         )
         self._executor = PlanExecutor(self._plan, command_channels=command_channels)
 

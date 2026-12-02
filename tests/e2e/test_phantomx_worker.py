@@ -279,9 +279,12 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(tm
             expected = measured - defaults
             terminal = info["terminal_observation"]["policy"]
             assert torch.allclose(terminal[:, joint_start:joint_start + 18], expected, atol=2e-5, rtol=0.0)
+            transition_dt = info["transition_dt"]
+            episode_elapsed_s = info["terminal_episode_length"].to(dtype=torch.float64) * transition_dt
             exported = executor.execute(PlanInputs(
                 raw_state=state, commands={"velocity": terminal[:, 9:12]}, previous_action=actions,
-                control_frame_dt=torch.tensor([[info["transition_dt"]]]),
+                control_frame_dt=torch.tensor([[transition_dt]]),
+                episode_elapsed_s=episode_elapsed_s.unsqueeze(-1),
             ))
             assert torch.allclose(exported["policy"][:, joint_start:joint_start + 18], expected,
                                   atol=2e-5, rtol=0.0)

@@ -33,7 +33,10 @@ def _parser() -> argparse.ArgumentParser:
     task_parser.add_argument(
         "--artifact", type=Path, help="Compare artifact timing and actuators; validate ONNX widths."
     )
-    host_parser = subparsers.add_parser("host", help="check the bundled CartPole host files and profile")
+    host_parser = subparsers.add_parser(
+        "host",
+        help="check the UE 5.8 host project, plugins, and optional robot assets",
+    )
     add_host_arguments(host_parser)
     return parser
 

@@ -74,6 +74,29 @@ namespace UERLPolicyPlanRuntimePrivate
 		}
 		return true;
 	}
+
+	bool PhaseClockFrequencyValid(const FUERLPlanOp& PlanOp, int32 OpIndex, FString& OutError)
+	{
+		const double* FrequencyHz = PlanOp.Params.Scalars.Find(TEXT("frequency_hz"));
+		if (FrequencyHz == nullptr || !FMath::IsFinite(*FrequencyHz) || *FrequencyHz <= 0.0)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("ops[%d] phase_clock frequency_hz must be finite and positive"),
+					OpIndex));
+		}
+		if (PlanOp.Width != 2)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("ops[%d] phase_clock width %d != declared 2"),
+					OpIndex,
+					PlanOp.Width));
+		}
+		return true;
+	}
 }
 
 void FUERLPlanRuntime::Reset()
@@ -260,6 +283,14 @@ bool FUERLPlanRuntime::CompileOps(
 			{
 				Compiled.SourceKind = ESourceKind::ControlFrameDt;
 				if (!ControlFrameDtScaleValid(PlanOp, OpIndex, OutError))
+				{
+					return false;
+				}
+			}
+			else if (PlanOp.Op == FName(TEXT("phase_clock")))
+			{
+				Compiled.SourceKind = ESourceKind::PhaseClock;
+				if (!PhaseClockFrequencyValid(PlanOp, OpIndex, OutError))
 				{
 					return false;
 				}
@@ -692,6 +723,26 @@ bool FUERLPlanRuntime::Execute(const FUERLPlanInputs& Inputs, TArray<float>& Out
 						TEXT("control_frame_dt scale must be finite and non-zero"));
 				}
 				OutputView[0] = Inputs.ControlFrameDtSeconds * static_cast<float>(*Scale);
+			}
+			else if (Op.SourceKind == ESourceKind::PhaseClock)
+			{
+				if (!FMath::IsFinite(Inputs.EpisodeElapsedSeconds) || Inputs.EpisodeElapsedSeconds < 0.0)
+				{
+					return Fail(
+						OutError,
+						TEXT("phase_clock requires finite non-negative episode_elapsed_s"));
+				}
+				const double* FrequencyHz = Op.Params.Scalars.Find(TEXT("frequency_hz"));
+				if (FrequencyHz == nullptr || !FMath::IsFinite(*FrequencyHz) || *FrequencyHz <= 0.0)
+				{
+					return Fail(
+						OutError,
+						TEXT("phase_clock frequency_hz must be finite and positive"));
+				}
+				const double Cycles = FMath::Fmod(Inputs.EpisodeElapsedSeconds * (*FrequencyHz), 1.0);
+				const double Angle = Cycles * (2.0 * UE_DOUBLE_PI);
+				OutputView[0] = static_cast<float>(FMath::Sin(Angle));
+				OutputView[1] = static_cast<float>(FMath::Cos(Angle));
 			}
 			else if (Op.SourceKind == ESourceKind::PreviousAction)
 			{

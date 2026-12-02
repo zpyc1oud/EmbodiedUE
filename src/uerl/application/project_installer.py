@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import math
 import re
 import shutil
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 if TYPE_CHECKING:
     from uerl.policy.artifact import ArtifactTiming
@@ -31,17 +33,66 @@ PHYSICS_BOOLS = {
 DEFAULT_MAX_SUBSTEP_DELTA = 0.005
 DEFAULT_MAX_SUBSTEPS = 7
 DEFAULT_MAX_PHYSICS_DELTA = "0.033333"
+_UE_DEFAULT_ASYNC_FIXED_DT = 1.0 / 30.0
+_UE_DEFAULT_SUBSTEP_DT = 1.0 / 60.0
+_UE_DEFAULT_MAX_SUBSTEPS = 6
+_UE_DEFAULT_MAX_PHYSICS_DT = 1.0 / 30.0
+_UE_DEFAULT_MIN_PHYSICS_DT = 0.0
+_GATE_TOLERANCE = 1.0e-6
+PROJECT_WIDE_PHYSICS_IMPACT = (
+    "Config/DefaultEngine.ini [/Script/Engine.PhysicsSettings] is project-wide and affects "
+    "all Chaos physics simulation in this project (vehicles, ragdolls, rigid bodies, and characters), "
+    "not just UERL robots."
+)
+
+CheckSeverity = Literal["pass", "advisory", "fail"]
 
 
 class PreflightCheck:
     """One read-only deployment preflight result."""
 
-    __slots__ = ("name", "passed", "detail")
+    __slots__ = ("name", "passed", "detail", "severity", "tier")
 
-    def __init__(self, name: str, passed: bool, detail: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        passed: bool,
+        detail: str,
+        severity: CheckSeverity | None = None,
+        tier: str | None = None,
+    ) -> None:
         self.name = name
         self.passed = passed
         self.detail = detail
+        self.severity: CheckSeverity = severity if severity is not None else ("pass" if passed else "fail")
+        self.tier = tier
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicsIniPlan:
+    """Read-only diff and impact summary for applying UERL Chaos substepping settings."""
+
+    ini_path: Path
+    created_section: bool
+    changed: bool
+    changes: tuple[tuple[str, str | None, str], ...]
+    before_text: str
+    after_text: str
+    diff_lines: tuple[str, ...]
+    impact_summary: str
+
+
+@dataclass(frozen=True, slots=True)
+class GameModulePlan:
+    """Read-only plan for scaffolding a minimal C++ Game/Editor Target."""
+
+    module_name: str
+    already_has_modules: bool
+    already_has_targets: bool
+    prebuilt_game_binary: Path | None
+    files_to_create: tuple[Path, ...]
+    updates_uproject_modules: bool
+    summary: str
 
 
 def default_repo_root() -> Path:
@@ -60,6 +111,18 @@ def resolve_project(project_dir: Path) -> tuple[Path, Path]:
     if len(uprojects) != 1:
         raise InstallError(f"expected exactly one .uproject in {project_dir}, found {len(uprojects)}")
     return project_dir, uprojects[0]
+
+
+def has_precompiled_game_binaries(project_root: Path) -> Path | None:
+    """Return prebuilt UnrealGame UERLInterface binary path if present in project or plugin."""
+    candidates = (
+        project_root / "Binaries" / "Win64" / "UnrealGame-UERLInterface.dll",
+        project_root / "Plugins" / PLUGIN_NAME / "Binaries" / "Win64" / "UnrealGame-UERLInterface.dll",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _copy_tree(source: Path, destination: Path, force: bool, ignore: set[str]) -> str:
@@ -166,42 +229,45 @@ def _get_key(lines: list[str], key: str) -> str | None:
     return None
 
 
-def upsert_physics_ini(ini_path: Path) -> str:
-    ini_path.parent.mkdir(parents=True, exist_ok=True)
-    text = ini_path.read_text(encoding="utf-8") if ini_path.exists() else ""
-    sections = _parse_sections(text)
-    physics_lines: list[str] | None = None
-    for header, lines in sections:
-        if header == PHYSICS_SECTION:
-            physics_lines = lines
-            break
-    created = physics_lines is None
-    if physics_lines is None:
-        physics_lines = []
-        sections.append((PHYSICS_SECTION, physics_lines))
+def _parse_ini_bool(raw: str | None, default: bool) -> tuple[bool, bool]:
+    if raw is None:
+        return default, True
+    normalized = raw.strip().lower()
+    if normalized in {"true", "1", "yes"}:
+        return True, True
+    if normalized in {"false", "0", "no"}:
+        return False, True
+    return default, False
 
-    for key, value in PHYSICS_BOOLS.items():
-        _set_key(physics_lines, key, value)
 
-    existing_dt = _get_key(physics_lines, "MaxSubstepDeltaTime")
+def _parse_ini_float(raw: str | None, default: float) -> float:
+    if raw is None:
+        return default
     try:
-        dt_ok = existing_dt is not None and 0 < float(existing_dt) <= DEFAULT_MAX_SUBSTEP_DELTA
+        return float(raw.strip())
     except ValueError:
-        dt_ok = False
-    if not dt_ok:
-        _set_key(physics_lines, "MaxSubstepDeltaTime", str(DEFAULT_MAX_SUBSTEP_DELTA))
+        return math.nan
 
-    existing_steps = _get_key(physics_lines, "MaxSubsteps")
+
+def _parse_ini_int(raw: str | None, default: int) -> int | None:
+    if raw is None:
+        return default
     try:
-        steps_ok = existing_steps is not None and int(existing_steps) >= DEFAULT_MAX_SUBSTEPS
+        return int(raw.strip())
     except ValueError:
-        steps_ok = False
-    if not steps_ok:
-        _set_key(physics_lines, "MaxSubsteps", str(DEFAULT_MAX_SUBSTEPS))
+        return None
 
-    if _get_key(physics_lines, "MaxPhysicsDeltaTime") is None:
-        _set_key(physics_lines, "MaxPhysicsDeltaTime", DEFAULT_MAX_PHYSICS_DELTA)
 
+def _required_substeps(dt_max: float, substep_dt: float) -> int:
+    ratio = dt_max / substep_dt
+    return max(2, math.ceil(ratio - max(1e-6, 8e-8 * max(1.0, abs(ratio)))))
+
+
+def _format_float(value: float) -> str:
+    return f"{value:.9g}"
+
+
+def _render_sections(sections: list[tuple[str | None, list[str]]]) -> str:
     rendered: list[str] = []
     for header, lines in sections:
         if header is None:
@@ -211,9 +277,108 @@ def upsert_physics_ini(ini_path: Path) -> str:
             rendered.append("")
         rendered.append(header)
         rendered.extend(lines)
-    body = "\n".join(rendered).rstrip() + "\n"
-    ini_path.write_text(body, encoding="utf-8")
-    action = "wrote" if created else "updated"
+    return "\n".join(rendered).rstrip() + "\n"
+
+
+def plan_physics_ini_changes(
+    ini_path: Path,
+    *,
+    timing: ArtifactTiming | None = None,
+) -> PhysicsIniPlan:
+    """Compute a non-mutating diff plan for DefaultEngine.ini PhysicsSettings."""
+
+    before_text = ini_path.read_text(encoding="utf-8") if ini_path.exists() else ""
+    sections = _parse_sections(before_text)
+    physics_lines: list[str] | None = None
+    for header, lines in sections:
+        if header == PHYSICS_SECTION:
+            physics_lines = lines
+            break
+    created_section = physics_lines is None
+    if physics_lines is None:
+        physics_lines = []
+        sections.append((PHYSICS_SECTION, physics_lines))
+
+    tracked_keys = (
+        "bTickPhysicsAsync",
+        "bSubstepping",
+        "bSubsteppingAsync",
+        "MaxSubstepDeltaTime",
+        "MaxSubsteps",
+        "MaxPhysicsDeltaTime",
+        "MinPhysicsDeltaTime",
+    )
+    before_values = {key: _get_key(physics_lines, key) for key in tracked_keys}
+
+    for key, value in PHYSICS_BOOLS.items():
+        _set_key(physics_lines, key, value)
+
+    target_dt = timing.physics_dt if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA
+    existing_dt = before_values["MaxSubstepDeltaTime"]
+    parsed_dt = _parse_ini_float(existing_dt, math.nan) if existing_dt is not None else math.nan
+    dt_ok = math.isfinite(parsed_dt) and 0 < parsed_dt <= target_dt + _GATE_TOLERANCE
+    if not dt_ok:
+        _set_key(physics_lines, "MaxSubstepDeltaTime", _format_float(target_dt))
+        effective_dt = target_dt
+    else:
+        effective_dt = parsed_dt
+
+    if timing is not None:
+        required_steps = max(DEFAULT_MAX_SUBSTEPS, _required_substeps(timing.dt_max, effective_dt))
+    else:
+        required_steps = DEFAULT_MAX_SUBSTEPS
+
+    existing_steps = before_values["MaxSubsteps"]
+    parsed_steps = _parse_ini_int(existing_steps, -1) if existing_steps is not None else None
+    if parsed_steps is None or parsed_steps < required_steps:
+        _set_key(physics_lines, "MaxSubsteps", str(required_steps))
+
+    if before_values["MaxPhysicsDeltaTime"] is None:
+        _set_key(physics_lines, "MaxPhysicsDeltaTime", DEFAULT_MAX_PHYSICS_DELTA)
+
+    if timing is not None and before_values["MinPhysicsDeltaTime"] is not None:
+        min_dt = _parse_ini_float(before_values["MinPhysicsDeltaTime"], math.nan)
+        if not math.isfinite(min_dt) or min_dt < 0.0 or min_dt > timing.dt_min + _GATE_TOLERANCE:
+            _set_key(physics_lines, "MinPhysicsDeltaTime", "0.0")
+
+    after_text = _render_sections(sections)
+    changes: list[tuple[str, str | None, str]] = []
+    for key in tracked_keys:
+        after_val = _get_key(physics_lines, key)
+        if after_val is not None and before_values[key] != after_val:
+            changes.append((key, before_values[key], after_val))
+
+    diff_lines = tuple(
+        difflib.unified_diff(
+            before_text.splitlines(),
+            after_text.splitlines(),
+            fromfile=f"a/{ini_path.name}",
+            tofile=f"b/{ini_path.name}",
+            lineterm="",
+        )
+    )
+
+    return PhysicsIniPlan(
+        ini_path=ini_path,
+        created_section=created_section,
+        changed=before_text != after_text,
+        changes=tuple(changes),
+        before_text=before_text,
+        after_text=after_text,
+        diff_lines=diff_lines,
+        impact_summary=PROJECT_WIDE_PHYSICS_IMPACT,
+    )
+
+
+def upsert_physics_ini(ini_path: Path, *, timing: ArtifactTiming | None = None) -> str:
+    """Explicitly apply recommended Chaos substepping keys to DefaultEngine.ini."""
+
+    plan = plan_physics_ini_changes(ini_path, timing=timing)
+    if not plan.changed:
+        return f"deploy physics keys already satisfied in {ini_path.as_posix()}"
+    ini_path.parent.mkdir(parents=True, exist_ok=True)
+    ini_path.write_text(plan.after_text, encoding="utf-8")
+    action = "wrote" if plan.created_section else "updated"
     return f"{action} deploy physics keys in {ini_path.as_posix()}"
 
 
@@ -234,21 +399,74 @@ def _write_if_absent(path: Path, contents: str) -> bool:
     return True
 
 
-def scaffold_game_module(project_root: Path, uproject_path: Path) -> str:
+def plan_game_module_scaffold(project_root: Path, uproject_path: Path) -> GameModulePlan:
+    """Compute a read-only plan for minimal C++ Game/Editor target scaffolding."""
+
     raw = json.loads(uproject_path.read_text(encoding="utf-8-sig"))
     if not isinstance(raw, dict):
         raise InstallError(f"project descriptor must be a JSON object: {uproject_path}")
     data: dict[str, Any] = raw
+    name = module_name_from_uproject(uproject_path)
+    prebuilt = has_precompiled_game_binaries(project_root)
+
     modules = data.get("Modules")
     if isinstance(modules, list) and len(modules) > 0:
-        return "skipped C++ game module (project already has Modules)"
+        return GameModulePlan(
+            module_name=name,
+            already_has_modules=True,
+            already_has_targets=False,
+            prebuilt_game_binary=prebuilt,
+            files_to_create=(),
+            updates_uproject_modules=False,
+            summary="skipped C++ game module (project already has Modules)",
+        )
 
-    name = module_name_from_uproject(uproject_path)
     source_root = project_root / "Source"
     game_target = source_root / f"{name}.Target.cs"
     editor_target = source_root / f"{name}Editor.Target.cs"
     if game_target.exists() or editor_target.exists():
-        return f"skipped C++ game module (Source already has {name} targets)"
+        return GameModulePlan(
+            module_name=name,
+            already_has_modules=False,
+            already_has_targets=True,
+            prebuilt_game_binary=prebuilt,
+            files_to_create=(),
+            updates_uproject_modules=False,
+            summary=f"skipped C++ game module (Source already has {name} targets)",
+        )
+
+    candidates = (
+        game_target,
+        editor_target,
+        source_root / name / f"{name}.Build.cs",
+        source_root / name / f"{name}.h",
+        source_root / name / f"{name}.cpp",
+    )
+    to_create = tuple(path for path in candidates if not path.exists())
+    return GameModulePlan(
+        module_name=name,
+        already_has_modules=False,
+        already_has_targets=False,
+        prebuilt_game_binary=prebuilt,
+        files_to_create=to_create,
+        updates_uproject_modules=True,
+        summary=f"will scaffold minimal C++ game module {name} and register it in {uproject_path.name}",
+    )
+
+
+def scaffold_game_module(project_root: Path, uproject_path: Path) -> str:
+    plan = plan_game_module_scaffold(project_root, uproject_path)
+    if plan.already_has_modules or plan.already_has_targets:
+        return plan.summary
+
+    raw = json.loads(uproject_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, dict):
+        raise InstallError(f"project descriptor must be a JSON object: {uproject_path}")
+    data: dict[str, Any] = raw
+    name = plan.module_name
+    source_root = project_root / "Source"
+    game_target = source_root / f"{name}.Target.cs"
+    editor_target = source_root / f"{name}Editor.Target.cs"
 
     wrote: list[str] = []
     if _write_if_absent(
@@ -311,8 +529,15 @@ def scaffold_game_module(project_root: Path, uproject_path: Path) -> str:
     return f"scaffolded empty C++ game module {name} ({', '.join(wrote)})"
 
 
-def _check(name: str, passed: bool, detail: str) -> PreflightCheck:
-    return PreflightCheck(name=name, passed=passed, detail=detail)
+def _check(
+    name: str,
+    passed: bool,
+    detail: str,
+    *,
+    severity: CheckSeverity | None = None,
+    tier: str | None = None,
+) -> PreflightCheck:
+    return PreflightCheck(name=name, passed=passed, detail=detail, severity=severity, tier=tier)
 
 
 def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
@@ -327,7 +552,161 @@ def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
     return _check("artifact", True, str(path)), timing
 
 
-def check_project(*, project_dir: Path, artifact: Path | None = None) -> tuple[PreflightCheck, ...]:
+def _evaluate_physics_check(
+    *,
+    project_root: Path,
+    timing: ArtifactTiming | None,
+    strict_physics: bool,
+) -> PreflightCheck:
+    ini_path = project_root / "Config" / "DefaultEngine.ini"
+    physics_lines: list[str] = []
+    if ini_path.is_file():
+        try:
+            sections = _parse_sections(ini_path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            return _check("physics", False, f"cannot read {ini_path}: {exc}", severity="fail", tier="Unsupported")
+        for header, lines in sections:
+            if header == PHYSICS_SECTION:
+                physics_lines = lines
+                break
+
+    async_enabled, async_ok = _parse_ini_bool(_get_key(physics_lines, "bTickPhysicsAsync"), False)
+    substep_enabled, substep_ok = _parse_ini_bool(_get_key(physics_lines, "bSubstepping"), False)
+    if not async_ok or not substep_ok:
+        return _check(
+            "physics",
+            False,
+            f"Unsupported boolean value in {ini_path} {PHYSICS_SECTION}",
+            severity="fail",
+            tier="Unsupported",
+        )
+
+    async_dt = _parse_ini_float(_get_key(physics_lines, "AsyncFixedTimeStepSize"), _UE_DEFAULT_ASYNC_FIXED_DT)
+    substep_dt = _parse_ini_float(_get_key(physics_lines, "MaxSubstepDeltaTime"), _UE_DEFAULT_SUBSTEP_DT)
+    max_physics_dt = _parse_ini_float(_get_key(physics_lines, "MaxPhysicsDeltaTime"), _UE_DEFAULT_MAX_PHYSICS_DT)
+    min_physics_dt = _parse_ini_float(_get_key(physics_lines, "MinPhysicsDeltaTime"), _UE_DEFAULT_MIN_PHYSICS_DT)
+    max_substeps = _parse_ini_int(_get_key(physics_lines, "MaxSubsteps"), _UE_DEFAULT_MAX_SUBSTEPS)
+
+    if async_enabled:
+        mode = "Async"
+        effective_dt = async_dt
+        dt_key = "AsyncFixedTimeStepSize"
+    elif substep_enabled:
+        mode = "SyncSubstep"
+        effective_dt = substep_dt
+        dt_key = "MaxSubstepDeltaTime"
+    else:
+        mode = "SyncFrame"
+        effective_dt = max_physics_dt
+        dt_key = "MaxPhysicsDeltaTime"
+
+    if not math.isfinite(effective_dt) or effective_dt <= 0.0:
+        rendered_dt = _format_float(effective_dt) if math.isfinite(effective_dt) else "invalid"
+        return _check(
+            "physics",
+            False,
+            f"Unsupported Chaos step setting: {dt_key}={rendered_dt} (must be finite and > 0)",
+            severity="fail",
+            tier="Unsupported",
+        )
+    if not math.isfinite(min_physics_dt) or min_physics_dt < 0.0:
+        rendered_min = _format_float(min_physics_dt) if math.isfinite(min_physics_dt) else "invalid"
+        return _check(
+            "physics",
+            False,
+            f"Unsupported MinPhysicsDeltaTime={rendered_min} (must be finite and >= 0)",
+            severity="fail",
+            tier="Unsupported",
+        )
+
+    dt_limit = timing.physics_dt if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA
+    dt_min = timing.dt_min if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA
+    dt_max = timing.dt_max if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA * DEFAULT_MAX_SUBSTEPS
+
+    findings: list[str] = []
+    tier = "Ready"
+    if effective_dt > dt_limit + _GATE_TOLERANCE:
+        ratio = effective_dt / dt_limit
+        tier = (
+            "InstabilityRisk"
+            if (effective_dt > dt_max + _GATE_TOLERANCE or ratio > 2.0 + _GATE_TOLERANCE)
+            else "TimingWarning"
+        )
+        findings.append(
+            f"{mode} step {effective_dt * 1000.0:.2f} ms ({dt_key}) > policy physics_dt {dt_limit * 1000.0:.2f} ms"
+        )
+
+    if mode == "SyncSubstep":
+        required_steps = _required_substeps(dt_max, effective_dt)
+        if max_substeps is None or max_substeps < 0:
+            if tier == "Ready":
+                tier = "TimingWarning"
+            findings.append("MaxSubsteps must be a positive integer")
+        elif max_substeps < required_steps:
+            if tier == "Ready":
+                tier = "TimingWarning"
+            findings.append(
+                f"MaxSubsteps={max_substeps} < {required_steps} required for DtMax={dt_max * 1000.0:.1f} ms"
+            )
+
+    if min_physics_dt > dt_min + _GATE_TOLERANCE:
+        if tier == "Ready":
+            tier = "TimingWarning"
+        findings.append(f"MinPhysicsDeltaTime={min_physics_dt * 1000.0:.2f} ms > DtMin={dt_min * 1000.0:.2f} ms")
+
+    if not findings:
+        return _check(
+            "physics",
+            True,
+            f"Ready ({mode}, solver_dt={effective_dt * 1000.0:.2f} ms <= {dt_limit * 1000.0:.2f} ms)",
+            severity="pass",
+            tier="Ready",
+        )
+
+    if strict_physics:
+        return _check(
+            "physics",
+            False,
+            f"[{tier}] {'; '.join(findings)} (blocked by --strict-physics; "
+            f"run 'uerl deploy --project {project_root} --apply-physics --dry-run' to inspect diff)",
+            severity="fail",
+            tier=tier,
+        )
+
+    return _check(
+        "physics",
+        True,
+        f"[{tier}] {'; '.join(findings)}. PIE runs in non-strict mode; "
+        f"run 'uerl deploy --project {project_root} --apply-physics --dry-run' "
+        "to inspect Config/DefaultEngine.ini changes",
+        severity="advisory",
+        tier=tier,
+    )
+
+
+def _has_cpp_game_target(project_root: Path, data: Mapping[str, object], uproject_path: Path) -> Path | None:
+    module_name = module_name_from_uproject(uproject_path)
+    modules = data.get("Modules")
+    has_module_entry = isinstance(modules, list) and any(
+        isinstance(entry, Mapping) and entry.get("Name") == module_name for entry in modules
+    )
+    target_path = project_root / "Source" / f"{module_name}.Target.cs"
+    if has_module_entry and target_path.is_file():
+        return target_path
+    source_dir = project_root / "Source"
+    if source_dir.is_dir() and isinstance(modules, list) and len(modules) > 0:
+        for candidate in sorted(source_dir.glob("*.Target.cs")):
+            if not candidate.name.lower().endswith("editor.target.cs"):
+                return candidate
+    return None
+
+
+def check_project(
+    *,
+    project_dir: Path,
+    artifact: Path | None = None,
+    strict_physics: bool = False,
+) -> tuple[PreflightCheck, ...]:
     """Check deployment prerequisites without modifying the target project."""
 
     project_root, uproject_path = resolve_project(project_dir)
@@ -367,65 +746,32 @@ def check_project(*, project_dir: Path, artifact: Path | None = None) -> tuple[P
         else:
             checks.append(_check("plugin", True, str(plugin_path)))
 
-    ini_path = project_root / "Config" / "DefaultEngine.ini"
-    physics_lines: list[str] | None = None
-    if ini_path.is_file():
-        try:
-            sections = _parse_sections(ini_path.read_text(encoding="utf-8"))
-        except OSError as exc:
-            checks.append(_check("physics", False, f"cannot read {ini_path}: {exc}"))
-        else:
-            for header, lines in sections:
-                if header == PHYSICS_SECTION:
-                    physics_lines = lines
-                    break
-    if physics_lines is None:
-        checks.append(_check("physics", False, f"missing {PHYSICS_SECTION} in {ini_path}"))
+    checks.append(
+        _evaluate_physics_check(
+            project_root=project_root,
+            timing=timing,
+            strict_physics=strict_physics,
+        )
+    )
+
+    target_path = _has_cpp_game_target(project_root, data, uproject_path)
+    prebuilt_binary = has_precompiled_game_binaries(project_root)
+    if target_path is not None:
+        checks.append(_check("packaging", True, f"C++ Game Target present ({target_path})"))
+    elif prebuilt_binary is not None:
+        checks.append(_check("packaging", True, f"prebuilt UnrealGame binaries present ({prebuilt_binary})"))
     else:
-        failures: list[str] = []
-        for key, expected in PHYSICS_BOOLS.items():
-            if _get_key(physics_lines, key) != expected:
-                failures.append(f"{key}={expected}")
-        dt_limit = timing.physics_dt if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA
-        dt = _get_key(physics_lines, "MaxSubstepDeltaTime")
-        try:
-            host_dt = float(dt) if dt is not None else math.nan
-        except ValueError:
-            host_dt = math.nan
-        if not math.isfinite(host_dt) or not 0 < host_dt <= dt_limit + 1e-6:
-            failures.append(f"0<MaxSubstepDeltaTime<={dt_limit}")
-        required_steps = DEFAULT_MAX_SUBSTEPS
-        if timing is not None and math.isfinite(host_dt) and host_dt > 0:
-            # Match the deployment gate: a smaller host step needs more capacity.
-            ratio = timing.dt_max / host_dt
-            required_steps = max(2, math.ceil(ratio - max(1e-6, 8e-8 * max(1.0, abs(ratio)))))
-        steps = _get_key(physics_lines, "MaxSubsteps")
-        try:
-            if steps is None or int(steps) < required_steps:
-                failures.append(f"MaxSubsteps>={required_steps}")
-        except ValueError:
-            failures.append(f"MaxSubsteps>={required_steps}")
         checks.append(
             _check(
-                "physics",
-                not failures,
-                "Chaos deployment gate satisfied" if not failures else f"required: {', '.join(failures)}",
+                "packaging",
+                True,
+                "Blueprint-only project without prebuilt UnrealGame binaries: PIE runs normally, "
+                "but standalone Win64 packaging on an installed UE 5.8 engine requires a C++ Game Target "
+                f"(add Tools > New C++ Class or run 'uerl deploy --project {project_root} --init-cpp-target')",
+                severity="advisory",
             )
         )
 
-    module_name = module_name_from_uproject(uproject_path)
-    modules = data.get("Modules")
-    has_module_entry = isinstance(modules, list) and any(
-        isinstance(entry, Mapping) and entry.get("Name") == module_name for entry in modules
-    )
-    target_path = project_root / "Source" / f"{module_name}.Target.cs"
-    checks.append(
-        _check(
-            "game_target",
-            has_module_entry and target_path.is_file(),
-            str(target_path) if has_module_entry and target_path.is_file() else f"missing Game Target: {target_path}",
-        )
-    )
     if artifact_check is not None:
         checks.append(artifact_check)
     return tuple(checks)
@@ -439,6 +785,8 @@ def install(
     from_package: Path | None = None,
     demo: str | None = None,
 ) -> list[str]:
+    """Install and enable UERLEngine (plus optional demo assets) without modifying ini or Source/."""
+
     if demo not in {None, "phantomx"}:
         raise InstallError(f"unknown demo: {demo}")
     project_root, uproject_path = resolve_project(project_dir)
@@ -454,17 +802,24 @@ def install(
             source = repo_root / "engine" / "Content" / "Robots" / "PhantomX" / name
             if not source.is_file():
                 raise InstallError(f"repo demo asset is missing: {source}")
+
     reports = [copy_plugin(repo_root=repo_root, project_root=project_root, from_package=from_package, force=force)]
     if demo == "phantomx":
         reports.extend(copy_demo_robot(repo_root=repo_root, project_root=project_root, force=force))
     reports.extend(
         [
             enable_plugins(uproject_path),
-            upsert_physics_ini(project_root / "Config" / "DefaultEngine.ini"),
-            scaffold_game_module(project_root, uproject_path),
             "demo: PhantomX assets installed" if demo == "phantomx" else "demo: none",
-            "next: open the project, compile if a game module was just added, then run UERL.CheckProject",
+            "host Config/DefaultEngine.ini and Source/ left untouched",
         ]
+    )
+    for item in check_project(project_dir=project_root):
+        if item.severity == "advisory":
+            reports.append(f"[ADVISORY] {item.name}: {item.detail}")
+    reports.append(
+        "next: open the project in UE 5.8 Editor (or build its Editor target) and run UERL.CheckProject; "
+        "use --check / --apply-physics --dry-run / --init-cpp-target only if you choose "
+        "to modify host config or targets"
     )
     return reports
 
@@ -474,11 +829,14 @@ __all__ = [
     "DEFAULT_MAX_SUBSTEPS",
     "DEFAULT_MAX_SUBSTEP_DELTA",
     "DEMO_ROBOT_ASSETS",
+    "GameModulePlan",
     "InstallError",
     "PHYSICS_BOOLS",
     "PHYSICS_SECTION",
     "PLUGIN_COPY_IGNORE",
     "PLUGIN_NAME",
+    "PROJECT_WIDE_PHYSICS_IMPACT",
+    "PhysicsIniPlan",
     "PreflightCheck",
     "REQUIRED_PLUGINS",
     "check_project",
@@ -486,8 +844,11 @@ __all__ = [
     "copy_plugin",
     "default_repo_root",
     "enable_plugins",
+    "has_precompiled_game_binaries",
     "install",
     "module_name_from_uproject",
+    "plan_game_module_scaffold",
+    "plan_physics_ini_changes",
     "resolve_project",
     "scaffold_game_module",
     "upsert_physics_ini",

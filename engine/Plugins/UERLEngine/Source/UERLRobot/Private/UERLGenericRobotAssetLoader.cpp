@@ -9,6 +9,7 @@
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -19,7 +20,33 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "ReferenceSkeleton.h"
 #include "UObject/UObjectGlobals.h"
+
+namespace
+{
+	/** Compose bone-to-component RefSkeleton transform iteratively from leaf bone up to root. */
+	FTransform ComputeRefBoneComponentTransform(const FReferenceSkeleton& RefSkeleton, int32 BoneIndex)
+	{
+		if (!RefSkeleton.IsValidIndex(BoneIndex))
+		{
+			return FTransform::Identity;
+		}
+		const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+		FTransform CompTransform = RefPose[BoneIndex];
+		int32 IterBoneIndex = BoneIndex;
+		do
+		{
+			const int32 ParentIndex = RefSkeleton.GetParentIndex(IterBoneIndex);
+			if (ParentIndex != INDEX_NONE && RefPose.IsValidIndex(ParentIndex))
+			{
+				CompTransform = CompTransform * RefPose[ParentIndex];
+			}
+			IterBoneIndex = ParentIndex;
+		} while (RefSkeleton.IsValidIndex(IterBoneIndex));
+		return CompTransform;
+	}
+}
 
 bool ResolveGenericRobotRuntimeConstraintIndices(
 	USkeletalMeshComponent& Component,
@@ -113,7 +140,7 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 			Component->SetEnableGravity(Slot.bClaimedGravityEnabled);
 			Component->SetNotifyRigidBodyCollision(Slot.bClaimedNotifyRigidBodyCollision);
 			Component->SetCollisionEnabled(Slot.ClaimedCollisionEnabled);
-			if (!Slot.ClaimedCollisionProfile.IsNone())
+			if (!Slot.bPreservedAuthoredCollisionProfile && !Slot.ClaimedCollisionProfile.IsNone())
 			{
 				Component->SetCollisionProfileName(Slot.ClaimedCollisionProfile);
 			}
@@ -126,14 +153,40 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 					else { Constraint->DisableProjection(); }
 				}
 			}
-			if (Slot.ClaimedAttachParent.IsValid())
+			for (const FUERLGenericRobotClaimedAngularDrive& SavedDrive : Slot.ClaimedAngularDrives)
+			{
+				if (FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(SavedDrive.ConstraintIndex))
+				{
+					const FAngularDriveConstraint& Drive = SavedDrive.AngularDrive;
+					Constraint->ProfileInstance.AngularDrive = Drive;
+					Constraint->SetAngularDriveMode(Drive.AngularDriveMode);
+					Constraint->SetOrientationDriveTwistAndSwing(
+						Drive.TwistDrive.bEnablePositionDrive,
+						Drive.SwingDrive.bEnablePositionDrive);
+					Constraint->SetOrientationDriveSLERP(Drive.SlerpDrive.bEnablePositionDrive);
+					Constraint->SetAngularVelocityDriveTwistAndSwing(
+						Drive.TwistDrive.bEnableVelocityDrive,
+						Drive.SwingDrive.bEnableVelocityDrive);
+					Constraint->SetAngularVelocityDriveSLERP(Drive.SlerpDrive.bEnableVelocityDrive);
+					const FConstraintDrive& ParamsSource = Drive.AngularDriveMode == EAngularDriveMode::SLERP
+						? Drive.SlerpDrive
+						: (Drive.TwistDrive.bEnablePositionDrive || Drive.TwistDrive.bEnableVelocityDrive
+							? Drive.TwistDrive
+							: Drive.SwingDrive);
+					Constraint->SetAngularDriveParams(
+						ParamsSource.Stiffness,
+						ParamsSource.Damping,
+						ParamsSource.MaxForce);
+				}
+			}
+			if (Slot.bPreserveOwnerTransform && Slot.ClaimedAttachParent.IsValid())
 			{
 				Component->AttachToComponent(
 					Slot.ClaimedAttachParent.Get(),
 					FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 				Component->SetRelativeTransform(Slot.ClaimedRelativeTransform);
 			}
-			if (Slot.Owner.IsValid())
+			if (Slot.bPreserveOwnerTransform && Slot.Owner.IsValid())
 			{
 				Slot.Owner->SetActorTransform(Slot.ClaimedTransform, false, nullptr, ETeleportType::TeleportPhysics);
 			}
@@ -287,8 +340,20 @@ bool SpawnGenericRobotSlots(
 			Component->SetSkeletalMeshAsset(Mesh);
 			Component->SetPhysicsAsset(PhysicsAsset, true);
 		}
-		Context.CollisionProfile.ApplyRobot(*Component);
-		Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		const bool bUnconfiguredDefaultCollision =
+			Component->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+			&& Component->GetCollisionProfileName() == UCollisionProfile::NoCollision_ProfileName;
+		const bool bApplyDefaultRobotCollision =
+			!Context.bPreserveAuthoredCollisionProfile || bOwnsActor || bUnconfiguredDefaultCollision;
+		if (bApplyDefaultRobotCollision)
+		{
+			Context.CollisionProfile.ApplyRobot(*Component);
+			Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		else if (Component->GetCollisionEnabled() != ECollisionEnabled::QueryAndPhysics)
+		{
+			Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
 		if (bOwnsActor)
 		{
 			Component->SetGenerateOverlapEvents(false);
@@ -311,10 +376,7 @@ bool SpawnGenericRobotSlots(
 		{
 			Component->RegisterComponent();
 		}
-		if (!bOwnsActor)
-		{
-			Component->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		}
+		const bool bComponentIsOwnerRoot = !bOwnsActor && Owner && Owner->GetRootComponent() == Component;
 		Component->SetAllBodiesSimulatePhysics(false);
 		const bool bFloatingRoot = Topology.BodyMotionTypes.IsValidIndex(Topology.RootBodyIndex)
 			&& Topology.BodyMotionTypes[Topology.RootBodyIndex] == EUERLBodyMotionType::Simulated;
@@ -328,6 +390,28 @@ bool SpawnGenericRobotSlots(
 			const bool bSimulated = Topology.BodyMotionTypes.IsValidIndex(BodyIndex)
 				&& Topology.BodyMotionTypes[BodyIndex] == EUERLBodyMotionType::Simulated;
 			Component->SetBodySimulatePhysics(Topology.BodyNames[BodyIndex], bSimulated);
+		}
+		if (!bOwnsActor)
+		{
+			// USkeletalMeshComponent::SetSkeletalMesh on an already-registered component recreates physics
+			// bodies before InitAnim populates RefPose transforms, leaving bodies at identity bone frames.
+			// Sync claimed bodies to the mesh RefSkeleton pose in-place (preserving authored body/constraint
+			// overrides) before SetRootBodyIndex and CanonicalBodies capture.
+			const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+			const FTransform ComponentWorld = Component->GetComponentTransform();
+			for (const FName BodyName : Topology.BodyNames)
+			{
+				const int32 BoneIndex = RefSkeleton.FindBoneIndex(BodyName);
+				FBodyInstance* Body = Component->GetBodyInstance(BodyName);
+				if (Body && BoneIndex != INDEX_NONE)
+				{
+					const FTransform RefBoneWorld =
+						ComputeRefBoneComponentTransform(RefSkeleton, BoneIndex) * ComponentWorld;
+					Body->SetBodyTransform(RefBoneWorld, ETeleportType::TeleportPhysics, false);
+					Body->SetLinearVelocity(FVector::ZeroVector, false);
+					Body->SetAngularVelocityInRadians(FVector::ZeroVector, false);
+				}
+			}
 		}
 		if (bFloatingRoot)
 		{
@@ -350,7 +434,8 @@ bool SpawnGenericRobotSlots(
 		Slot.Owner = Owner;
 		Slot.Component = Component;
 		Slot.bOwnsActor = bOwnsActor;
-		Slot.bPreserveOwnerTransform = !bOwnsActor;
+		Slot.bPreserveOwnerTransform = !bOwnsActor && !bComponentIsOwnerRoot;
+		Slot.bPreservedAuthoredCollisionProfile = !bApplyDefaultRobotCollision;
 		Slot.ClaimedTransform = ClaimedTransform;
 		Slot.ClaimedMobility = ClaimedMobility;
 		Slot.ClaimedCollisionEnabled = ClaimedCollisionEnabled;
@@ -367,7 +452,26 @@ bool SpawnGenericRobotSlots(
 		for (const FName BodyName : Topology.BodyNames)
 		{
 			FBodyInstance* Body = Component->GetBodyInstance(BodyName);
-			if (!Body || !Context.CollisionProfile.ApplyRobotBody(*Body))
+			if (!Body)
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot body '%s' has no runtime body instance for Slot %d"),
+					*BodyName.ToString(), Context.SlotId);
+				DestroyGenericRobotSpawnedSlots(OutSlots);
+				return false;
+			}
+			if (Context.bPreserveAuthoredCollisionProfile)
+			{
+				if (Body->GetPhysicsActorHandle() == nullptr)
+				{
+					OutError = FString::Printf(
+						TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
+						*BodyName.ToString(), Context.SlotId);
+					DestroyGenericRobotSpawnedSlots(OutSlots);
+					return false;
+				}
+			}
+			else if (!Context.CollisionProfile.ApplyRobotBody(*Body))
 			{
 				OutError = FString::Printf(
 					TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
@@ -383,6 +487,7 @@ bool SpawnGenericRobotSlots(
 		Slot.CollisionProfile = Context.CollisionProfile;
 		Slot.TerrainQueryActors = Context.TerrainQueryActors;
 		Slot.TerrainQueryPurpose = Context.TerrainQueryPurpose;
+		Slot.GroundTraceChannel = Context.GroundTraceChannel;
 		Slot.bWorldUpObservationFrame =
 			Context.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
 		Slot.TerrainHalfExtent = Context.TerrainHalfExtent;
@@ -422,6 +527,9 @@ bool SpawnGenericRobotSlots(
 			if (!bOwnsActor)
 			{
 				Slot.ClaimedProjection.Emplace(ConstraintIndex, Constraint->IsProjectionEnabled());
+				FUERLGenericRobotClaimedAngularDrive& SavedDrive = Slot.ClaimedAngularDrives.AddDefaulted_GetRef();
+				SavedDrive.ConstraintIndex = ConstraintIndex;
+				SavedDrive.AngularDrive = Constraint->ProfileInstance.AngularDrive;
 			}
 			// Projection changes joint poses outside the velocity solve. Robot
 			// feedback must describe one physical trajectory in train and deploy.
@@ -436,14 +544,13 @@ bool SpawnGenericRobotSlots(
 		ConfigureGenericRobotRevoluteAngularDrives(*Component, Slot.ConstraintIndices, Actuators);
 		Slot.ContactState = MakeUnique<FGenericRobotContactState>(Topology.BodyNames.Num());
 		UERLGenericRobotContactListener* ContactListener = NewObject<UERLGenericRobotContactListener>(
-			Owner, TEXT("RobotContactListener"));
+			Owner, NAME_None, RF_Transient);
 		ContactListener->Bind(
 			*Component,
 			*Slot.ContactState,
 			Context.CollisionProfile.Scope(),
 			Context.EnvironmentActors,
 			Topology.BodyNames);
-		Owner->AddInstanceComponent(ContactListener);
 		ContactListener->RegisterComponent();
 		Slot.ContactListener = ContactListener;
 		const FTransform SlotFrame(Slot.GroundRotation, Slot.Origin);

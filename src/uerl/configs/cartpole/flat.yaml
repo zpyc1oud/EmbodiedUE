@@ -1,0 +1,51 @@
+# Canonical Python training configuration for UERL CartPole.
+# UE keeps the physical execution boundary; Python owns task and runner math.
+robot:
+  asset: cartpole
+  asset_path: /Game/Robots/CartPole/SKM_CartPole
+
+task:
+  max_episode_steps: 300
+  slot_fault_reward: -2.0
+  max_cart_position: 3.0
+  pole_angle_limit: 1.5707963267948966
+  action_clip: 1.0
+  reward:
+    alive: 1.0
+    terminated: -2.0
+    pole_position: -1.0
+    cart_velocity: -0.01
+    pole_velocity: -0.005
+
+# Layout spacing/origin are derived from terrain_flat.yaml at assembly time;
+# fields stay present for schema completeness.
+worker:
+  slot_count: 64
+  physics_dt: 0.00833333333333333
+  decimation: [2, 2]
+  layout:
+    spacing_x_m: 1.5
+    spacing_y_m: 1.5
+    columns: 8
+    origin_x_m: 0.0
+    origin_y_m: 0.0
+  run_seed: 0
+
+runner:
+  rollout_length: 16
+  max_iterations: 150
+  device: cpu
+  parameters:
+    experiment_name: cartpole_direct
+    run_name: cartpole
+    hidden_dims: [32, 32]
+    activation: elu
+    learning_rate: 0.001
+    gamma: 0.99
+    lam: 0.95
+    init_std: 1.0
+    entropy_coef: 0.01
+    obs_normalization: false
+    obs_groups:
+      actor: [policy]
+      critic: [policy]

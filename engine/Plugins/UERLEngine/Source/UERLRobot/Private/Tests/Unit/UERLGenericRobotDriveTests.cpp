@@ -19,9 +19,11 @@
 #include "PreviewScene.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
 
 #include "UERLBatchBinding.h"
 #include "UERLGenericRobotCommandApplier.h"
+#include "UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLRegistry.h"
@@ -942,6 +944,419 @@ bool FUERLDeploymentOverheadGroundTest::RunTest(const FString& Parameters)
 	Runtime.Reset();
 	PreviewScene.Reset();
 	AddInfo(TEXT("[VERIFY] AC-UE-INT-POLICY-GROUND-006: deployment terrain, clearance and pose reset stay on the floor under a ceiling"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLDeploymentCollisionAndChannelTest,
+	"UERL.Integration.Robot.GenericSkeletalMesh.DeploymentPreservesCollisionAndUsesGroundChannel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+	FFiveMillisecondPhysicsGuard PhysicsGuard(true);
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world"), World)) { return false; }
+
+	// Build a movable WorldDynamic platform that blocks ECC_GameTraceChannel1 and PhysicsBody, ignoring ECC_WorldStatic.
+	AActor* Floor = SpawnWorldStaticBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
+	if (!TestNotNull(TEXT("dynamic ground"), Floor)) { return false; }
+	UStaticMeshComponent* FloorComp = Cast<UStaticMeshComponent>(Floor->GetRootComponent());
+	FloorComp->SetMobility(EComponentMobility::Movable);
+	FloorComp->SetCollisionObjectType(ECC_WorldDynamic);
+	FloorComp->SetCollisionResponseToAllChannels(ECR_Ignore);
+	FloorComp->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	FloorComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	FloorComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+
+	// Authored actor mesh with custom responses that deployment must preserve.
+	AActor* ClaimHost = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(FVector(0.0, 0.0, -25.0 + 18.0)));
+	USkeletalMeshComponent* AuthoredMesh = NewObject<USkeletalMeshComponent>(ClaimHost);
+	AuthoredMesh->SetSkeletalMesh(LoadObject<USkeletalMesh>(nullptr, PhantomXRobotAsset));
+	ClaimHost->SetRootComponent(AuthoredMesh);
+	AuthoredMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	AuthoredMesh->SetCollisionObjectType(ECC_Pawn);
+	AuthoredMesh->SetCollisionResponseToAllChannels(ECR_Block);
+	AuthoredMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Overlap);
+	AuthoredMesh->RegisterComponent();
+	AuthoredMesh->SetSimulatePhysics(true);
+
+	FUERLSkeletalMeshRobotRuntimeConfig DeployConfig = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+	DeployConfig.bClaimAuthoredActor = true;
+	DeployConfig.ClaimedMesh = AuthoredMesh;
+	DeployConfig.bPreserveAuthoredCollisionProfile = true;
+	DeployConfig.GroundTraceChannel = ECC_GameTraceChannel1;
+	DeployConfig.Observations.Add({ EUERLObservationType::Contact, FName(TEXT("tibia_rf")) });
+	DeployConfig.Observations.Add({ EUERLObservationType::GroundClearance, FName(TEXT("base_link")) });
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	if (!TestTrue(TEXT("deployment runtime initializes with custom collision & trace channel"),
+		Runtime.Initialize(*World, DeployConfig, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TestEqual(TEXT("deployment preserves authored object type"), AuthoredMesh->GetCollisionObjectType(), ECC_Pawn);
+	TestEqual(TEXT("deployment preserves Visibility overlap response"),
+		AuthoredMesh->GetCollisionResponseToChannel(ECC_Visibility), ECR_Overlap);
+	TestEqual(TEXT("deployment preserves WorldDynamic block response"),
+		AuthoredMesh->GetCollisionResponseToChannel(ECC_WorldDynamic), ECR_Block);
+	const UERLGenericRobotContactListener* Listener = ClaimHost->FindComponentByClass<UERLGenericRobotContactListener>();
+	if (TestNotNull(TEXT("deployment registers a contact listener"), Listener))
+	{
+		TestTrue(TEXT("contact listener is transient"), Listener->HasAnyFlags(RF_Transient));
+	}
+	TestTrue(TEXT("deployment leaves authored instance components unchanged"), ClaimHost->GetInstanceComponents().IsEmpty());
+
+	TArray<float> Targets;
+	for (const FUERLSkeletalMeshRuntimeActuator& Actuator : DeployConfig.Actuators)
+	{
+		Targets.Add(static_cast<float>(Actuator.DefaultPosition));
+	}
+	TestTrue(TEXT("initial targets apply"), Runtime.ApplyActuatorTargets(Targets, Error));
+	for (int32 Frame = 0; Frame < 40; ++Frame)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+		++GFrameCounter;
+	}
+	Runtime.SamplePhysicsContacts(0.005);
+	TArray<float> State;
+	if (!TestTrue(TEXT("state collects after settling on dynamic channel floor"), Runtime.CollectState(State, Error))
+		|| State.Num() != 2)
+	{
+		AddError(Error);
+		return false;
+	}
+	TestTrue(TEXT("foot support trace detects ground on GroundTraceChannel"), State[0] >= 0.5f);
+	TestTrue(TEXT("deployment ResetToReferencePose finds ground on GroundTraceChannel"),
+		Runtime.ResetToReferencePose(Error));
+
+	Runtime.Reset();
+
+	// Training path with bPreserveAuthoredCollisionProfile = false still enforces Slot channel isolation.
+	TSharedRef<IUERLRobotFactory> Factory = UERLGenericRobot::MakeFactory();
+	FUERLProviderConfig InputConfig;
+	InputConfig.AssetPath = PhantomXRobotAsset;
+	FUERLProviderConfig EffectiveConfig;
+	if (!TestTrue(TEXT("training provider validates"), Factory->ValidateConfig(InputConfig, EffectiveConfig, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLRobot> TrainingRobot = Factory->Create(EffectiveConfig);
+	FUERLSlotCollisionPlan SlotPlan;
+	if (!TestTrue(TEXT("isolated slot plan compiles"), SlotPlan.Compile(1, EUERLEnvironmentCollisionScope::SlotIsolated, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotContext TrainSlot;
+	TrainSlot.SlotId = 0;
+	TrainSlot.Origin = FVector(300.0, 0.0, 0.0);
+	TrainSlot.GroundHeight = 0.0;
+	TrainSlot.GroundNormal = FVector::UpVector;
+	TrainSlot.CollisionProfile = SlotPlan.Profile(0);
+	TrainSlot.EnvironmentActors = { Floor };
+	TrainSlot.bPreserveAuthoredCollisionProfile = false;
+	if (!TestTrue(TEXT("training robot spawns"), TrainingRobot->SpawnIntoSlots(*World, { TrainSlot }, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	USkeletalMeshComponent* TrainMesh = FindSpawnedRobotMesh(*World);
+	TestNotNull(TEXT("training mesh spawned"), TrainMesh);
+	if (TrainMesh)
+	{
+		TestEqual(TEXT("training isolation resets unrelated channels to ECR_Ignore"),
+			TrainMesh->GetCollisionResponseToChannel(ECC_Visibility), ECR_Ignore);
+		TestEqual(TEXT("training isolation assigns slot channel"),
+			TrainMesh->GetCollisionObjectType(), SlotPlan.Profile(0).Channel());
+	}
+	TrainingRobot->DestroySlots();
+	PreviewScene.Reset();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLAsyncAndSyncPhysicsThreadDrivesTest,
+	"UERL.Integration.Robot.GenericDrive.AsyncAndSyncPhysicsThreadDrives",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+
+	struct FAsyncSyncPhysicsGuard
+	{
+		FAsyncSyncPhysicsGuard(bool bAsync, float FixedAsyncDt, bool bSubstepping, float SubstepDt, int32 MaxSubsteps)
+		{
+			UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>();
+			OldTickAsync = Settings->bTickPhysicsAsync;
+			OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+			OldSubstepping = Settings->bSubstepping;
+			OldSubsteppingAsync = Settings->bSubsteppingAsync;
+			OldMaxSubstepDt = Settings->MaxSubstepDeltaTime;
+			OldMaxSubsteps = Settings->MaxSubsteps;
+
+			Settings->bTickPhysicsAsync = bAsync;
+			Settings->AsyncFixedTimeStepSize = FixedAsyncDt;
+			Settings->bSubstepping = bSubstepping;
+			Settings->bSubsteppingAsync = false;
+			Settings->MaxSubstepDeltaTime = SubstepDt;
+			Settings->MaxSubsteps = MaxSubsteps;
+		}
+
+		~FAsyncSyncPhysicsGuard()
+		{
+			UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>();
+			Settings->bTickPhysicsAsync = OldTickAsync;
+			Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+			Settings->bSubstepping = OldSubstepping;
+			Settings->bSubsteppingAsync = OldSubsteppingAsync;
+			Settings->MaxSubstepDeltaTime = OldMaxSubstepDt;
+			Settings->MaxSubsteps = OldMaxSubsteps;
+		}
+
+		bool OldTickAsync = false;
+		float OldAsyncDt = 0.0f;
+		bool OldSubstepping = false;
+		bool OldSubsteppingAsync = false;
+		float OldMaxSubstepDt = 0.0f;
+		int32 OldMaxSubsteps = 0;
+	};
+
+	auto RunDriveScenario = [this](
+		const TCHAR* Label,
+		bool bAsync,
+		float FixedAsyncDt,
+		bool bSubstepping,
+		float SubstepDt,
+		int32 MaxSubsteps,
+		float FrameDt,
+		int32 SettleFrames,
+		int32 MoveFrames) -> bool
+	{
+		FAsyncSyncPhysicsGuard PhysicsGuard(bAsync, FixedAsyncDt, bSubstepping, SubstepDt, MaxSubsteps);
+		TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+		UWorld* World = PreviewScene->GetWorld();
+		if (!TestNotNull(FString::Printf(TEXT("%s world"), Label), World))
+		{
+			return false;
+		}
+		AActor* Ground = SpawnGround(*World);
+		if (!TestNotNull(FString::Printf(TEXT("%s ground"), Label), Ground))
+		{
+			return false;
+		}
+
+		FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+		Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+		FUERLSkeletalMeshRobotRuntime Runtime;
+		FString Error;
+		if (!TestTrue(FString::Printf(TEXT("%s runtime initializes"), Label), Runtime.Initialize(*World, Config, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		int32 ThighActuatorIndex = INDEX_NONE;
+		TArray<float> Targets;
+		for (int32 Index = 0; Index < Config.Actuators.Num(); ++Index)
+		{
+			Targets.Add(static_cast<float>(Config.Actuators[Index].DefaultPosition));
+			if (Config.Actuators[Index].JointName == FName(TEXT("thigh_rf")))
+			{
+				ThighActuatorIndex = Index;
+			}
+		}
+		if (!TestTrue(FString::Printf(TEXT("%s found thigh_rf actuator"), Label), ThighActuatorIndex != INDEX_NONE))
+		{
+			Runtime.Reset();
+			return false;
+		}
+
+		if (!TestTrue(FString::Printf(TEXT("%s initial targets apply"), Label), Runtime.ApplyActuatorTargets(Targets, Error)))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+
+		FUERLSolverClockSnapshot PrevClock;
+		if (!TestTrue(FString::Printf(TEXT("%s initial clock readable"), Label), Runtime.ReadCompletedSolverClock(PrevClock, Error)))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		for (int32 Frame = 0; Frame < SettleFrames; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+			FUERLSolverClockSnapshot CurrentClock;
+			if (!TestTrue(FString::Printf(TEXT("%s settle clock readable"), Label),
+				Runtime.ReadCompletedSolverClock(CurrentClock, Error)))
+			{
+				AddError(Error);
+				Runtime.Reset();
+				return false;
+			}
+			TestTrue(FString::Printf(TEXT("%s clock frame monotonic"), Label), CurrentClock.Frame >= PrevClock.Frame);
+			TestTrue(FString::Printf(TEXT("%s clock time monotonic"), Label), CurrentClock.SolverTime + 1.0e-9 >= PrevClock.SolverTime);
+			PrevClock = CurrentClock;
+		}
+		TestTrue(FString::Printf(TEXT("%s solver steps completed during settle"), Label),
+			PrevClock.Frame > 0 && PrevClock.SolverTime > 0.0 && PrevClock.LastDt > 0.0);
+
+		TArray<float> SettledState;
+		if (!TestTrue(FString::Printf(TEXT("%s settled state collects"), Label), Runtime.CollectState(SettledState, Error))
+			|| SettledState.Num() != 1 || !FMath::IsFinite(SettledState[0]))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		const float SettledThigh = SettledState[0];
+
+		// Shift thigh_rf target by +0.5 rad on PT and verify measurable convergence.
+		Targets[ThighActuatorIndex] = SettledThigh + 0.5f;
+		if (!TestTrue(FString::Printf(TEXT("%s shifted targets apply"), Label), Runtime.ApplyActuatorTargets(Targets, Error)))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		for (int32 Frame = 0; Frame < MoveFrames; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+		}
+		TArray<float> MovedState;
+		if (!TestTrue(FString::Printf(TEXT("%s moved state collects"), Label), Runtime.CollectState(MovedState, Error))
+			|| MovedState.Num() != 1 || !FMath::IsFinite(MovedState[0]))
+		{
+			AddError(Error);
+			Runtime.Reset();
+			return false;
+		}
+		const float MovedThigh = MovedState[0];
+		AddInfo(FString::Printf(TEXT("[VERIFY] %s PT drive thigh_rf settled=%.4f moved=%.4f target=%.4f steps=%d time=%.4f last_dt=%.5f"),
+			Label, SettledThigh, MovedThigh, Targets[ThighActuatorIndex], PrevClock.Frame, PrevClock.SolverTime, PrevClock.LastDt));
+		TestTrue(FString::Printf(TEXT("%s thigh_rf tracks +0.5 rad target on PT"), Label),
+			MovedThigh - SettledThigh > 0.15f);
+
+		// Verify TorqueScale=0.0f releases drives on PT without crash/NaN, then restore to 1.0f.
+		TestTrue(FString::Printf(TEXT("%s TorqueScale=0 applies"), Label), Runtime.SetTorqueScale(0.0f, Error));
+		for (int32 Frame = 0; Frame < 10; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+		}
+		TArray<float> RagdollState;
+		TestTrue(FString::Printf(TEXT("%s state finite during TorqueScale=0"), Label),
+			Runtime.CollectState(RagdollState, Error) && RagdollState.Num() == 1 && FMath::IsFinite(RagdollState[0]));
+
+		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores"), Label), Runtime.SetTorqueScale(1.0f, Error));
+		for (int32 Frame = 0; Frame < 10; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
+			++GFrameCounter;
+		}
+		TArray<float> RestoredState;
+		TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
+			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0]));
+
+		Runtime.Reset();
+		PreviewScene.Reset();
+		return true;
+	};
+
+	// 1. Synchronous substepping (5ms substep, 20ms GT frames).
+	if (!RunDriveScenario(TEXT("Sync5ms"), false, 0.016667f, true, 0.005f, 7, 0.020f, 30, 30))
+	{
+		return false;
+	}
+
+	// 2. Async Physics (5ms fixed PT step, 10ms GT frames).
+	if (!RunDriveScenario(TEXT("Async5ms"), true, 0.005f, false, 0.005f, 6, 0.010f, 60, 60))
+	{
+		return false;
+	}
+
+	// 3. Async Physics 120Hz GT (~8.33ms) vs 30Hz PT (~33.33ms): verify zero-substep GT frames do not fault or invent progress.
+	{
+		FAsyncSyncPhysicsGuard PhysicsGuard(true, 1.0f / 30.0f, false, 0.016667f, 6);
+		TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+		UWorld* World = PreviewScene->GetWorld();
+		if (!TestNotNull(TEXT("Async120HzGT world"), World))
+		{
+			return false;
+		}
+		AActor* Ground = SpawnGround(*World);
+		if (!TestNotNull(TEXT("Async120HzGT ground"), Ground))
+		{
+			return false;
+		}
+		FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+		Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+		FUERLSkeletalMeshRobotRuntime Runtime;
+		FString Error;
+		if (!TestTrue(TEXT("Async120HzGT runtime initializes"), Runtime.Initialize(*World, Config, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		TArray<float> Targets;
+		for (const FUERLSkeletalMeshRuntimeActuator& Actuator : Config.Actuators)
+		{
+			Targets.Add(static_cast<float>(Actuator.DefaultPosition));
+		}
+		TestTrue(TEXT("Async120HzGT targets apply"), Runtime.ApplyActuatorTargets(Targets, Error));
+
+		FUERLSolverClockSnapshot PrevClock;
+		TestTrue(TEXT("Async120HzGT initial clock readable"), Runtime.ReadCompletedSolverClock(PrevClock, Error));
+		int32 ZeroStepFrames = 0;
+		int32 AdvancedFrames = 0;
+		for (int32 Frame = 0; Frame < 40; ++Frame)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, 1.0f / 120.0f);
+			++GFrameCounter;
+			FUERLSolverClockSnapshot Clock;
+			if (!TestTrue(TEXT("Async120HzGT clock readable"), Runtime.ReadCompletedSolverClock(Clock, Error)))
+			{
+				AddError(Error);
+				Runtime.Reset();
+				return false;
+			}
+			TestTrue(TEXT("Async120HzGT clock monotonic"),
+				Clock.Frame >= PrevClock.Frame && Clock.SolverTime + 1.0e-9 >= PrevClock.SolverTime);
+			if (Clock.Frame == PrevClock.Frame)
+			{
+				++ZeroStepFrames;
+			}
+			else
+			{
+				++AdvancedFrames;
+			}
+			PrevClock = Clock;
+		}
+		AddInfo(FString::Printf(TEXT("[VERIFY] Async120HzGT/30HzPT zero_step_frames=%d advanced_frames=%d total_steps=%d solver_time=%.4f last_dt=%.5f"),
+			ZeroStepFrames, AdvancedFrames, PrevClock.Frame, PrevClock.SolverTime, PrevClock.LastDt));
+		TestTrue(TEXT("Async120HzGT observed zero-substep GT frames"), ZeroStepFrames > 0);
+		TestTrue(TEXT("Async120HzGT completed PT steps"), AdvancedFrames > 0 && PrevClock.Frame > 0);
+		Runtime.Reset();
+		PreviewScene.Reset();
+	}
+
 	return true;
 }
 

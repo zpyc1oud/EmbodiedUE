@@ -24,11 +24,11 @@ def test_default_cartpole_config_is_in_dedicated_task_folder() -> None:
 
     config = load_cartpole_training_config()
 
-    assert DEFAULT_CARTPOLE_TRAINING_CONFIG == Path("src/uerl/configs/tasks/cartpole/training.yaml").resolve()
+    assert DEFAULT_CARTPOLE_TRAINING_CONFIG == Path("src/uerl/configs/cartpole/flat.yaml").resolve()
     assert config.worker.environment_id == CARTPOLE_ENVIRONMENT_ID
     assert config.worker.robot_id == CARTPOLE_ROBOT_ID
     assert config.worker.robot_asset_path == "/Game/Robots/CartPole/SKM_CartPole"
-    assert config.worker.robot_config_path == Path("robots/cartpole/robot.yaml")
+    assert config.worker.robot_config_path == Path("cartpole")
     assert config.robot_config.actuators
     assert config.robot_config.reset.distributions[2].wire_key == "joint_position:pole"
 
@@ -142,16 +142,10 @@ def test_cartpole_yaml_rejects_unknown_task_key() -> None:
     """Keep the dedicated file strict so C++/Python drift fails at the boundary."""
 
     document = """
-identity:
-  task_id: UERL-CartPole-Direct-v0
-  task_version: 1.0.0
-  environment_id: uerl.environment.shared_world
-  robot_id: uerl.robot.skeletal_mesh
 robot:
+  asset: cartpole
   asset_path: /Game/Robots/CartPole/SKM_CartPole
-  config_path: robots/cartpole/robot.yaml
 task:
-
   max_episode_steps: 300
   slot_fault_reward: -2.0
   max_cart_position: 3.0
@@ -179,9 +173,9 @@ def test_cartpole_yaml_rejects_duplicate_keys() -> None:
     """Reject duplicate YAML keys instead of silently taking the last value."""
 
     document = """
-identity:
-  task_id: UERL-CartPole-Direct-v0
-  task_id: wrong
+robot:
+  asset: cartpole
+  asset: wrong
 """
 
     with pytest.raises(ConfigError) as raised:
@@ -195,20 +189,20 @@ def test_cartpole_yaml_rejects_unregistered_robot_asset_reference() -> None:
     """Resolve Robot semantics only from the built-in asset declaration registry."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "config_path: robots/cartpole/robot.yaml", 'config_path: "C:/outside/robot.yaml"'
+        "asset: cartpole", 'asset: "C:/outside/robot.yaml"'
     )
 
     with pytest.raises(ConfigError) as raised:
         parse_cartpole_training_config(document, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
 
     assert raised.value.code == "ROBOT_ASSET_NOT_FOUND"
-    assert raised.value.path == "robot.config_path"
+    assert raised.value.path == "robot.asset"
 
 
 @pytest.mark.parametrize(
     ("injected", "path"),
     [
-        ("    reset_distributions: {}\n", "worker.environment.reset_distributions"),
+        ("    reset_distributions: {}\n", "worker.layout.reset_distributions"),
         ("  safety:\n    finite_fallback: true\n", "worker.safety"),
     ],
 )
@@ -216,8 +210,8 @@ def test_cartpole_yaml_rejects_removed_worker_config(injected: str, path: str) -
     """Reject removed config surfaces instead of silently accepting them."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "      environment.trace_depth_m: 20.0\n",
-        "      environment.trace_depth_m: 20.0\n" + injected,
+        "    origin_y_m: 0.0\n",
+        "    origin_y_m: 0.0\n" + injected,
     )
 
     with pytest.raises(ConfigError) as raised:
@@ -245,14 +239,14 @@ def test_cartpole_yaml_rejects_non_integer_shared_world_columns() -> None:
     """Shared-world columns must be an integer Slot-grid count."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "environment.columns: 8", "environment.columns: 8.5"
+        "columns: 8", "columns: 8.5"
     )
 
     with pytest.raises(ConfigError) as raised:
         parse_cartpole_training_config(document, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
 
     assert raised.value.code == "CONFIG_OUT_OF_RANGE"
-    assert raised.value.path == "worker.environment.scalars.columns"
+    assert raised.value.path == "worker.layout.columns"
 
 
 @pytest.mark.parametrize(
@@ -269,7 +263,7 @@ def test_cartpole_yaml_matches_ue_worker_bounds(field: str, value: str, path: st
     original_values = {
         "slot_count": "64",
         "physics_dt": "0.00833333333333333",
-            "decimation": "[2, 2]",
+        "decimation": "[2, 2]",
     }
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
         f"  {field}: {original_values[field]}",
@@ -287,7 +281,7 @@ def test_cartpole_yaml_matches_ue_worker_bounds(field: str, value: str, path: st
     ("field", "value", "path"),
     [
         ("physics_dt", "0.0166666666666667", "worker.physics_dt"),
-            ("decimation", "[1, 1]", "worker.decimation"),
+        ("decimation", "[1, 1]", "worker.decimation"),
         ("max_episode_steps", "150", "task.max_episode_steps"),
     ],
 )
@@ -296,7 +290,7 @@ def test_cartpole_yaml_requires_fixed_training_step_baseline(field: str, value: 
 
     original_values = {
         "physics_dt": "0.00833333333333333",
-            "decimation": "[2, 2]",
+        "decimation": "[2, 2]",
         "max_episode_steps": "300",
     }
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
@@ -338,12 +332,7 @@ def test_cartpole_yaml_requires_fixed_training_step_baseline(field: str, value: 
         ("max_iterations: -1", "runner.max_iterations", "CONFIG_OUT_OF_RANGE"),
         ("experiment_name: ''", "runner.parameters.experiment_name", "CONFIG_OUT_OF_RANGE"),
         ("run_name: ''", "runner.parameters.run_name", "CONFIG_OUT_OF_RANGE"),
-        ("config_path: ''", "robot.config_path", "CONFIG_OUT_OF_RANGE"),
-        (
-            "task_id: UERL-CartPole-Direct-v1",
-            "identity.task_id",
-            "CONFIG_OUT_OF_RANGE",
-        ),
+        ("asset: ''", "robot.asset", "CONFIG_OUT_OF_RANGE"),
         (
             "asset_path: /Engine/NotGame",
             "robot.asset_path",
@@ -368,25 +357,20 @@ def test_cartpole_yaml_rejection_paths(replacement: str, path: str, code: str) -
         "hidden_dims: 32": "hidden_dims: [32, 32]",
         "device: ''": "device: cpu",
         "obs_normalization: 1": "obs_normalization: false",
-        "check_for_nan: 'true'": "check_for_nan: true",
-        "rnd_cfg: {}": "rnd_cfg: null",
-        "symmetry_cfg: false": "symmetry_cfg: null",
         "init_std: 0": "init_std: 1.0",
-        "clip_param: -0.1": "clip_param: 0.2",
-        "save_interval: 0": "save_interval: 50",
         "entropy_coef: .nan": "entropy_coef: 0.01",
         "rollout_length: 0": "rollout_length: 16",
         "max_iterations: -1": "max_iterations: 150",
         "experiment_name: ''": "experiment_name: cartpole_direct",
         "run_name: ''": "run_name: cartpole",
-        "config_path: ''": "config_path: robots/cartpole/robot.yaml",
-        "task_id: UERL-CartPole-Direct-v1": "task_id: UERL-CartPole-Direct-v0",
+        "asset: ''": "asset: cartpole",
         "asset_path: /Engine/NotGame": "asset_path: /Game/Robots/CartPole/SKM_CartPole",
     }
-    document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        original_keys[replacement],
-        replacement,
-    )
+    base = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8")
+    if replacement in original_keys:
+        document = base.replace(original_keys[replacement], replacement)
+    else:
+        document = base.replace("    init_std: 1.0", f"    init_std: 1.0\n    {replacement}")
 
     with pytest.raises(ConfigError) as raised:
         parse_cartpole_training_config(document, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
@@ -426,17 +410,6 @@ def test_cartpole_yaml_rejects_missing_reward_alive() -> None:
         parse_cartpole_training_config(document, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
     assert raised.value.code == "CONFIG_MISSING_FIELD"
     assert raised.value.path == "task.reward.alive"
-
-
-def test_cartpole_yaml_rejects_missing_rnd_cfg() -> None:
-    document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "    rnd_cfg: null\n",
-        "",
-    )
-    with pytest.raises(ConfigError) as raised:
-        parse_cartpole_training_config(document, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
-    assert raised.value.code == "CONFIG_MISSING_FIELD"
-    assert raised.value.path == "runner.parameters.rnd_cfg"
 
 
 def test_cartpole_yaml_rejects_blank_obs_group_name() -> None:

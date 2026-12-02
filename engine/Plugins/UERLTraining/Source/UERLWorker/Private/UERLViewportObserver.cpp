@@ -5,6 +5,7 @@
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/SkeletalMesh.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkyLight.h"
@@ -147,9 +148,16 @@ void FUERLViewportObserver::UpdateCamera(bool bAdvanceSimulationTime, double Phy
 		return;
 	}
 	const FVector TargetLocation = Target->GetComponentLocation();
-	const FVector CameraLocation = TargetLocation + FollowCameraOffset;
-	Pawn->SetActorLocationAndRotation(
-		CameraLocation, (TargetLocation - CameraLocation).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	const USkeletalMesh* Mesh = Target->GetSkeletalMeshAsset();
+	const double RobotRadius = Mesh ? Mesh->GetBounds().SphereRadius * Target->GetComponentScale().GetAbsMax() : 0.0;
+	const double CameraScale = FMath::Max(1.0, RobotRadius / 60.0);
+	const FVector CameraLocation = TargetLocation + FollowCameraOffset * CameraScale;
+	const FRotator CameraRotation = (TargetLocation - CameraLocation).Rotation();
+	Pawn->SetActorLocationAndRotation(CameraLocation, CameraRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (APlayerController* PC = Controller.Get())
+	{
+		PC->SetControlRotation(CameraRotation);
+	}
 	if (!bFollowTargetLogged)
 	{
 		UE_LOG(LogUERLWorker, Display, TEXT("[FLOW] viewport camera following generic robot"));

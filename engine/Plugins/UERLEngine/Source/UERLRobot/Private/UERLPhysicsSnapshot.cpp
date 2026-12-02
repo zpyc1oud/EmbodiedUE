@@ -38,6 +38,7 @@ bool ReadUERLPhysicsSnapshot(
 	}
 
 	OutSnapshot.bTickPhysicsAsync = Settings->bTickPhysicsAsync;
+	OutSnapshot.AsyncFixedTimeStepSize = static_cast<double>(Settings->AsyncFixedTimeStepSize);
 	OutSnapshot.bSubsteppingAsync = Settings->bSubsteppingAsync;
 	OutSnapshot.bSubstepping = Settings->bSubstepping;
 	OutSnapshot.MaxSubstepDeltaTime = static_cast<double>(Settings->MaxSubstepDeltaTime);
@@ -97,7 +98,8 @@ bool MeasureUERLWorldStaticClearanceMeters(
 	const FVector& Up,
 	double& OutMeters,
 	FString& OutError,
-	const AActor* IgnoreActor)
+	const AActor* IgnoreActor,
+	ECollisionChannel GroundTraceChannel)
 {
 	OutMeters = 0.0;
 	OutError.Reset();
@@ -114,15 +116,15 @@ bool MeasureUERLWorldStaticClearanceMeters(
 	FHitResult Hit;
 	const FVector TraceStart = Location + Up * 10.0;
 	const FVector TraceEnd = Location - Up * 10000.0;
-	if (!World.LineTraceSingleByObjectType(
+	if (!World.LineTraceSingleByChannel(
 			Hit,
 			TraceStart,
 			TraceEnd,
-			FCollisionObjectQueryParams(ECC_WorldStatic),
+			GroundTraceChannel,
 			QueryParams)
 		|| !Hit.bBlockingHit)
 	{
-		return PhysicsSnapshotFail(OutError, TEXT("no WorldStatic ground under the robot to measure start clearance"));
+		return PhysicsSnapshotFail(OutError, TEXT("no ground under the robot to measure start clearance"));
 	}
 	OutMeters = FVector::DotProduct(Location - Hit.ImpactPoint, Up) / 100.0;
 	if (!FMath::IsFinite(OutMeters) || OutMeters <= 0.0)

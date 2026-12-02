@@ -14,6 +14,13 @@ from .host_flags import add_host_flags, resolve_host_flags
 
 def add_host_arguments(parser: argparse.ArgumentParser) -> None:
     add_host_flags(parser)
+    parser.add_argument(
+        "--robot",
+        action="append",
+        dest="robots",
+        default=[],
+        help="Optional registered robot name whose UE content asset should be verified (repeatable).",
+    )
     parser.add_argument("--json", action="store_true", help="Print static checks and selected paths as JSON.")
 
 
@@ -26,7 +33,7 @@ def run_host_check(args: argparse.Namespace) -> int:
         else:
             print(f"[FAIL] {exc.code}: {exc}")
         return 1
-    report = check_host(profile)
+    report = check_host(profile, robot_ids=tuple(getattr(args, "robots", ())))
     selected = {
         "ue_executable": str(profile.ue_executable),
         "project": str(profile.project),

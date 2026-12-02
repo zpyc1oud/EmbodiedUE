@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PhysicsEngine/ConstraintDrives.h"
 #include "UERLGenericRobotContactListener.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
@@ -37,6 +38,13 @@ struct FUERLGenericRobotClaimedIterations
 	bool bOverride = false;
 };
 
+/** Per-constraint authored angular drive settings restored after a component claim. */
+struct FUERLGenericRobotClaimedAngularDrive
+{
+	int32 ConstraintIndex = INDEX_NONE;
+	FAngularDriveConstraint AngularDrive;
+};
+
 /** One successfully spawned Slot owned by the AssetLoader until absorbed by the provider. */
 struct FUERLGenericRobotSpawnedSlot
 {
@@ -53,6 +61,7 @@ struct FUERLGenericRobotSpawnedSlot
 	FUERLSlotCollisionProfile CollisionProfile;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	/** Direct deployment observes body pose/velocity against world Up. */
 	bool bWorldUpObservationFrame = false;
 	FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
@@ -62,6 +71,7 @@ struct FUERLGenericRobotSpawnedSlot
 	TArray<float> Targets;
 	bool bOwnsActor = true;
 	bool bPreserveOwnerTransform = false;
+	bool bPreservedAuthoredCollisionProfile = false;
 	/** Claim cleanup restores the authored component settings and transform. */
 	FTransform ClaimedTransform = FTransform::Identity;
 	TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;
@@ -77,6 +87,7 @@ struct FUERLGenericRobotSpawnedSlot
 	bool bClaimedSimulatePhysics = false;
 	TArray<TPair<FName, Chaos::ESleepType>> ClaimedSleepTypes;
 	TArray<TPair<int32, bool>> ClaimedProjection;
+	TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
 	TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;
 	TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
 };

@@ -50,7 +50,7 @@ def test_terrain_parser_materializes_walkable_collision_default() -> None:
         ("initial_speed_min: -0.1", "task.command.initial_speed_min", "CONFIG_OUT_OF_RANGE"),
         ("promotion_success_rate: 1.5", "task.curriculum.promotion_success_rate", "CONFIG_OUT_OF_RANGE"),
         ("action_clip: 0", "task.action_clip", "CONFIG_OUT_OF_RANGE"),
-        ("spacing_x_m: 0", "worker.environment.scalars.spacing_x_m", "CONFIG_OUT_OF_RANGE"),
+        ("spacing_x_m: 0", "worker.layout.spacing_x_m", "CONFIG_OUT_OF_RANGE"),
         ("hidden_dims: []", "runner.parameters.hidden_dims", "CONFIG_OUT_OF_RANGE"),
         ("obs_normalization: 1", "runner.parameters.obs_normalization", "CONFIG_TYPE_MISMATCH"),
     ],
@@ -59,26 +59,22 @@ def test_phantomx_yaml_rejection_paths(replacement: str, path: str, code: str) -
     originals = {
         "learning_rate: -1": "learning_rate: 0.0003",
         "rollout_length: 0": "rollout_length: 40",
-        "init_std: 0": "init_std: 0.5",
-        "device: ''": "device: cuda:0",
+        "init_std: 0": "init_std: 0.25",
+        "device: ''": "device: auto",
         "initial_speed_min: -0.1": "initial_speed_min: 0.4",
         "promotion_success_rate: 1.5": "promotion_success_rate: 0.6",
         "action_clip: 0": "action_clip: 1.0",
-        "spacing_x_m: 0": "environment.spacing_x_m: 1.5",
+        "spacing_x_m: 0": "spacing_x_m: 1.5",
         "hidden_dims: []": "hidden_dims: [128, 128, 128]",
-        "obs_normalization: 1": "obs_normalization: true",
     }
-    # spacing rewrite uses field name after prepare; inject via dotted YAML key.
-    if replacement == "spacing_x_m: 0":
-        document = DEFAULT_PHANTOMX_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-            originals[replacement],
-            "environment.spacing_x_m: 0",
+    base = DEFAULT_PHANTOMX_TRAINING_CONFIG.read_text(encoding="utf-8")
+    if replacement == "obs_normalization: 1":
+        document = base.replace(
+            "    init_std: 0.25",
+            "    init_std: 0.25\n    obs_normalization: 1",
         )
     else:
-        document = DEFAULT_PHANTOMX_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-            originals[replacement],
-            replacement,
-        )
+        document = base.replace(originals[replacement], replacement)
 
     with pytest.raises(ConfigError) as raised:
         parse_phantomx_training_config(document, source=str(DEFAULT_PHANTOMX_TRAINING_CONFIG))

@@ -17,6 +17,7 @@ from uerl.core.mdp.managers.termination import TerminationManager
 from uerl.core.mdp.plan import ActionPlan, ObservationPlan
 from uerl.core.mdp.terms import ActionCfg, CurriculumCfg, ObservationCfg, RewardCfg, TerminationCfg
 from uerl.errors import ConfigError
+from uerl.policy.artifact import ControlInterface
 
 from ..config import DirectTaskConfig
 from ..config.robot import RobotSpec
@@ -73,6 +74,7 @@ class DirectTaskCfg:
     rewards: RewardCfg
     curriculum: CurriculumCfg | None = None
     terrain_config_path: str | None = None
+    control_interface: ControlInterface | None = None
 
 
 class DirectTask:
@@ -97,6 +99,7 @@ class DirectTask:
         cfg_factory: Callable[[RobotSpec], DirectTaskCfg] | None = None,
         task_config: DirectTaskConfig | None = None,
         observation_shapes: ObservationShapeTable | None = None,
+        extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
         """Configure task-owned state and optionally assemble its managers.
 
@@ -141,6 +144,7 @@ class DirectTask:
         self._cfg_factory = cfg_factory
         self.robot_spec = robot_spec
         self.observation_shapes = observation_shapes
+        self._extra_field_widths = dict(extra_field_widths) if extra_field_widths else None
         self.control_dt = float(control_dt)
         self._batch_size = int(batch_size)
         self._device = device
@@ -296,6 +300,7 @@ class DirectTask:
         state_valid: torch.Tensor,
         previous_policy_actions: torch.Tensor,
         control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
         """Build named observation groups from state, validity, and previous actions.
 
@@ -328,6 +333,9 @@ class DirectTask:
                 commands=dict(self._command_source.current()),
                 control_frame_dt=(
                     None if control_frame_dt is None else control_frame_dt.reshape(-1, 1)
+                ),
+                episode_elapsed_s=(
+                    None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)
                 ),
                 previous_action=previous_policy_actions,
             )
@@ -672,6 +680,7 @@ class DirectTask:
             policy_width=self._actions.policy_width,
             observation_shapes=observation_shapes,
             command_channels=command_channels or None,
+            extra_field_widths=self._extra_field_widths,
         )
         self._terminations = TerminationManager(cfg.terminations, robot_spec)
         self._rewards = RewardManager(
@@ -734,6 +743,18 @@ class DirectTask:
         """Return the assembled physical action plan."""
 
         return self._require_actions().plan
+
+    @property
+    def control_interface(self) -> ControlInterface:
+        """Return the declarative game-facing control interface for export."""
+
+        if self._cfg is not None and self._cfg.control_interface is not None:
+            return self._cfg.control_interface
+        raise ConfigError(
+            "DirectTask must declare DirectTaskCfg.control_interface before export",
+            code="MISSING_CONTROL_INTERFACE",
+            path="control_interface",
+        )
 
 
 __all__ = [

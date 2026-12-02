@@ -132,6 +132,12 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
             payload["control_frame_dt"], dtype=torch.float32
         ).reshape(-1, 1)
 
+    episode_elapsed_s = None
+    if "episode_elapsed_s" in payload and payload["episode_elapsed_s"] is not None:
+        episode_elapsed_s = torch.as_tensor(
+            payload["episode_elapsed_s"], dtype=torch.float64
+        ).reshape(-1, 1)
+
     if has_error:
         error_spec = payload["expected_error"]
         assert isinstance(error_spec, dict), f"{case_path.name} expected_error must be an object"
@@ -159,6 +165,7 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
                     raw_state=raw_state,
                     commands=commands,
                     control_frame_dt=control_frame_dt,
+                    episode_elapsed_s=episode_elapsed_s,
                     previous_action=previous_action,
                 )
             )
@@ -177,6 +184,7 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
             raw_state=raw_state,
             commands=commands,
             control_frame_dt=control_frame_dt,
+            episode_elapsed_s=episode_elapsed_s,
             previous_action=previous_action,
         )
     )

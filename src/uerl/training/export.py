@@ -1,4 +1,4 @@
-"""Bind RSL-RL ONNX export output with a DirectTask into a UERLPOL2 artifact.
+"""Bind RSL-RL ONNX export output with a DirectTask into a .uerlpol artifact.
 
 Uses ``OnPolicyRunner.export_policy_to_onnx`` directly. Does not traverse weights,
 describe topology, or apply observation normalization (normalization is already
@@ -23,6 +23,7 @@ from uerl.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
+    ControlInterface,
     PolicyArtifact,
     RobotRuntime,
     RobotRuntimeActuator,
@@ -79,8 +80,9 @@ def export_policy(
     task_id: str,
     robot_id: str,
     input_requirements: tuple[ResolvedInput, ...] = (),
+    control_interface: ControlInterface | None = None,
 ) -> PolicyArtifact:
-    """Bind plans from a DirectTask with RSL-RL ONNX bytes into a UERLPOL2 artifact.
+    """Bind plans from a DirectTask with RSL-RL ONNX bytes into a .uerlpol artifact.
 
     Key invariant: ``observation_plan`` / ``action_plan`` are taken as the
     **objects** held by ``task`` — not rebuilt from config. That object identity
@@ -106,6 +108,9 @@ def export_policy(
     capabilities.require("export")
     observation_plan = task.observation_plan
     action_plan = task.action_plan
+    resolved_control_interface = (
+        task.control_interface if control_interface is None else control_interface
+    )
 
     return _export_policy_artifact(
         observation_plan=observation_plan,
@@ -117,6 +122,7 @@ def export_policy(
         timing=timing,
         task_id=task_id,
         robot_id=robot_id,
+        control_interface=resolved_control_interface,
         input_requirements=input_requirements,
     )
 
@@ -132,6 +138,7 @@ def _export_policy_artifact(
     timing: ArtifactTiming,
     task_id: str,
     robot_id: str,
+    control_interface: ControlInterface,
     input_requirements: tuple[ResolvedInput, ...] = (),
 ) -> PolicyArtifact:
     """Package already-approved plans and runner output into an artifact.
@@ -166,6 +173,7 @@ def _export_policy_artifact(
             observation_plan=observation_plan,
             action_plan=action_plan,
             robot_runtime=robot_runtime,
+            control_interface=control_interface,
             onnx=onnx_bytes,
             metadata=metadata,
             timing=timing,
@@ -238,21 +246,22 @@ def export_policy_offline(
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
 ) -> PolicyArtifact:
-    """Export one checkpoint to ``UERLPOL2`` using a persisted ``ExportContract`` without starting UE."""
+    """Export one checkpoint to ``.uerlpol`` using a persisted ``ExportContract`` without starting UE."""
 
     from uerl.training.rsl_rl import UERLOnPolicyRunner
-    from uerl.training.runner import build_rsl_rl_train_config
+    from uerl.training.runner import build_rsl_rl_train_config, resolve_runner_device
 
     vec_env = _build_offline_export_vec_env(contract, config)
+    runner_device = resolve_runner_device(config.runner.device)
     runner = UERLOnPolicyRunner(
         vec_env,
         build_rsl_rl_train_config(config),
         log_dir=None,
-        device=config.runner.device,
+        device=runner_device,
     )
     runner.load(
         str(checkpoint),
-        map_location=config.runner.device,
+        map_location=runner_device,
         restore_curriculum=False,
     )
     return _export_policy_artifact(
@@ -265,6 +274,7 @@ def export_policy_offline(
         timing=timing,
         task_id=contract.task_id,
         robot_id=contract.robot_id,
+        control_interface=contract.control_interface,
         input_requirements=contract.input_requirements,
     )
 

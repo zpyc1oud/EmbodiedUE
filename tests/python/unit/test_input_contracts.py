@@ -169,3 +169,170 @@ def test_ray_factory_rejects_unsupported_parameter_values(parameters: dict[str, 
 
     with pytest.raises(ConfigError):
         RayGroundFactory().validate(InputSpec("scan", "uerl.ray_ground", 1, attachment="root", parameters=parameters))
+
+
+def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
+    import torch
+
+    from uerl.core.config.entity import RobotEntityCfg
+    from uerl.core.config.robot import (
+        ActuatorSpec,
+        ConstraintFrame,
+        JointTopology,
+        ObservationSpec,
+        ObsType,
+        RobotSpec,
+        RobotTopology,
+    )
+    from uerl.core.direct.robot_observation import ObservationShapeTable
+    from uerl.core.direct.task import DirectTask, DirectTaskCfg
+    from uerl.core.inputs import RayGroundFactory
+    from uerl.core.mdp import lib as mdp
+    from uerl.core.mdp.terms import (
+        ActionCfg,
+        ActionTermCfg,
+        DoneTermCfg,
+        ObservationCfg,
+        ObsGroupCfg,
+        ObsTermCfg,
+        RewardCfg,
+        RewTermCfg,
+        TerminationCfg,
+    )
+    from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
+    from uerl.training.export_contract import ExportContract, export_contract_from_yaml, export_contract_to_yaml
+
+    ray = RayGroundFactory().validate(
+        InputSpec(
+            "boss_terrain_scan",
+            "uerl.ray_ground",
+            1,
+            attachment="root",
+            parameters={"offsets_m": [[0.0, 0.0], [1.5, 0.0], [3.0, 0.0]]},
+        )
+    )
+    frame = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    spec = RobotSpec(
+        actuators=(
+            ActuatorSpec(
+                joint="hip",
+                joint_index=0,
+                body_index=1,
+                coordinate_type="revolute",
+                coordinate="twist",
+                target_mode="position",
+                target_unit="rad",
+                stiffness=100.0,
+                damping=5.0,
+                effort_limit=50.0,
+                default_pos=0.0,
+                action_scale=0.5,
+                index=0,
+            ),
+        ),
+        observations=(
+            ObservationSpec(
+                type=ObsType.JOINT_POSITION,
+                target="hip",
+                target_kind="joint",
+                body_index=1,
+                joint_index=0,
+                unit="rad",
+                index=0,
+            ),
+        ),
+        reset=(),
+        body_names=("base_link", "leg"),
+        topology=RobotTopology(
+            body_names=("base_link", "leg"),
+            body_motion_types=("simulated", "simulated"),
+            root_body_index=0,
+            fixed_base=False,
+            joints=(
+                JointTopology(
+                    name="hip",
+                    parent_body_index=0,
+                    child_body_index=1,
+                    degrees_of_freedom=1,
+                    coordinate="twist",
+                    coordinate_type="revolute",
+                    unit="rad",
+                    lower_limit=-1.0,
+                    upper_limit=1.0,
+                    child_frame=frame,
+                    parent_frame=frame,
+                    default_position=0.0,
+                ),
+            ),
+        ),
+    )
+    shapes = ObservationShapeTable({ObsType.JOINT_POSITION: ()})
+    cfg = DirectTaskCfg(
+        task=DirectTask().config,
+        actions=ActionCfg(terms={"hip": ActionTermCfg(entity=RobotEntityCfg(joint_names="hip"), scale=0.5)}),
+        observations=ObservationCfg(
+            groups={
+                "policy": ObsGroupCfg(
+                    terms={
+                        "jpos": ObsTermCfg(op="select", params={"field": "robot.joint.hip.joint_position"}),
+                        "scan": ObsTermCfg(op="select", params={"field": "input.boss_terrain_scan.height"}),
+                    },
+                    members=("jpos", "scan"),
+                )
+            }
+        ),
+        terminations=TerminationCfg(
+            terms={
+                "timeout": DoneTermCfg(
+                    func=mdp.terminations.time_out_seconds, time_out=True, params={"max_seconds": 1.0}
+                )
+            }
+        ),
+        rewards=RewardCfg(terms={"alive": RewTermCfg(func=mdp.rewards.is_alive, weight=1.0)}),
+        control_interface=ControlInterface(
+            kind="planar_locomotion",
+            channels=(
+                ControlChannelSpec(
+                    name="velocity",
+                    width=3,
+                    default_values=(0.0, 0.0, 0.0),
+                    recommended_min=(-1.0, 0.0, -1.0),
+                    recommended_max=(1.0, 0.0, 1.0),
+                    units=("m/s", "m/s", "rad/s"),
+                ),
+            ),
+            locomotion=LocomotionMapping(channel="velocity", forward_index=0, lateral_index=1, yaw_rate_index=2),
+        ),
+    )
+    task = DirectTask(
+        cfg,
+        robot_spec=spec,
+        observation_shapes=shapes,
+        extra_field_widths={"input.boss_terrain_scan.height": 3},
+    )
+    assert "input.boss_terrain_scan.height" in task.observation_plan.state_requirements
+    obs = task.build_observations(
+        {
+            "robot.joint.hip.joint_position": torch.tensor([[0.25]]),
+            "input.boss_terrain_scan.height": torch.tensor([[0.1, 0.2, 0.3]]),
+        },
+        torch.tensor([True]),
+        torch.zeros((1, 1)),
+    )["policy"]
+    assert obs.shape == (1, 4)
+    assert torch.allclose(obs, torch.tensor([[0.25, 0.1, 0.2, 0.3]]))
+
+    contract = ExportContract(
+        task_id="test-ray-task",
+        robot_id="test.robot",
+        observation_plan=task.observation_plan,
+        action_plan=task.action_plan,
+        input_requirements=(ray,),
+        observation_group_widths={"policy": 4},
+        num_actions=1,
+        control_interface=task.control_interface,
+    )
+    restored = export_contract_from_yaml(export_contract_to_yaml(contract))
+    assert restored.observation_plan.state_requirements == task.observation_plan.state_requirements
+    assert len(restored.input_requirements) == 1
+    assert restored.input_requirements[0].fields[0].name == "input.boss_terrain_scan.height"
