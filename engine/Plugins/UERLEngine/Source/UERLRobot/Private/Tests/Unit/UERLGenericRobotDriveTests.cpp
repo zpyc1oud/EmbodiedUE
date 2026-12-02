@@ -23,6 +23,7 @@
 
 #include "UERLBatchBinding.h"
 #include "UERLGenericRobotCommandApplier.h"
+#include "UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLRegistry.h"
@@ -1007,6 +1008,12 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 		AuthoredMesh->GetCollisionResponseToChannel(ECC_Visibility), ECR_Overlap);
 	TestEqual(TEXT("deployment preserves WorldDynamic block response"),
 		AuthoredMesh->GetCollisionResponseToChannel(ECC_WorldDynamic), ECR_Block);
+	const UERLGenericRobotContactListener* Listener = ClaimHost->FindComponentByClass<UERLGenericRobotContactListener>();
+	if (TestNotNull(TEXT("deployment registers a contact listener"), Listener))
+	{
+		TestTrue(TEXT("contact listener is transient"), Listener->HasAnyFlags(RF_Transient));
+	}
+	TestTrue(TEXT("deployment leaves authored instance components unchanged"), ClaimHost->GetInstanceComponents().IsEmpty());
 
 	TArray<float> Targets;
 	for (const FUERLSkeletalMeshRuntimeActuator& Actuator : DeployConfig.Actuators)

@@ -20,7 +20,33 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "ReferenceSkeleton.h"
 #include "UObject/UObjectGlobals.h"
+
+namespace
+{
+	/** Compose bone-to-component RefSkeleton transform iteratively from leaf bone up to root. */
+	FTransform ComputeRefBoneComponentTransform(const FReferenceSkeleton& RefSkeleton, int32 BoneIndex)
+	{
+		if (!RefSkeleton.IsValidIndex(BoneIndex))
+		{
+			return FTransform::Identity;
+		}
+		const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+		FTransform CompTransform = RefPose[BoneIndex];
+		int32 IterBoneIndex = BoneIndex;
+		do
+		{
+			const int32 ParentIndex = RefSkeleton.GetParentIndex(IterBoneIndex);
+			if (ParentIndex != INDEX_NONE && RefPose.IsValidIndex(ParentIndex))
+			{
+				CompTransform = CompTransform * RefPose[ParentIndex];
+			}
+			IterBoneIndex = ParentIndex;
+		} while (RefSkeleton.IsValidIndex(IterBoneIndex));
+		return CompTransform;
+	}
+}
 
 bool ResolveGenericRobotRuntimeConstraintIndices(
 	USkeletalMeshComponent& Component,
@@ -365,6 +391,28 @@ bool SpawnGenericRobotSlots(
 				&& Topology.BodyMotionTypes[BodyIndex] == EUERLBodyMotionType::Simulated;
 			Component->SetBodySimulatePhysics(Topology.BodyNames[BodyIndex], bSimulated);
 		}
+		if (!bOwnsActor)
+		{
+			// USkeletalMeshComponent::SetSkeletalMesh on an already-registered component recreates physics
+			// bodies before InitAnim populates RefPose transforms, leaving bodies at identity bone frames.
+			// Sync claimed bodies to the mesh RefSkeleton pose in-place (preserving authored body/constraint
+			// overrides) before SetRootBodyIndex and CanonicalBodies capture.
+			const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+			const FTransform ComponentWorld = Component->GetComponentTransform();
+			for (const FName BodyName : Topology.BodyNames)
+			{
+				const int32 BoneIndex = RefSkeleton.FindBoneIndex(BodyName);
+				FBodyInstance* Body = Component->GetBodyInstance(BodyName);
+				if (Body && BoneIndex != INDEX_NONE)
+				{
+					const FTransform RefBoneWorld =
+						ComputeRefBoneComponentTransform(RefSkeleton, BoneIndex) * ComponentWorld;
+					Body->SetBodyTransform(RefBoneWorld, ETeleportType::TeleportPhysics, false);
+					Body->SetLinearVelocity(FVector::ZeroVector, false);
+					Body->SetAngularVelocityInRadians(FVector::ZeroVector, false);
+				}
+			}
+		}
 		if (bFloatingRoot)
 		{
 			Component->PrimaryComponentTick.bCanEverTick = true;
@@ -496,14 +544,13 @@ bool SpawnGenericRobotSlots(
 		ConfigureGenericRobotRevoluteAngularDrives(*Component, Slot.ConstraintIndices, Actuators);
 		Slot.ContactState = MakeUnique<FGenericRobotContactState>(Topology.BodyNames.Num());
 		UERLGenericRobotContactListener* ContactListener = NewObject<UERLGenericRobotContactListener>(
-			Owner, TEXT("RobotContactListener"));
+			Owner, NAME_None, RF_Transient);
 		ContactListener->Bind(
 			*Component,
 			*Slot.ContactState,
 			Context.CollisionProfile.Scope(),
 			Context.EnvironmentActors,
 			Topology.BodyNames);
-		Owner->AddInstanceComponent(ContactListener);
 		ContactListener->RegisterComponent();
 		Slot.ContactListener = ContactListener;
 		const FTransform SlotFrame(Slot.GroundRotation, Slot.Origin);

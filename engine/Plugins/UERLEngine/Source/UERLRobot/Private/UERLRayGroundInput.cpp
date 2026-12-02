@@ -1,9 +1,11 @@
 #include "UERLRayGroundInput.h"
 
 #include "UERLGroundQuery.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -120,6 +122,23 @@ namespace UERLRayGroundPrivate
 				Slot.GroundTraceChannel = Binding.Slot.GroundTraceChannel;
 				Slot.CollisionProfile = Binding.Slot.CollisionProfile;
 				Slot.IgnoredActor = Binding.Robot.IsValid() ? Binding.Robot->GetOwner() : nullptr;
+				if (!Slot.bUseDeploymentChannel)
+				{
+					FUERLGroundQueryContext BindQuery;
+					BindQuery.IgnoredActor = Slot.IgnoredActor.Get();
+					BindQuery.CollisionProfile = Slot.CollisionProfile;
+					BindQuery.Purpose = EUERLTerrainQueryPurpose::ExplicitBinding;
+					BindQuery.PermittedActors = &Slot.Actors;
+					TArray<UPrimitiveComponent*, TInlineAllocator<8>> Comps;
+					ResolveUERLPermittedGroundComponents(BindQuery, Comps);
+					for (UPrimitiveComponent* Comp : Comps)
+					{
+						if (Comp)
+						{
+							Slot.CachedComponents.Add(Comp);
+						}
+					}
+				}
 			}
 			return true;
 		}
@@ -148,25 +167,70 @@ namespace UERLRayGroundPrivate
 			{
 				Query.Purpose = EUERLTerrainQueryPurpose::DeploymentWorldStatic;
 				Query.PermittedActors = nullptr;
-			}
-			else
-			{
-				Query.Purpose = EUERLTerrainQueryPurpose::ExplicitBinding;
-				Query.PermittedActors = &Slot->Actors;
-			}
-			for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
-			{
-				const FVector2D& XY = Parameters.Offsets[Index];
-				const FVector Probe = Position + Rotation.RotateVector(FVector(XY.X * 100.0, XY.Y * 100.0, 0.0));
-				FHitResult Hit;
-				if (!QueryUERLGroundHit(Query, *Slot->World.Get(),
-					Probe + FVector::UpVector * (Parameters.StartHeightM * 100.0),
-					Probe - FVector::UpVector * (Parameters.EndDepthM * 100.0), TEXT("declared-ray"), Hit, OutError))
+				for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
 				{
-					OutError = FString::Printf(TEXT("ray %d: %s"), Index, *OutError); return false;
+					const FVector2D& XY = Parameters.Offsets[Index];
+					const FVector Probe = Position + Rotation.RotateVector(FVector(XY.X * 100.0, XY.Y * 100.0, 0.0));
+					FHitResult Hit;
+					if (!QueryUERLGroundHit(Query, *Slot->World.Get(),
+						Probe + FVector::UpVector * (Parameters.StartHeightM * 100.0),
+						Probe - FVector::UpVector * (Parameters.EndDepthM * 100.0), TEXT("declared-ray"), Hit, OutError))
+					{
+						OutError = FString::Printf(TEXT("ray %d: %s"), Index, *OutError); return false;
+					}
+					const double HeightM = (Hit.ImpactPoint.Z - Position.Z) / 100.0;
+					Values[Index] = static_cast<float>(Parameters.Output == TEXT("height") ? HeightM : -HeightM);
 				}
-				const double HeightM = (Hit.ImpactPoint.Z - Position.Z) / 100.0;
-				Values[Index] = static_cast<float>(Parameters.Output == TEXT("height") ? HeightM : -HeightM);
+				return true;
+			}
+
+			Query.Purpose = EUERLTerrainQueryPurpose::ExplicitBinding;
+			Query.PermittedActors = &Slot->Actors;
+			TArray<UPrimitiveComponent*, TInlineAllocator<8>> PermittedComps;
+			PermittedComps.Reserve(Slot->CachedComponents.Num());
+			for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Slot->CachedComponents)
+			{
+				if (UPrimitiveComponent* Comp = WeakComp.Get())
+				{
+					PermittedComps.Add(Comp);
+				}
+			}
+			if (PermittedComps.IsEmpty())
+			{
+				ResolveUERLPermittedGroundComponents(Query, PermittedComps);
+			}
+			bool bTraceOk = true;
+			FString TraceError;
+			FPhysicsCommand::ExecuteRead(Slot->World->GetPhysicsScene(), [&]()
+			{
+				FUERLPreparedGroundTargets PreparedTargets;
+				PrepareUERLPermittedGroundTargets_AssumesLocked(PermittedComps, PreparedTargets);
+				for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
+				{
+					const FVector2D& XY = Parameters.Offsets[Index];
+					const FVector Probe = Position + Rotation.RotateVector(FVector(XY.X * 100.0, XY.Y * 100.0, 0.0));
+					FVector ImpactPoint = FVector::ZeroVector;
+					if (!QueryUERLGroundHit_PreparedLocked(
+						Query,
+						PreparedTargets,
+						Probe + FVector::UpVector * (Parameters.StartHeightM * 100.0),
+						Probe - FVector::UpVector * (Parameters.EndDepthM * 100.0),
+						TEXT("declared-ray"),
+						ImpactPoint,
+						TraceError))
+					{
+						TraceError = FString::Printf(TEXT("ray %d: %s"), Index, *TraceError);
+						bTraceOk = false;
+						return;
+					}
+					const double HeightM = (ImpactPoint.Z - Position.Z) / 100.0;
+					Values[Index] = static_cast<float>(Parameters.Output == TEXT("height") ? HeightM : -HeightM);
+				}
+			});
+			if (!bTraceOk)
+			{
+				OutError = MoveTemp(TraceError);
+				return false;
 			}
 			return true;
 		}
@@ -179,6 +243,7 @@ namespace UERLRayGroundPrivate
 			TWeakObjectPtr<AActor> IgnoredActor;
 			TFunction<bool(FTransform&, FString&)> Reader;
 			TArray<TWeakObjectPtr<AActor>> Actors;
+			TArray<TWeakObjectPtr<UPrimitiveComponent>> CachedComponents;
 			FUERLSlotCollisionProfile CollisionProfile;
 			ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 			bool bUseDeploymentChannel = false;

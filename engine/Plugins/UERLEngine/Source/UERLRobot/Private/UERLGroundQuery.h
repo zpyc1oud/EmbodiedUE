@@ -28,6 +28,7 @@ struct FUERLPreparedGroundBodyTarget
 {
 	AActor* OwnerActor = nullptr;
 	FTransform WorldTM = FTransform::Identity;
+	FBox WorldBounds = FBox(ForceInit);
 	TArray<const Chaos::FImplicitObject*, TInlineAllocator<4>> SimpleGeometries;
 };
 

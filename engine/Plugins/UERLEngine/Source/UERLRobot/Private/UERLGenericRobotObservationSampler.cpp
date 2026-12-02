@@ -187,7 +187,7 @@ namespace
 		const double StartHeightCm = Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic
 			? DeploymentProbeStartHeightCm : 200.0;
 		const FVector Start = BodyLocation + FVector::UpVector * StartHeightCm;
-		const FVector End = BodyLocation - FVector::UpVector * 200.0;
+		const FVector End = BodyLocation - FVector::UpVector * 2000.0;
 		const FUERLGroundQueryContext QueryCtx = GroundQueryContext(
 			Slot, ResolvedPermittedActors, PermittedComponents);
 		FVector HitImpactPoint = FVector::ZeroVector;
