@@ -166,8 +166,8 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task
 ```
 
 导出统一根据训练 Run 目录中记录的 `export_contract.yaml` 离线生成 `.uerlpol`，不启动 UE Session。
-部署会复制运行时、修改目标项目设置，并输出导入命令。操作前保留目标项目备份。
-目标 Editor 构建成功后，可以添加 `--import` 执行导入；只读检查使用 `deploy --check`。
+默认情况下 `uerl deploy` 只复制并启用 `UERLEngine`（无侵入，不修改 `Config/DefaultEngine.ini` 或自动创建 C++ 源码文件），并输出导入命令。
+只读预检请使用 `deploy --check`，显式物理/工程修改请先用 `--apply-physics --dry-run` 或 `--init-cpp-target --dry-run` 预览差异；目标 Editor 构建成功后，再添加 `--import` 执行导入。
 
 游戏代码提供目标与指令，策略负责对应的物理控制。
 有关 Blueprint、物理设置和打包，请看[游戏部署指南](docs/deployment.md#in-game-deployment-guide)。

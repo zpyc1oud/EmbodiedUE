@@ -1,4 +1,4 @@
-"""Verify deploy prepares a project and prints a resolved import command."""
+"""Verify deploy prepares a project, separates check/apply/init actions, and prints import commands."""
 
 from __future__ import annotations
 
@@ -37,7 +37,16 @@ def test_deploy_check_prints_the_import_command_without_installing(
     def check_project(*, project_dir: Path, artifact: Path | None) -> tuple[SimpleNamespace, ...]:
         seen["project"] = project_dir
         seen["artifact"] = artifact
-        return (SimpleNamespace(name="plugins", passed=True, detail="ok"),)
+        return (
+            SimpleNamespace(name="plugins", passed=True, detail="ok", severity="pass", tier=None),
+            SimpleNamespace(
+                name="physics",
+                passed=True,
+                detail="advisory timing",
+                severity="advisory",
+                tier="InstabilityRisk",
+            ),
+        )
 
     monkeypatch.setattr(deploy, "check_project", check_project)
     monkeypatch.setattr(
@@ -54,9 +63,43 @@ def test_deploy_check_prints_the_import_command_without_installing(
     output = capsys.readouterr().out
     assert Path(str(seen["artifact"])).resolve() == artifact.resolve()
     assert "[PASS] plugins: ok" in output
+    assert "[WARN] physics: advisory timing" in output
+    assert "[DIFF]" in output
+    assert "+[/Script/Engine.PhysicsSettings]" in output
     assert "UERLPolicyImport" in output
     assert "-robotmesh=/Game/Robots/PhantomX/SK_PhantomX" in output
     assert "-replaceexisting" not in output
+
+
+def test_deploy_check_strict_physics_returns_nonzero_on_advisory(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project, _artifact = _artifact_tree(tmp_path)
+    assert deploy.main(["--project", str(project), "--check", "--strict-physics"]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] physics:" in output
+
+
+def test_deploy_apply_physics_dry_run_and_apply(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project, _artifact = _artifact_tree(tmp_path)
+    ini_path = project.parent / "Config" / "DefaultEngine.ini"
+
+    assert deploy.main(["--project", str(project), "--apply-physics", "--dry-run"]) == 0
+    dry_out = capsys.readouterr().out
+    assert "[IMPACT]" in dry_out
+    assert "[DRY-RUN] No files modified" in dry_out
+    assert "+bSubstepping=True" in dry_out
+    assert not ini_path.exists()
+
+    assert deploy.main(["--project", str(project), "--apply-physics"]) == 0
+    apply_out = capsys.readouterr().out
+    assert "wrote deploy physics keys" in apply_out
+    assert ini_path.is_file()
+    assert "bSubstepping=True" in ini_path.read_text(encoding="utf-8")
 
 
 def test_deploy_import_stops_when_the_editor_is_missing(
@@ -143,12 +186,7 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
     assert "CustomEditor-Cmd.exe" not in out_override
 
 
-def test_deploy_check_rejects_import() -> None:
-    with pytest.raises(SystemExit):
-        deploy.main(["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol", "--import"])
-
-
-def test_deploy_init_cpp_target_scaffolds_minimal_game_module(
+def test_deploy_init_cpp_target_dry_run_and_apply(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -156,6 +194,11 @@ def test_deploy_init_cpp_target_scaffolds_minimal_game_module(
     project_dir.mkdir()
     uproject = project_dir / "MyBPGame.uproject"
     uproject.write_text('{"FileVersion": 3, "EngineAssociation": "5.8"}\n', encoding="utf-8")
+
+    assert deploy.main(["--project", str(project_dir), "--init-cpp-target", "--dry-run"]) == 0
+    dry_out = capsys.readouterr().out
+    assert "[DRY-RUN] will scaffold minimal C++ game module MyBPGame" in dry_out
+    assert not (project_dir / "Source").exists()
 
     assert deploy.main(["--project", str(project_dir), "--init-cpp-target"]) == 0
     output = capsys.readouterr().out
@@ -165,6 +208,17 @@ def test_deploy_init_cpp_target_scaffolds_minimal_game_module(
     assert not (project_dir / "Config").exists()
 
 
-def test_deploy_init_cpp_target_rejects_check() -> None:
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol", "--import"],
+        ["--project", "Game.uproject", "--check", "--init-cpp-target"],
+        ["--project", "Game.uproject", "--check", "--apply-physics"],
+        ["--project", "Game.uproject", "--dry-run"],
+        ["--project", "Game.uproject", "--strict-physics"],
+        ["--project", "Game.uproject", "--apply-physics", "--init-cpp-target"],
+    ],
+)
+def test_deploy_rejects_invalid_flag_combinations(flags: list[str]) -> None:
     with pytest.raises(SystemExit):
-        deploy.main(["--project", "Game.uproject", "--check", "--init-cpp-target"])
+        deploy.main(flags)

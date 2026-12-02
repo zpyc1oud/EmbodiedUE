@@ -12,6 +12,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
 #include "UERLPolicyAsset.h"
@@ -263,12 +264,12 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	}
 	Ground->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 
-	// Spawn AUERLRobotPawn cleanly above floor Z=-25 (at Z=+10 -> 35 cm clearance clears default tibia_rm reach of 34.2 cm).
+	// Spawn AUERLRobotPawn 18 cm above floor Z=-25 (at Z=-7.0).
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
 		AUERLRobotPawn::StaticClass(),
-		FVector(0.0, 0.0, 10.0),
+		FVector(0.0, 0.0, -7.0),
 		FRotator::ZeroRotator,
 		SpawnParams);
 	if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn)
@@ -303,6 +304,18 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No error on startup"), Pawn->RobotMovement->GetLastError(), FString());
 	TestEqual(TEXT("RobotMesh remains RootComponent (no DetachFromComponent)"),
 		Pawn->GetRootComponent(), static_cast<USceneComponent*>(Pawn->RobotMesh.Get()));
+
+	double MinBodyBoundsZ = TNumericLimits<double>::Max();
+	for (const FBodyInstance* Body : Pawn->RobotMesh->Bodies)
+	{
+		if (Body && Body->IsValidBodyInstance())
+		{
+			MinBodyBoundsZ = FMath::Min(MinBodyBoundsZ, Body->GetBodyBounds().Min.Z);
+		}
+	}
+	TestTrue(
+		FString::Printf(TEXT("Upright RefSkeleton bodies clear floor Z=-25 at 18 cm clearance (MinBodyBoundsZ=%.2f)"), MinBodyBoundsZ),
+		MinBodyBoundsZ > -25.0);
 
 	// Attach C++ internal trace hook to capture closed-loop frames without public trace recorder.
 	int32 TracedFrames = 0;
@@ -342,6 +355,9 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 		FMath::Abs(FeetLoc.Z - (-25.0)) < 15.0);
 	TestTrue(TEXT("contact telemetry populates active foot contacts even when contact events are disabled"),
 		StandingTelemetry.ActiveContactCount > 0);
+	TestTrue(
+		FString::Printf(TEXT("Standing robot stays upright (TiltAngleDegrees=%.2f)"), StandingTelemetry.TiltAngleDegrees),
+		StandingTelemetry.TiltAngleDegrees < 20.0f);
 	float RadiusAfter = 0.0f;
 	float HalfHeightAfter = 0.0f;
 	Pawn->RobotMovement->GetSimpleCollisionCylinder(RadiusAfter, HalfHeightAfter);
@@ -408,8 +424,8 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	const FVector ResetLoc = Pawn->GetActorLocation();
 	TestTrue(TEXT("ResetPose keeps current XY on Actor transform"),
 		FMath::Abs(ResetLoc.X - 150.0) < 3.0 && FMath::Abs(ResetLoc.Y - 80.0) < 3.0);
-	TestTrue(TEXT("ResetPose snaps Actor Z to ground + standing clearance (+10 cm)"),
-		FMath::Abs(ResetLoc.Z - 10.0) < 3.0);
+	TestTrue(TEXT("ResetPose snaps Actor Z to ground + standing clearance (-7 cm)"),
+		FMath::Abs(ResetLoc.Z - (-7.0)) < 3.0);
 
 	AWorldSettings* WorldSettings = World->GetWorldSettings();
 	WorldSettings->MinGlobalTimeDilation = 0.0f;
@@ -486,7 +502,7 @@ bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
-		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 10.0), FRotator::ZeroRotator, SpawnParams);
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator, SpawnParams);
 	if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn))
 	{
 		return false;
@@ -538,7 +554,7 @@ bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
 
 	// Verify runtime host callbacks (OnFootContactChanged, OnOverrun, OnFallen) on a fresh Pawn.
 	AUERLRobotPawn* HostPawn = World->SpawnActor<AUERLRobotPawn>(
-		AUERLRobotPawn::StaticClass(), FVector(300.0, 0.0, 10.0), FRotator::ZeroRotator, SpawnParams);
+		AUERLRobotPawn::StaticClass(), FVector(300.0, 0.0, -7.0), FRotator::ZeroRotator, SpawnParams);
 	if (!TestNotNull(TEXT("callback host pawn spawned"), HostPawn))
 	{
 		return false;
@@ -627,7 +643,7 @@ bool FUERLRobotMovementAsyncAndStrictGateTest::RunTest(const FString& Parameters
 	UWorld* World = PreviewScene->GetWorld();
 	SpawnGroundBox(*World);
 
-	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 10.0), FRotator::ZeroRotator);
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator);
 	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
 	Pawn->RobotMovement->DefaultBehavior = Asset;
 
@@ -684,7 +700,7 @@ bool FUERLGameplayDebuggerCategoryTest::RunTest(const FString& Parameters)
 	SpawnGroundBox(*World);
 
 	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
-		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 10.0), FRotator::ZeroRotator);
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator);
 	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
 	Pawn->RobotMovement->DefaultBehavior = Asset;
 	Pawn->RobotMovement->Activate(false);
@@ -696,9 +712,11 @@ bool FUERLGameplayDebuggerCategoryTest::RunTest(const FString& Parameters)
 	const TArray<FGameplayDebuggerShape> Shapes = Category->GetReplicatedShapesCopy();
 	const FString Joined = FString::Join(Lines, TEXT("\n"));
 
-	TestTrue(TEXT("GameplayDebugger collects multiple telemetry lines"), Lines.Num() >= 5);
+	TestTrue(TEXT("GameplayDebugger collects multiple telemetry lines"), Lines.Num() >= 6);
 	TestTrue(TEXT("GameplayDebugger reports UERLRobotMovementComponent"),
 		Joined.Contains(TEXT("UERLRobotMovementComponent")));
+	TestTrue(TEXT("GameplayDebugger reports target vs actual locomotion line"),
+		Joined.Contains(TEXT("Target:")) && Joined.Contains(TEXT("Actual:")));
 	TestTrue(TEXT("GameplayDebugger reports Active state"), Joined.Contains(TEXT("Active")));
 	TestTrue(TEXT("GameplayDebugger reports policy TaskId"), Joined.Contains(TEXT("phantomx.pursuit")));
 	TestTrue(TEXT("GameplayDebugger emits feet world marker shape"), Shapes.Num() >= 1);

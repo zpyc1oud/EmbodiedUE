@@ -4,16 +4,23 @@
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EdGraphSchema_K2.h"
+#include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Factories/Factory.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Pawn.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IDetailTreeNode.h"
@@ -30,7 +37,10 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "PreviewScene.h"
 #include "PropertyEditorModule.h"
@@ -39,14 +49,17 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "StaticMeshCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
 #include "UERLPolicyAsset.h"
+#include "UERLPolicyBehaviorVerifier.h"
 #include "UERLPolicyBlueprintValidator.h"
 #include "UERLPolicyEditorChecks.h"
+#include "UERLPolicyEditorSubsystem.h"
 #include "UERLRobotMovementComponent.h"
 #include "UERLRobotPawn.h"
 #include "Widgets/Text/STextBlock.h"
@@ -851,7 +864,7 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 
 	// Also validate UUERLRobotMovementComponent::SetCustomChannelScalar & SetCustomChannelValues (MakeArray width mismatch).
 	UBlueprint* MoveBP = FKismetEditorUtilities::CreateBlueprint(
-		AActor::StaticClass(),
+		APawn::StaticClass(),
 		GetTransientPackage(),
 		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_UERLMovementValidatorTest")),
 		BPTYPE_Normal,
@@ -859,6 +872,13 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 		UBlueprintGeneratedClass::StaticClass());
 	if (TestNotNull(TEXT("movement validator Blueprint created"), MoveBP) && MoveBP->SimpleConstructionScript)
 	{
+		USCS_Node* RootMeshNode = MoveBP->SimpleConstructionScript->CreateNode(
+			USkeletalMeshComponent::StaticClass(), TEXT("RootMesh"));
+		MoveBP->SimpleConstructionScript->AddNode(RootMeshNode);
+		if (USkeletalMeshComponent* TemplateMesh = Cast<USkeletalMeshComponent>(RootMeshNode->ComponentTemplate))
+		{
+			TemplateMesh->SetSkeletalMesh(PolicyAsset->TargetMesh);
+		}
 		USCS_Node* MoveNode = MoveBP->SimpleConstructionScript->CreateNode(
 			UUERLRobotMovementComponent::StaticClass(), TEXT("MovementComp"));
 		MoveBP->SimpleConstructionScript->AddNode(MoveNode);
@@ -1227,6 +1247,510 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 	}
 
 	AddInfo(TEXT("[VERIFY] UUERLPolicyAsset unit conversion, overview derivation, validation, and UAssetDefinition registry lookup"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLHostConflictDiagnosticsTest,
+	"UERL.Unit.Policy.Editor.HostConflictDiagnosticsCatchCharacterAndNonMeshRoot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
+	if (!TestNotNull(TEXT("shipped planar policy for host conflict checks"), Shipped))
+	{
+		return false;
+	}
+
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+
+	// 1. Blueprint inheriting ACharacter + UUERLRobotMovementComponent SCS template must be flagged across checks, Details, and Validator.
+	UBlueprint* CharBP = FKismetEditorUtilities::CreateBlueprint(
+		ACharacter::StaticClass(),
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_UERLConflictCharacterTest")),
+		BPTYPE_Normal,
+		UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass());
+	if (!TestNotNull(TEXT("ACharacter Blueprint created"), CharBP) || !CharBP->SimpleConstructionScript)
+	{
+		return false;
+	}
+	USCS_Node* CharMoveNode = CharBP->SimpleConstructionScript->CreateNode(
+		UUERLRobotMovementComponent::StaticClass(), TEXT("RobotMove"));
+	CharBP->SimpleConstructionScript->AddNode(CharMoveNode);
+	UUERLRobotMovementComponent* CharMoveTemplate = Cast<UUERLRobotMovementComponent>(CharMoveNode->ComponentTemplate);
+	if (!TestNotNull(TEXT("SCS movement template on ACharacter"), CharMoveTemplate))
+	{
+		return false;
+	}
+	CharMoveTemplate->DefaultBehavior = Shipped;
+
+	FUERLHostCompatibilityReport CharHostReport;
+	TestFalse(TEXT("EvaluateMovementComponentHost rejects ACharacter Blueprint"),
+		UERLPolicyEditorChecks::EvaluateMovementComponentHost(*CharMoveTemplate, CharHostReport));
+	TestTrue(TEXT("ACharacter host conflict is an error"), CharHostReport.bIsError);
+	TestTrue(TEXT("ACharacter conflict mentions [CONFLICT]"), CharHostReport.Summary.Contains(TEXT("[CONFLICT]")));
+	TestTrue(TEXT("ACharacter conflict names ACharacter"), CharHostReport.Summary.Contains(TEXT("ACharacter")));
+
+	const FString CharDetailsText = ReadCustomDetailsText(PropertyEditor, CharMoveTemplate);
+	TestTrue(TEXT("Details panel surfaces [CONFLICT] on ACharacter Blueprint template"),
+		CharDetailsText.Contains(TEXT("[CONFLICT]")));
+
+	FCompilerResultsLog CharResults;
+	CharResults.bSilentMode = true;
+	FUERLPolicyBlueprintValidator::ValidateBlueprint(CharBP, CharResults);
+	TestTrue(TEXT("Blueprint pre-compile validator emits compile error for ACharacter + UUERLRobotMovementComponent"),
+		CharResults.NumErrors >= 1);
+
+	// 2. Blueprint APawn with default scene root (non-SkeletalMesh RootComponent) + UUERLRobotMovementComponent must conflict.
+	UBlueprint* NonMeshPawnBP = FKismetEditorUtilities::CreateBlueprint(
+		APawn::StaticClass(),
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_UERLConflictNonMeshPawn")),
+		BPTYPE_Normal,
+		UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass());
+	if (!TestNotNull(TEXT("non-mesh APawn Blueprint created"), NonMeshPawnBP) || !NonMeshPawnBP->SimpleConstructionScript)
+	{
+		return false;
+	}
+	USCS_Node* NonMeshMoveNode = NonMeshPawnBP->SimpleConstructionScript->CreateNode(
+		UUERLRobotMovementComponent::StaticClass(), TEXT("RobotMove"));
+	NonMeshPawnBP->SimpleConstructionScript->AddNode(NonMeshMoveNode);
+	if (UUERLRobotMovementComponent* NonMeshMove = Cast<UUERLRobotMovementComponent>(NonMeshMoveNode->ComponentTemplate))
+	{
+		NonMeshMove->DefaultBehavior = Shipped;
+		FUERLHostCompatibilityReport NonMeshReport;
+		TestFalse(TEXT("EvaluateMovementComponentHost rejects non-SkeletalMesh root"),
+			UERLPolicyEditorChecks::EvaluateMovementComponentHost(*NonMeshMove, NonMeshReport));
+		TestTrue(TEXT("non-SkeletalMesh root conflict is an error"), NonMeshReport.bIsError);
+		TestTrue(TEXT("non-SkeletalMesh conflict mentions RootComponent"),
+			NonMeshReport.Summary.Contains(TEXT("RootComponent")));
+	}
+
+	// 3. Valid AUERLRobotPawn Blueprint subclass passes movement host compatibility.
+	UBlueprint* ValidPawnBP = FKismetEditorUtilities::CreateBlueprint(
+		AUERLRobotPawn::StaticClass(),
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_UERLValidRobotPawn")),
+		BPTYPE_Normal,
+		UBlueprint::StaticClass(),
+		UBlueprintGeneratedClass::StaticClass());
+	if (TestNotNull(TEXT("AUERLRobotPawn Blueprint subclass created"), ValidPawnBP)
+		&& TestNotNull(TEXT("AUERLRobotPawn Blueprint GeneratedClass"), ValidPawnBP->GeneratedClass.Get()))
+	{
+		if (AUERLRobotPawn* RobotCDO = Cast<AUERLRobotPawn>(ValidPawnBP->GeneratedClass->GetDefaultObject(false)))
+		{
+			RobotCDO->RobotMesh->SetSkeletalMesh(Shipped->TargetMesh);
+			RobotCDO->RobotMovement->DefaultBehavior = Shipped;
+			FUERLHostCompatibilityReport ValidReport;
+			TestTrue(TEXT("AUERLRobotPawn Blueprint subclass passes movement host check"),
+				UERLPolicyEditorChecks::EvaluateMovementComponentHost(*RobotCDO->RobotMovement, ValidReport)
+					&& ValidReport.bCompatible);
+		}
+	}
+
+	// 4. Placed ACharacter host checks: UUERLRobotMovementComponent fails IsDataValid & Activate; UUERLPhysicalControlComponent supports dedicated mesh vs primary mesh warning.
+	TUniquePtr<FPreviewScene> Scene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(false));
+	UWorld* World = Scene->GetWorld();
+	if (!TestNotNull(TEXT("host conflict preview world"), World))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ACharacter* PlacedChar = World->SpawnActor<ACharacter>(FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull(TEXT("placed ACharacter spawned"), PlacedChar))
+	{
+		return false;
+	}
+
+	UUERLRobotMovementComponent* PlacedMove = NewObject<UUERLRobotMovementComponent>(PlacedChar);
+	PlacedMove->SetAutoActivate(false);
+	PlacedMove->DefaultBehavior = Shipped;
+	PlacedMove->RegisterComponent();
+
+	FDataValidationContext MoveInvalidCtx;
+	TestEqual(TEXT("placed ACharacter + UUERLRobotMovementComponent fails IsDataValid"),
+		PlacedMove->IsDataValid(MoveInvalidCtx),
+		EDataValidationResult::Invalid);
+
+	AddExpectedError(
+		TEXT("cannot coexist with ACharacter / UCharacterMovementComponent"),
+		EAutomationExpectedErrorFlags::Contains,
+		1);
+	PlacedMove->Activate(false);
+	TestEqual(TEXT("placed ACharacter + UUERLRobotMovementComponent activation sets Faulted"),
+		PlacedMove->GetRobotState(),
+		EUERLRobotState::Faulted);
+	TestFalse(TEXT("placed ACharacter + UUERLRobotMovementComponent remains inactive"),
+		PlacedMove->IsActive());
+	PlacedMove->DestroyComponent();
+
+	// 4a. UUERLPhysicalControlComponent with a dedicated child SkeletalMeshComponent on ACharacter is valid.
+	USkeletalMeshComponent* DedicatedMech = NewObject<USkeletalMeshComponent>(PlacedChar);
+	DedicatedMech->SetSkeletalMesh(Shipped->TargetMesh);
+	DedicatedMech->SetupAttachment(PlacedChar->GetRootComponent());
+	DedicatedMech->RegisterComponent();
+
+	UUERLPhysicalControlComponent* PhysDedicated = NewObject<UUERLPhysicalControlComponent>(PlacedChar);
+	PhysDedicated->SetAutoActivate(false);
+	PhysDedicated->PolicyAsset = Shipped;
+	PhysDedicated->TargetMesh = DedicatedMech;
+	PhysDedicated->RegisterComponent();
+
+	FUERLHostCompatibilityReport DedicatedReport;
+	TestTrue(TEXT("UUERLPhysicalControlComponent on ACharacter with dedicated TargetMesh passes host check"),
+		UERLPolicyEditorChecks::EvaluatePhysicalControlComponentHost(*PhysDedicated, DedicatedReport)
+			&& DedicatedReport.bCompatible);
+	PhysDedicated->DestroyComponent();
+	DedicatedMech->DestroyComponent();
+
+	// 4b. UUERLPhysicalControlComponent targeting ACharacter's primary Mesh with floating-base policy emits a warning.
+	if (USkeletalMeshComponent* CharPrimaryMesh = PlacedChar->GetMesh())
+	{
+		CharPrimaryMesh->SetSkeletalMesh(Shipped->TargetMesh);
+		UUERLPhysicalControlComponent* PhysPrimary = NewObject<UUERLPhysicalControlComponent>(PlacedChar);
+		PhysPrimary->SetAutoActivate(false);
+		PhysPrimary->PolicyAsset = Shipped;
+		PhysPrimary->TargetMesh = CharPrimaryMesh;
+		PhysPrimary->RegisterComponent();
+
+		FUERLHostCompatibilityReport PrimaryReport;
+		TestFalse(TEXT("floating-base policy targeting ACharacter primary Mesh raises compatibility warning"),
+			UERLPolicyEditorChecks::EvaluatePhysicalControlComponentHost(*PhysPrimary, PrimaryReport));
+		TestFalse(TEXT("ACharacter primary mesh warning is advisory (not hard error)"), PrimaryReport.bIsError);
+		TestTrue(TEXT("primary mesh warning mentions [WARNING] and ACharacter"),
+			PrimaryReport.Summary.Contains(TEXT("[WARNING]")) && PrimaryReport.Summary.Contains(TEXT("ACharacter")));
+
+		FDataValidationContext PhysWarnCtx;
+		TestEqual(TEXT("IsDataValid stays Valid on advisory primary mesh warning"),
+			PhysPrimary->IsDataValid(PhysWarnCtx),
+			EDataValidationResult::Valid);
+		TestTrue(TEXT("IsDataValid records warning for floating-base policy on ACharacter primary Mesh"),
+			PhysWarnCtx.GetNumWarnings() >= 1);
+	}
+
+	Scene.Reset();
+	AddInfo(TEXT("[VERIFY] Host conflict diagnostics catch ACharacter & non-mesh roots across Blueprint, Details, IsDataValid, and Activate"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPhysicsDiffPreviewTest,
+	"UERL.Unit.Policy.Editor.PhysicsSettingsDiffPreviewDoesNotMutate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPhysicsDiffPreviewTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
+	if (!TestNotNull(TEXT("shipped policy for physics diff test"), Shipped))
+	{
+		return false;
+	}
+
+	struct FScopedAsyncDefaultPhysics
+	{
+		FScopedAsyncDefaultPhysics()
+		{
+			if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+			{
+				bValid = true;
+				OldAsync = Settings->bTickPhysicsAsync;
+				OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+				OldSubstep = Settings->bSubstepping;
+				OldSubstepAsync = Settings->bSubsteppingAsync;
+				OldSubstepDt = Settings->MaxSubstepDeltaTime;
+				OldMaxSubsteps = Settings->MaxSubsteps;
+				OldMinDt = Settings->MinPhysicsDeltaTime;
+
+				Settings->bTickPhysicsAsync = true;
+				Settings->AsyncFixedTimeStepSize = 1.0f / 30.0f;
+				Settings->bSubstepping = false;
+				Settings->bSubsteppingAsync = false;
+			}
+		}
+
+		~FScopedAsyncDefaultPhysics()
+		{
+			if (bValid)
+			{
+				if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+				{
+					Settings->bTickPhysicsAsync = OldAsync;
+					Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+					Settings->bSubstepping = OldSubstep;
+					Settings->bSubsteppingAsync = OldSubstepAsync;
+					Settings->MaxSubstepDeltaTime = OldSubstepDt;
+					Settings->MaxSubsteps = OldMaxSubsteps;
+					Settings->MinPhysicsDeltaTime = OldMinDt;
+				}
+			}
+		}
+
+		bool bValid = false;
+		bool OldAsync = false;
+		float OldAsyncDt = 0.0f;
+		bool OldSubstep = false;
+		bool OldSubstepAsync = false;
+		float OldSubstepDt = 0.0f;
+		int32 OldMaxSubsteps = 0;
+		float OldMinDt = 0.0f;
+	} Guard;
+
+	FUERLPhysicsSettingsDiff Diff;
+	TestTrue(TEXT("BuildRecommendedDeployPhysicsDiff succeeds"),
+		UERLPolicyEditorChecks::BuildRecommendedDeployPhysicsDiff(Shipped, Diff));
+	TestTrue(TEXT("diff reports pending changes against default UE Async physics"), Diff.bHasChanges);
+	TestTrue(TEXT("diff includes at least 3 key changes"), Diff.Entries.Num() >= 3);
+	TestTrue(TEXT("diff includes project-wide impact warning"),
+		Diff.ProjectImpactWarning.Contains(TEXT("project-wide"), ESearchCase::IgnoreCase));
+
+	const UPhysicsSettings* After = UPhysicsSettings::Get();
+	if (TestNotNull(TEXT("UPhysicsSettings remains accessible"), After))
+	{
+		TestTrue(TEXT("preview did not mutate bTickPhysicsAsync"), After->bTickPhysicsAsync);
+		TestFalse(TEXT("preview did not mutate bSubstepping"), After->bSubstepping);
+		TestTrue(TEXT("preview did not mutate AsyncFixedTimeStepSize"),
+			FMath::IsNearlyEqual(After->AsyncFixedTimeStepSize, 1.0f / 30.0f, 1e-6f));
+	}
+
+	AddInfo(TEXT("[VERIFY] BuildRecommendedDeployPhysicsDiff previews project-wide INI changes without mutating UPhysicsSettings"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLBehaviorVerificationAndComparisonTest,
+	"UERL.Integration.Policy.Editor.BehaviorVerificationAndReimportComparison",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FScopedSyncPhysics5ms
+	{
+		FScopedSyncPhysics5ms()
+		{
+			if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+			{
+				bValid = true;
+				OldAsync = Settings->bTickPhysicsAsync;
+				OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+				OldSubstep = Settings->bSubstepping;
+				OldSubstepAsync = Settings->bSubsteppingAsync;
+				OldSubstepDt = Settings->MaxSubstepDeltaTime;
+				OldMaxSubsteps = Settings->MaxSubsteps;
+				OldMinDt = Settings->MinPhysicsDeltaTime;
+
+				Settings->bTickPhysicsAsync = false;
+				Settings->bSubstepping = true;
+				Settings->bSubsteppingAsync = false;
+				Settings->MaxSubstepDeltaTime = 0.005f;
+				Settings->MaxSubsteps = 10;
+				Settings->MinPhysicsDeltaTime = 0.0f;
+			}
+		}
+
+		~FScopedSyncPhysics5ms()
+		{
+			if (bValid)
+			{
+				if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+				{
+					Settings->bTickPhysicsAsync = OldAsync;
+					Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+					Settings->bSubstepping = OldSubstep;
+					Settings->bSubsteppingAsync = OldSubstepAsync;
+					Settings->MaxSubstepDeltaTime = OldSubstepDt;
+					Settings->MaxSubsteps = OldMaxSubsteps;
+					Settings->MinPhysicsDeltaTime = OldMinDt;
+				}
+			}
+		}
+
+		bool bValid = false;
+		bool OldAsync = false;
+		float OldAsyncDt = 0.0f;
+		bool OldSubstep = false;
+		bool OldSubstepAsync = false;
+		float OldSubstepDt = 0.0f;
+		int32 OldMaxSubsteps = 0;
+		float OldMinDt = 0.0f;
+	} PhysicsGuard;
+
+	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
+	if (!TestNotNull(TEXT("shipped planar policy for behavior verification"), Shipped))
+	{
+		return false;
+	}
+	UUERLPolicyEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("UERLPolicyEditorSubsystem available"), Subsystem))
+	{
+		return false;
+	}
+
+	UUERLPolicyAsset* Asset = DuplicateObject(Shipped, GetTransientPackage());
+	if (!TestNotNull(TEXT("transient policy copy created"), Asset))
+	{
+		return false;
+	}
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+
+	// 1. Before running behavior check: Binding is Valid, Behavior Verification is Not Verified.
+	const FString InitialDetails = ReadCustomDetailsText(PropertyEditor, Asset);
+	TestTrue(TEXT("policy Details shows valid TargetMesh binding before behavior check"),
+		InitialDetails.Contains(TEXT("Binding: Valid")));
+	TestTrue(TEXT("policy Details separates Behavior Verification as Not Verified initially"),
+		InitialDetails.Contains(TEXT("Behavior Verification: Not Verified")));
+
+	// 2. Run synchronous Stand / Forward / Turn / Stop behavior verification.
+	const FUERLBehaviorVerificationReport Report1 = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+	TestEqual(TEXT("behavior verification passes all phases"), Report1.Status, EUERLBehaviorVerificationStatus::Passed);
+	TestEqual(TEXT("planar policy runs 4 standard verification phases"), Report1.Phases.Num(), 4);
+	for (const FUERLBehaviorPhaseResult& Phase : Report1.Phases)
+	{
+		TestTrue(FString::Printf(TEXT("phase '%s' passes (%s)"), *Phase.PhaseName.ToString(), *Phase.Summary), Phase.bPassed);
+	}
+	TestTrue(TEXT("verified policy Details shows Verified (Pass)"),
+		ReadCustomDetailsText(PropertyEditor, Asset).Contains(TEXT("Behavior Verification: Verified (Pass)")));
+
+	// 3. Mutating ArtifactBytes must mark previous verification Stale immediately.
+	const FUERLBehaviorVerificationReport* Latest = nullptr;
+	const FUERLBehaviorVerificationReport* Previous = nullptr;
+	const TArray<uint8> OriginalBytes = Asset->ArtifactBytes;
+	Asset->ArtifactBytes.Add(0);
+	TestEqual(TEXT("mutating policy bytes marks verification Stale"),
+		Subsystem->GetVerificationStatus(*Asset, Latest, Previous),
+		EUERLBehaviorVerificationStatus::Stale);
+	TestTrue(TEXT("Details reflects Stale verification state"),
+		ReadCustomDetailsText(PropertyEditor, Asset).Contains(TEXT("Behavior Verification: Stale")));
+	Asset->ArtifactBytes = OriginalBytes;
+
+	// 4. Mutating PhysicsAsset body mass on a transient copy also invalidates fingerprint to Stale.
+	USkeletalMesh* DupMesh = Asset->TargetMesh ? DuplicateObject(Asset->TargetMesh.Get(), GetTransientPackage()) : nullptr;
+	UPhysicsAsset* DupPhys = (DupMesh && DupMesh->GetPhysicsAsset())
+		? DuplicateObject(DupMesh->GetPhysicsAsset(), GetTransientPackage())
+		: nullptr;
+	if (DupMesh && DupPhys && !DupPhys->SkeletalBodySetups.IsEmpty() && DupPhys->SkeletalBodySetups[0])
+	{
+		DupPhys->SkeletalBodySetups[0]->DefaultInstance.MassScale *= 1.05f;
+		DupMesh->SetPhysicsAsset(DupPhys);
+		Asset->TargetMesh = DupMesh;
+		TestEqual(TEXT("mutating PhysicsAsset body mass marks verification Stale"),
+			Subsystem->GetVerificationStatus(*Asset, Latest, Previous),
+			EUERLBehaviorVerificationStatus::Stale);
+		Asset->TargetMesh = Shipped->TargetMesh;
+	}
+
+	// 5. Updating UPhysicsSettings marks verification Stale, then re-running computes delta vs prev.
+	if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
+	{
+		Settings->MaxSubstepDeltaTime = 0.004f;
+		Settings->MaxSubsteps = 12;
+	}
+	TestEqual(TEXT("changing UPhysicsSettings marks verification Stale"),
+		Subsystem->GetVerificationStatus(*Asset, Latest, Previous),
+		EUERLBehaviorVerificationStatus::Stale);
+
+	const FUERLBehaviorVerificationReport Report2 = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+	TestEqual(TEXT("second behavior verification run passes"), Report2.Status, EUERLBehaviorVerificationStatus::Passed);
+	TestEqual(TEXT("status is Passed after re-run"),
+		Subsystem->GetVerificationStatus(*Asset, Latest, Previous),
+		EUERLBehaviorVerificationStatus::Passed);
+	TestNotNull(TEXT("previous verification snapshot retained for comparison"), Previous);
+	const FString ComparisonSummary = Latest ? Latest->FormatMultilineSummary(Previous) : FString();
+	TestTrue(TEXT("comparison summary includes delta vs prev metrics"),
+		ComparisonSummary.Contains(TEXT("delta vs prev:")));
+
+	// 6. Verify ACharacter and AUERLRobotPawn coexist in the same UWorld and standard locomotion input drives movement & stop cleanly.
+	TUniquePtr<FPreviewScene> CoexistScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* CoexistWorld = CoexistScene->GetWorld();
+	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("coexistence preview world"), CoexistWorld) || !TestNotNull(TEXT("cube mesh"), CubeMesh))
+	{
+		return false;
+	}
+	if (CubeMesh->IsCompiling())
+	{
+		FStaticMeshCompilingManager::Get().FinishCompilation({ CubeMesh });
+	}
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AStaticMeshActor* Ground = CoexistWorld->SpawnActor<AStaticMeshActor>(
+		FVector(0.0, 0.0, -25.0), FRotator::ZeroRotator, SpawnParams);
+	if (Ground && Ground->GetStaticMeshComponent())
+	{
+		UStaticMeshComponent* GroundComp = Ground->GetStaticMeshComponent();
+		GroundComp->SetStaticMesh(CubeMesh);
+		GroundComp->SetMobility(EComponentMobility::Static);
+		GroundComp->SetCollisionObjectType(ECC_WorldStatic);
+		GroundComp->SetCollisionResponseToAllChannels(ECR_Block);
+		GroundComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		GroundComp->SetWorldScale3D(FVector(40.0, 40.0, 0.5));
+	}
+
+	ACharacter* CoexistingChar = CoexistWorld->SpawnActor<ACharacter>(
+		FVector(300.0, 0.0, 100.0), FRotator::ZeroRotator, SpawnParams);
+	const double RobotSpawnZ = UERLPolicyBehaviorVerifier::ComputeRecommendedSpawnHeightCm(*Asset);
+	AUERLRobotPawn* CoexistingRobot = CoexistWorld->SpawnActor<AUERLRobotPawn>(
+		FVector(0.0, 0.0, RobotSpawnZ), FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull(TEXT("coexisting ACharacter spawned"), CoexistingChar)
+		|| !TestNotNull(TEXT("coexisting AUERLRobotPawn spawned"), CoexistingRobot))
+	{
+		return false;
+	}
+	CoexistingRobot->RobotMesh->SetSkeletalMesh(Shipped->TargetMesh);
+	CoexistingRobot->RobotMovement->DefaultBehavior = Asset;
+	CoexistingRobot->RobotMovement->CommandSmoothingRate = 0.0f;
+	CoexistingRobot->RobotMovement->Activate(false);
+	TestEqual(TEXT("coexisting robot Pawn activates beside ACharacter"),
+		CoexistingRobot->RobotMovement->GetRobotState(),
+		EUERLRobotState::Active);
+
+	for (int32 Tick = 0; Tick < 15; ++Tick)
+	{
+		CoexistingRobot->AddMovementInput(FVector(1.0, 0.0, 0.0), 1.0f);
+		CoexistWorld->Tick(ELevelTick::LEVELTICK_All, 0.010f);
+		++GFrameCounter;
+	}
+	TestTrue(TEXT("AddMovementInput drives positive forward locomotion command"),
+		CoexistingRobot->RobotMovement->GetCurrentLocomotionCommandUE().ForwardCmPerSec > 5.0f);
+
+	for (int32 Tick = 0; Tick < 15; ++Tick)
+	{
+		CoexistingRobot->RobotMovement->RequestPathMove(FVector(80.0, 0.0, 0.0));
+		CoexistWorld->Tick(ELevelTick::LEVELTICK_All, 0.010f);
+		++GFrameCounter;
+	}
+	TestTrue(TEXT("RequestPathMove drives positive forward locomotion command"),
+		CoexistingRobot->RobotMovement->GetCurrentLocomotionCommandUE().ForwardCmPerSec > 5.0f);
+
+	CoexistingRobot->RobotMovement->StopActiveMovement();
+	for (int32 Tick = 0; Tick < 15; ++Tick)
+	{
+		CoexistWorld->Tick(ELevelTick::LEVELTICK_All, 0.010f);
+		++GFrameCounter;
+	}
+	TestTrue(TEXT("StopActiveMovement clears forward locomotion command"),
+		FMath::Abs(CoexistingRobot->RobotMovement->GetCurrentLocomotionCommandUE().ForwardCmPerSec) < 5.0f);
+	TestNotNull(TEXT("coexisting ACharacter retains UCharacterMovementComponent"),
+		CoexistingChar->GetCharacterMovement());
+
+	CoexistScene.Reset();
+	AddInfo(TEXT("[VERIFY] Behavior verification, staleness detection, delta comparison, and ACharacter + AUERLRobotPawn coexistence pass"));
 	return true;
 }
 

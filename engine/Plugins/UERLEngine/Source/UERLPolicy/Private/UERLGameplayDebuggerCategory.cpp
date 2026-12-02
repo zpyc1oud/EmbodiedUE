@@ -71,6 +71,7 @@ void FGameplayDebuggerCategory_UERL::CollectData(APlayerController* OwnerPC, AAc
 		const FUERLRobotTelemetry T = MoveComp->GetTelemetry();
 		const UUERLPolicyAsset* ActiveBehavior = MoveComp->GetActiveBehavior();
 		const FUERLControlTiming Timing = MoveComp->GetPolicyController().LastControlTiming();
+		const FUERLLocomotionCommandUE Cmd = MoveComp->GetCurrentLocomotionCommandUE();
 
 		AddTextLine(FString::Printf(
 			TEXT("{white}Component: {cyan}UERLRobotMovementComponent  {white}State: %s%s"),
@@ -81,6 +82,12 @@ void FGameplayDebuggerCategory_UERL::CollectData(APlayerController* OwnerPC, AAc
 			ActiveBehavior ? *ActiveBehavior->GetName() : TEXT("(none)"),
 			*T.ActiveTaskId.ToString(),
 			*T.ActiveRobotId.ToString()));
+		AddTextLine(FString::Printf(
+			TEXT("{white}Target: {yellow}Fwd %.1f / Strafe %.1f cm/s, Yaw %.1f deg/s  {white}| Actual: {cyan}%.1f cm/s"),
+			Cmd.ForwardCmPerSec,
+			Cmd.StrafeCmPerSec,
+			Cmd.YawRateDegPerSec,
+			T.SpeedCmPerSec));
 		AddTextLine(FString::Printf(
 			TEXT("{white}Speed: {cyan}%.1f cm/s  {white}Tilt: {cyan}%.1f deg  {white}Clearance: {cyan}%.1f cm  {white}Contacts: {green}%d"),
 			T.SpeedCmPerSec,
@@ -108,12 +115,26 @@ void FGameplayDebuggerCategory_UERL::CollectData(APlayerController* OwnerPC, AAc
 			AddTextLine(FString::Printf(TEXT("{red}Fault: %s"), *LastError));
 		}
 
-		// Visual world markers: feet anchor + horizontal velocity vector.
+		// Visual world markers: feet anchor + target (yellow) vs actual (green) velocity vectors.
 		const FVector ActorLoc = DebugActor->GetActorLocation();
 		const FVector FeetLoc = MoveComp->GetActorFeetLocation();
 		if (FMath::IsFinite(FeetLoc.X) && FMath::IsFinite(FeetLoc.Y) && FMath::IsFinite(FeetLoc.Z))
 		{
 			AddShape(FGameplayDebuggerShape::MakePoint(FeetLoc, 8.0f, FColor::Cyan, TEXT("Feet")));
+		}
+		const float YawRad = FMath::DegreesToRadians(DebugActor->GetActorRotation().Yaw);
+		const FVector ForwardDir(FMath::Cos(YawRad), FMath::Sin(YawRad), 0.0);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.0);
+		const FVector TargetPlanar = ForwardDir * Cmd.ForwardCmPerSec + RightDir * Cmd.StrafeCmPerSec;
+		if (TargetPlanar.Size() > 5.0)
+		{
+			AddShape(FGameplayDebuggerShape::MakeArrow(
+				ActorLoc + FVector(0.0, 0.0, 24.0),
+				ActorLoc + FVector(0.0, 0.0, 24.0) + TargetPlanar,
+				12.0f,
+				2.5f,
+				FColor::Yellow,
+				FString::Printf(TEXT("Target %.0f cm/s"), TargetPlanar.Size())));
 		}
 		const FVector VelPlanar(MoveComp->Velocity.X, MoveComp->Velocity.Y, 0.0);
 		if (VelPlanar.Size() > 5.0)

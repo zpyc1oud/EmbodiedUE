@@ -1,4 +1,4 @@
-"""Install the runtime into a UE project and print the policy import command."""
+"""Install the runtime into a UE project, run diagnostics, or opt-in to host changes."""
 
 from __future__ import annotations
 
@@ -7,14 +7,18 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..application.project_installer import (
     InstallError,
     check_project,
     default_repo_root,
     install,
+    plan_game_module_scaffold,
+    plan_physics_ini_changes,
     resolve_project,
     scaffold_game_module,
+    upsert_physics_ini,
 )
 from ..application.run_config import RESOLVED_CONFIG_FILENAME
 from ..core.config.snapshot import resolved_config_from_yaml
@@ -23,13 +27,19 @@ from ..host import resolve_host_profile
 from ..training.runs import resolve_run_directory
 from .boundary import guard
 
+if TYPE_CHECKING:
+    from ..policy.artifact import ArtifactTiming
+
 REPO_ROOT = default_repo_root()
 _ASSET_NAME = re.compile(r"[^A-Za-z0-9_]+")
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Install UERLEngine into a UE project and prepare one .uerlpol import."
+        description=(
+            "Install UERLEngine into a UE project, diagnose host readiness, "
+            "or opt-in to physics/target changes."
+        )
     )
     parser.add_argument("--project", required=True, type=Path, help="Target project directory or .uproject.")
     parser.add_argument("--demo", choices=("phantomx",), help="Also install the PhantomX demo assets.")
@@ -37,9 +47,24 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--from-package", type=Path, help="Prebuilt plugin directory instead of this repo's plugin.")
     parser.add_argument("--check", action="store_true", help="Read-only preflight; does not modify the project.")
     parser.add_argument(
+        "--strict-physics",
+        action="store_true",
+        help="With --check, treat physics timing warnings and instability risk advisories as failures.",
+    )
+    parser.add_argument(
+        "--apply-physics",
+        action="store_true",
+        help="Explicitly apply recommended UERL Chaos substepping settings to Config/DefaultEngine.ini.",
+    )
+    parser.add_argument(
         "--init-cpp-target",
         action="store_true",
         help="Scaffold a minimal C++ Game/Editor Target for standalone packaging without copying the plugin.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --apply-physics or --init-cpp-target, preview exact changes without writing files.",
     )
     parser.add_argument(
         "--artifact",
@@ -98,6 +123,17 @@ def _artifact_in_run(run_directory: Path, task_id: str | None) -> Path:
         names = ", ".join(path.name for path in files)
         raise FileNotFoundError(f"multiple artifacts in {exported}: {names}; pass --task or the file")
     raise FileNotFoundError(f"no .uerlpol under {exported}")
+
+
+def _read_artifact_timing(artifact: Path | None) -> ArtifactTiming | None:
+    if artifact is None or not artifact.is_file():
+        return None
+    try:
+        from ..policy.artifact import PolicyArtifact
+
+        return PolicyArtifact.read(artifact).timing
+    except Exception:  # noqa: BLE001 - caller reports artifact errors separately.
+        return None
 
 
 def _package_path(asset_path: str) -> str:
@@ -168,14 +204,40 @@ def main(argv: list[str] | None = None) -> int:
         or args.from_package is not None
         or args.import_artifact
         or args.init_cpp_target
+        or args.apply_physics
+        or args.dry_run
     ):
-        parser.error("--check cannot be combined with install, --init-cpp-target, or --import")
+        parser.error(
+            "--check cannot be combined with install, --init-cpp-target, --apply-physics, --dry-run, or --import"
+        )
+    if args.apply_physics and (
+        args.force
+        or args.demo is not None
+        or args.from_package is not None
+        or args.import_artifact
+        or args.init_cpp_target
+    ):
+        parser.error("--apply-physics cannot be combined with install, --init-cpp-target, or --import")
     if args.init_cpp_target and (
-        args.force or args.demo is not None or args.from_package is not None or args.import_artifact or args.artifact
+        args.force
+        or args.demo is not None
+        or args.from_package is not None
+        or args.import_artifact
+        or args.artifact
+        or args.apply_physics
+        or args.strict_physics
     ):
-        parser.error("--init-cpp-target cannot be combined with install or --artifact/--import")
+        parser.error(
+            "--init-cpp-target cannot be combined with install, --apply-physics, --strict-physics, "
+            "or --artifact/--import"
+        )
+    if args.dry_run and not (args.apply_physics or args.init_cpp_target):
+        parser.error("--dry-run requires --apply-physics or --init-cpp-target")
+    if args.strict_physics and not args.check:
+        parser.error("--strict-physics requires --check")
     if args.import_artifact and args.artifact is None:
         parser.error("--import requires --artifact")
+
     artifact: Path | None = None
     run_directory: Path | None = None
     robotmesh = args.robotmesh
@@ -195,15 +257,63 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.init_cpp_target:
             project_root, uproject = resolve_project(args.project)
+            if args.dry_run:
+                module_plan = plan_game_module_scaffold(project_root, uproject)
+                print(f"[DRY-RUN] {module_plan.summary}")
+                if module_plan.prebuilt_game_binary is not None:
+                    print(f"[INFO] prebuilt UnrealGame binary already present: {module_plan.prebuilt_game_binary}")
+                for target_file in module_plan.files_to_create:
+                    print(f"[DRY-RUN] create {target_file}")
+                if module_plan.updates_uproject_modules:
+                    print(f"[DRY-RUN] add Modules entry '{module_plan.module_name}' to {uproject.name}")
+                return 0
             print(scaffold_game_module(project_root, uproject))
             print("[NEXT] regenerate Visual Studio project files or build the project target before Win64 packaging")
             return 0
+
+        if args.apply_physics:
+            project_root, _uproject = resolve_project(args.project)
+            timing = _read_artifact_timing(artifact)
+            physics_plan = plan_physics_ini_changes(project_root / "Config" / "DefaultEngine.ini", timing=timing)
+            print(f"[IMPACT] {physics_plan.impact_summary}")
+            if not physics_plan.changed:
+                print(f"deploy physics keys already satisfied in {physics_plan.ini_path.as_posix()}")
+                return 0
+            for line in physics_plan.diff_lines:
+                print(line)
+            if args.dry_run:
+                print(f"[DRY-RUN] No files modified ({physics_plan.ini_path}).")
+                return 0
+            print(upsert_physics_ini(physics_plan.ini_path, timing=timing))
+            return 0
+
         if args.check:
-            checks = check_project(project_dir=args.project, artifact=artifact)
+            checks = (
+                check_project(project_dir=args.project, artifact=artifact, strict_physics=True)
+                if args.strict_physics
+                else check_project(project_dir=args.project, artifact=artifact)
+            )
+            has_failure = False
             for check in checks:
-                status = "PASS" if check.passed else "FAIL"
+                severity = getattr(check, "severity", "pass" if check.passed else "fail")
+                if not check.passed or severity == "fail":
+                    status = "FAIL"
+                    has_failure = True
+                elif severity == "advisory":
+                    status = "WARN"
+                else:
+                    status = "PASS"
                 print(f"[{status}] {check.name}: {check.detail}")
-            if not all(check.passed for check in checks):
+                if check.name == "physics" and getattr(check, "tier", None) not in {None, "Ready"}:
+                    project_root, _uproject = resolve_project(args.project)
+                    physics_plan = plan_physics_ini_changes(
+                        project_root / "Config" / "DefaultEngine.ini",
+                        timing=_read_artifact_timing(artifact),
+                    )
+                    print(f"[DIFF] {physics_plan.impact_summary}")
+                    for diff_line in physics_plan.diff_lines:
+                        print(diff_line)
+            if has_failure:
                 return 1
         else:
             for line in install(
@@ -214,8 +324,9 @@ def main(argv: list[str] | None = None) -> int:
                 demo=args.demo,
             ):
                 print(line)
+
         if artifact is None:
-            print("[NEXT] open the project, compile if a game module was just added, then run UERL.CheckProject")
+            print("[NEXT] open the project, compile if needed, then run UERL.CheckProject")
             return 0
         if not robotmesh or not asset:
             print("[NEXT] pass --task or both --asset and --robotmesh to print the import command")

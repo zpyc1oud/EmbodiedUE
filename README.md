@@ -173,10 +173,9 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx --task
 ```
 
 Export runs offline using `export_contract.yaml` recorded during training to build `.uerlpol` without starting UE.
-Deployment copies the runtime, changes target project settings, and prints an import command.
-After the target Editor build succeeds, add `--import` to execute that import.
-Use `deploy --check` for read-only preflight.
-Use the [deployment guide](docs/deployment.md#in-game-deployment-guide) for Blueprint setup, physics settings, and packaging.
+By default `uerl deploy` installs and enables `UERLEngine` non-invasively without modifying `Config/DefaultEngine.ini` or creating C++ source files, and prints an import command.
+Use `deploy --check` for read-only preflight, `deploy --apply-physics --dry-run` (or `--init-cpp-target --dry-run`) to inspect explicit project modifications, and `--import` after building the target Editor to import the policy asset.
+Use the [deployment guide](docs/deployment.md#in-game-deployment-guide) for entry-point selection, Blueprint setup, physics settings, behavior preview, and packaging.
 
 ## Tasks
 

@@ -1,8 +1,10 @@
 #include "UERLPhysicalControlComponent.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "UERLPolicyLog.h"
 #include "UERLPolicyRuntimeHost.h"
 #if WITH_EDITOR
@@ -355,7 +357,7 @@ EDataValidationResult UUERLPhysicalControlComponent::IsDataValid(FDataValidation
 	if (!PolicyAsset)
 	{
 		Context.AddWarning(FText::FromString(TEXT("UUERLPhysicalControlComponent has no PolicyAsset assigned.")));
-		return Result;
+		return CombineDataValidationResults(Result, EDataValidationResult::Valid);
 	}
 	FString Error;
 	if (!PolicyAsset->ValidateForDeployment(Error))
@@ -365,7 +367,32 @@ EDataValidationResult UUERLPhysicalControlComponent::IsDataValid(FDataValidation
 			*PolicyAsset->GetPathName(),
 			*Error)));
 		Result = EDataValidationResult::Invalid;
+		return Result;
 	}
-	return Result;
+	if (TargetMesh && PolicyAsset->TargetMesh && TargetMesh->GetSkeletalMeshAsset() != PolicyAsset->TargetMesh)
+	{
+		Context.AddError(FText::FromString(FString::Printf(
+			TEXT("TargetMesh '%s' uses SkeletalMesh '%s' instead of PolicyAsset TargetMesh '%s'."),
+			*TargetMesh->GetName(),
+			*GetPathNameSafe(TargetMesh->GetSkeletalMeshAsset()),
+			*PolicyAsset->TargetMesh->GetPathName())));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (const ACharacter* CharOwner = Cast<ACharacter>(GetOwner()))
+	{
+		if (PolicyAsset->Overview.bFloatingBase && PolicyAsset->TargetMesh)
+		{
+			const USkeletalMeshComponent* CharMesh = CharOwner->GetMesh();
+			const bool bTargetsPrimaryMesh = (TargetMesh == CharMesh)
+				|| (!TargetMesh && CharMesh && CharMesh->GetSkeletalMeshAsset() == PolicyAsset->TargetMesh);
+			if (bTargetsPrimaryMesh)
+			{
+				Context.AddWarning(FText::FromString(TEXT(
+					"PolicyAsset is floating-base and targets ACharacter's primary Mesh, which can fight "
+					"UCharacterMovementComponent. Target a dedicated attached mechanism mesh or use AUERLRobotPawn.")));
+			}
+		}
+	}
+	return CombineDataValidationResults(Result, EDataValidationResult::Valid);
 }
 #endif

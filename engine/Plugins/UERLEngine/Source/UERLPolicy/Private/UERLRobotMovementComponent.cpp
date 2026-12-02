@@ -3,6 +3,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -171,6 +173,16 @@ USkeletalMeshComponent* UUERLRobotMovementComponent::ResolveControlledSkeletalMe
 		OutError = TEXT("UUERLRobotMovementComponent has no owning Actor");
 		return nullptr;
 	}
+	if (Owner->IsA<ACharacter>() || Owner->FindComponentByClass<UCharacterMovementComponent>() != nullptr)
+	{
+		OutError = FString::Printf(
+			TEXT("Host conflict on '%s': UUERLRobotMovementComponent cannot coexist with ACharacter / UCharacterMovementComponent "
+				"(Capsule root owns character locomotion). Choose one path: "
+				"(1) subclass AUERLRobotPawn for an autonomous physical robot Pawn, or "
+				"(2) use UUERLPhysicalControlComponent with TargetMesh to drive a local mechanism while the Character keeps its movement."),
+			*Owner->GetName());
+		return nullptr;
+	}
 	if (!DefaultBehavior || !DefaultBehavior->TargetMesh)
 	{
 		OutError = TEXT("UUERLRobotMovementComponent requires DefaultBehavior with a valid TargetMesh");
@@ -179,9 +191,14 @@ USkeletalMeshComponent* UUERLRobotMovementComponent::ResolveControlledSkeletalMe
 	USkeletalMeshComponent* RootMesh = Cast<USkeletalMeshComponent>(Owner->GetRootComponent());
 	if (!RootMesh)
 	{
+		const FString RootClassName = Owner->GetRootComponent()
+			? Owner->GetRootComponent()->GetClass()->GetName()
+			: TEXT("none");
 		OutError = FString::Printf(
-			TEXT("Owner '%s' RootComponent must be a USkeletalMeshComponent for UUERLRobotMovementComponent (use UUERLPhysicalControlComponent for fixed-base or non-root assemblies)"),
-			*Owner->GetName());
+			TEXT("Owner '%s' RootComponent is '%s' instead of USkeletalMeshComponent. "
+				"Use AUERLRobotPawn for an autonomous physical robot Pawn, or UUERLPhysicalControlComponent for a local/attached mechanism."),
+			*Owner->GetName(),
+			*RootClassName);
 		return nullptr;
 	}
 	return FUERLPolicyRuntimeHost::ResolveOwnerMesh(*Owner, RootMesh, *DefaultBehavior->TargetMesh, OutError);
@@ -767,10 +784,69 @@ const FUERLPolicyController& UUERLRobotMovementComponent::GetPolicyController() 
 EDataValidationResult UUERLRobotMovementComponent::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	const AActor* HostActor = GetOwner();
+	if (!HostActor)
+	{
+		HostActor = Cast<AActor>(GetOuter());
+	}
+	const UClass* HostClass = HostActor ? HostActor->GetClass() : Cast<UClass>(GetOuter());
+	if (!HostActor && HostClass)
+	{
+		HostActor = Cast<AActor>(HostClass->GetDefaultObject(false));
+	}
+
+	if ((HostClass && HostClass->IsChildOf(ACharacter::StaticClass()))
+		|| (HostActor && HostActor->FindComponentByClass<UCharacterMovementComponent>() != nullptr))
+	{
+		Context.AddError(FText::FromString(TEXT(
+			"UUERLRobotMovementComponent conflicts with ACharacter / UCharacterMovementComponent "
+			"(Capsule root owns character locomotion). Subclass AUERLRobotPawn for an autonomous physical robot Pawn, "
+			"or use UUERLPhysicalControlComponent to drive a local mechanism while keeping Character movement.")));
+		Result = EDataValidationResult::Invalid;
+	}
+	else if (HostClass && !HostClass->IsChildOf(APawn::StaticClass()))
+	{
+		Context.AddError(FText::FromString(FString::Printf(
+			TEXT("UUERLRobotMovementComponent requires an APawn host with a USkeletalMeshComponent root (got %s). "
+				"Use AUERLRobotPawn or switch to UUERLPhysicalControlComponent."),
+			*HostClass->GetName())));
+		Result = EDataValidationResult::Invalid;
+	}
+	else if (HostActor)
+	{
+		const USceneComponent* RootComp = HostActor->GetRootComponent();
+		const bool bIsCdo = HostActor->HasAnyFlags(RF_ClassDefaultObject);
+		if ((!bIsCdo && !Cast<USkeletalMeshComponent>(RootComp))
+			|| (RootComp && !Cast<USkeletalMeshComponent>(RootComp)))
+		{
+			Context.AddError(FText::FromString(FString::Printf(
+				TEXT("Owner RootComponent is '%s'; UUERLRobotMovementComponent requires a USkeletalMeshComponent root "
+					"(inherit AUERLRobotPawn or use UUERLPhysicalControlComponent)."),
+				RootComp ? *RootComp->GetClass()->GetName() : TEXT("none"))));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (GetOwner())
+		{
+			TInlineComponentArray<UPawnMovementComponent*> MoveComponents(GetOwner());
+			for (const UPawnMovementComponent* Other : MoveComponents)
+			{
+				if (Other && Other != this)
+				{
+					Context.AddError(FText::FromString(FString::Printf(
+						TEXT("Owner already has UPawnMovementComponent '%s'; remove the competing movement component."),
+						*Other->GetName())));
+					Result = EDataValidationResult::Invalid;
+					break;
+				}
+			}
+		}
+	}
+
 	if (!DefaultBehavior)
 	{
 		Context.AddWarning(FText::FromString(TEXT("UUERLRobotMovementComponent has no DefaultBehavior assigned.")));
-		return Result;
+		return CombineDataValidationResults(Result, EDataValidationResult::Valid);
 	}
 	FString Error;
 	if (!DefaultBehavior->ValidateForDeployment(Error))
@@ -781,11 +857,26 @@ EDataValidationResult UUERLRobotMovementComponent::IsDataValid(FDataValidationCo
 			*Error)));
 		Result = EDataValidationResult::Invalid;
 	}
+	else if (GetOwner() && DefaultBehavior->TargetMesh)
+	{
+		if (const USkeletalMeshComponent* RootMesh = Cast<USkeletalMeshComponent>(GetOwner()->GetRootComponent()))
+		{
+			if (RootMesh->GetSkeletalMeshAsset() != DefaultBehavior->TargetMesh)
+			{
+				Context.AddError(FText::FromString(FString::Printf(
+					TEXT("Root SkeletalMeshComponent '%s' uses mesh '%s' instead of DefaultBehavior TargetMesh '%s'."),
+					*RootMesh->GetName(),
+					*GetPathNameSafe(RootMesh->GetSkeletalMeshAsset()),
+					*DefaultBehavior->TargetMesh->GetPathName())));
+				Result = EDataValidationResult::Invalid;
+			}
+		}
+	}
 	if (!DefaultBehavior->HasPlanarLocomotion() && InputMode == EUERLRobotInputMode::StandardMovement)
 	{
 		Context.AddWarning(FText::FromString(TEXT(
 			"Assigned policy uses 'custom' control interface; set InputMode to Manual or use UUERLPhysicalControlComponent.")));
 	}
-	return Result;
+	return CombineDataValidationResults(Result, EDataValidationResult::Valid);
 }
 #endif

@@ -1,4 +1,4 @@
-"""Install a UE project with the UERL plugin, optional demo robot, physics, and empty game module."""
+"""Install UERLEngine non-invasively, diagnose host physics/packaging, and apply opt-in changes."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from types import ModuleType
 import pytest
 
 from uerl.application import project_installer
+from uerl.cli import deploy
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,33 +36,37 @@ def _layout(root: Path) -> tuple[Path, Path]:
     return repo, game
 
 
-def test_empty_blueprint_project_gets_plugin_robot_physics_and_game_module(tmp_path: Path) -> None:
+def test_default_install_is_non_invasive_and_leaves_ini_and_source_untouched(tmp_path: Path) -> None:
     install = _load()
     repo, game = _layout(tmp_path)
 
-    reports = install.install(project_dir=game, repo_root=repo, demo="phantomx")
+    reports = install.install(project_dir=game, repo_root=repo)
 
     data = json.loads((game / "CleanGame.uproject").read_text(encoding="utf-8"))
     enabled = {entry["Name"]: entry["Enabled"] for entry in data["Plugins"]}
-    assert enabled["UERLEngine"] is True
-    assert "ProceduralMeshComponent" not in enabled
-    assert enabled["NNERuntimeORT"] is True
-    assert data["Modules"][0]["Name"] == "CleanGame"
+    assert enabled == {"UERLEngine": True, "NNERuntimeORT": True}
+    assert "Modules" not in data
     assert (game / "Plugins" / "UERLEngine" / "UERLEngine.uplugin").is_file()
     assert not (game / "Plugins" / "UERLEngine" / "Binaries").exists()
+    assert not (game / "Content" / "Robots" / "PhantomX").exists()
+    assert not (game / "Config" / "DefaultEngine.ini").exists()
+    assert not (game / "Source").exists()
+    assert "demo: none" in reports
+    assert any("DefaultEngine.ini and Source/ left untouched" in line for line in reports)
+    assert any("[ADVISORY] physics:" in line for line in reports)
+    assert any("[ADVISORY] packaging:" in line for line in reports)
+
+
+def test_demo_phantomx_installs_demo_assets_without_mutating_ini_or_modules(tmp_path: Path) -> None:
+    install = _load()
+    repo, game = _layout(tmp_path)
+
+    install.install(project_dir=game, repo_root=repo, demo="phantomx")
+
     for name in ("SK_PhantomX.uasset", "SK_PhantomX_Skeleton.uasset", "PA_PhantomX.uasset"):
         assert (game / "Content" / "Robots" / "PhantomX" / name).is_file()
-    ini = (game / "Config" / "DefaultEngine.ini").read_text(encoding="utf-8")
-    assert "bTickPhysicsAsync=False" in ini
-    assert "bSubstepping=True" in ini
-    assert "bSubsteppingAsync=False" in ini
-    assert "MaxSubstepDeltaTime=0.005" in ini
-    assert "MaxSubsteps=7" in ini
-    assert "MaxPhysicsDeltaTime=0.033333" in ini
-    assert (game / "Source" / "CleanGame.Target.cs").is_file()
-    assert (game / "Source" / "CleanGameEditor.Target.cs").is_file()
-    assert (game / "Source" / "CleanGame" / "CleanGame.cpp").is_file()
-    assert any("scaffolded empty C++ game module CleanGame" in line for line in reports)
+    assert not (game / "Config" / "DefaultEngine.ini").exists()
+    assert not (game / "Source").exists()
 
 
 def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_path: Path) -> None:
@@ -73,6 +78,7 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     marker.write_text("keep", encoding="utf-8")
     mesh = game / "Content" / "Robots" / "PhantomX" / "SK_PhantomX.uasset"
     mesh.write_text("original-mesh", encoding="utf-8")
+    (game / "Config" / "DefaultEngine.ini").parent.mkdir(parents=True, exist_ok=True)
     (game / "Config" / "DefaultEngine.ini").write_text(
         "[/Script/Engine.PhysicsSettings]\n"
         "bTickPhysicsAsync=True\n"
@@ -87,6 +93,7 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     data = json.loads((game / "CleanGame.uproject").read_text(encoding="utf-8"))
     data["Modules"] = [{"Name": "CleanGame", "Type": "Runtime", "LoadingPhase": "Default"}]
     (game / "CleanGame.uproject").write_text(json.dumps(data, indent="\t") + "\n", encoding="utf-8")
+    (game / "Source").mkdir()
     (game / "Source" / "CleanGame.Target.cs").write_text("existing-target", encoding="utf-8")
 
     second = install.install(project_dir=game, repo_root=repo, demo="phantomx")
@@ -94,7 +101,9 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     assert mesh.read_text(encoding="utf-8") == "original-mesh"
     assert any("skipped plugin" in line for line in second)
     assert any("skipped SK_PhantomX.uasset" in line for line in second)
-    assert any("skipped C++ game module" in line for line in second)
+
+    # Explicit opt-in physics modification preserves stricter step/substeps and unrelated keys.
+    install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
     ini = (game / "Config" / "DefaultEngine.ini").read_text(encoding="utf-8")
     assert "bTickPhysicsAsync=False" in ini
     assert "bSubstepping=True" in ini
@@ -128,29 +137,15 @@ def test_from_package_copies_the_given_directory(tmp_path: Path) -> None:
     assert (game / "Plugins" / "UERLEngine" / "Binaries" / "Win64" / "UnrealEditor-UERLInterface.dll").is_file()
 
 
-def test_default_install_is_runtime_only(tmp_path: Path) -> None:
-    install = _load()
-    repo, game = _layout(tmp_path)
-
-    reports = install.install(project_dir=game, repo_root=repo)
-
-    assert not (game / "Content" / "Robots" / "PhantomX").exists()
-    assert "demo: none" in reports
-
-
 def test_unknown_demo_is_rejected(tmp_path: Path) -> None:
     install = _load()
     repo, game = _layout(tmp_path)
 
-    try:
+    with pytest.raises(install.InstallError, match="unknown demo"):
         install.install(project_dir=game, repo_root=repo, demo="cartpole")
-    except install.InstallError as exc:
-        assert "unknown demo" in str(exc)
-    else:
-        raise AssertionError("unknown demo should be rejected")
 
 
-def test_preflight_is_read_only_and_passes_after_install(tmp_path: Path) -> None:
+def test_preflight_is_read_only_and_classifies_default_ue58_as_advisory(tmp_path: Path) -> None:
     install = _load()
     repo, game = _layout(tmp_path)
 
@@ -158,16 +153,57 @@ def test_preflight_is_read_only_and_passes_after_install(tmp_path: Path) -> None
     assert not all(check.passed for check in before)
 
     install.install(project_dir=game, repo_root=repo)
-    after = install.check_project(project_dir=game)
+    after = {check.name: check for check in install.check_project(project_dir=game)}
+    assert after["plugins"].severity == "pass"
+    assert after["plugin"].severity == "pass"
+    assert after["physics"].passed is True
+    assert after["physics"].severity == "advisory"
+    assert after["physics"].tier == "InstabilityRisk"
+    assert after["packaging"].passed is True
+    assert after["packaging"].severity == "advisory"
 
-    assert all(check.passed for check in after)
-    assert not (game / "Content" / "Robots" / "PhantomX").exists()
+    # Strict mode promotes physics timing advisory to failure.
+    strict_after = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
+    assert strict_after["physics"].passed is False
+    assert strict_after["physics"].severity == "fail"
+    assert strict_after["physics"].tier == "InstabilityRisk"
+
+    # Opt-in physics + C++ target or prebuilt binary promotes checks to Ready/pass.
+    install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
+    install.scaffold_game_module(game, game / "CleanGame.uproject")
+    ready = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
+    assert all(check.passed and check.severity == "pass" for check in ready.values())
+    assert ready["physics"].tier == "Ready"
 
 
-def test_preflight_reports_physics_and_artifact_failures(tmp_path: Path) -> None:
+def test_preflight_accepts_matching_async_physics_and_prebuilt_game_binaries(tmp_path: Path) -> None:
     install = _load()
     repo, game = _layout(tmp_path)
     install.install(project_dir=game, repo_root=repo)
+
+    _write(
+        game / "Config" / "DefaultEngine.ini",
+        "[/Script/Engine.PhysicsSettings]\n"
+        "bTickPhysicsAsync=True\n"
+        "AsyncFixedTimeStepSize=0.005\n",
+    )
+    _write(
+        game / "Plugins" / "UERLEngine" / "Binaries" / "Win64" / "UnrealGame-UERLInterface.dll",
+        "prebuilt",
+    )
+
+    checks = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
+    assert checks["physics"].severity == "pass"
+    assert checks["physics"].tier == "Ready"
+    assert checks["packaging"].severity == "pass"
+    assert "UnrealGame-UERLInterface.dll" in checks["packaging"].detail
+
+
+def test_preflight_reports_invalid_artifact_and_physics_failure(tmp_path: Path) -> None:
+    install = _load()
+    repo, game = _layout(tmp_path)
+    install.install(project_dir=game, repo_root=repo)
+    install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
 
     ini_path = game / "Config" / "DefaultEngine.ini"
     ini_path.write_text(
@@ -177,10 +213,14 @@ def test_preflight_reports_physics_and_artifact_failures(tmp_path: Path) -> None
     artifact = tmp_path / "invalid.uerlpol"
     artifact.write_bytes(b"not an artifact")
 
-    checks = install.check_project(project_dir=game, artifact=artifact)
-
-    failed = {check.name for check in checks if not check.passed}
-    assert {"physics", "artifact"} <= failed
+    advisories = {
+        check.name
+        for check in install.check_project(project_dir=game, artifact=artifact)
+        if check.severity == "advisory"
+    }
+    failed = {check.name for check in install.check_project(project_dir=game, artifact=artifact) if not check.passed}
+    assert "physics" in advisories
+    assert "artifact" in failed
 
 
 def test_force_install_into_source_host_preserves_plugin(tmp_path: Path) -> None:
@@ -220,15 +260,26 @@ def test_force_install_rejects_invalid_package_without_removing_existing_plugin(
 
 
 @pytest.mark.parametrize("value", ["0", "-0.005", "nan", "inf"])
-def test_preflight_rejects_invalid_physics_step_and_install_repairs_it(tmp_path: Path, value: str) -> None:
+def test_preflight_rejects_invalid_physics_step_and_explicit_apply_repairs_it(tmp_path: Path, value: str) -> None:
     installer = _load()
     repo, game = _layout(tmp_path)
     installer.install(project_dir=game, repo_root=repo)
+    installer.upsert_physics_ini(game / "Config/DefaultEngine.ini")
     ini = game / "Config/DefaultEngine.ini"
     ini.write_text(ini.read_text().replace("MaxSubstepDeltaTime=0.005", f"MaxSubstepDeltaTime={value}"))
-    assert not next(check for check in installer.check_project(project_dir=game) if check.name == "physics").passed
-    installer.install(project_dir=game, repo_root=repo)
-    assert all(check.passed for check in installer.check_project(project_dir=game))
+    physics_check = next(check for check in installer.check_project(project_dir=game) if check.name == "physics")
+    assert not physics_check.passed
+    assert physics_check.tier == "Unsupported"
+
+    # Dry-run plan shows exact diff without mutating disk.
+    plan = installer.plan_physics_ini_changes(ini)
+    assert plan.changed is True
+    assert ("MaxSubstepDeltaTime", value, "0.005") in plan.changes
+    assert "project-wide" in plan.impact_summary
+    assert f"MaxSubstepDeltaTime={value}" in ini.read_text()
+
+    installer.upsert_physics_ini(ini)
+    assert all(check.passed for check in installer.check_project(project_dir=game, strict_physics=True))
     assert "MaxSubstepDeltaTime=0.005" in ini.read_text()
 
 
@@ -236,7 +287,7 @@ def test_preflight_rejects_invalid_physics_step_and_install_repairs_it(tmp_path:
     "physics_dt,decimation,host_dt,correct_dt,correct_steps",
     [(0.002, 7, 0.005, 0.002, 7), (0.005, 8, 0.005, 0.005, 8), (0.005, 7, 0.002, 0.002, 18)],
 )
-def test_preflight_checks_supplied_artifact_timing(
+def test_preflight_and_opt_in_apply_honor_artifact_timing(
     tmp_path: Path, physics_dt: float, decimation: int, host_dt: float, correct_dt: float, correct_steps: int,
 ) -> None:
     from dataclasses import replace
@@ -247,21 +298,78 @@ def test_preflight_checks_supplied_artifact_timing(
     repo, game = _layout(tmp_path)
     installer.install(project_dir=game, repo_root=repo)
     ini = game / "Config/DefaultEngine.ini"
+    installer.upsert_physics_ini(ini)
     ini.write_text(ini.read_text().replace("MaxSubstepDeltaTime=0.005", f"MaxSubstepDeltaTime={host_dt}"))
     fixture = REPO_ROOT / "tests/parity/cases/artifact/tiny_mlp.uerlpol"
     policy = replace(PolicyArtifact.read(fixture), timing=ArtifactTiming(physics_dt, 1, decimation))
     artifact = tmp_path / "policy.uerlpol"
     policy.write(artifact)
     before = ini.read_bytes()
-    checks = installer.check_project(project_dir=game, artifact=artifact)
+
+    checks = installer.check_project(project_dir=game, artifact=artifact, strict_physics=True)
     assert next(check for check in checks if check.name == "artifact").passed
     assert not next(check for check in checks if check.name == "physics").passed
     assert ini.read_bytes() == before
-    ini.write_text(
-        ini.read_text().replace(f"MaxSubstepDeltaTime={host_dt}", f"MaxSubstepDeltaTime={correct_dt}")
-        .replace("MaxSubsteps=7", f"MaxSubsteps={correct_steps}")
+
+    # Explicit opt-in apply with artifact timing updates only required keys.
+    installer.upsert_physics_ini(ini, timing=policy.timing)
+    checks_after = installer.check_project(project_dir=game, artifact=artifact, strict_physics=True)
+    assert next(check for check in checks_after if check.name == "physics").passed
+    text_after = ini.read_text()
+    assert f"MaxSubstepDeltaTime={correct_dt:g}" in text_after
+    assert f"MaxSubsteps={correct_steps}" in text_after
+
+
+def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -> None:
+    """Acceptance test: adding UERLEngine to an existing C++ game leaves physics/Source untouched."""
+    repo, game = _layout(tmp_path)
+    uproject = game / "ThirdPersonGame.uproject"
+    (game / "CleanGame.uproject").unlink()
+    _write(
+        uproject,
+        json.dumps(
+            {
+                "FileVersion": 3,
+                "EngineAssociation": "5.8",
+                "Modules": [{"Name": "ThirdPersonGame", "Type": "Runtime", "LoadingPhase": "Default"}],
+            },
+            indent="\t",
+        )
+        + "\n",
     )
-    assert all(check.passed for check in installer.check_project(project_dir=game, artifact=artifact))
+    _write(game / "Source" / "ThirdPersonGame.Target.cs", "// existing target\n")
+    ini_path = game / "Config" / "DefaultEngine.ini"
+    original_ini = (
+        "[/Script/EngineSettings.GameMapsSettings]\n"
+        "GlobalDefaultGameMode=/Game/ThirdPerson/Blueprints/BP_ThirdPersonGameMode.BP_ThirdPersonGameMode_C\n\n"
+        "[/Script/Engine.PhysicsSettings]\n"
+        "bTickPhysicsAsync=True\n"
+        "AsyncFixedTimeStepSize=0.033333\n"
+        "DefaultGravityZ=-980.0\n"
+    )
+    _write(ini_path, original_ini)
+
+    # 1. Default install keeps DefaultEngine.ini and Source/ untouched.
+    assert deploy.main(["--project", str(game), "--repo-root", str(repo)]) == 0
+    assert ini_path.read_text(encoding="utf-8") == original_ini
+    assert (game / "Source" / "ThirdPersonGame.Target.cs").read_text(encoding="utf-8") == "// existing target\n"
+
+    # 2. Read-only --check returns 0 (non-strict advisory) and does not modify DefaultEngine.ini.
+    assert deploy.main(["--project", str(game), "--check"]) == 0
+    assert ini_path.read_text(encoding="utf-8") == original_ini
+
+    # 3. --apply-physics --dry-run previews diff without modifying DefaultEngine.ini.
+    assert deploy.main(["--project", str(game), "--apply-physics", "--dry-run"]) == 0
+    assert ini_path.read_text(encoding="utf-8") == original_ini
+
+    # 4. Explicit --apply-physics updates only [PhysicsSettings] while preserving unrelated keys.
+    assert deploy.main(["--project", str(game), "--apply-physics"]) == 0
+    updated_ini = ini_path.read_text(encoding="utf-8")
+    assert "GlobalDefaultGameMode=/Game/ThirdPerson/Blueprints/BP_ThirdPersonGameMode" in updated_ini
+    assert "DefaultGravityZ=-980.0" in updated_ini
+    assert "bTickPhysicsAsync=False" in updated_ini
+    assert "bSubstepping=True" in updated_ini
+    assert deploy.main(["--project", str(game), "--check", "--strict-physics"]) == 0
 
 
 def test_application_project_installer_is_importable_directly(tmp_path: Path) -> None:
@@ -269,7 +377,8 @@ def test_application_project_installer_is_importable_directly(tmp_path: Path) ->
 
     repo, game = _layout(tmp_path)
     project_installer.install(project_dir=game, repo_root=repo)
-    assert all(check.passed for check in project_installer.check_project(project_dir=game))
+    checks = project_installer.check_project(project_dir=game)
+    assert all(check.passed for check in checks)
     data = json.loads((game / "CleanGame.uproject").read_text(encoding="utf-8"))
     enabled = {entry["Name"]: entry["Enabled"] for entry in data["Plugins"]}
     assert enabled == {"UERLEngine": True, "NNERuntimeORT": True}

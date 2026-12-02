@@ -5,14 +5,16 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SCS_Node.h"
-#include "Engine/SkeletalMesh.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "Engine/SkeletalMesh.h"
+#include "GameFramework/Actor.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_MakeArray.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "KismetCompiler.h"
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyAsset.h"
+#include "UERLPolicyEditorChecks.h"
 #include "UERLRobotMovementComponent.h"
 
 namespace
@@ -78,6 +80,28 @@ namespace
 		}
 		return false;
 	}
+
+	void EmitHostReport(
+		FCompilerResultsLog& MessageLog,
+		const UActorComponent* Component,
+		const FUERLHostCompatibilityReport& HostReport)
+	{
+		if (HostReport.bCompatible)
+		{
+			return;
+		}
+		const FString FullMessage = HostReport.Guidance.IsEmpty()
+			? HostReport.Summary
+			: FString::Printf(TEXT("%s %s"), *HostReport.Summary, *HostReport.Guidance);
+		if (HostReport.bIsError)
+		{
+			MessageLog.Error(*FString::Printf(TEXT("@@: %s"), *FullMessage), Component);
+		}
+		else
+		{
+			MessageLog.Warning(*FString::Printf(TEXT("@@: %s"), *FullMessage), Component);
+		}
+	}
 }
 
 void FUERLPolicyBlueprintValidator::Startup()
@@ -127,11 +151,29 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 			}
 			if (const UUERLRobotMovementComponent* MoveComp = Cast<UUERLRobotMovementComponent>(Node->ComponentTemplate))
 			{
-				MovementTemplates.Add(MoveComp);
+				MovementTemplates.AddUnique(MoveComp);
 			}
 			else if (const UUERLPhysicalControlComponent* CtrlComp = Cast<UUERLPhysicalControlComponent>(Node->ComponentTemplate))
 			{
-				ControlTemplates.Add(CtrlComp);
+				ControlTemplates.AddUnique(CtrlComp);
+			}
+		}
+	}
+	if (Blueprint->GeneratedClass)
+	{
+		if (const AActor* CDO = Cast<AActor>(Blueprint->GeneratedClass->GetDefaultObject(false)))
+		{
+			TInlineComponentArray<UActorComponent*> NativeComponents(CDO);
+			for (const UActorComponent* Comp : NativeComponents)
+			{
+				if (const UUERLRobotMovementComponent* MoveComp = Cast<UUERLRobotMovementComponent>(Comp))
+				{
+					MovementTemplates.AddUnique(MoveComp);
+				}
+				else if (const UUERLPhysicalControlComponent* CtrlComp = Cast<UUERLPhysicalControlComponent>(Comp))
+				{
+					ControlTemplates.AddUnique(CtrlComp);
+				}
 			}
 		}
 	}
@@ -144,6 +186,12 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 	TArray<const UUERLPolicyAsset*> ValidPolicies;
 	for (const UUERLRobotMovementComponent* MoveComp : MovementTemplates)
 	{
+		FUERLHostCompatibilityReport HostReport;
+		if (!UERLPolicyEditorChecks::EvaluateMovementComponentHost(*MoveComp, HostReport))
+		{
+			EmitHostReport(MessageLog, MoveComp, HostReport);
+		}
+
 		if (!MoveComp->DefaultBehavior)
 		{
 			MessageLog.Warning(
@@ -167,6 +215,12 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 
 	for (const UUERLPhysicalControlComponent* CtrlComp : ControlTemplates)
 	{
+		FUERLHostCompatibilityReport HostReport;
+		if (!UERLPolicyEditorChecks::EvaluatePhysicalControlComponentHost(*CtrlComp, HostReport))
+		{
+			EmitHostReport(MessageLog, CtrlComp, HostReport);
+		}
+
 		if (!CtrlComp->PolicyAsset)
 		{
 			MessageLog.Warning(
@@ -186,16 +240,6 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 			continue;
 		}
 		ValidPolicies.Add(CtrlComp->PolicyAsset);
-
-		if (CtrlComp->TargetMesh && CtrlComp->PolicyAsset->TargetMesh
-			&& CtrlComp->TargetMesh->GetSkeletalMeshAsset() != CtrlComp->PolicyAsset->TargetMesh)
-		{
-			MessageLog.Error(
-				*FString::Printf(
-					TEXT("UERLPhysicalControlComponent '@@' TargetMesh does not match policy TargetMesh '%s'."),
-					*CtrlComp->PolicyAsset->TargetMesh->GetPathName()),
-				CtrlComp);
-		}
 	}
 
 	if (ValidPolicies.Num() != 1)

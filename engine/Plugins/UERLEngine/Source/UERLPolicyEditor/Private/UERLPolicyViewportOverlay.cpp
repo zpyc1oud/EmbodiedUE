@@ -67,6 +67,15 @@ namespace
 					continue;
 				}
 				bHasPolicyComponent = true;
+				FUERLHostCompatibilityReport HostReport;
+				if (!UERLPolicyEditorChecks::EvaluateMovementComponentHost(*Comp, HostReport))
+				{
+					OutIssues.Add(FString::Printf(
+						TEXT("Actor '%s': %s %s"),
+						*It->GetActorLabel(),
+						*HostReport.Summary,
+						*HostReport.Guidance));
+				}
 				if (!Comp->DefaultBehavior)
 				{
 					OutIssues.Add(FString::Printf(
@@ -93,6 +102,15 @@ namespace
 					continue;
 				}
 				bHasPolicyComponent = true;
+				FUERLHostCompatibilityReport HostReport;
+				if (!UERLPolicyEditorChecks::EvaluatePhysicalControlComponentHost(*Comp, HostReport))
+				{
+					OutIssues.Add(FString::Printf(
+						TEXT("Actor '%s': %s %s"),
+						*It->GetActorLabel(),
+						*HostReport.Summary,
+						*HostReport.Guidance));
+				}
 				if (!Comp->PolicyAsset)
 				{
 					OutIssues.Add(FString::Printf(
@@ -280,7 +298,7 @@ void FUERLPolicyViewportOverlayController::AttachToActiveViewports()
 						.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 						[
 							SNew(SButton)
-							.Text(NSLOCTEXT("UERL", "ApplyRecommendedPhysicsBtn", "Apply Recommended Physics Settings"))
+							.Text(NSLOCTEXT("UERL", "ApplyRecommendedPhysicsBtn", "Review & Apply Physics Settings..."))
 							.Visibility_Lambda([this]()
 							{
 								return HasFixablePhysicsIssues() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -370,7 +388,7 @@ bool FUERLPolicyViewportOverlayController::HasFixablePhysicsIssues() const
 FReply FUERLPolicyViewportOverlayController::HandleApplyPhysicsClicked()
 {
 	FString Summary;
-	const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
+	const bool bOk = UERLPolicyEditorChecks::ConfirmAndApplyRecommendedDeployPhysicsSettings(nullptr, Summary);
 	RefreshCachedStatusIfNeeded(/*bForce=*/true);
 	FNotificationInfo Info(FText::FromString(Summary));
 	Info.bFireAndForget = true;

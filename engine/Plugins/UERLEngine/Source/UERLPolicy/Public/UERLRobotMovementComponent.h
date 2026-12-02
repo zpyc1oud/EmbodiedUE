@@ -43,8 +43,12 @@ struct UERLPOLICY_API FUERLLocomotionCommandUE
  * Native UE 5.8 Pawn movement component that drives a physics-simulated SkeletalMesh root
  * with a trained UUERLPolicyAsset. Integrates directly with APawn::AddMovementInput,
  * Enhanced Input, AIController::MoveTo, UPathFollowingComponent, and Recast NavMesh.
+ *
+ * Designed for autonomous physical robot Pawns (AUERLRobotPawn). Do not add to ACharacter
+ * (which owns a CapsuleComponent root and UCharacterMovementComponent); use
+ * UUERLPhysicalControlComponent for attached/local mechanisms on existing characters.
  */
-UCLASS(ClassGroup = (UERL), meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (UERL), meta = (BlueprintSpawnableComponent, ToolTip = "Autonomous full-body physical Pawn movement (requires USkeletalMeshComponent root; use AUERLRobotPawn, or UUERLPhysicalControlComponent for local mechanisms on ACharacter)."))
 class UERLPOLICY_API UUERLRobotMovementComponent : public UPawnMovementComponent
 {
 	GENERATED_BODY()
@@ -233,6 +237,9 @@ public:
 
 	/** Pure UE-unit locomotion bridge helper exposed for direct deterministic testing. */
 	static FUERLLocomotionCommandUE ComputeLocomotionCommandUE(const FUERLLocomotionBridgeInput& Input);
+
+	/** Latest smoothed target locomotion command in UE-native units (cm/s, deg/s). */
+	FUERLLocomotionCommandUE GetCurrentLocomotionCommandUE() const { return SmoothedCommandUE; }
 
 	/** Non-reflected C++ controller access for internal trace hooks and diagnostics. */
 	FUERLPolicyController& GetPolicyController();

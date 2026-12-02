@@ -19,7 +19,9 @@
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
 #include "UERLPolicyAsset.h"
+#include "UERLPolicyBehaviorVerifier.h"
 #include "UERLPolicyEditorChecks.h"
+#include "UERLPolicyEditorSubsystem.h"
 #include "UERLRobotMovementComponent.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -108,6 +110,22 @@ namespace
 		case EUERLPhysicsCompatibilityTier::InstabilityRisk:
 			return FLinearColor(0.95f, 0.45f, 0.15f);
 		case EUERLPhysicsCompatibilityTier::Unsupported:
+		default:
+			return FLinearColor(0.90f, 0.25f, 0.25f);
+		}
+	}
+
+	FLinearColor ColorForVerificationStatus(EUERLBehaviorVerificationStatus Status)
+	{
+		switch (Status)
+		{
+		case EUERLBehaviorVerificationStatus::Passed:
+			return FLinearColor(0.15f, 0.75f, 0.35f);
+		case EUERLBehaviorVerificationStatus::Warning:
+		case EUERLBehaviorVerificationStatus::Stale:
+		case EUERLBehaviorVerificationStatus::NotVerified:
+			return FLinearColor(0.95f, 0.70f, 0.15f);
+		case EUERLBehaviorVerificationStatus::Failed:
 		default:
 			return FLinearColor(0.90f, 0.25f, 0.25f);
 		}
@@ -225,16 +243,23 @@ namespace
 	}
 
 	TSharedRef<SWidget> MakeApplyRecommendedPhysicsButton(
+		TWeakObjectPtr<UUERLPolicyAsset> WeakFocusedAsset,
 		const TWeakPtr<IPropertyUtilities>& WeakUtilities,
 		bool bVisible)
 	{
 		return SNew(SButton)
-			.Text(NSLOCTEXT("UERL", "ApplyRecommendedPhysicsDetailsBtn", "Apply Recommended Physics Settings"))
+			.Text(NSLOCTEXT("UERL", "ApplyRecommendedPhysicsDetailsBtn", "Review & Apply Physics Settings..."))
+			.ToolTipText(NSLOCTEXT(
+				"UERL",
+				"ApplyRecommendedPhysicsTooltip",
+				"Preview the exact Config/DefaultEngine.ini diff and project-wide Chaos impact before applying."))
 			.Visibility(bVisible ? EVisibility::Visible : EVisibility::Collapsed)
-			.OnClicked_Lambda([WeakUtilities]()
+			.OnClicked_Lambda([WeakFocusedAsset, WeakUtilities]()
 			{
 				FString Summary;
-				const bool bOk = UERLPolicyEditorChecks::ApplyRecommendedDeployPhysicsSettings(Summary);
+				const bool bOk = UERLPolicyEditorChecks::ConfirmAndApplyRecommendedDeployPhysicsSettings(
+					WeakFocusedAsset.Get(),
+					Summary);
 				NotifyDetailsAction(
 					Summary,
 					bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
@@ -278,8 +303,21 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 		NSLOCTEXT("UERL", "PolicyStatusCategory", "Policy Status"),
 		ECategoryPriority::Important);
 
+	// 1. Binding status (strictly separated from behavior quality).
 	FString DeployError;
 	const bool bDeployValid = WeakAsset->ValidateForDeployment(DeployError);
+	const FLinearColor BindingColor = bDeployValid
+		? FLinearColor(0.15f, 0.75f, 0.35f)
+		: FLinearColor(0.90f, 0.25f, 0.25f);
+	const FString BindingText = bDeployValid
+		? FString::Printf(
+			TEXT("Binding: Valid (%s | %s -> %s)"),
+			*WeakAsset->Overview.TaskId.ToString(),
+			*WeakAsset->Overview.RobotId.ToString(),
+			*GetNameSafe(WeakAsset->TargetMesh))
+		: FString::Printf(TEXT("Binding: Action Required — %s"), *DeployError);
+
+	// 2. Project Physics timing status (non-intrusive diagnostic + PIE usability note).
 	EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
 	FString PhysicsDetail;
 	if (bDeployValid)
@@ -289,33 +327,82 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 			PhysicsTier = UERLPolicyEditorChecks::EvaluateAssetDeployPhysics(*EditorWorld, *WeakAsset, PhysicsDetail);
 		}
 	}
-
-	FLinearColor BadgeColor = FLinearColor(0.15f, 0.75f, 0.35f);
-	FString StatusText;
+	const FLinearColor PhysicsColor = bDeployValid
+		? ColorForPhysicsTier(PhysicsTier)
+		: FLinearColor(0.65f, 0.65f, 0.65f);
+	FString PhysicsStatusText;
 	if (!bDeployValid)
 	{
-		BadgeColor = FLinearColor(0.90f, 0.25f, 0.25f);
-		StatusText = FString::Printf(TEXT("[ACTION REQUIRED] %s"), *DeployError);
+		PhysicsStatusText = TEXT("Project Physics: Pending valid policy binding.");
 	}
-	else if (PhysicsTier != EUERLPhysicsCompatibilityTier::Ready)
+	else if (PhysicsTier == EUERLPhysicsCompatibilityTier::Ready)
 	{
-		BadgeColor = ColorForPhysicsTier(PhysicsTier);
-		StatusText = FString::Printf(
-			TEXT("[%s] %s (%s) — Project physics timing differs from training (%.1f ms). "
-				"Non-blocking unless Strict Physics Timing Check is enabled."),
-			FUERLPhysicsGateReport::TierToString(PhysicsTier),
-			*WeakAsset->Overview.TaskId.ToString(),
-			*WeakAsset->Overview.RobotId.ToString(),
+		PhysicsStatusText = FString::Printf(
+			TEXT("Project Physics: Ready (matches trained %.1f ms step)."),
 			WeakAsset->Overview.TrainingPhysicsStepMs);
 	}
 	else
 	{
-		BadgeColor = FLinearColor(0.15f, 0.75f, 0.35f);
-		StatusText = FString::Printf(
-			TEXT("[READY] %s (%s) | TargetMesh validated & project physics matched."),
-			*WeakAsset->Overview.TaskId.ToString(),
-			*WeakAsset->Overview.RobotId.ToString());
+		PhysicsStatusText = FString::Printf(
+			TEXT("Project Physics: %s (policy trained at %.1f ms). PIE still runs in non-strict mode; click 'Review & Apply Physics Settings...' to preview Config/DefaultEngine.ini diff."),
+			FUERLPhysicsGateReport::TierToString(PhysicsTier),
+			WeakAsset->Overview.TrainingPhysicsStepMs);
 	}
+
+	// 3. Behavior verification status (dynamic via EditorSubsystem + fingerprint staleness detection).
+	auto GetBehaviorTextLambda = [WeakAsset]() -> FText
+	{
+		const UUERLPolicyAsset* Asset = WeakAsset.Get();
+		if (!Asset)
+		{
+			return FText::GetEmpty();
+		}
+		const UUERLPolicyEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
+			: nullptr;
+		if (!Subsystem)
+		{
+			return NSLOCTEXT("UERL", "VerifySubsystemMissing", "Behavior Verification: Not Verified.");
+		}
+		const FUERLBehaviorVerificationReport* Latest = nullptr;
+		const FUERLBehaviorVerificationReport* Previous = nullptr;
+		const EUERLBehaviorVerificationStatus Status = Subsystem->GetVerificationStatus(*Asset, Latest, Previous);
+		switch (Status)
+		{
+		case EUERLBehaviorVerificationStatus::NotVerified:
+			return NSLOCTEXT(
+				"UERL",
+				"BehaviorNotVerifiedLine",
+				"Behavior Verification: Not Verified — mesh binding alone does not confirm standing, turning, or stopping. Click 'Run Behavior Check' or 'Open Behavior Preview'.");
+		case EUERLBehaviorVerificationStatus::Stale:
+			return FText::FromString(FString::Printf(
+				TEXT("Behavior Verification: Stale — policy bytes, TargetMesh, PhysicsAsset, or project physics changed since last check. Re-run before shipping.\nPrevious run: %s"),
+				Latest ? *Latest->Headline : TEXT("")));
+		case EUERLBehaviorVerificationStatus::Passed:
+		case EUERLBehaviorVerificationStatus::Warning:
+		case EUERLBehaviorVerificationStatus::Failed:
+		default:
+			return FText::FromString(FString::Printf(
+				TEXT("Behavior Verification: %s\n%s"),
+				FUERLBehaviorVerificationReport::StatusToString(Status),
+				Latest ? *Latest->FormatMultilineSummary(Previous) : TEXT("")));
+		}
+	};
+
+	auto GetBehaviorColorLambda = [WeakAsset]() -> FSlateColor
+	{
+		const UUERLPolicyAsset* Asset = WeakAsset.Get();
+		const UUERLPolicyEditorSubsystem* Subsystem = (Asset && GEditor)
+			? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
+			: nullptr;
+		if (!Subsystem || !Asset)
+		{
+			return FSlateColor(FLinearColor(0.95f, 0.70f, 0.15f));
+		}
+		const FUERLBehaviorVerificationReport* Latest = nullptr;
+		const FUERLBehaviorVerificationReport* Previous = nullptr;
+		return FSlateColor(ColorForVerificationStatus(Subsystem->GetVerificationStatus(*Asset, Latest, Previous)));
+	};
 
 	const bool bShowFixPhysicsButton = bDeployValid && PhysicsTier != EUERLPhysicsCompatibilityTier::Ready;
 	StatusCategory.AddCustomRow(NSLOCTEXT("UERL", "PolicyAssetStatusFilter", "Policy Status"))
@@ -330,9 +417,27 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 				.AutoHeight()
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(StatusText))
-					.ColorAndOpacity(BadgeColor)
+					.Text(FText::FromString(BindingText))
+					.ColorAndOpacity(BindingColor)
+					.AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 3.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(PhysicsStatusText))
+					.ColorAndOpacity(PhysicsColor)
 					.ToolTipText(PhysicsDetail.IsEmpty() ? FText::GetEmpty() : FText::FromString(PhysicsDetail))
+					.AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 3.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text_Lambda(GetBehaviorTextLambda)
+					.ColorAndOpacity_Lambda(GetBehaviorColorLambda)
 					.AutoWrapText(true)
 				]
 				+ SVerticalBox::Slot()
@@ -387,8 +492,56 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
+					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
-						MakeApplyRecommendedPhysicsButton(WeakUtilities, bShowFixPhysicsButton)
+						SNew(SButton)
+						.Text(NSLOCTEXT("UERL", "RunBehaviorCheckBtn", "Run Behavior Check"))
+						.IsEnabled(bDeployValid)
+						.OnClicked_Lambda([WeakAsset, WeakUtilities]()
+						{
+							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
+							{
+								if (UUERLPolicyEditorSubsystem* Subsystem = GEditor
+									? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
+									: nullptr)
+								{
+									const FUERLBehaviorVerificationReport Report = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+									NotifyDetailsAction(
+										Report.Headline,
+										Report.Status == EUERLBehaviorVerificationStatus::Passed
+											? SNotificationItem::CS_Success
+											: SNotificationItem::CS_Fail);
+									RequestDetailsRefresh(WeakUtilities);
+								}
+							}
+							return FReply::Handled();
+						})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(NSLOCTEXT("UERL", "OpenBehaviorPreviewBtn", "Open Behavior Preview"))
+						.IsEnabled(bDeployValid)
+						.OnClicked_Lambda([WeakAsset]()
+						{
+							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
+							{
+								if (UUERLPolicyEditorSubsystem* Subsystem = GEditor
+									? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
+									: nullptr)
+								{
+									Subsystem->OpenBehaviorPreview(Asset);
+								}
+							}
+							return FReply::Handled();
+						})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						MakeApplyRecommendedPhysicsButton(WeakAsset, WeakUtilities, bShowFixPhysicsButton)
 					]
 				]
 			]
@@ -517,17 +670,22 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	bool bDeploymentReady = false;
 
 	FString OrtError;
-	const AActor* Owner = WeakComp->GetOwner();
-	const bool bHasInvalidRoot = Owner && !Cast<USkeletalMeshComponent>(Owner->GetRootComponent());
+	FUERLHostCompatibilityReport HostReport;
+	UERLPolicyEditorChecks::EvaluateMovementComponentHost(*WeakComp, HostReport);
+
 	if (!UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtError))
 	{
 		StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *OrtError);
 		StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
 	}
-	else if (bHasInvalidRoot)
+	else if (!HostReport.bCompatible)
 	{
-		StatusHeader = TEXT("[ERROR] Owner RootComponent must be a USkeletalMeshComponent (inherit AUERLRobotPawn or use UUERLPhysicalControlComponent for fixed-base actors).");
-		StatusColor = FLinearColor(0.90f, 0.25f, 0.25f);
+		StatusHeader = HostReport.Guidance.IsEmpty()
+			? HostReport.Summary
+			: FString::Printf(TEXT("%s\n%s"), *HostReport.Summary, *HostReport.Guidance);
+		StatusColor = HostReport.bIsError
+			? FLinearColor(0.90f, 0.25f, 0.25f)
+			: FLinearColor(0.95f, 0.70f, 0.15f);
 	}
 	else if (!WeakComp->DefaultBehavior)
 	{
@@ -560,9 +718,13 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 			{
 				StatusColor = ColorForPhysicsTier(PhysicsTier);
 				StatusHeader = FString::Printf(
-					TEXT("[%s] Deploy physics timing advisory for %s (non-blocking unless Strict Physics Timing Check is enabled)."),
+					TEXT("[%s] Project physics differs from %s training step (%.1f ms). %s."),
 					FUERLPhysicsGateReport::TierToString(PhysicsTier),
-					*WeakComp->DefaultBehavior->Overview.TaskId.ToString());
+					*WeakComp->DefaultBehavior->Overview.TaskId.ToString(),
+					WeakComp->DefaultBehavior->Overview.TrainingPhysicsStepMs,
+					WeakComp->bStrictPhysicsTimingCheck
+						? TEXT("Blocked by Strict Physics Timing Check")
+						: TEXT("PIE still runs in non-strict mode; click 'Review & Apply Physics Settings...' to inspect diff"));
 			}
 			else
 			{
@@ -587,6 +749,19 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(STextBlock)
+					.Text(NSLOCTEXT(
+						"UERL",
+						"MovementRoleSubtitle",
+						"Role: Autonomous Physical Pawn (full-body Chaos locomotion on USkeletalMeshComponent root; use AUERLRobotPawn)"))
+					.Font(IDetailLayoutBuilder::GetDetailFontItalic())
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
 					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady, MoveTemp(PhysicsDetail))
 				]
@@ -599,7 +774,7 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 					.AutoWidth()
 					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
-						MakeApplyRecommendedPhysicsButton(WeakUtilities, bHasPhysicsIssues)
+						MakeApplyRecommendedPhysicsButton(WeakComp->DefaultBehavior.Get(), WeakUtilities, bHasPhysicsIssues)
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -719,6 +894,7 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 
 	const TWeakPtr<IPropertyUtilities> WeakUtilities = DetailBuilder.GetPropertyUtilities();
 	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, PolicyAsset), WeakUtilities);
+	BindRefreshOnPropertyChanged(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPhysicalControlComponent, TargetMesh), WeakUtilities);
 
 	IDetailCategoryBuilder& BehaviorCategory = DetailBuilder.EditCategory(
 		TEXT("Behavior"),
@@ -732,6 +908,9 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 	bool bDeploymentReady = false;
 
 	FString OrtError;
+	FUERLHostCompatibilityReport HostReport;
+	UERLPolicyEditorChecks::EvaluatePhysicalControlComponentHost(*WeakComp, HostReport);
+
 	if (!UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtError))
 	{
 		StatusHeader = FString::Printf(TEXT("[ERROR] %s"), *OrtError);
@@ -741,6 +920,15 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 	{
 		StatusHeader = TEXT("[ACTION REQUIRED] Assign a PolicyAsset (UUERLPolicyAsset) below.");
 		StatusColor = FLinearColor(0.95f, 0.70f, 0.15f);
+	}
+	else if (!HostReport.bCompatible)
+	{
+		StatusHeader = HostReport.Guidance.IsEmpty()
+			? HostReport.Summary
+			: FString::Printf(TEXT("%s\n%s"), *HostReport.Summary, *HostReport.Guidance);
+		StatusColor = HostReport.bIsError
+			? FLinearColor(0.90f, 0.25f, 0.25f)
+			: FLinearColor(0.95f, 0.70f, 0.15f);
 	}
 	else
 	{
@@ -762,9 +950,13 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 			{
 				StatusColor = ColorForPhysicsTier(PhysicsTier);
 				StatusHeader = FString::Printf(
-					TEXT("[%s] Deploy physics timing advisory for %s (non-blocking unless Strict Physics Timing Check is enabled)."),
+					TEXT("[%s] Project physics differs from %s training step (%.1f ms). %s."),
 					FUERLPhysicsGateReport::TierToString(PhysicsTier),
-					*WeakComp->PolicyAsset->Overview.TaskId.ToString());
+					*WeakComp->PolicyAsset->Overview.TaskId.ToString(),
+					WeakComp->PolicyAsset->Overview.TrainingPhysicsStepMs,
+					WeakComp->bStrictPhysicsTimingCheck
+						? TEXT("Blocked by Strict Physics Timing Check")
+						: TEXT("PIE still runs in non-strict mode; click 'Review & Apply Physics Settings...' to inspect diff"));
 			}
 			else
 			{
@@ -787,6 +979,19 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(STextBlock)
+					.Text(NSLOCTEXT(
+						"UERL",
+						"PhysControlRoleSubtitle",
+						"Role: Local / Attached Physical Mechanism (drives designated TargetMesh; host Actor keeps its own movement)"))
+					.Font(IDetailLayoutBuilder::GetDetailFontItalic())
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
 					MakeComponentStatusText(WeakComp, MoveTemp(StatusHeader), StatusColor, bDeploymentReady, MoveTemp(PhysicsDetail))
 				]
@@ -794,7 +999,7 @@ void FUERLPhysicalControlComponentDetails::CustomizeDetails(IDetailLayoutBuilder
 				.AutoHeight()
 				.Padding(0.0f, 6.0f, 0.0f, 0.0f)
 				[
-					MakeApplyRecommendedPhysicsButton(WeakUtilities, bHasPhysicsIssues)
+					MakeApplyRecommendedPhysicsButton(WeakComp->PolicyAsset.Get(), WeakUtilities, bHasPhysicsIssues)
 				]
 			]
 		];

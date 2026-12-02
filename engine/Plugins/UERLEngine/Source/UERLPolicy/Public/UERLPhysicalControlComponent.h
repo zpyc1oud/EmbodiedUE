@@ -13,11 +13,11 @@ class FUERLPolicyRuntimeHost;
 class USkeletalMeshComponent;
 
 /**
- * Lightweight policy driver for fixed-base mechanisms (e.g., CartPole, robotic arms, turrets)
- * and non-Pawn physical actors. Shares the exact same Chaos PT/GT runtime core as
- * UUERLRobotMovementComponent without requiring APawn or NavMesh locomotion.
+ * Lightweight policy driver for fixed-base or attached mechanisms (e.g., articulated arms, turrets)
+ * on any Actor (including an ACharacter that keeps its own Capsule root and CharacterMovement).
+ * Drives the designated TargetMesh while sharing the Chaos PT/GT runtime core.
  */
-UCLASS(ClassGroup = (UERL), meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (UERL), meta = (BlueprintSpawnableComponent, ToolTip = "Local/attached physical mechanism controller: host Actor keeps its own root and locomotion while this component drives TargetMesh joints."))
 class UERLPOLICY_API UUERLPhysicalControlComponent : public UActorComponent
 {
 	GENERATED_BODY()

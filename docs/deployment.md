@@ -31,17 +31,19 @@ Keep a version-controlled backup of the target project before running `uerl depl
 
 Follow this sequence:
 
-1. Install `UERLEngine` into the target project and build its Editor.
-2. Import the exported `.uerlpol` into a `UUERLPolicyAsset` and verify `TargetMesh`.
-3. Place `AUERLRobotPawn` (or add `UUERLPhysicalControlComponent` for a fixed-base actor) and assign `DefaultBehavior` / `PolicyAsset`.
-4. Optionally tune project physics timing (or run with non-strict Async/Sync physics diagnostics).
-5. Validate physical behavior in PIE and inspect live telemetry with `GameplayDebugger` (`UERL`).
+1. Install `UERLEngine` into the target project (non-invasive: plugin + uproject enablement only) and inspect readiness with `--check`.
+2. Build the target Editor and import `.uerlpol` into a `UUERLPolicyAsset`.
+3. Run behavior verification (`Run Behavior Check` or `Open Behavior Preview`) independently of `TargetMesh` binding.
+4. Choose your integration entry point: place `AUERLRobotPawn` for an autonomous physical Pawn, or add `UUERLPhysicalControlComponent` for a local/attached mechanism on an existing Actor/`ACharacter`.
+5. Optionally review and apply project-wide physics timing (`--apply-physics --dry-run` or **Review & Apply Physics Settings...**).
 6. Cook and test the packaged game.
 
 <a id="in-game-deployment-guide-prepare-a-target-project"></a>
 ### Prepare a target project
 
-Run from the repository root in PowerShell:
+Deployment uses three explicit steps (**Install** / **Diagnose** / **Modify**) and **never silently edits `Config/DefaultEngine.ini` or creates C++ `Source/` files by default**:
+
+Run from the repository root in PowerShell to install and enable `UERLEngine`:
 
 ```powershell
 uv run uerl deploy --project '<target-project-directory>' --demo phantomx
@@ -49,14 +51,26 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx
 
 This command copies `UERLEngine` and enables `UERLEngine` and `NNERuntimeORT` (without requiring `UERLTraining` or `ProceduralMeshComponent`).
 With `--demo phantomx`, it copies the mesh, Skeleton, and PhysicsAsset to `/Game/Robots/PhantomX/`.
-Without a C++ module, deployment creates a minimal Game Target with `IMPLEMENT_PRIMARY_GAME_MODULE` so UAT can link the plugin into packaged builds on installed engines.
+Existing C++ files and `Config/DefaultEngine.ini` are left untouched.
 Use `--force` to overwrite an existing plugin/demo copy.
 
-Read-only preflight is available without launching UE:
+Diagnose project readiness and preview any recommended INI diff read-only without launching UE:
 
 ```powershell
 uv run uerl deploy --project '<target-project-directory>' --check
+uv run uerl deploy --project '<target-project-directory>' --check --strict-physics
 uv run uerl deploy --project '<target-project-directory>' --check --task UERL-PhantomX-ContinuousTerrain-v0 --artifact latest
+```
+
+By default `--check` treats UE Async/default physics timing mismatches as warnings so existing games keep working; pass `--strict-physics` to fail when Chaos settings differ from the policy's trained `physics_dt`.
+
+When you explicitly want `Config/DefaultEngine.ini` updated for strict physics parity or want a minimal C++ Game Target scaffolded for a Blueprint-only project, preview first with `--dry-run`, then apply:
+
+```powershell
+uv run uerl deploy --project '<target-project-directory>' --apply-physics --dry-run
+uv run uerl deploy --project '<target-project-directory>' --apply-physics
+uv run uerl deploy --project '<target-project-directory>' --init-cpp-target --dry-run
+uv run uerl deploy --project '<target-project-directory>' --init-cpp-target
 ```
 
 <a id="in-game-deployment-guide-import-an-artifact"></a>
@@ -133,7 +147,7 @@ Instead, Editor diagnostics and runtime startup classify solver timing into four
 - **`InstabilityRisk`**: Severe mismatch (e.g., default UE `AsyncFixedTimeStepSize = 1/30 s` with a `5 ms` locomotion policy) — runs in non-strict mode with a prominent Editor advisory; fails activation only when **`Advanced > bStrictPhysicsTimingCheck = true`**.
 - **`Unsupported`**: Missing Chaos solver or invalid physics settings.
 
-For strict training/deployment parity on a `5 ms` policy, use either Async Physics (`bTickPhysicsAsync=True`, `AsyncFixedTimeStepSize=0.005`) or Synchronous Substepping (or click the opt-in **Apply Recommended Physics Settings** button in Details / Viewport overlay):
+For strict training/deployment parity on a `5 ms` policy, use either Async Physics (`bTickPhysicsAsync=True`, `AsyncFixedTimeStepSize=0.005`) or Synchronous Substepping (preview first via `uv run uerl deploy --project '<target-project-directory>' --apply-physics --dry-run` or click **Review & Apply Physics Settings...** in Details / Viewport overlay to inspect the project-wide INI diff before confirming):
 
 ```ini
 [/Script/Engine.PhysicsSettings]
@@ -148,10 +162,12 @@ MaxPhysicsDeltaTime=0.033333
 <a id="in-game-deployment-guide-editor-project-checks"></a>
 ### Editor project checks, Details panels, and GameplayDebugger
 
-Run project diagnostics any time from the Editor console:
+Run project diagnostics or behavior verification any time from the Editor console (or **Tools > EmbodiedUE (UERL)**):
 
 ```text
 UERL.CheckProject
+UERL.VerifyPolicy /UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk
+UERL.PreviewPolicy /UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk
 ```
 
 | Check | Meaning |
@@ -163,10 +179,21 @@ UERL.CheckProject
 
 Editor & runtime diagnostic tooling included in `UERLEngine`:
 
-- **Reflection-driven Details (`FUERLPolicyAssetDetails`, `FUERLRobotMovementComponentDetails`, `FUERLPhysicalControlComponentDetails`)**: Hides raw `ArtifactBytes`, shows status badges, capability summaries (`cm/s`, `deg/s`, `ms`), soft warnings when editable speed limits exceed trained bounds, **Auto-Match TargetMesh**, **Reimport .uerlpol**, **Estimate Nav Props**, opt-in **Apply Recommended Physics Settings**, and PIE controls (`Activate`, `Deactivate`, `Reset Pose`, `Ragdoll`, `Recover`).
-- **Viewport preflight overlay**: Appears in the Level Viewport only when the active map contains a `UUERLRobotMovementComponent` or `UUERLPhysicalControlComponent` with a failing prerequisite.
-- **Blueprint compile-time validator**: Validates `UUERLRobotMovementComponent` and `UUERLPhysicalControlComponent` templates and literal channel names/widths on `SetChannelScalar`, `SetChannelVector2D`, `SetChannelVector`, `SetChannelValues`, `SetCustomChannelScalar`, and `SetCustomChannelValues`.
-- **Runtime `GameplayDebugger` (`UERL`)**: Press `'` (Apostrophe) in PIE or Development standalone builds to inspect live robot state, active task/robot ID, speed (`cm/s`), tilt (`deg`), body clearance (`cm`), active contacts, inference latency (`ms`), control window timing, feet anchor marker, and planar velocity vector.
+- **Reflection-driven Details (`FUERLPolicyAssetDetails`, `FUERLRobotMovementComponentDetails`, `FUERLPhysicalControlComponentDetails`)**: Separates **Binding**, **Project Physics**, and **Behavior Verification** status (so `TargetMesh` binding never implies behavioral pass), tracks verification staleness across policy byte / mesh / `PhysicsAsset` / `UPhysicsSettings` changes with `delta vs prev` comparison, hides raw `ArtifactBytes`, surfaces host conflict diagnostics (`[CONFLICT]`), and provides **Auto-Match TargetMesh**, **Reimport .uerlpol**, **Run Behavior Check**, **Open Behavior Preview**, **Estimate Nav Props**, opt-in **Review & Apply Physics Settings...**, and PIE controls (`Activate`, `Deactivate`, `Reset Pose`, `Ragdoll`, `Recover`).
+- **Live 3D Policy Behavior Preview tab (`UERLPolicyBehaviorPreview`)**: Isolated `FAdvancedPreviewScene` viewport (with Play/Pause, Restart, individual `Stand` / `Forward` / `Turn` / `Stop` phase triggers, **Run & Record Check**, telemetry bar, yellow target-velocity arrow, green actual-velocity arrow, and cyan feet marker).
+- **Viewport preflight overlay**: Appears in the Level Viewport only when the active map contains a `UUERLRobotMovementComponent` or `UUERLPhysicalControlComponent` with a failing prerequisite or host conflict.
+- **Blueprint compile-time validator**: Checks `UUERLRobotMovementComponent` / `UUERLPhysicalControlComponent` host compatibility (`ACharacter` conflicts, non-`USkeletalMeshComponent` roots, mismatched `TargetMesh`) and literal channel names/widths on `SetChannelScalar`, `SetChannelVector2D`, `SetChannelVector`, `SetChannelValues`, `SetCustomChannelScalar`, and `SetCustomChannelValues`.
+- **Runtime `GameplayDebugger` (`UERL`)**: Press `'` (Apostrophe) in PIE or Development standalone builds to inspect live robot state, active task/robot ID, `Target:` vs `Actual:` speed (`cm/s`), tilt (`deg`), body clearance (`cm`), active contacts, inference latency (`ms`), control window timing, feet anchor marker, yellow commanded velocity arrow, and green actual planar velocity arrow.
+
+<a id="in-game-deployment-guide-choosing-an-entry-point"></a>
+### Choosing an integration entry point
+
+`UERLEngine` separates full-body Pawn locomotion from local/attached mechanism control:
+
+| Scenario | Component / Actor | Host requirements & behavior |
+|---|---|---|
+| Autonomous physical robot Pawn (locomotion, AI/NavMesh, player input) | **`AUERLRobotPawn`** (or a Pawn with a `USkeletalMeshComponent` root + **`UUERLRobotMovementComponent`**) | `RobotMesh` is the `RootComponent`; Chaos physics drives full-body balance & travel (`AddMovementInput`, `AAIController::MoveToLocation`, `RequestPathMove`). **Cannot** be added to `ACharacter` or coexist with `UCharacterMovementComponent`. |
+| Attached/local physical mechanism on an existing Actor or `ACharacter` (arm, tail, props, fixed-base rig) | **`UUERLPhysicalControlComponent`** | Targets a dedicated `USkeletalMeshComponent` via `TargetMesh` while the host Actor keeps its existing capsule/movement component. Avoid pointing a floating-base policy at `ACharacter`'s primary `Mesh`. |
 
 <a id="in-game-deployment-guide-place-the-demonstration-blueprint"></a>
 ### Place and drive a robot Pawn
@@ -291,11 +318,12 @@ Run the fixed-action actuator parity test and controller smoke test:
 <a id="policy-deployment-validation-phase-3-evaluate-a-held-out-static-target-scene"></a>
 ### Phase 3: evaluate native Pawn, Async/Sync physics, and closed-loop traces
 
-Run the full UE 5.8 native Pawn, movement bridge, `AAIController` navigation, Async/Sync physics, `WorldTimeDilation`, `UUERLPhysicalControlComponent`, `GameplayDebugger`, and Editor validation suites:
+Run the repeatable headless policy behavior commandlet (`Stand` / `Forward` / `Turn` / `Stop` or `HoldDefaults`) and the full UE 5.8 native Pawn, movement bridge, `AAIController` navigation, Async/Sync physics, `WorldTimeDilation`, `UUERLPhysicalControlComponent`, `GameplayDebugger`, and Editor validation suites:
 
 ```powershell
+& $ueCmd $project -run=UERLPolicyVerify -asset=/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk -unattended -nullrhi -nosound -NoSplash
 & $ueCmd $project '/Engine/Maps/Entry' `
-  '-ExecCmds=Automation RunTests UERL.Unit.Policy.RobotMovement+UERL.Integration.Policy.RobotMovement+UERL.Integration.Policy.PhysicalControl+UERL.Unit.Policy.GameplayDebugger+UERL.Unit.Policy.Editor;Quit' `
+  '-ExecCmds=Automation RunTests UERL.Unit.Policy.RobotMovement+UERL.Integration.Policy.RobotMovement+UERL.Integration.Policy.PhysicalControl+UERL.Unit.Policy.GameplayDebugger+UERL.Unit.Policy.Editor+UERL.Integration.Policy.Editor;Quit' `
   -unattended -nullrhi -nosound -NoSplash
 ```
 

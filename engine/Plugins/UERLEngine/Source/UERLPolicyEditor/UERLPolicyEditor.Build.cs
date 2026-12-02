@@ -15,10 +15,12 @@ public class UERLPolicyEditor : ModuleRules
 		});
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
+			"AdvancedPreviewScene",
 			"AssetDefinition",
 			"AssetRegistry",
 			"AssetTools",
 			"BlueprintGraph",
+			"ContentBrowser",
 			"EditorFramework",
 			"EditorSubsystem",
 			"InputCore",
