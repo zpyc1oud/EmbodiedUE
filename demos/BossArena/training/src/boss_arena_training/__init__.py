@@ -17,6 +17,7 @@ from uerl.core.config.training_spec import RslRlRunnerParametersCfg
 from uerl.core.direct.curriculum import CurriculumManager
 from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.core.direct.task import DirectTaskCfg
+from uerl.core.mdp import lib as mdp
 from uerl.core.mdp.lib.events import push_root, randomize_ground_friction
 from uerl.core.mdp.managers.event import EventManager
 from uerl.core.mdp.terms import EventCfg, EventTermCfg, RewTermCfg
@@ -79,34 +80,34 @@ def _create_pursuit_task_config() -> PhantomXTaskConfig:
         yaw_rate_tracking_std=0.50,
         gait_frequency_hz=0.75,
         track_lin_vel_xy_weight=4.0,
-        track_ang_vel_z_weight=1.0,
+        track_ang_vel_z_weight=1.8,
         lin_vel_z_l2_weight=-0.40,
         ang_vel_xy_l2_weight=-0.05,
         flat_orientation_l2_weight=-2.0,
-        action_rate_l2_weight=-0.02,
+        action_rate_l2_weight=-0.035,
         dof_vel_l2_weight=-0.0005,
         dof_acc_l2_weight=-2.5e-7,
         gait_phase_contact_weight=1.0,
         heading_control_stiffness=0.5,
-        max_yaw_rate=1.0,
+        max_yaw_rate=0.9,
         turn_start_distance=0.8,
         turn_completion_tolerance=0.12,
         command=PhantomXCommandConfig(
-            sampling=PhantomXCommandSampling.STAGED,
+            sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
             lateral_speed_min=0.0,
             lateral_speed_max=0.0,
-            initial_speed_min=1.0,
-            initial_speed_max=1.8,
-            post_turn_speed_min=1.0,
-            post_turn_speed_max=2.2,
+            initial_speed_min=0.8,
+            initial_speed_max=2.0,
+            post_turn_speed_min=0.8,
+            post_turn_speed_max=2.0,
             heading_delta_min=-math.pi,
             heading_delta_max=math.pi,
             resampling_time_min_s=4.0,
             resampling_time_max_s=8.0,
-            standing_probability=0.05,
-            heading_command=True,
-            yaw_rate_min=-1.0,
-            yaw_rate_max=1.0,
+            standing_probability=0.06,
+            heading_command=False,
+            yaw_rate_min=-0.9,
+            yaw_rate_max=0.9,
             turn_in_place_probability=0.0,
         ),
         curriculum=PhantomXCurriculumConfig(
@@ -261,6 +262,12 @@ def _build_pursuit_direct_cfg(
     terms["gait_phase_contact"] = replace(
         gait_term,
         params={**gait_term.params, "contact_threshold": BOSS10X_GAIT_CONTACT_THRESHOLD_N},
+    )
+    terms["base_height_l2"] = RewTermCfg(
+        func=mdp.rewards.base_height_l2,
+        weight=-0.45,
+        time_mode="rate",
+        params={"entity": RobotEntityCfg(body_names="base_link"), "target_height_m": 1.48},
     )
     return replace(
         base_cfg,
@@ -553,7 +560,7 @@ def create_pursuit_registration() -> TaskRegistration:
     return _make_registration(
         task_id=PURSUIT_TASK_ID,
         run_name="boss10x_pursuit",
-        max_iterations=350,
+        max_iterations=240,
         task_config_factory=_create_pursuit_task_config,
         cfg_builder=lambda params, spec, dt: _build_pursuit_direct_cfg(params, spec, control_dt=dt),
     )
@@ -565,7 +572,7 @@ def create_melee_registration() -> TaskRegistration:
     return _make_registration(
         task_id=MELEE_TASK_ID,
         run_name="boss10x_melee",
-        max_iterations=220,
+        max_iterations=200,
         task_config_factory=_create_melee_task_config,
         cfg_builder=lambda params, spec, dt: _build_melee_direct_cfg(params, spec, control_dt=dt),
     )
@@ -577,7 +584,7 @@ def create_pounce_registration() -> TaskRegistration:
     return _make_registration(
         task_id=POUNCE_TASK_ID,
         run_name="boss10x_pounce",
-        max_iterations=220,
+        max_iterations=200,
         task_config_factory=_create_pounce_task_config,
         cfg_builder=lambda params, spec, dt: _build_pounce_direct_cfg(params, spec, control_dt=dt),
     )
