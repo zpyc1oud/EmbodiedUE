@@ -1,8 +1,8 @@
-# BossArena — 3.0x Giant PhantomX Boss Physics Combat Demo
+# BossArena — Giant PhantomX Physics Combat Demo
 
-Standalone Unreal Engine 5.8 playable FPS showcase demonstrating zero-Python `UERLEngine` deployment of a custom-trained **3.0x Giant PhantomX Boss** (`~42.2 kg`, `~1.80 m` span, `~1.25 Hz` tripod gait) with real Chaos ballistic projectile impacts.
-
-Zero demo C++ or `.uasset` files touch `engine/`.
+BossArena is a standalone Unreal Engine 5.8 project with physical projectile impacts.
+The current development map uses Overgrown Factory assets and a 10x PhantomX mesh.
+The playable Boss still references the legacy 3x policy. The 10x policies below are training candidates.
 
 ## Quick Launch in UE 5.8 Editor (PIE)
 
@@ -26,14 +26,22 @@ Zero demo C++ or `.uasset` files touch `engine/`.
 - `F1`: Toggle live `UERLEngine` telemetry HUD (FPS, dynamic decimation, inference latency, Cmd vs Act velocity, 6-foot contact LEDs)
 - `F2 / F3 / F4`: Lock FPS cap to `30 / 60 / Uncapped`
 
-## Retrain or Re-import the Boss Policy
+## Train and inspect a 10x policy
 
-The external training task lives cleanly under `demos/BossArena/training/` (`UERL-BossArena-PhantomX3x-v0`):
+Run from the repository root. Each task uses the authored `/Game/BossDemo/Maps/L_BossArena` and the same 99-point terrain scan.
 
 ```powershell
 uv pip install --no-deps -e demos/BossArena/training
-$env:UERL_TASK_PLUGINS = "boss-arena-phantomx3x"
-uv run --no-sync uerl train --task UERL-BossArena-PhantomX3x-v0 --project demos/BossArena/BossArena.uproject
-uv run --no-sync uerl export --checkpoint <run_dir>/model_final.pt --output runs/phantomx_boss_3x.uerlpol
-UnrealEditor-Cmd.exe demos/BossArena/BossArena.uproject -run=UERLPolicyImport -artifact=runs/phantomx_boss_3x.uerlpol -asset=/Game/BossDemo/DA_PhantomX_Boss3x -robotmesh=/Game/BossDemo/Robot/SK_PhantomX_Boss -replaceexisting -unattended -nop4 -nosplash -nullrhi
+$env:UERL_TASK_PLUGINS = "boss-arena-boss10x-pursuit,boss-arena-boss10x-melee,boss-arena-boss10x-pounce"
+$project = "demos/BossArena/BossArena.uproject"
+uv run --no-sync uerl train --task UERL-BossArena-Boss10x-Pursuit-v0 --project $project
+```
+
+Use `UERL-BossArena-Boss10x-Melee-v0` or `UERL-BossArena-Boss10x-Pounce-v0` to train the other skills. For pursuit, replay a specific Run with a fixed velocity to check how much the robot actually moves.
+
+```powershell
+$run = '<run-directory-printed-by-train>'
+uv run --no-sync uerl play --run $run --project $project --steps 500 `
+  --controller fixed --fixed-velocity 1.3,0,0 --record demos/BossArena/artifacts/pursuit.mp4
+uv run --no-sync uerl export --run $run --output runs/phantomx_boss10x_pursuit.uerlpol
 ```
