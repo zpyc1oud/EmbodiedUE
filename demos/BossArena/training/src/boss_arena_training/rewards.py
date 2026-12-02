@@ -185,8 +185,10 @@ def pounce_airborne_leap(
     apex_norm = ((clearance - base_height_m) / float(peak_gain_m)).clamp(min=0.0, max=1.2)
     body_vel = _body_lin_vel(ctx, base)
     vz_norm = (body_vel[:, 2] / 2.5).clamp(min=0.0, max=1.2)
-    surge_norm = (body_vel[:, 0] / float(target_surge_mps)).clamp(min=0.0, max=1.2)
-    score = 0.35 * feet_airborne + 0.25 * apex_norm + 0.15 * vz_norm + 0.25 * surge_norm
+    surge_norm = (body_vel[:, 0] / float(target_surge_mps)).clamp(min=-0.6, max=1.3)
+    forward_gate = (body_vel[:, 0] / 1.2).clamp(min=0.0, max=1.0)
+    air_score = 0.25 * feet_airborne + 0.18 * apex_norm + 0.12 * vz_norm
+    score = 0.45 * surge_norm + air_score * (0.25 + 0.75 * forward_gate)
 
     phase = _cycle_phase(ctx, clearance, cycle_s=cycle_s)
     active = (phase >= 0.30) & (phase < 0.65)
