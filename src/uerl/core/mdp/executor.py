@@ -139,14 +139,34 @@ class PlanExecutor:
     def execute(self, inputs: PlanInputs) -> Mapping[str, torch.Tensor]:
         """Evaluate the plan and return group tensors in declared member order."""
 
-        slots = _execute_compiled_ops(
-            self._compiled,
+        return self.execute_raw(
             inputs.raw_state,
             inputs.commands,
             inputs.previous_action,
             inputs.policy_action,
             inputs.control_frame_dt,
             inputs.episode_elapsed_s,
+        )
+
+    def execute_raw(
+        self,
+        raw_state: Mapping[str, torch.Tensor],
+        commands: Mapping[str, torch.Tensor] = _EMPTY_MAPPING,
+        previous_action: torch.Tensor | None = None,
+        policy_action: torch.Tensor | None = None,
+        control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Evaluate the plan directly over read-only mappings without PlanInputs wrapping."""
+
+        slots = _execute_compiled_ops(
+            self._compiled,
+            raw_state,
+            commands,
+            previous_action,
+            policy_action,
+            control_frame_dt,
+            episode_elapsed_s,
         )
         batch_size = slots[0].shape[0] if slots else None
 

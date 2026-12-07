@@ -117,9 +117,13 @@ class UERLSession:
         if config.session.mode.value == "launch":
             config.logging.run_directory.mkdir(parents=True, exist_ok=True)
             performance_path = (config.logging.run_directory.resolve() / "worker_stage_latency.jsonl").as_posix()
+            worker_log_path = (config.logging.run_directory.resolve() / "worker.log").as_posix()
             controller.launch(
                 config.session,
-                extra_args=(f"-uerlperformancepath={performance_path}",),
+                extra_args=(
+                    f"-uerlperformancepath={performance_path}",
+                    f"-abslog={worker_log_path}",
+                ),
             )
         else:
             controller.attach(config.session)

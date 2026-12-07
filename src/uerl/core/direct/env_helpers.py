@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
+import numpy as np
 import torch
 
 from .types import PhysicalCommandBatch, StateBatch, StepContext
@@ -62,13 +63,12 @@ def merge_metadata_rows(
     """Merge Worker unsigned metadata without relying on unavailable where kernels."""
 
     if current.dtype in (torch.uint16, torch.uint64):
-        merged = [
-            replacement_value if selected else current_value
-            for current_value, replacement_value, selected in zip(
-                current.tolist(), replacement.tolist(), mask.tolist(), strict=True
-            )
-        ]
-        return torch.tensor(merged, dtype=current.dtype, device=current.device)
+        cur_np = current.detach().cpu().numpy()
+        rep_np = replacement.detach().cpu().numpy()
+        mask_np = mask.detach().cpu().numpy()
+        merged_np = np.where(mask_np, rep_np, cur_np)
+        merged = torch.from_numpy(merged_np)
+        return merged if current.device.type == "cpu" else merged.to(device=current.device)
     return torch.where(mask, replacement, current)
 
 

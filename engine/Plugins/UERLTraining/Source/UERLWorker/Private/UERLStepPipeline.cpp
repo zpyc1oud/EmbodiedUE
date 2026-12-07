@@ -10,6 +10,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 UUERLStepPipeline::UUERLStepPipeline() = default;
@@ -84,6 +86,7 @@ void UUERLStepPipeline::DeactivateForWorker()
 	bReady = false;
 	bGatePassed = false;
 	GateFailure.Reset();
+	PendingBatchFrames = 0;
 }
 
 void UUERLStepPipeline::Deinitialize()
@@ -234,6 +237,34 @@ bool UUERLStepPipeline::BeginStepMeasurement(FString& OutError)
 	StepStartSolverFrame = Frame;
 	StepStartSolverTime = Time;
 	StepStartPhysicsFrame = PhysicsFrameCount;
+	PendingBatchFrames = 0;
+	return true;
+}
+
+bool UUERLStepPipeline::CanRunSingleFrameSubsteps() const
+{
+	const FUERLWorkerRuntime& Runtime = FUERLWorkerRuntime::Get();
+	if (Runtime.GetConfig().PresentationMode != EUERLPresentationMode::None
+		|| Runtime.GetActiveStepDecimation() <= 1
+		|| Runtime.RequiresCommandsEveryPhysicsFrame()
+		|| !BoundWorld
+		|| !BoundWorld->GetPhysicsScene()
+		|| !BoundWorld->GetPhysicsScene()->GetSolver())
+	{
+		return false;
+	}
+#if WITH_DEV_AUTOMATION_TESTS
+	if (FParse::Param(FCommandLine::Get(), TEXT("uerltestapplyactionseveryframe")))
+	{
+		return false;
+	}
+	int32 TestDelayMs = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("uerltestpostphysicsdelayms="), TestDelayMs)
+		&& TestDelayMs > 0)
+	{
+		return false;
+	}
+#endif
 	return true;
 }
 
@@ -294,6 +325,19 @@ void UUERLStepPipeline::OnPrePhysics()
 		return;
 	}
 	Runtime.BeginPhysicsFrameTiming();
+	PendingBatchFrames = 1;
+	if (bFirstPhysicsFrame && CanRunSingleFrameSubsteps())
+	{
+		const int32 BatchFrames = Runtime.GetActiveStepDecimation();
+		Chaos::FPhysicsSolver* Solver = BoundWorld->GetPhysicsScene()->GetSolver();
+		// Cast through float to match FChaosScene::SetUpForFrame(float InDeltaSeconds) bit-for-bit.
+		const Chaos::FReal StepDt = static_cast<Chaos::FReal>(static_cast<float>(Runtime.GetPhysicsDt()));
+		for (int32 Substep = 0; Substep < BatchFrames - 1; ++Substep)
+		{
+			Solver->AdvanceAndDispatch_External(StepDt);
+		}
+		PendingBatchFrames = BatchFrames;
+	}
 }
 
 void UUERLStepPipeline::OnPostPhysics()
@@ -315,8 +359,10 @@ void UUERLStepPipeline::OnPostPhysics()
 		return;
 	}
 	Runtime.EndPhysicsFrameTiming();
-	++PhysicsFrameCount;
-	if (Runtime.CompletePhysicsFrame() == 0)
+	const int32 CompletedFrames = PendingBatchFrames > 0 ? PendingBatchFrames : 1;
+	PendingBatchFrames = 0;
+	PhysicsFrameCount += CompletedFrames;
+	if (Runtime.CompletePhysicsFrames(CompletedFrames) == 0)
 	{
 		FString Error;
 		if (!EndStepMeasurement(Error))

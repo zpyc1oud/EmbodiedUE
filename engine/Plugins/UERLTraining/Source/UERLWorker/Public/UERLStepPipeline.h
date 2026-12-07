@@ -77,6 +77,7 @@ private:
 	bool ReadSolverFrameTime(int32& OutFrame, double& OutTime) const;
 	bool BeginStepMeasurement(FString& OutError);
 	bool EndStepMeasurement(FString& OutError);
+	bool CanRunSingleFrameSubsteps() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorld> BoundWorld = nullptr;
@@ -95,6 +96,7 @@ private:
 	int32 LastAckSolverFrame = 0;
 	double LastAckSolverTime = 0.0;
 	int64 CompletedSteps = 0;
+	int32 PendingBatchFrames = 0;
 
 	/** Viewport-only observation layer; never constructed in headless sessions. */
 	TUniquePtr<FUERLViewportObserver> ViewportObserver;

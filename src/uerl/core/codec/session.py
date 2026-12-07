@@ -570,7 +570,7 @@ class SocketBridgeSession:
             self._raise_protocol("request layout mismatch", code="REQUEST_LAYOUT")
         try:
             validate_start = time.perf_counter()
-            BatchCodec.validate_and_map(request_layout, payload)
+            BatchCodec.validate_only(request_layout, payload)
             request_validate_s = time.perf_counter() - validate_start
             header, response_payload = self._exchange(
                 message,
@@ -579,7 +579,7 @@ class SocketBridgeSession:
                 response_layout_id=self._layouts[response_kind].layout_id,
             )
             validate_start = time.perf_counter()
-            BatchCodec.validate_and_map(self._layouts[response_kind], response_payload)
+            BatchCodec.validate_only(self._layouts[response_kind], response_payload)
             response_validate_s = time.perf_counter() - validate_start
             timings = {
                 "client_request_validate": request_validate_s,

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import math
+import struct
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
 import numpy as np
 import torch
 
-from ...core.codec import BatchCodec, InitializeDescription, InitializeResult, Layout, Segment
+from ...core.codec import InitializeDescription, InitializeResult, Layout, Segment
 from ...core.config import ResolvedRunConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
@@ -93,6 +95,17 @@ _NUMPY_DTYPES = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class _FieldPlan:
+    """Pre-resolved binary slice specification for zero-lookup batch encode/decode."""
+
+    name: str
+    offset: int
+    byte_length: int
+    dtype: Any
+    shape: tuple[int, ...]
+
+
 class UERLSessionAdapter:
     """Map negotiated named binary batches to typed Direct DTOs once.
 
@@ -100,6 +113,8 @@ class UERLSessionAdapter:
     Task-schema/Layout compatibility check, segment mapping, and copying into
     the requested Torch device while preserving full Slot alignment.
     """
+
+    owns_fresh_batches: bool = True
 
     def __init__(self, session: _RawSession, *, device: str | torch.device = "cpu") -> None:
         """Bind the adapter to one raw Session and destination device.
@@ -120,6 +135,7 @@ class UERLSessionAdapter:
         self._layouts: dict[str, Layout] = {}
         self._schema: SessionSchema | None = None
         self._initial_state: InitialState | None = None
+        self._initialize_result: InitializeResult | None = None
         self._robot_spec: RobotSpec | None = None
         self._terrain_config = session.config.worker.terrain_config
         self._terrain_enabled = bool(self._terrain_config)
@@ -128,6 +144,12 @@ class UERLSessionAdapter:
         self._closed = False
         self._last_step_timing: dict[str, float] = {}
         self._last_reset_timing: dict[str, float] = {}
+        self._state_decode_plans: dict[str, tuple[_FieldPlan, ...]] = {}
+        self._meta_decode_plans: dict[str, dict[str, _FieldPlan]] = {}
+        self._step_encode_plan: tuple[_FieldPlan, ...] = ()
+        self._step_encode_buffer = bytearray()
+        self._all_valid = torch.ones(self.num_slots, dtype=torch.bool, device=self._device)
+        self._zero_faults = torch.zeros(self.num_slots, dtype=torch.uint16, device=self._device)
 
     @property
     def initial_state(self) -> InitialState:
@@ -155,6 +177,37 @@ class UERLSessionAdapter:
 
         return self._session.descriptor
 
+    @property
+    def last_initialize_result(self) -> InitializeResult | None:
+        """Return the raw InitializeResult captured during commit, if any."""
+
+        return self._initialize_result
+
+    def describe_topology(
+        self,
+        schema: SessionSchema,
+    ) -> tuple[InitializeDescription, RobotSpec, ObservationShapeTable]:
+        """Describe UE topology and observation shapes before committing schemas."""
+
+        description = self._session.describe(schema.as_request())
+        robot_spec = self._session.described_robot_spec
+        if robot_spec is None:
+            raise SessionError("Worker description did not produce a RobotSpec")
+        observation_shapes = ObservationShapeTable.from_descriptor(description.response)
+        return description, robot_spec, observation_shapes
+
+    def commit_initialize(
+        self,
+        bound_schema: SessionSchema,
+        robot_spec: RobotSpec | None = None,
+    ) -> InitialState:
+        """Commit one bound Task schema and decode its initial batch."""
+
+        self._robot_spec = robot_spec
+        result = self._session.initialize(bound_schema.as_request())
+        self._initialize_result = result
+        return self._finish_initialize(bound_schema, result)
+
     def initialize_with_robot_spec(
         self,
         schema: SessionSchema,
@@ -162,15 +215,9 @@ class UERLSessionAdapter:
     ) -> InitialState:
         """Describe topology, bind Task semantics, then commit one schema."""
 
-        description = self._session.describe(schema.as_request())
-        robot_spec = self._session.described_robot_spec
-        if robot_spec is None:
-            raise SessionError("Worker description did not produce a RobotSpec")
-        observation_shapes = ObservationShapeTable.from_descriptor(description.response)
+        _description, robot_spec, observation_shapes = self.describe_topology(schema)
         bound_schema = bind_robot_spec(robot_spec, observation_shapes)
-        self._robot_spec = robot_spec
-        result = self._session.initialize(bound_schema.as_request())
-        return self._finish_initialize(bound_schema, result)
+        return self.commit_initialize(bound_schema, robot_spec)
 
     def _finish_initialize(self, schema: SessionSchema, result: InitializeResult) -> InitialState:
         """Cache the committed layouts and decode its initial batch."""
@@ -182,8 +229,9 @@ class UERLSessionAdapter:
             for descriptor in cast(list[dict[str, Any]], response["layouts"])
         }
         self._validate_layout_contract()
+        self._compile_transfer_plans(schema)
         values, state_valid, fault_code, episode_index = self._decode_state(
-            self._layouts["initial_state"],
+            "initial_state",
             result.initial_payload,
         )
         self._episode_index = episode_index
@@ -246,12 +294,12 @@ class UERLSessionAdapter:
         ):
             raise SessionError("step_decimation is missing or outside the configured range")
         encode_start = time.perf_counter()
-        encoded = self._encode_commands(layout, command, step_decimation)
+        encoded = self._encode_commands(command, step_decimation)
         action_encode_s = time.perf_counter() - encode_start
         _header, payload = self._session.step(layout.layout_id, encoded)
         decode_start = time.perf_counter()
         values, state_valid, fault_code, _episode_index = self._decode_state(
-            self._layouts["step_result"],
+            "step_result",
             payload,
         )
         state_decode_s = time.perf_counter() - decode_start
@@ -330,11 +378,8 @@ class UERLSessionAdapter:
         reset_encode_s = time.perf_counter() - encode_start
         _header, payload = self._session.reset(layout.layout_id, payload)
         decode_start = time.perf_counter()
-        result_layout = self._layouts["reset_result"]
-        mapped = BatchCodec.map_trusted(result_layout, payload)
-        values, _state_valid, _fault_code, episode_index = self._decode_state_mapping(result_layout, mapped)
         try:
-            response_mask = self._decode_reset_mask(mapped, result_layout)
+            values, _state_valid, _fault_code, episode_index, response_mask = self._decode_reset_payload(payload)
         except SessionError:
             self.close("direct_session_reset_mask_invalid")
             raise
@@ -375,64 +420,100 @@ class UERLSessionAdapter:
         self._closed = True
         self._session.close(reason)
 
+    def _compile_transfer_plans(self, schema: SessionSchema) -> None:
+        """Pre-resolve offsets, shapes, and NumPy dtypes once per committed layout set."""
+
+        state_names = [str(descriptor["name"]) for descriptor in schema.state_requirements]
+        self._state_decode_plans = {}
+        self._meta_decode_plans = {}
+        for kind in ("initial_state", "step_result", "reset_result"):
+            layout = self._layouts[kind]
+            self._state_decode_plans[kind] = tuple(
+                _field_plan(layout.segment(name)) for name in state_names
+            )
+            meta: dict[str, _FieldPlan] = {}
+            for sys_name in (
+                "system.state_valid",
+                "system.slot_fault_code",
+                "system.episode_index",
+                "system.reset_mask",
+            ):
+                try:
+                    meta[sys_name] = _field_plan(layout.segment(sys_name))
+                except StopIteration:
+                    pass
+            self._meta_decode_plans[kind] = meta
+        step_action = self._layouts["step_action"]
+        self._step_encode_plan = tuple(_field_plan(segment) for segment in step_action.segments)
+        self._step_encode_buffer = bytearray(step_action.payload_length)
+
     def _decode_state(
         self,
-        layout: Layout,
+        layout_kind: str,
         payload: bytes,
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Decode named state fields and protocol system vectors."""
+        """Decode named state fields and protocol system vectors using a single payload copy."""
 
-        mapped = BatchCodec.map_trusted(layout, payload)
-        return self._decode_state_mapping(layout, mapped)
-
-    def _decode_state_mapping(
-        self,
-        layout: Layout,
-        mapped: Mapping[str, memoryview],
-    ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Decode one already boundary-checked payload mapping."""
-
-        schema = cast(SessionSchema, self._schema)
-        values = {
-            str(descriptor["name"]): _tensor_from_segment(
-                mapped[str(descriptor["name"])],
-                layout.segment(str(descriptor["name"])),
-                self._device,
-            )
-            for descriptor in schema.state_requirements
-        }
-        # Initialize and Reset frames carry a full valid/no-fault batch; only
-        # StepResult supplies per-row validity and fault metadata from the Worker.
-        state_valid = (
-            _tensor_from_segment(
-                mapped["system.state_valid"],
-                layout.segment("system.state_valid"),
-                self._device,
-            ).bool()
-            if layout.kind == "step_result"
-            else torch.ones(self.num_slots, dtype=torch.bool, device=self._device)
-        )
-        fault_code = (
-            _tensor_from_segment(
-                mapped["system.slot_fault_code"],
-                layout.segment("system.slot_fault_code"),
-                self._device,
-            )
-            if layout.kind == "step_result"
-            else torch.zeros(self.num_slots, dtype=torch.uint16, device=self._device)
-        )
-        # StepResult has no new episode index; retain the last Reset/Initialize
-        # snapshot until the next Post-Reset response updates it.
-        episode_index = (
-            _tensor_from_segment(
-                mapped["system.episode_index"],
-                layout.segment("system.episode_index"),
-                self._device,
-            )
-            if layout.kind in {"initial_state", "reset_result"}
-            else self._episode_index.clone()
-        )
+        values, state_valid, fault_code, episode_index, _wire = self._decode_state_from_plan(layout_kind, payload)
         return values, state_valid, fault_code, episode_index
+
+    def _decode_reset_payload(
+        self,
+        payload: bytes,
+    ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Decode ResetResult state and reset mask from a single wire buffer copy."""
+
+        values, state_valid, fault_code, episode_index, wire = self._decode_state_from_plan("reset_result", payload)
+        mask_plan = self._meta_decode_plans["reset_result"]["system.reset_mask"]
+        raw = np.ndarray(mask_plan.shape, dtype=mask_plan.dtype, buffer=wire, offset=mask_plan.offset)
+        response_mask = self._unpack_reset_mask(raw)
+        return values, state_valid, fault_code, episode_index, response_mask
+
+    def _decode_state_from_plan(
+        self,
+        layout_kind: str,
+        payload: bytes,
+    ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray[Any, Any]]:
+        """Slice all state tensors and metadata from one owned uint8 wire buffer copy."""
+
+        wire = np.frombuffer(payload, dtype=np.uint8).copy()
+        device = self._device
+        on_cpu = device.type == "cpu"
+        state_plan = self._state_decode_plans[layout_kind]
+        values = {
+            plan.name: (
+                torch.from_numpy(np.ndarray(plan.shape, dtype=plan.dtype, buffer=wire, offset=plan.offset))
+                if on_cpu
+                else torch.from_numpy(np.ndarray(plan.shape, dtype=plan.dtype, buffer=wire, offset=plan.offset)).to(
+                    device=device
+                )
+            )
+            for plan in state_plan
+        }
+        meta = self._meta_decode_plans[layout_kind]
+        if layout_kind == "step_result":
+            sv_plan = meta["system.state_valid"]
+            sv_tensor = torch.from_numpy(
+                np.ndarray(sv_plan.shape, dtype=sv_plan.dtype, buffer=wire, offset=sv_plan.offset)
+            ).bool()
+            state_valid = sv_tensor if on_cpu else sv_tensor.to(device=device)
+            fc_plan = meta["system.slot_fault_code"]
+            fc_tensor = torch.from_numpy(
+                np.ndarray(fc_plan.shape, dtype=fc_plan.dtype, buffer=wire, offset=fc_plan.offset)
+            )
+            fault_code = fc_tensor if on_cpu else fc_tensor.to(device=device)
+        else:
+            state_valid = self._all_valid
+            fault_code = self._zero_faults
+        if layout_kind in {"initial_state", "reset_result"}:
+            ep_plan = meta["system.episode_index"]
+            ep_tensor = torch.from_numpy(
+                np.ndarray(ep_plan.shape, dtype=ep_plan.dtype, buffer=wire, offset=ep_plan.offset)
+            )
+            episode_index = ep_tensor if on_cpu else ep_tensor.to(device=device)
+        else:
+            episode_index = self._episode_index.clone()
+        return values, state_valid, fault_code, episode_index, wire
 
     def _validate_layout_contract(self) -> None:
         """Check Task-required segments against negotiated layouts once."""
@@ -480,37 +561,33 @@ class UERLSessionAdapter:
         _require_segment(self._layouts["reset_result"], "system.reset_mask", "uint8", reset_shape)
         _require_segment(self._layouts["reset_result"], "system.episode_index", "uint64", (self.num_slots,))
 
-    def _decode_reset_mask(self, mapped: Mapping[str, memoryview], layout: Layout) -> torch.Tensor:
-        """Decode the Worker-returned reset bitset for protocol comparison."""
-
-        segment = layout.segment("system.reset_mask")
-        raw = _tensor_from_segment(mapped["system.reset_mask"], segment, torch.device("cpu"))
+    def _unpack_reset_mask(self, raw_bytes: np.ndarray[Any, Any]) -> torch.Tensor:
         unused_bits = self.num_slots % 8
-        if unused_bits and int(raw[-1]) & ~((1 << unused_bits) - 1):
+        if unused_bits and int(raw_bytes[-1]) & ~((1 << unused_bits) - 1):
             raise SessionError("Worker ResetResult mask sets unused Slot bits")
-        bits = np.unpackbits(raw.numpy().astype(np.uint8, copy=False), bitorder="little")
+        bits = np.unpackbits(raw_bytes, bitorder="little")
         response_mask = torch.from_numpy(bits[: self.num_slots].astype(bool, copy=False))
-        return response_mask.to(device=self._device)
+        return response_mask if self._device.type == "cpu" else response_mask.to(device=self._device)
 
-    def _encode_commands(self, layout: Layout, command: PhysicalCommandBatch, step_decimation: int) -> bytes:
+    def _encode_commands(self, command: PhysicalCommandBatch, step_decimation: int) -> bytes:
         """Encode each negotiated command segment in field-major layout order."""
 
-        payload = bytearray(layout.payload_length)
-        for segment in layout.segments:
-            if segment.name == "step_decimation":
-                raw_step = np.asarray([step_decimation], dtype=cast(Any, _NUMPY_DTYPES["int32"])).tobytes(order="C")
-                payload[segment.offset : segment.offset + segment.byte_length] = raw_step
+        buf = self._step_encode_buffer
+        buf_view = memoryview(buf)
+        for plan in self._step_encode_plan:
+            if plan.name == "step_decimation":
+                struct.pack_into("<i", buf, plan.offset, step_decimation)
                 continue
-            # Convert through CPU little-endian NumPy storage because the wire
-            # layout is field-major and device tensors are not wire buffers.
-            values = command[segment.name].detach().to(device="cpu", dtype=torch.float32).contiguous().numpy()
-            raw = (
-                np.asarray(values, dtype=cast(Any, _NUMPY_DTYPES[segment.dtype]))
-                .reshape(segment.shape)
-                .tobytes(order="C")
-            )
-            payload[segment.offset : segment.offset + segment.byte_length] = raw
-        return bytes(payload)
+            tensor = command[plan.name].detach()
+            if tensor.device.type != "cpu" or tensor.dtype != torch.float32:
+                tensor = tensor.to(device="cpu", dtype=torch.float32)
+            if not tensor.is_contiguous():
+                tensor = tensor.contiguous()
+            arr = tensor.numpy().reshape(plan.shape)
+            if arr.dtype != plan.dtype:
+                arr = np.asarray(arr, dtype=plan.dtype)
+            buf_view[plan.offset : plan.offset + plan.byte_length] = memoryview(cast(Any, arr)).cast("B")
+        return bytes(buf)
 
     def _encode_reset_request(
         self,
@@ -623,16 +700,16 @@ def _require_segment(layout: Layout, name: str, dtype: str, shape: tuple[int, ..
     return segment
 
 
-def _tensor_from_segment(buffer: memoryview, segment: Segment, device: torch.device) -> torch.Tensor:
-    """Copy one little-endian segment into the requested torch device."""
+def _field_plan(segment: Segment) -> _FieldPlan:
+    """Resolve wire slice metadata once for a negotiated Segment."""
 
-    dtype = _NUMPY_DTYPES[segment.dtype]
-    values = np.frombuffer(
-        buffer,
-        dtype=cast(Any, dtype),
-        count=math.prod(segment.shape),
-    ).reshape(segment.shape).copy()
-    return torch.from_numpy(values).to(device=device)
+    return _FieldPlan(
+        name=segment.name,
+        offset=segment.offset,
+        byte_length=segment.byte_length,
+        dtype=_NUMPY_DTYPES[segment.dtype],
+        shape=segment.shape,
+    )
 
 
 __all__ = ["UERLSessionAdapter"]

@@ -11,6 +11,8 @@ from uerl.core.config.robot import RobotSpec
 from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from uerl.core.direct.types import StepContext, TerminationResult
 from uerl.core.mdp.lib import metrics as mdp_metrics
+from uerl.core.mdp.lib._cache import body_pose as _cached_body_pose
+from uerl.core.mdp.lib._cache import cached_state_fields as _cached_state_fields
 from uerl.errors import ConfigError
 from uerl.tasks.phantomx.commands import velocity_command_from_latches
 from uerl.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS, PHANTOMX_FEET, PhantomXTaskConfig
@@ -53,7 +55,7 @@ def base_contact_force_exceeds(
 ) -> torch.Tensor:
     """Fail when scalar base contact force exceeds threshold (legacy PhantomX)."""
 
-    forces = _concat_fields(ctx.transition_state, entity.body_field_names, "contact_force")
+    forces = _cached_state_fields(ctx, "transition", entity.body_field_names, "contact_force")
     return forces[:, 0] > threshold_n
 
 
@@ -77,30 +79,29 @@ def collect_phantomx_metrics(
     feet = spec_assets.feet_entity
     joints = spec_assets.joints_entity
 
-    pose = mdp_metrics.body_pose(ctx.transition_state, entity)
+    pose = _cached_body_pose(ctx, entity)
     velocity = mdp_metrics.body_lin_vel_b(ctx, entity=entity)
     angular_velocity = mdp_metrics.body_ang_vel_b(ctx, entity=entity)
     command = _velocity_from_state(ctx.transition_state, pose, config)
     body_height = pose[:, 2]
-    clearance = mdp_metrics.body_scalar_field(ctx.transition_state, entity, "ground_clearance")
-    terrain_max, terrain_min = mdp_metrics.terrain_height_extrema(
-        ctx.transition_state, entity
-    )
-    base_contact_force = mdp_metrics.body_scalar_field(ctx.transition_state, entity, "contact_force")
+    clearance = _cached_state_fields(ctx, "transition", entity.body_field_names, "ground_clearance")[:, 0]
+    terrain_height = _cached_state_fields(ctx, "transition", entity.body_field_names, "terrain_height")
+    terrain_max = terrain_height.amax(dim=1)
+    terrain_min = terrain_height.amin(dim=1)
+    base_contact_force = _cached_state_fields(ctx, "transition", entity.body_field_names, "contact_force")[:, 0]
     base_contact = base_contact_force > config.base_contact_force_threshold
-    foot_contact_fraction = mdp_metrics.body_field_mean(
-        ctx.transition_state, feet, "contact"
-    )
+    foot_contact_fraction = _cached_state_fields(ctx, "transition", feet.body_field_names, "contact").mean(dim=1)
     upright = mdp_metrics.upright_from_pose(pose)
     command_speed = torch.linalg.vector_norm(command[:, :2], dim=1)
     displacement = mdp_metrics.planar_displacement(pose)
     defaults = spec_assets.defaults_tensor(ctx.policy_actions)
-    joint_position = _concat_fields(ctx.raw_state, joints.joint_field_names, "joint_position")
-    joint_velocity = _concat_fields(ctx.raw_state, joints.joint_field_names, "joint_velocity")
+    joint_position = _cached_state_fields(ctx, "raw", joints.joint_field_names, "joint_position")
+    joint_velocity = _cached_state_fields(ctx, "raw", joints.joint_field_names, "joint_velocity")
     target = ctx.physical_command[ROBOT_ACTUATOR_TARGET_FIELD]
     stiffness, damping, effort_limit = spec_assets.actuator_tensors(joint_position)
     requested_effort = stiffness * (target - joint_position) - damping * joint_velocity
     torque_clip = requested_effort.abs() > effort_limit
+    first_step = ctx.episode_steps.eq(1)
     metrics = {
         "phantomx/forward_velocity": velocity[:, 0],
         "phantomx/lateral_velocity": velocity[:, 1],
@@ -121,9 +122,9 @@ def collect_phantomx_metrics(
         "phantomx/upright": upright,
         "phantomx/displacement": displacement,
         "phantomx/reset_age_steps": ctx.episode_steps.to(dtype=torch.float32),
-        "phantomx/reset_event": ctx.episode_steps.eq(1).float(),
+        "phantomx/reset_event": first_step.float(),
         "phantomx/reset_joint_error_max": torch.where(
-            ctx.episode_steps.eq(1),
+            first_step,
             (joint_position - defaults).abs().amax(dim=1),
             torch.zeros_like(displacement),
         ),
@@ -134,7 +135,7 @@ def collect_phantomx_metrics(
         "phantomx/torque_over_limit": torch.relu(requested_effort.abs() - effort_limit).mean(dim=1),
         "phantomx/action_rate": mdp_metrics.action_rate(ctx),
     }
-    if set(metrics) != set(PHANTOMX_METRIC_OWNERSHIP):
+    if metrics.keys() != PHANTOMX_METRIC_OWNERSHIP.keys():
         raise ConfigError(
             "phantomx metric keys drifted from PHANTOMX_METRIC_OWNERSHIP",
             code="CONFIG_OUT_OF_RANGE",
@@ -247,41 +248,6 @@ def _resolve_phantomx_spec_assets(robot_spec: RobotSpec) -> _PhantomXSpecAssets:
         _SPEC_ASSETS_CACHE.pop(0)
     _SPEC_ASSETS_CACHE.append(entry)
     return entry
-
-
-def _concat_fields(
-    state: Mapping[str, torch.Tensor],
-    prefixes: tuple[str, ...],
-    semantic: str,
-) -> torch.Tensor:
-    if not prefixes:
-        raise ConfigError(
-            f"entity resolved no targets for semantic {semantic!r}",
-            code="CONFIG_OUT_OF_RANGE",
-            path="entity",
-        )
-    if len(prefixes) == 1:
-        name = f"{prefixes[0]}.{semantic}"
-        value = state.get(name)
-        if value is None:
-            raise ConfigError(
-                f"missing state field {name!r}",
-                code="CONFIG_MISSING_FIELD",
-                path=name,
-            )
-        return value.reshape(value.shape[0], -1)
-    tensors = []
-    for prefix in prefixes:
-        name = f"{prefix}.{semantic}"
-        value = state.get(name)
-        if value is None:
-            raise ConfigError(
-                f"missing state field {name!r}",
-                code="CONFIG_MISSING_FIELD",
-                path=name,
-            )
-        tensors.append(value.reshape(value.shape[0], -1))
-    return torch.cat(tensors, dim=1)
 
 
 __all__ = [

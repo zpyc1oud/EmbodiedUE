@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 import torch
 
 from uerl.core.direct.robot_observation import robot_observation_schema
-from uerl.core.mdp.executor import PlanInputs
 from uerl.core.mdp.managers.action import ActionManager
 from uerl.core.mdp.managers.observation import ObservationManager
 from uerl.core.mdp.managers.reward import RewardManager
@@ -327,18 +326,16 @@ class DirectTask:
             raise RuntimeError("DirectTask must bind RobotSpec before observation building")
         del state_valid
         self.refresh_command(raw_state)
-        return self._observations.compute(
-            PlanInputs(
-                raw_state=raw_state,
-                commands=dict(self._command_source.current()),
-                control_frame_dt=(
-                    None if control_frame_dt is None else control_frame_dt.reshape(-1, 1)
-                ),
-                episode_elapsed_s=(
-                    None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)
-                ),
-                previous_action=previous_policy_actions,
-            )
+        return self._observations.compute_raw(
+            raw_state,
+            self._command_source.current(),
+            previous_action=previous_policy_actions,
+            control_frame_dt=(
+                None if control_frame_dt is None else control_frame_dt.reshape(-1, 1)
+            ),
+            episode_elapsed_s=(
+                None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)
+            ),
         )
 
     @property
@@ -589,10 +586,13 @@ class DirectTask:
         velocity = self.published_velocity()
         if velocity is None:
             return context
-        return replace(
+        updated = replace(
             context,
             transition_state={**dict(context.transition_state), "velocity": velocity},
         )
+        if context._cache:
+            updated._cache.update(context._cache)
+        return updated
 
     def bind_event_manager(self, manager: EventManager) -> None:
         """Attach the optional event manager (env drives apply timing)."""

@@ -8,6 +8,7 @@
 - [Task configuration](#configuration)
 - [PhantomX terrain training and evaluation](#phantomx-robust-training)
 - [Recording video after training](#record-video)
+- [Multi-worker and cooked standalone workers](#multi-worker-and-cooked-standalone-workers)
 
 Related guides: [Extending EmbodiedUE](extending.md) (adding robots, external Tasks, numeric inputs) and [Troubleshooting and diagnostics](troubleshooting.md).
 
@@ -623,3 +624,26 @@ Without `--controller player`, the Task publishes its own commands.
 - [Walking](media/phantomx-walk.mp4): one robot on continuous terrain, 20 seconds.
 - [Terrain](media/phantomx-terrain.mp4): discrete box terrain, 20 seconds.
 
+<a id="multi-worker-and-cooked-standalone-workers"></a>
+## Multi-worker and cooked standalone workers
+
+Single-worker training (`--num-workers 1`, default) launches one headless `UnrealEditor-Cmd.exe` instance with zero cooking required.
+To scale physics throughput across multiple CPU cores without changing physics behavior, pass `--num-workers`:
+
+```powershell
+uv run uerl train --task UERL-PhantomX-Walk-v0 --num-envs 1024 --num-workers 4 --device cuda:0
+```
+
+Each worker simulates `num_envs / num_workers` slots on a separate localhost port and writes its own `worker_<index>/worker.log` and `worker_stage_latency.jsonl`.
+
+To lower per-worker memory footprint for `4`–`8` parallel workers on 16 GB hosts, cook and stage a standalone headless `UERLHost.exe` binary once and pass `--ue-executable` directly (always pointing to `Binaries/Win64/UERLHost.exe`, not the top-level launcher wrapper):
+
+```powershell
+uv run python scripts/build_headless_worker.py
+uv run uerl train `
+  --task UERL-PhantomX-Walk-v0 `
+  --num-envs 1024 `
+  --num-workers 4 `
+  --ue-executable .scratch/cooked-host/Windows/UERLHost/Binaries/Win64/UERLHost.exe `
+  --device cuda:0
+```

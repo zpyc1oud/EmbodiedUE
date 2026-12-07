@@ -1,0 +1,462 @@
+"""Unit tests for Stage 1D multi-worker sessions, log isolation, and standalone launch args."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import torch
+
+from uerl import (
+    ConfigError,
+    DirectTaskConfig,
+    LaunchMode,
+    LoggingConfig,
+    PresentationMode,
+    ProtocolError,
+    ResolvedRunConfig,
+    RslRlRunnerConfig,
+    SessionConfig,
+    SessionError,
+    WorkerConfig,
+)
+from uerl.core.codec import InitializeDescription
+from uerl.core.config.robot import ObsType, RobotSpec, RobotTopology
+from uerl.core.config.snapshot import decode_worker_args
+from uerl.core.direct.robot_observation import ObservationShapeTable
+from uerl.core.direct.types import (
+    InitialState,
+    PhysicalCommandBatch,
+    PostResetState,
+    SessionSchema,
+    TransitionState,
+)
+from uerl.core.mdp.lib.events import EventEffect
+from uerl.runtime.session.multi_worker import MultiWorkerDirectSession, partition_slot_ranges
+from uerl.runtime.session.process import PopenFactory
+from uerl.runtime.session.worker import UERLSession
+from uerl.training.configuration import build_launch_overrides
+
+
+def _robot_spec() -> RobotSpec:
+    return RobotSpec(
+        actuators=(),
+        observations=(),
+        reset=(),
+        body_names=("root",),
+        topology=RobotTopology(
+            body_names=("root",),
+            body_motion_types=("simulated",),
+            root_body_index=0,
+            fixed_base=False,
+            joints=(),
+        ),
+    )
+
+
+def _config(
+    run_dir: Path,
+    *,
+    slot_count: int = 8,
+    mode: LaunchMode = LaunchMode.LAUNCH,
+    presentation: PresentationMode = PresentationMode.NONE,
+    worker_args: tuple[str, ...] = ("/Engine/Maps/Entry", "-uerlport=11111"),
+) -> ResolvedRunConfig:
+    return ResolvedRunConfig(
+        task_id="UERL-Test-v0",
+        task_version="1.0.0",
+        session=SessionConfig(
+            mode=mode,
+            worker_executable=Path("UERLHost.exe"),
+            worker_args=worker_args,
+            map_path="/Engine/Maps/Entry",
+            port=11111,
+            presentation_mode=presentation,
+        ),
+        worker=WorkerConfig(
+            slot_count=slot_count,
+            physics_dt=0.005,
+            decimation=(4, 4),
+            environment_id="test.env",
+            robot_id="test.robot",
+            run_seed=100,
+        ),
+        task=DirectTaskConfig(),
+        runner=RslRlRunnerConfig(rollout_length=4, max_iterations=1, device="cpu"),
+        logging=LoggingConfig(run_directory=run_dir),
+        normalized_hash="0" * 64,
+    )
+
+
+@dataclass
+class _FakeRawSession:
+    config: ResolvedRunConfig
+    closed_reasons: list[str] = field(default_factory=list)
+    input_requirements: tuple[object, ...] = ()
+
+    def close(self, reason: str = "session_close") -> None:
+        self.closed_reasons.append(reason)
+
+
+class _FakeWorkerAdapter:
+    def __init__(self, raw: _FakeRawSession, spec: RobotSpec) -> None:
+        self.raw = raw
+        self.num_slots = raw.config.worker.slot_count
+        self._spec = spec
+        self._shapes = ObservationShapeTable({ObsType.BODY_POSE: (7,)})
+        self._episode = torch.full((self.num_slots,), 1 + raw.config.worker.run_seed - 100, dtype=torch.uint64)
+        self.describe_calls = 0
+        self.commit_calls = 0
+        self.ready_calls = 0
+        self.step_calls: list[tuple[torch.Tensor, int | None]] = []
+        self.reset_calls: list[tuple[torch.Tensor, torch.Tensor | None]] = []
+        self.event_calls: list[EventEffect] = []
+        self.close_calls: list[str] = []
+        self._last_step_timing: dict[str, float] = {}
+        self._last_reset_timing: dict[str, float] = {}
+
+    @property
+    def descriptor(self) -> Mapping[str, Any]:
+        return {"available_state_schema": [], "worker_seed": self.raw.config.worker.run_seed}
+
+    @property
+    def last_step_timing(self) -> Mapping[str, float]:
+        return self._last_step_timing
+
+    @property
+    def last_reset_timing(self) -> Mapping[str, float]:
+        return self._last_reset_timing
+
+    @property
+    def last_initialize_result(self) -> None:
+        return None
+
+    def describe_topology(
+        self,
+        schema: SessionSchema,
+    ) -> tuple[InitializeDescription, RobotSpec, ObservationShapeTable]:
+        del schema
+        self.describe_calls += 1
+        return InitializeDescription(dict(self.descriptor)), self._spec, self._shapes
+
+    def commit_initialize(
+        self,
+        bound_schema: SessionSchema,
+        robot_spec: RobotSpec | None = None,
+    ) -> InitialState:
+        del bound_schema, robot_spec
+        self.commit_calls += 1
+        base = float(self.raw.config.worker.run_seed)
+        values = {"robot.body.root.body_pose": torch.full((self.num_slots, 7), base, dtype=torch.float32)}
+        return InitialState(
+            values,
+            torch.ones(self.num_slots, dtype=torch.bool),
+            torch.zeros(self.num_slots, dtype=torch.uint16),
+            self._episode.clone(),
+        )
+
+    def acknowledge_ready(self) -> None:
+        self.ready_calls += 1
+
+    def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
+        act = command["robot.actuator.target"].clone()
+        self.step_calls.append((act, step_decimation))
+        self._last_step_timing = {"server_total_ms": 1.0 + float(self.raw.config.worker.run_seed - 100)}
+        values = {"robot.body.root.body_pose": torch.cat([act, torch.zeros((self.num_slots, 5))], dim=1)}
+        return TransitionState(
+            values,
+            torch.ones(self.num_slots, dtype=torch.bool),
+            torch.zeros(self.num_slots, dtype=torch.uint16),
+            self._episode.clone(),
+        )
+
+    def reset(
+        self,
+        reset_mask: torch.Tensor,
+        terrain_levels: torch.Tensor | None = None,
+        reset_values: torch.Tensor | None = None,
+    ) -> PostResetState:
+        del reset_values
+        self.reset_calls.append((reset_mask.clone(), None if terrain_levels is None else terrain_levels.clone()))
+        ep_i64 = self._episode.to(torch.int64)
+        self._episode = torch.where(reset_mask, ep_i64 + 10, ep_i64).to(torch.uint64)
+        fill = 99.0 + float(self.raw.config.worker.run_seed - 100)
+        values = {"robot.body.root.body_pose": torch.full((self.num_slots, 7), fill, dtype=torch.float32)}
+        self._last_reset_timing = {"client_reset_encode": 0.002}
+        return PostResetState(
+            values,
+            reset_mask.clone(),
+            torch.zeros(self.num_slots, dtype=torch.uint16),
+            self._episode.clone(),
+        )
+
+    def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
+        self.event_calls.append(effect)
+        selected = torch.nonzero(effect.mask, as_tuple=False).flatten().tolist()
+        if effect.kind == "terrain_tier_params":
+            return {
+                "applied": True,
+                "kind": effect.kind,
+                "terrain_levels": [{"slot_id": int(s), "level": 3} for s in selected],
+            }
+        return {"applied": True, "kind": effect.kind}
+
+    def close(self, reason: str = "session_close") -> None:
+        self.close_calls.append(reason)
+        self.raw.close(reason)
+
+
+def test_partition_slot_ranges_splits_evenly_with_remainder() -> None:
+    assert partition_slot_ranges(10, 4) == [(0, 3), (3, 6), (6, 8), (8, 10)]
+    assert partition_slot_ranges(8, 2) == [(0, 4), (4, 8)]
+    with pytest.raises(ConfigError, match="num_workers >= 2"):
+        partition_slot_ranges(8, 1)
+    with pytest.raises(ConfigError, match="exceed slot_count"):
+        partition_slot_ranges(3, 4)
+
+
+def test_build_launch_overrides_handles_editor_and_standalone_binaries(tmp_path: Path) -> None:
+    project = tmp_path / "engine/UERLHost.uproject"
+    editor_args = decode_worker_args(
+        build_launch_overrides(
+            ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
+            project=project,
+            map_name="/Game/Maps/NewMap",
+            port=40100,
+        )["session.worker_args"]
+    )
+    assert editor_args[:3] == [str(project), "/Game/Maps/NewMap", "-game"]
+
+    standalone_args = decode_worker_args(
+        build_launch_overrides(
+            ue_executable=tmp_path / "UERLHost.exe",
+            project=project,
+            map_name="/Game/Maps/NewMap",
+            port=40101,
+        )["session.worker_args"]
+    )
+    assert standalone_args[0] == "/Game/Maps/NewMap"
+    assert "-game" not in standalone_args
+    assert str(project) not in standalone_args
+    assert "-uerlport=40101" in standalone_args
+
+
+def test_session_open_adds_per_worker_abslog_and_perf_path(tmp_path: Path) -> None:
+    launched: list[list[str]] = []
+
+    class _FakeProc:
+        def poll(self) -> int:
+            return 0
+
+    class _FakeBridge:
+        def connect(self) -> dict[str, object]:
+            return {"selected_protocol": {"major": 2, "minor": 0}}
+
+        def shutdown(self, _reason: str = "session_close") -> dict[str, object]:
+            return {"final_step_count": "0"}
+
+        def close(self) -> None:
+            return None
+
+    from uerl.runtime.session.process import WorkerProcessController
+
+    def popen(args: list[str], **_kwargs: object) -> _FakeProc:
+        launched.append(args)
+        return _FakeProc()
+
+    run_dir = tmp_path / "run/worker_0"
+    cfg = _config(run_dir)
+    controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
+    session = UERLSession.open(cfg, process_controller=controller, bridge_factory=lambda _c: _FakeBridge())  # type: ignore[arg-type]
+    session.close("done")
+
+    assert len(launched) == 1
+    expected_perf = f"-uerlperformancepath={(run_dir.resolve() / 'worker_stage_latency.jsonl').as_posix()}"
+    expected_log = f"-abslog={(run_dir.resolve() / 'worker.log').as_posix()}"
+    assert expected_perf in launched[0]
+    assert expected_log in launched[0]
+
+
+def test_multi_worker_session_rejects_invalid_modes(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="launch"):
+        MultiWorkerDirectSession.open(_config(tmp_path / "a", mode=LaunchMode.ATTACH), num_workers=2)
+    with pytest.raises(ConfigError, match="presentation_mode='none'"):
+        MultiWorkerDirectSession.open(
+            _config(tmp_path / "b", presentation=PresentationMode.VIEWPORT),
+            num_workers=2,
+        )
+
+
+def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path) -> None:
+    opened_raw: dict[int, _FakeRawSession] = {}
+    adapters: dict[int, _FakeWorkerAdapter] = {}
+    spec = _robot_spec()
+
+    def make_session(cfg: ResolvedRunConfig) -> Any:
+        raw = _FakeRawSession(cfg)
+        opened_raw[cfg.worker.run_seed - 100] = raw
+        return raw
+
+    def make_adapter(raw: object, _dev: object) -> _FakeWorkerAdapter:
+        fake_raw = cast(_FakeRawSession, raw)
+        adapter = _FakeWorkerAdapter(fake_raw, spec)
+        adapters[fake_raw.config.worker.run_seed - 100] = adapter
+        return adapter
+
+    session = MultiWorkerDirectSession.open(
+        _config(tmp_path / "run", slot_count=10),
+        num_workers=4,
+        session_factory=make_session,
+        adapter_factory=make_adapter,
+        port_allocator=lambda n: [50000 + i for i in range(n)],
+    )
+    ordered_raw = [opened_raw[i] for i in range(4)]
+    assert len(ordered_raw) == 4
+    assert [r.config.worker.slot_count for r in ordered_raw] == [3, 3, 2, 2]
+    assert [r.config.session.port for r in ordered_raw] == [50000, 50001, 50002, 50003]
+    assert all(
+        f"-uerlport={50000 + r.config.worker.run_seed - 100}" in r.config.session.worker_args
+        for r in ordered_raw
+    )
+    assert [r.config.logging.run_directory.name for r in ordered_raw] == [
+        "worker_0",
+        "worker_1",
+        "worker_2",
+        "worker_3",
+    ]
+
+    bind_calls = 0
+
+    def bind(robot_spec: RobotSpec, shapes: ObservationShapeTable) -> SessionSchema:
+        nonlocal bind_calls
+        bind_calls += 1
+        assert robot_spec == spec
+        assert ObsType.BODY_POSE in shapes.shapes
+        return SessionSchema(({"name": "robot.body.root.body_pose", "dtype": "float32", "shape": [7]},), ())
+
+    init_state = session.initialize_with_robot_spec(SessionSchema((), ()), bind)
+    assert bind_calls == 1
+    assert init_state["robot.body.root.body_pose"].shape == (10, 7)
+    assert init_state["robot.body.root.body_pose"][0, 0].item() == 100.0
+    assert init_state["robot.body.root.body_pose"][9, 0].item() == 103.0
+    assert torch.equal(init_state.episode_index, torch.tensor([1, 1, 1, 2, 2, 2, 3, 3, 4, 4], dtype=torch.uint64))
+
+    session.acknowledge_ready()
+    assert all(adapters[i].ready_calls == 1 for i in range(4))
+
+    actions = torch.arange(20, dtype=torch.float32).reshape(10, 2)
+    trans = session.step(PhysicalCommandBatch({"robot.actuator.target": actions}), step_decimation=4)
+    assert torch.equal(trans["robot.body.root.body_pose"][:, :2], actions)
+    assert all(dec == 4 for i in range(4) for _, dec in adapters[i].step_calls)
+    assert session.last_step_timing["server_total_ms"] == 4.0
+
+    # Sparse reset touching ONLY worker 0 (idx 1) and worker 2 (idx 6)
+    mask = torch.zeros(10, dtype=torch.bool)
+    mask[1] = True
+    mask[6] = True
+    post = session.reset(mask)
+    assert len(adapters[0].reset_calls) == 1
+    assert len(adapters[1].reset_calls) == 0
+    assert len(adapters[2].reset_calls) == 1
+    assert len(adapters[3].reset_calls) == 0
+    assert post["robot.body.root.body_pose"][1, 0].item() == 99.0
+    assert post["robot.body.root.body_pose"][6, 0].item() == 101.0
+    assert post.episode_index[1].item() == 11
+    assert post.episode_index[6].item() == 13
+    assert post.episode_index[3].item() == 2
+
+    # All-False reset touches zero workers
+    empty_post = session.reset(torch.zeros(10, dtype=torch.bool))
+    assert len(adapters[0].reset_calls) == 1
+    assert torch.equal(empty_post.episode_index, post.episode_index)
+
+    # Apply event touching worker 1 (idx 4) and worker 3 (idx 9) with terrain_levels remapping
+    evt_mask = torch.zeros(10, dtype=torch.bool)
+    evt_mask[4] = True
+    evt_mask[9] = True
+    evt_resp = session.apply_event(EventEffect("terrain_tier_params", torch.ones((10, 1)), evt_mask))
+    assert evt_resp["terrain_levels"] == [{"slot_id": 4, "level": 3}, {"slot_id": 9, "level": 3}]
+    assert len(adapters[0].event_calls) == 0
+    assert len(adapters[2].event_calls) == 0
+
+    session.close("done")
+    assert all(r.closed_reasons == ["done"] for r in ordered_raw)
+
+
+def test_multi_worker_open_cleans_up_on_partial_failure(tmp_path: Path) -> None:
+    opened: list[_FakeRawSession] = []
+
+    def make_session(cfg: ResolvedRunConfig) -> Any:
+        if cfg.worker.run_seed == 101:
+            raise SessionError("worker 1 failed")
+        raw = _FakeRawSession(cfg)
+        opened.append(raw)
+        return raw
+
+    with pytest.raises(SessionError, match="worker 1 failed"):
+        MultiWorkerDirectSession.open(
+            _config(tmp_path / "fail", slot_count=8),
+            num_workers=3,
+            session_factory=make_session,
+            adapter_factory=lambda raw, _dev: _FakeWorkerAdapter(cast(_FakeRawSession, raw), _robot_spec()),
+        )
+    assert len(opened) == 2
+    assert all(r.closed_reasons == ["multi_worker_open_failed"] for r in opened)
+
+
+def test_multi_worker_rejects_heterogeneous_worker_specs(tmp_path: Path) -> None:
+    base_spec = _robot_spec()
+    other_spec = replace(base_spec, body_names=("other_root",))
+
+    def make_adapter(raw: object, _dev: object) -> _FakeWorkerAdapter:
+        r = cast(_FakeRawSession, raw)
+        spec = other_spec if r.config.worker.run_seed == 101 else base_spec
+        return _FakeWorkerAdapter(r, spec)
+
+    session = MultiWorkerDirectSession.open(
+        _config(tmp_path / "hetero", slot_count=4),
+        num_workers=2,
+        session_factory=lambda cfg: cast(Any, _FakeRawSession(cfg)),
+        adapter_factory=make_adapter,
+    )
+    with pytest.raises(ProtocolError, match="heterogeneous"):
+        session.initialize_with_robot_spec(SessionSchema((), ()), lambda _s, _o: SessionSchema((), ()))
+
+
+def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from uerl import training
+    from uerl.cli import train as train_cli
+
+    captured: list[dict[str, Any]] = []
+
+    def fake_run(config: Any, **kwargs: Any) -> Any:
+        captured.append({"config": config, **kwargs})
+        return training.TrainingResult(
+            task_id=config.task_id,
+            run_directory=config.logging.run_directory,
+            checkpoint=config.logging.run_directory / "model_final.pt",
+            metrics_directory=config.logging.run_directory / "rsl_rl",
+            normalized_hash=config.normalized_hash,
+            iterations=1,
+        )
+
+    monkeypatch.setattr(training, "run_training", fake_run)
+    rc = train_cli.main([
+        "--task",
+        "UERL-PhantomX-Walk-v0",
+        "--num-envs",
+        "16",
+        "--num-workers",
+        "4",
+        "--run-dir",
+        str(tmp_path / "cli-run"),
+        "--ue-executable",
+        str(tmp_path / "UERLHost.exe"),
+        "--project",
+        str(tmp_path / "UERLHost.uproject"),
+    ])
+    assert rc == 0
+    assert captured[0]["num_workers"] == 4

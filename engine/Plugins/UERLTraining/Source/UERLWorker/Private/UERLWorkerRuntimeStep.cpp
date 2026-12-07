@@ -88,6 +88,11 @@ bool FUERLWorkerRuntime::ShouldApplyActiveCommands() const
 	return RemainingFrames == GetActiveStepDecimation() || Pool->RequiresCommandsEveryPhysicsFrame();
 }
 
+bool FUERLWorkerRuntime::RequiresCommandsEveryPhysicsFrame() const
+{
+	return Pool ? Pool->RequiresCommandsEveryPhysicsFrame() : true;
+}
+
 void FUERLWorkerRuntime::BeginPhysicsFrameTiming()
 {
 	ActivePhysicsFrameStartSeconds = FPlatformTime::Seconds();
@@ -100,22 +105,33 @@ void FUERLWorkerRuntime::EndPhysicsFrameTiming()
 	ActivePhysicsFrameStartSeconds = 0.0;
 }
 
-int32 FUERLWorkerRuntime::CompletePhysicsFrame()
+int32 FUERLWorkerRuntime::CompletePhysicsFrames(int32 FrameCount)
 {
+	if (FrameCount <= 0)
+	{
+		return RemainingFrames;
+	}
 	if (Phase.Load() == EUERLWorkerPhase::ActiveStep && RemainingFrames > 0)
 	{
-		--RemainingFrames;
-#if WITH_DEV_AUTOMATION_TESTS
-		int32 TestDelayMs = 0;
-		if (RemainingFrames == GetActiveStepDecimation() - 1
-			&& FParse::Value(FCommandLine::Get(), TEXT("uerltestpostphysicsdelayms="), TestDelayMs)
-			&& TestDelayMs > 0 && TestDelayMs <= 10000)
+		if (FrameCount == 1)
 		{
-			UE_LOG(LogUERLWorker, Display,
-				TEXT("[VERIFY] test-only post-physics delay=%dms remaining_frames=%d"), TestDelayMs, RemainingFrames);
-			FPlatformProcess::SleepNoStats(TestDelayMs / 1000.0f);
-		}
+			--RemainingFrames;
+#if WITH_DEV_AUTOMATION_TESTS
+			int32 TestDelayMs = 0;
+			if (RemainingFrames == GetActiveStepDecimation() - 1
+				&& FParse::Value(FCommandLine::Get(), TEXT("uerltestpostphysicsdelayms="), TestDelayMs)
+				&& TestDelayMs > 0 && TestDelayMs <= 10000)
+			{
+				UE_LOG(LogUERLWorker, Display,
+					TEXT("[VERIFY] test-only post-physics delay=%dms remaining_frames=%d"), TestDelayMs, RemainingFrames);
+				FPlatformProcess::SleepNoStats(TestDelayMs / 1000.0f);
+			}
 #endif
+		}
+		else
+		{
+			RemainingFrames = FMath::Max(0, RemainingFrames - FrameCount);
+		}
 	}
 	return RemainingFrames;
 }

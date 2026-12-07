@@ -19,7 +19,12 @@ from ..core.inputs import ResolvedInput
 from ..core.mdp.lib.curriculum import TerrainLevelTerm
 from ..core.mdp.managers.event import EventManager
 from ..core.mdp.plan import ActionPlan, ObservationPlan
-from ..runtime.session import UERLSession, UERLSessionAdapter, WorkerProcessController
+from ..runtime.session import (
+    MultiWorkerDirectSession,
+    UERLSession,
+    UERLSessionAdapter,
+    WorkerProcessController,
+)
 from ..tasks.evaluation import EvaluationSummary, TaskEvaluator
 from ..tasks.registry import TaskRegistry, create_default_registry
 from .checkpoint import TrainingOptions
@@ -167,6 +172,7 @@ def run_training(
     freeze_observation_normalization: bool = False,
     debug_trace_path: Path | None = None,
     debug_rollouts: int = 2,
+    num_workers: int = 1,
 ) -> TrainingResult:
     """Run the resolved Task and close all acquired resources on every exit path.
 
@@ -204,6 +210,8 @@ def run_training(
             if train_config[model_name]["class_name"] != "rsl_rl.models.mlp_model:MLPModel":
                 raise ValueError("training debug requires the pinned MLPModel actor and critic")
         train_config["algorithm"]["class_name"] = debug_algorithms[algorithm_name]
+    elif train_config["algorithm"]["class_name"] == "rsl_rl.algorithms.ppo:PPO":
+        train_config["algorithm"]["class_name"] = "uerl.training.rsl_rl.fast_ppo:FastPPO"
     torch.manual_seed(config.worker.run_seed)
 
     registry = create_default_registry()
@@ -259,7 +267,20 @@ def run_training(
         device=ENVIRONMENT_DEVICE,
         run_seed=config.worker.run_seed,
     )
-    raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
+    if num_workers < 1:
+        raise ValueError("num_workers must be positive")
+    typed_session: UERLSessionAdapter | MultiWorkerDirectSession
+    raw_session: UERLSession | MultiWorkerDirectSession
+    if num_workers > 1:
+        typed_session = MultiWorkerDirectSession.open(
+            config,
+            num_workers=num_workers,
+            device=ENVIRONMENT_DEVICE,
+        )
+        raw_session = typed_session
+    else:
+        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
+        typed_session = UERLSessionAdapter(raw_session, device=ENVIRONMENT_DEVICE)
     metrics_directory = config.logging.run_directory / "rsl_rl"
     direct_env: UERLDirectEnv | None = None
     vec_env: UERLVecEnvWrapper | None = None
@@ -288,7 +309,7 @@ def run_training(
                 curriculum_manager,
             )
         direct_env = UERLDirectEnv(
-            UERLSessionAdapter(raw_session, device=ENVIRONMENT_DEVICE),
+            typed_session,
             task,
             resolved_config=config,
             device=ENVIRONMENT_DEVICE,
@@ -297,6 +318,7 @@ def run_training(
             event_manager_factory=event_manager_factory,
             initial_terrain_level=terrain_level,
             training_debug=debug_recorder,
+            include_terminal_info=(debug_recorder is not None),
         )
         capabilities = task.capabilities
         capabilities.require("train")
