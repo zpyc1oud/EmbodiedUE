@@ -113,12 +113,14 @@ public:
 	/** Apply the active command batch before the next physics frame. */
 	bool ApplyActiveCommands();
 	bool ShouldApplyActiveCommands() const;
+	/** Return whether the active environment requires command updates before each physics step. */
+	bool RequiresCommandsEveryPhysicsFrame() const;
 	/** Start timing the Engine/Chaos portion of the current physics frame. */
 	void BeginPhysicsFrameTiming();
 	/** Finish timing the Engine/Chaos portion of the current physics frame. */
 	void EndPhysicsFrameTiming();
-	/** Complete one fixed physics frame and return frames still required. */
-	int32 CompletePhysicsFrame();
+	/** Complete a batch of fixed physics frames and return frames still required. */
+	int32 CompletePhysicsFrames(int32 FrameCount);
 	/** Finish the active Step and publish its result to the Transport thread. */
 	void FinishActiveStep();
 	/** Fail the active Step and publish a Worker error to the Transport thread. */

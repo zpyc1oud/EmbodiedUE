@@ -99,6 +99,7 @@ class UERLDirectEnv:
         initial_terrain_level: int | None = None,
         step_trace_callback: Callable[[Mapping[str, object]], None] | None = None,
         training_debug: TrainingDebugSink | None = None,
+        include_terminal_info: bool = True,
     ) -> None:
         """Create, initialize, ready, and fully reset one typed environment.
 
@@ -155,6 +156,10 @@ class UERLDirectEnv:
             raise ValueError("policy step tracing currently supports exactly one Slot")
         self._step_trace_callback = step_trace_callback
         self._training_debug = training_debug
+        self._include_terminal_info = (
+            bool(include_terminal_info) or (step_trace_callback is not None) or (training_debug is not None)
+        )
+        self._owns_fresh_batches = bool(getattr(typed_session, "owns_fresh_batches", False))
         self._debug_control_step = 0
         worker_config = None if resolved_config is None else resolved_config.worker
         self._physics_dt = float(
@@ -559,21 +564,25 @@ class UERLDirectEnv:
         next_action_interval_dt = torch.full(
             (self.num_envs,), transition_dt, dtype=torch.float32, device=self.device
         )
-        with self._stage("terminal_obs"):
-            terminal_raw_state = _clone_mapping(transition.values)
-            terminal_observation = _clone_observations(
-                self.task.build_observations(
-                    scored_state.values,
-                    task_valid,
-                    policy_actions,
-                    next_action_interval_dt,
-                    episode_elapsed_s,
+        if self._include_terminal_info:
+            with self._stage("terminal_obs"):
+                terminal_raw_state = _clone_mapping(transition.values)
+                terminal_observation = _clone_observations(
+                    self.task.build_observations(
+                        scored_state.values,
+                        task_valid,
+                        policy_actions,
+                        next_action_interval_dt,
+                        episode_elapsed_s,
+                    )
                 )
-            )
-            if not all_valid:
-                invalid = ~task_valid
-                for name, value in terminal_observation.items():
-                    value[invalid] = self._last_observations[name][invalid]
+                if not all_valid:
+                    invalid = ~task_valid
+                    for name, value in terminal_observation.items():
+                        value[invalid] = self._last_observations[name][invalid]
+        else:
+            terminal_raw_state = {}
+            terminal_observation = {}
 
         # Keep terminal snapshots from TransitionState; only rows selected by
         # the combined mask may be replaced with Post-Reset State.
@@ -603,7 +612,11 @@ class UERLDirectEnv:
         if manager_levels is not None:
             self._terrain_levels = manager_levels.to(device=self.device, dtype=torch.uint16)
         if any_reset:
-            next_values = _clone_mapping(transition.values)
+            next_values = (
+                dict(transition.values)
+                if (not self._include_terminal_info and self._owns_fresh_batches)
+                else _clone_mapping(transition.values)
+            )
             next_state_valid = transition.state_valid.clone()
             next_fault_code = transition.slot_fault_code.clone()
             next_episode_index = transition.episode_index.clone()
@@ -656,7 +669,7 @@ class UERLDirectEnv:
         self._action_interval_dt = next_action_interval_dt
         self._previous_policy_actions = next_policy_actions
         with self._stage("build_obs"):
-            observations = _clone_observations(
+            observations = dict(
                 self.task.build_observations(
                     self._task_values(next_values),
                     next_state_valid,
@@ -909,26 +922,26 @@ class UERLDirectEnv:
     def _move_state(self, state: _StateBatchT) -> _StateBatchT:
         """Move a typed state batch to the environment device."""
 
-        values = {
-            name: value.clone() if value.device == self.device else value.to(device=self.device)
-            for name, value in state.values.items()
-        }
-        state_valid = (
-            state.state_valid.to(dtype=torch.bool).clone()
-            if state.state_valid.device == self.device
-            else state.state_valid.to(device=self.device, dtype=torch.bool)
+        target_device = self.device
+        clone_local = not self._owns_fresh_batches
+
+        def _move_tensor(tensor: torch.Tensor) -> torch.Tensor:
+            if tensor.device != target_device:
+                return tensor.to(device=target_device)
+            return tensor.clone() if clone_local else tensor
+
+        values = {name: _move_tensor(value) for name, value in state.values.items()}
+        sv = state.state_valid
+        if sv.device != target_device or sv.dtype != torch.bool:
+            state_valid = sv.to(device=target_device, dtype=torch.bool)
+        else:
+            state_valid = sv.clone() if clone_local else sv
+        return type(state)(
+            values,
+            state_valid,
+            _move_tensor(state.slot_fault_code),
+            _move_tensor(state.episode_index),
         )
-        fault_code = (
-            state.slot_fault_code.clone()
-            if state.slot_fault_code.device == self.device
-            else state.slot_fault_code.to(device=self.device)
-        )
-        episode_index = (
-            state.episode_index.clone()
-            if state.episode_index.device == self.device
-            else state.episode_index.to(device=self.device)
-        )
-        return type(state)(values, state_valid, fault_code, episode_index)
 
 
 __all__ = ["UERLDirectEnv"]

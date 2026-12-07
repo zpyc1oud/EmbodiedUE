@@ -65,6 +65,12 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         help="Fix every training Slot to this zero-based terrain level and disable terrain curriculum.",
     )
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=1,
+        help="Number of parallel UE Worker processes to split Slots across (default: 1).",
+    )
     return parser
 
 
@@ -89,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
     args, remaining = parser.parse_known_args(argv)
     if args.debug_rollouts < 1:
         parser.error("--debug-rollouts must be positive")
+    if args.num_workers < 1:
+        parser.error("--num-workers must be positive")
     direct_overrides = apply_common_flags(
         parser,
         args,
@@ -170,13 +178,14 @@ def main(argv: list[str] | None = None) -> int:
         {} if args.debug_trace is None
         else {"debug_trace_path": args.debug_trace, "debug_rollouts": args.debug_rollouts}
     )
+    worker_options = {} if args.num_workers == 1 else {"num_workers": args.num_workers}
     if resume_state is None:
-        result = run_training(config, terrain_level=args.terrain_level, **debug_options)
+        result = run_training(config, terrain_level=args.terrain_level, **debug_options, **worker_options)
     else:
         result = run_training(
             config, terrain_level=resume_state.options.terrain_level,
             freeze_observation_normalization=resume_state.options.freeze_observation_normalization,
-            **debug_options,
+            **debug_options, **worker_options,
         )
     print(
         f"[VERIFY] VC-007: task={result.task_id} iterations={result.iterations} "

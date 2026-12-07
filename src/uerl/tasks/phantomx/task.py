@@ -228,25 +228,36 @@ class PhantomXTask(DirectTask):
         if generator is None:
             return policy
         noise = self.phantomx_config.observation_noise
-        std_by_member = {
-            "lin_vel_b": noise.lin_vel_b,
-            "ang_vel_b": noise.ang_vel_b,
-            "gravity_b": noise.gravity_b,
-            "joint_pos_rel": noise.joint_pos_rel,
-            "joint_vel": noise.joint_vel,
-        }
         plan = self.observation_plan
-        produced = {op.output: op.width for op in plan.ops}
+        cache = getattr(self, "_noise_schedule_cache", None)
+        if cache is not None and cache[0] is plan and cache[1] == noise:
+            schedule = cache[2]
+        else:
+            std_by_member = {
+                "lin_vel_b": noise.lin_vel_b,
+                "ang_vel_b": noise.ang_vel_b,
+                "gravity_b": noise.gravity_b,
+                "joint_pos_rel": noise.joint_pos_rel,
+                "joint_vel": noise.joint_vel,
+            }
+            produced = {op.output: op.width for op in plan.ops}
+            items: list[tuple[int, int, float]] = []
+            offset = 0
+            for member in plan.groups["policy"]:
+                width = produced[member]
+                std = float(std_by_member.get(member, 0.0))
+                if std > 0.0:
+                    items.append((offset, offset + width, std))
+                offset += width
+            schedule = tuple(items)
+            self._noise_schedule_cache = (plan, noise, schedule)
         corrupted = policy.clone()
-        offset = 0
-        for member in plan.groups["policy"]:
-            width = produced[member]
-            std = std_by_member.get(member, 0.0)
-            if std > 0.0:
-                draw = torch.empty((policy.shape[0], width), dtype=policy.dtype)
-                draw.normal_(mean=0.0, std=float(std), generator=generator)
-                corrupted[:, offset : offset + width] += draw.to(device=policy.device)
-            offset += width
+        rows = policy.shape[0]
+        on_cpu = policy.device.type == "cpu"
+        for start, end, std in schedule:
+            draw = torch.empty((rows, end - start), dtype=policy.dtype)
+            draw.normal_(mean=0.0, std=std, generator=generator)
+            corrupted[:, start:end] += draw if on_cpu else draw.to(device=policy.device)
         return corrupted
 
     def collect_metrics(

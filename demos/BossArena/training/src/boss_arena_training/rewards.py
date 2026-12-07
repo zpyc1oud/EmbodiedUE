@@ -8,7 +8,8 @@ import torch
 
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.direct.types import StepContext
-from uerl.core.mdp.lib.rewards import _body_pose, _concat_fields, _quat_rotate_inverse
+from uerl.core.mdp.lib import _cache
+from uerl.core.mdp.lib.metrics import body_pose
 
 
 def _cycle_phase(
@@ -27,15 +28,15 @@ def _cycle_phase(
 
 
 def _body_lin_vel(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
-    pose = _body_pose(ctx.transition_state, entity)
-    world_vel = _concat_fields(ctx.transition_state, entity.body_field_names, "body_linear_velocity")
-    return _quat_rotate_inverse(pose[:, 3:7], world_vel[:, :3])
+    pose = body_pose(ctx.transition_state, entity)
+    world_vel = _cache.concat_fields(ctx.transition_state, entity.body_field_names, "body_linear_velocity")
+    return _cache.quat_rotate_inverse(pose[:, 3:7], world_vel[:, :3])
 
 
 def _projected_gravity_xy_sq(state: Mapping[str, torch.Tensor], entity: RobotEntityCfg) -> torch.Tensor:
-    pose = _body_pose(state, entity)
+    pose = body_pose(state, entity)
     gravity = pose.new_tensor([0.0, 0.0, -1.0]).expand(pose.shape[0], 3)
-    projected = _quat_rotate_inverse(pose[:, 3:7], gravity)
+    projected = _cache.quat_rotate_inverse(pose[:, 3:7], gravity)
     return projected[:, :2].pow(2).sum(dim=1)
 
 
@@ -51,17 +52,17 @@ def melee_windup_rear_up(
 ) -> torch.Tensor:
     """Reward rearing front legs clear of ground while rear/mid legs brace during [0, 0.55)."""
 
-    clearance = _concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
-    front_contact = _concat_fields(ctx.transition_state, front_feet.body_field_names, "contact").to(
+    clearance = _cache.concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
+    front_contact = _cache.concat_fields(ctx.transition_state, front_feet.body_field_names, "contact").to(
         dtype=torch.float32
     )
-    front_force = _concat_fields(
+    front_force = _cache.concat_fields(
         ctx.transition_state, front_feet.body_field_names, "contact_force"
     ).to(dtype=torch.float32)
-    support_contact = _concat_fields(
+    support_contact = _cache.concat_fields(
         ctx.transition_state, support_feet.body_field_names, "contact"
     ).to(dtype=torch.float32)
-    thigh_pos = _concat_fields(ctx.transition_state, front_thighs.joint_field_names, "joint_position")
+    thigh_pos = _cache.concat_fields(ctx.transition_state, front_thighs.joint_field_names, "joint_position")
 
     front_air = 1.0 - front_contact.mean(dim=1)
     front_unload = 1.0 - (front_force.mean(dim=1) / 3000.0).clamp(min=0.0, max=1.0)
@@ -90,13 +91,13 @@ def melee_slam_impact(
     """Reward heavy front-leg slam into ground contact during [0.55, 0.85)."""
 
     del base
-    front_contact = _concat_fields(ctx.transition_state, front_feet.body_field_names, "contact").to(
+    front_contact = _cache.concat_fields(ctx.transition_state, front_feet.body_field_names, "contact").to(
         dtype=torch.float32
     )
-    front_force = _concat_fields(
+    front_force = _cache.concat_fields(
         ctx.transition_state, front_feet.body_field_names, "contact_force"
     ).to(dtype=torch.float32)
-    support_contact = _concat_fields(
+    support_contact = _cache.concat_fields(
         ctx.transition_state, support_feet.body_field_names, "contact"
     ).to(dtype=torch.float32)
 
@@ -120,9 +121,9 @@ def melee_recovery_stance(
 ) -> torch.Tensor:
     """Reward recovering into balanced 6-leg stance after melee slam during [0.85, 1.0)."""
 
-    clearance = _concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
+    clearance = _cache.concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
     feet_planted = (
-        _concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
+        _cache.concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
         .to(dtype=torch.float32)
         .mean(dim=1)
     )
@@ -151,9 +152,9 @@ def pounce_crouch_charge(
 ) -> torch.Tensor:
     """Reward coiling down on planted legs before leaping during [0.0, 0.30)."""
 
-    clearance = _concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
+    clearance = _cache.concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
     feet_planted = (
-        _concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
+        _cache.concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
         .to(dtype=torch.float32)
         .mean(dim=1)
     )
@@ -176,9 +177,9 @@ def pounce_airborne_leap(
 ) -> torch.Tensor:
     """Reward airborne ballistic leap with upward clearance and forward surge during [0.30, 0.65)."""
 
-    clearance = _concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
+    clearance = _cache.concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
     feet_airborne = 1.0 - (
-        _concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
+        _cache.concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
         .to(dtype=torch.float32)
         .mean(dim=1)
     )
@@ -205,9 +206,9 @@ def pounce_landing_recovery(
 ) -> torch.Tensor:
     """Reward cushioned 6-leg landing recovery after pounce during [0.65, 1.0)."""
 
-    clearance = _concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
+    clearance = _cache.concat_fields(ctx.transition_state, base.body_field_names, "ground_clearance")[:, 0]
     feet_planted = (
-        _concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
+        _cache.concat_fields(ctx.transition_state, all_feet.body_field_names, "contact")
         .to(dtype=torch.float32)
         .mean(dim=1)
     )

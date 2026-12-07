@@ -53,6 +53,24 @@ class ObservationManager:
     def compute(self, inputs: PlanInputs) -> Mapping[str, torch.Tensor]:
         return self._executor.execute(inputs)
 
+    def compute_raw(
+        self,
+        raw_state: Mapping[str, torch.Tensor],
+        commands: Mapping[str, torch.Tensor],
+        previous_action: torch.Tensor | None = None,
+        control_frame_dt: torch.Tensor | None = None,
+        episode_elapsed_s: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Evaluate the plan directly without allocating an intermediate PlanInputs wrapper."""
+
+        return self._executor.execute_raw(
+            raw_state,
+            commands,
+            previous_action=previous_action,
+            control_frame_dt=control_frame_dt,
+            episode_elapsed_s=episode_elapsed_s,
+        )
+
     def reset(self, mask: torch.Tensor | None = None) -> None:
         """No-op: observation history was cancelled (ticket 10); kept for API stability."""
 

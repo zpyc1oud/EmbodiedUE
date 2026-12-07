@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import math
-from typing import Any, cast
+from typing import Any
 
 import torch
-from rsl_rl.algorithms import PPO
 from tensordict import TensorDict
+
+from .fast_ppo import FastPPO
 
 PHANTOMX_PHYSICAL_TIME_OBJECTIVE = "phantomx_physical_time_v1"
 
 
-class TimeAwarePPO(PPO):  # type: ignore[misc]
+class TimeAwarePPO(FastPPO):
     """Use elapsed simulated time for bootstrap discount and GAE traces."""
 
     gamma: float
@@ -76,7 +77,7 @@ class TimeAwarePPO(PPO):  # type: ignore[misc]
 
         losses = super().update()
         self._time_factors.clear()
-        return cast(dict[str, float], losses)
+        return losses
 
 
 __all__ = ["PHANTOMX_PHYSICAL_TIME_OBJECTIVE", "TimeAwarePPO"]

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 import torch
 
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.direct.types import StepContext
+from uerl.core.mdp.lib import _cache
 from uerl.errors import ConfigError
 
 
@@ -38,7 +37,7 @@ def bad_orientation(
     Exactly ``limit_rad`` does **not** terminate.
     """
 
-    pose = _body_pose(ctx.transition_state, entity)
+    pose = _cache.body_pose(ctx, entity)
     # upright = z-component of body z-axis ≈ 1 - 2(qx²+qy²) for XYZW quat.
     upright = 1.0 - 2.0 * (pose[:, 3].square() + pose[:, 4].square())
     tilt = torch.acos(upright.clamp(-1.0, 1.0))
@@ -53,7 +52,7 @@ def contact_force_exceeds(
 ) -> torch.Tensor:
     """Fail when any selected body's contact-force magnitude exceeds threshold (``>``)."""
 
-    forces = _concat_fields(ctx.transition_state, entity.body_field_names, "contact_force")
+    forces = _cache.cached_state_fields(ctx, "transition", entity.body_field_names, "contact_force")
     magnitude = torch.linalg.vector_norm(forces.reshape(forces.shape[0], -1, 3), dim=2).amax(dim=1)
     exceeded: torch.Tensor = magnitude > threshold_n
     return exceeded
@@ -67,7 +66,7 @@ def root_height_below(
 ) -> torch.Tensor:
     """Fail when the first selected body's height is strictly below ``minimum_m``."""
 
-    pose = _body_pose(ctx.transition_state, entity)
+    pose = _cache.body_pose(ctx, entity)
     return pose[:, 2] < minimum_m
 
 
@@ -82,7 +81,7 @@ def joint_limit_violated(
     entity selector (ticket signature).
     """
 
-    positions = _concat_fields(ctx.transition_state, entity.joint_field_names, "joint_position")
+    positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     violated = torch.zeros(positions.shape[0], dtype=torch.bool, device=positions.device)
     for column, (lower, upper) in enumerate(zip(entity.joint_lower_limits, entity.joint_upper_limits, strict=True)):
         value = positions[:, column]
@@ -107,37 +106,8 @@ def joint_abs_exceeds(
             code="CONFIG_OUT_OF_RANGE",
             path="limit",
         )
-    positions = _concat_fields(ctx.transition_state, entity.joint_field_names, "joint_position")
+    positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     return positions.abs().amax(dim=1) > limit
-
-
-def _body_pose(state: Mapping[str, torch.Tensor], entity: RobotEntityCfg) -> torch.Tensor:
-    return _concat_fields(state, entity.body_field_names, "body_pose")
-
-
-def _concat_fields(
-    state: Mapping[str, torch.Tensor],
-    prefixes: tuple[str, ...],
-    semantic: str,
-) -> torch.Tensor:
-    if not prefixes:
-        raise ConfigError(
-            f"entity resolved no targets for semantic {semantic!r}",
-            code="CONFIG_OUT_OF_RANGE",
-            path="entity",
-        )
-    tensors = []
-    for prefix in prefixes:
-        name = f"{prefix}.{semantic}"
-        if name not in state:
-            raise ConfigError(
-                f"missing state field {name!r}",
-                code="CONFIG_MISSING_FIELD",
-                path=name,
-            )
-        value = state[name]
-        tensors.append(value.reshape(value.shape[0], -1))
-    return torch.cat(tensors, dim=1)
 
 
 __all__ = [

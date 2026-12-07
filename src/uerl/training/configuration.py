@@ -25,6 +25,21 @@ WORKER_CHAOS_SCHEDULING_ARGS: tuple[str, ...] = (
 )
 
 
+def _is_standalone_worker_executable(ue_executable: Path) -> bool:
+    """Return whether ``ue_executable`` is a cooked standalone binary (no ``.uproject`` / ``-game``)."""
+
+    stem = ue_executable.stem.lower()
+    if "editor" in stem:
+        return False
+    if stem == "uerlhost" or stem.startswith("uerlhost-"):
+        return True
+    # Also recognize any real staged standalone UE Game package by sibling Engine + Paks layout.
+    for root in (ue_executable.parent, ue_executable.parent.parent.parent):
+        if (root / "Engine" / "Binaries").is_dir() and any(root.glob("*/Content/Paks")):
+            return True
+    return False
+
+
 def build_launch_overrides(
     *,
     ue_executable: Path,
@@ -68,10 +83,12 @@ def build_launch_overrides(
             )
 
     bridge_port = port if port is not None else _free_port()
+    target_args = (
+        [map_name] if _is_standalone_worker_executable(ue_executable)
+        else [str(project), map_name, "-game"]
+    )
     worker_args = [
-        str(project),
-        map_name,
-        "-game",
+        *target_args,
         f"-uerlport={bridge_port}",
         f"-uerlpresentation={presentation.value}",
         *_presentation_args(presentation, window_size),

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Any
 
+import torch
 from rsl_rl.runners import OnPolicyRunner
 
 from ...core.config import ResolvedRunConfig
@@ -17,12 +19,49 @@ _TRAINING_OBJECTIVE_KEY = "uerl_training_objective"
 TRAINING_OPTIONS_KEY = "uerl_training_options"
 
 
+def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """Compute element-weighted per-key means across rollout steps without GPU torch.cat."""
+
+    sums: dict[str, float] = {}
+    counts: dict[str, int] = {}
+    for ep_info in ep_extras:
+        for key, value in ep_info.items():
+            if isinstance(value, torch.Tensor):
+                count = int(value.numel())
+                if count == 0:
+                    continue
+                total = float(value.detach().to(dtype=torch.float64).sum().item())
+            else:
+                count = 1
+                total = float(value)
+            sums[key] = sums.get(key, 0.0) + total
+            counts[key] = counts.get(key, 0) + count
+    return {key: sums[key] / counts[key] for key in sums if counts[key] > 0}
+
+
 class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]
     """Extend the pinned runner only with curriculum checkpoint ownership."""
 
     env: UERLVecEnvWrapper
     training_options: Mapping[str, object] | None = None
     resolved_config: ResolvedRunConfig | None = None
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        orig_log: Callable[..., None] = self.logger.log
+
+        def _fast_log(*log_args: Any, **log_kwargs: Any) -> None:
+            if self.logger.writer is not None and self.logger.ep_extras:
+                aggregated = aggregate_episode_extras(self.logger.ep_extras)
+                self.logger.ep_extras = [
+                    {
+                        key: torch.tensor([value], dtype=torch.float32, device=self.logger.device)
+                        for key, value in aggregated.items()
+                    }
+                ]
+            orig_log(*log_args, **log_kwargs)
+
+        self.logger.log = _fast_log
 
     def save(self, path: str, infos: dict[str, object] | None = None) -> None:
         """Save policy state and the environment's named curriculum terms."""
@@ -84,4 +123,4 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]
         self.alg.critic.obs_normalization = False
 
 
-__all__ = ["UERLOnPolicyRunner"]
+__all__ = ["UERLOnPolicyRunner", "aggregate_episode_extras"]

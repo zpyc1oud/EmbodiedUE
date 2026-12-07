@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -52,6 +52,31 @@ class Layout:
     layout_id: int
     layout_hash: str
     segments: tuple[Segment, ...]
+    _segments_by_name: dict[str, Segment] = field(init=False, repr=False, compare=False)
+    _padding_ranges: tuple[tuple[int, int], ...] = field(init=False, repr=False, compare=False)
+    _float32_ranges: tuple[tuple[int, int], ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        segments_by_name: dict[str, Segment] = {}
+        padding_ranges: list[tuple[int, int]] = []
+        float32_ranges: list[tuple[int, int]] = []
+        cursor = 0
+        for segment in self.segments:
+            segments_by_name[segment.name] = segment
+            if segment.offset > cursor:
+                padding_ranges.append((cursor, segment.offset))
+            end = segment.offset + segment.byte_length
+            if segment.dtype == "float32":
+                if float32_ranges and float32_ranges[-1][1] == segment.offset:
+                    float32_ranges[-1] = (float32_ranges[-1][0], end)
+                else:
+                    float32_ranges.append((segment.offset, end))
+            cursor = end
+        if cursor < self.payload_length:
+            padding_ranges.append((cursor, self.payload_length))
+        object.__setattr__(self, "_segments_by_name", segments_by_name)
+        object.__setattr__(self, "_padding_ranges", tuple(padding_ranges))
+        object.__setattr__(self, "_float32_ranges", tuple(float32_ranges))
 
     @classmethod
     def parse(
@@ -171,7 +196,10 @@ class Layout:
                 boundary should validate required names before encoding/decoding.
         """
 
-        return next(segment for segment in self.segments if segment.name == name)
+        try:
+            return self._segments_by_name[name]
+        except KeyError as exc:
+            raise StopIteration(name) from exc
 
 
 class BatchCodec:
@@ -193,6 +221,20 @@ class BatchCodec:
         return _map_segments(layout, payload)
 
     @staticmethod
+    def validate_only(layout: Layout, payload: bytes | bytearray) -> None:
+        """Check exact length, zero padding, and finite float32 fields without allocating segment views."""
+
+        if len(payload) != layout.payload_length:
+            raise BridgeProtocolError("batch payload length mismatch", code="PAYLOAD_LENGTH")
+        view = memoryview(payload)
+        for start, end in layout._padding_ranges:
+            if np.frombuffer(view[start:end], dtype=np.uint8).any():
+                raise BridgeProtocolError("binary batch padding must be zero", code="PAYLOAD_PADDING")
+        for start, end in layout._float32_ranges:
+            if not np.isfinite(np.frombuffer(view[start:end], dtype="<f4")).all():
+                raise BridgeProtocolError("binary batch contains a non-finite value", code="PAYLOAD_NON_FINITE")
+
+    @staticmethod
     def validate_and_map(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
         """Check exact length, zero padding, and finite float fields.
 
@@ -211,24 +253,8 @@ class BatchCodec:
                 violates the negotiated batch contract.
         """
 
-        if len(payload) != layout.payload_length:
-            raise BridgeProtocolError("batch payload length mismatch", code="PAYLOAD_LENGTH")
-        view = memoryview(payload)
-        mapped = _map_segments(layout, payload)
-        cursor = 0
-        for segment in layout.segments:
-            # Padding is part of the negotiated layout envelope and must not
-            # carry hidden data between fields or at the payload tail.
-            padding = view[cursor:segment.offset]
-            if any(padding):
-                raise BridgeProtocolError("binary batch padding must be zero", code="PAYLOAD_PADDING")
-            segment_view = view[segment.offset : segment.offset + segment.byte_length]
-            if segment.dtype == "float32" and not np.isfinite(np.frombuffer(segment_view, dtype="<f4")).all():
-                raise BridgeProtocolError("binary batch contains a non-finite value", code="PAYLOAD_NON_FINITE")
-            cursor = segment.offset + segment.byte_length
-        if any(view[cursor:]):
-            raise BridgeProtocolError("binary batch padding must be zero", code="PAYLOAD_PADDING")
-        return mapped
+        BatchCodec.validate_only(layout, payload)
+        return _map_segments(layout, payload)
 
 
 def _map_segments(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
