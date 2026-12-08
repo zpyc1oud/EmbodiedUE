@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.11.*"
 resolution-markers = [
     "extra != 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128'",
@@ -91,7 +91,7 @@ name = "cuda-bindings"
 version = "13.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "cuda-pathfinder", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/12/09/74e159fbe67b081cca842871addce6d2b493f9bb48ce85124f023eb5f1c9/cuda_bindings-13.5.0-cp311-cp311-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:71c15ed97099a8ef416515d80ddd10770e0f6339234e16855a526d2896516631", size = 7434875, upload-time = "2026-11-05T12:05:50.666Z" },
@@ -285,16 +285,17 @@ wheels = [
 
 [[package]]
 name = "imageio-ffmpeg"
-version = "0.6.0"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/44/bd/c3343c721f2a1b0c9fc71c1aebf1966a3b7f08c2eea8ed5437a2865611d6/imageio_ffmpeg-0.6.0.tar.gz", hash = "sha256:e2556bed8e005564a9f925bb7afa4002d82770d6b08825078b7697ab88ba1755", size = 25210, upload-time = "2025-01-16T21:34:32.747Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/2c/33984d8484293367e34c810e8c871559c48ca8bdb2e1ad153326ad0efcb9/imageio_ffmpeg-0.8.2.tar.gz", hash = "sha256:f818b96bcc4af49ac5fd91c69c9b3b4dbb1ed7a7f2209c27f623ccecf38f2be3", size = 28219, upload-time = "2026-11-27T09:42:37.803Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/da/58/87ef68ac83f4c7690961bce288fd8e382bc5f1513860fc7f90a9c1c1c6bf/imageio_ffmpeg-0.6.0-py3-none-macosx_10_9_intel.macosx_10_9_x86_64.whl", hash = "sha256:9d2baaf867088508d4a3458e61eeb30e945c4ad8016025545f66c4b5aaef0a61", size = 24932969, upload-time = "2025-01-16T21:34:20.464Z" },
-    { url = "https://files.pythonhosted.org/packages/40/5c/f3d8a657d362cc93b81aab8feda487317da5b5d31c0e1fdfd5e986e55d17/imageio_ffmpeg-0.6.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:b1ae3173414b5fc5f538a726c4e48ea97edc0d2cdc11f103afee655c463fa742", size = 21113891, upload-time = "2025-01-16T21:34:00.277Z" },
-    { url = "https://files.pythonhosted.org/packages/33/e7/1925bfbc563c39c1d2e82501d8372734a5c725e53ac3b31b4c2d081e895b/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_aarch64.whl", hash = "sha256:1d47bebd83d2c5fc770720d211855f208af8a596c82d17730aa51e815cdee6dc", size = 25632706, upload-time = "2025-01-16T21:33:53.475Z" },
-    { url = "https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl", hash = "sha256:c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282", size = 29498237, upload-time = "2025-01-16T21:34:13.726Z" },
-    { url = "https://files.pythonhosted.org/packages/a0/13/59da54728351883c3c1d9fca1710ab8eee82c7beba585df8f25ca925f08f/imageio_ffmpeg-0.6.0-py3-none-win32.whl", hash = "sha256:196faa79366b4a82f95c0f4053191d2013f4714a715780f0ad2a68ff37483cc2", size = 19652251, upload-time = "2025-01-16T21:34:06.812Z" },
-    { url = "https://files.pythonhosted.org/packages/2c/c6/fa760e12a2483469e2bf5058c5faff664acf66cadb4df2ad6205b016a73d/imageio_ffmpeg-0.6.0-py3-none-win_amd64.whl", hash = "sha256:02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a", size = 31246824, upload-time = "2025-01-16T21:34:28.6Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/ba/3fec33193ac1ac28eb1a096d753955fa1db6cb09affc9eb935f3f6abbb2f/imageio_ffmpeg-0.8.2-py3-none-macosx_10_13_x86_64.whl", hash = "sha256:f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5", size = 26974745, upload-time = "2026-11-27T09:42:16.2Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/4d/6dd3d55215c69761ffcdd5042ac761cc8b70f2777f363e0e7850336523d0/imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl", hash = "sha256:113f7c0b6ea4bbc67005ddb0d8b63ed27a35b01c13c79ea9c459442f627aa4f3", size = 22625837, upload-time = "2026-11-27T09:42:18.8Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/bb/215ed2738b3bc7ecfd2021d6017fcecfdd596615ff2ee4316e04ddd34868/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:adc2265a001ea60b92b11898c01e47a4d1f3ff8443d7d5992c8e907dbfe8da92", size = 60956994, upload-time = "2026-11-27T09:42:22.027Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/14/3b70aad546d18016d41ab45f41046ea0ab857a9b353fdf12f3f07a7a6f15/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1", size = 67998765, upload-time = "2026-11-27T09:42:25.871Z" },
+    { url = "https://files.pythonhosted.org/packages/02/be/ccd6e880df4dd7ced9ffa16c90ee39f15aa1464fe2a9ab5280f6f9e17d35/imageio_ffmpeg-0.8.2-py3-none-win32.whl", hash = "sha256:e969f58f6aff16028943ee3185728a689cb9b74f7d7a43156a7d94318c1ed2cd", size = 19653058, upload-time = "2026-11-27T09:42:28.979Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl", hash = "sha256:c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7", size = 38893844, upload-time = "2026-11-27T09:42:32.586Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/d3/577da0f5ad1f7baec1e7c2052bf6a837de4799b634754a36374348da0184/imageio_ffmpeg-0.8.2-py3-none-win_arm64.whl", hash = "sha256:bfff5584740caa1e84375f53d3e7dc2dd12051d5c56e3bc3611c76c6e2300c76", size = 37500044, upload-time = "2026-11-27T09:42:35.531Z" },
 ]
 
 [[package]]
@@ -410,7 +411,7 @@ version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ast-serialize" },
-    { name = "librt", marker = "platform_python_implementation != 'PyPy' or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "librt", marker = "platform_python_implementation != 'PyPy'" },
     { name = "mypy-extensions" },
     { name = "pathspec" },
     { name = "typing-extensions" },
@@ -578,7 +579,7 @@ name = "nvidia-cudnn-cu13"
 version = "9.19.0.56"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "nvidia-cublas", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f1/84/26025437c1e6b61a707442184fa0c03d083b661adf3a3eecfd6d21677740/nvidia_cudnn_cu13-9.19.0.56-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:6ed29ffaee1176c612daf442e4dd6cfeb6a0caa43ddcbeb59da94953030b1be4", size = 433781201, upload-time = "2026-02-03T20:40:53.805Z" },
@@ -591,7 +592,7 @@ name = "nvidia-cufft"
 version = "12.0.0.61"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/ae/f417a75c0259e85c1d2f83ca4e960289a5f814ed0cea74d18c353d3e989d/nvidia_cufft-12.0.0.61-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:2708c852ef8cd89d1d2068bdbece0aa188813a0c934db3779b9b1faa8442e5f5", size = 214053554, upload-time = "2025-09-04T08:31:38.196Z" },
@@ -655,9 +656,9 @@ name = "nvidia-cusolver"
 version = "12.0.4.66"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "nvidia-cusparse", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "nvidia-cublas", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "nvidia-cusparse", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/c3/b30c9e935fc01e3da443ec0116ed1b2a009bb867f5324d3f2d7e533e776b/nvidia_cusolver-12.0.4.66-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:02c2457eaa9e39de20f880f4bd8820e6a1cfb9f9a34f820eb12a155aa5bc92d2", size = 223467760, upload-time = "2025-09-04T08:33:04.222Z" },
@@ -685,7 +686,7 @@ name = "nvidia-cusparse"
 version = "12.6.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f8/94/5c26f33738ae35276672f12615a64bd008ed5be6d1ebcb23579285d960a9/nvidia_cusparse-12.6.3.3-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:80bcc4662f23f1054ee334a15c72b8940402975e0eab63178fc7e670aa59472c", size = 162155568, upload-time = "2025-09-04T08:33:42.864Z" },
@@ -1006,7 +1007,7 @@ name = "pytest"
 version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
@@ -1067,11 +1068,11 @@ dependencies = [
     { name = "tensorboard" },
     { name = "tensordict" },
     { name = "torch", version = "2.11.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
     { name = "torchvision", version = "0.26.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torchvision", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "torchvision", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torchvision", version = "0.26.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torchvision", version = "0.26.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
 ]
@@ -1177,7 +1178,7 @@ dependencies = [
     { name = "packaging" },
     { name = "pyvers" },
     { name = "torch", version = "2.11.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
 ]
@@ -1215,18 +1216,18 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cuda-bindings", version = "13.5.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "cuda-toolkit", version = "13.0.2", source = { registry = "https://pypi.org/simple" }, extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "filelock", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "fsspec", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "jinja2", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "networkx", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "filelock", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "fsspec", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "jinja2", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "networkx", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "setuptools", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "sympy", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "setuptools", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "sympy", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "triton", marker = "(sys_platform == 'linux' and extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "typing-extensions", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "typing-extensions", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ae/0d/98b410492609e34a155fa8b121b55c7dca229f39636851c3a9ec20edea21/torch-2.11.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:7b6a60d48062809f58595509c524b88e6ddec3ebe25833d6462eeab81e5f2ce4", size = 80529712, upload-time = "2026-03-23T18:12:02.608Z" },
@@ -1305,9 +1306,9 @@ name = "torchvision"
 version = "0.26.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "pillow", marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "numpy", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "pillow", marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
+    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b4/bd/d552a2521bade3295b2c6e7a4a0d1022261cab7ca7011f4e2a330dbb3caa/torchvision-0.26.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:55bd6ad4ae77be01ba67a410b05b51f53b0d0ee45f146eb6a0dfb9007e70ab3c", size = 1863499, upload-time = "2026-03-23T18:12:58.696Z" },
@@ -1381,11 +1382,11 @@ dependencies = [
     { name = "rsl-rl-lib" },
     { name = "tensorboard" },
     { name = "torch", version = "2.11.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
     { name = "torchvision", version = "0.26.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torchvision", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128') or (extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128')" },
+    { name = "torchvision", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torchvision", version = "0.26.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torchvision", version = "0.26.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
 ]
