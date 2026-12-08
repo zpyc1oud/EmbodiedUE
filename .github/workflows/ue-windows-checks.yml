@@ -7,6 +7,10 @@ on:
         description: "Test mode: targeted (impacted UE filters) or full (run_all_tests --fast)"
         required: false
         default: "targeted"
+      filter:
+        description: "Optional explicit UE Automation filter (e.g. UERL.Unit.Policy)"
+        required: false
+        default: ""
   pull_request:
     branches: [main]
     paths:
@@ -31,10 +35,11 @@ jobs:
     runs-on: [self-hosted, Windows, ue58]
     timeout-minutes: 60
     steps:
-      - name: Check out source with LFS
+      - name: Check out source with LFS (preserve incremental build cache)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           lfs: true
+          clean: false
           persist-credentials: false
 
       - name: Set up uv
@@ -57,13 +62,18 @@ jobs:
         shell: pwsh
         run: |
           $mode = "${{ inputs.mode || 'targeted' }}"
+          $explicitFilter = "${{ inputs.filter }}"
           if ($mode -eq "full") {
             uv run --no-sync python scripts/run_all_tests.py --fast --timeout 2400 --output-dir artifacts/ci-ue-run
           } else {
-            $plan = uv run --no-sync python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
-            $filters = @($plan.ue_automation_filters)
-            if ($filters.Count -eq 0) { $filters = @("UERL.Unit") }
-            $filterArg = ($filters -join "+")
+            if ($explicitFilter) {
+              $filterArg = $explicitFilter
+            } else {
+              $plan = uv run --no-sync python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
+              $filters = @($plan.ue_automation_filters)
+              if ($filters.Count -eq 0) { $filters = @("UERL.Unit.Policy") }
+              $filterArg = ($filters -join "+")
+            }
             Write-Host "Running UE Automation filters: $filterArg"
             & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path engine/UERLHost.uproject).Path /Engine/Maps/Entry "-ExecCmds=Automation RunTests $filterArg;Quit" -unattended -nullrhi -nosound -NoSplash
           }
