@@ -18,6 +18,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     "check": {
         "boundaries": ("scripts.check_arch_boundaries", "Run static architectural boundary gates."),
         "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
+        "static": ("scripts.run_all_tests", "Run the full CI-equivalent static gate suite (--static-only)."),
     },
     "test": {
         "all": ("scripts.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
@@ -25,6 +26,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     },
     "evidence": {
         "render": ("scripts.generate_pr_evidence", "Render deterministic PR validation Markdown from summary.yaml."),
+        "contact-sheet": ("scripts.make_contact_sheet", "Assemble a labeled PNG contact sheet from a video."),
     },
     "build": {
         "worker": ("scripts.build_headless_worker", "Build the headless UE training worker binary."),
@@ -83,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     module_name, _ = subcommands[subcommand]
-    return _dispatch(module_name, rest[1:])
+    passthrough = ["--static-only", *rest[1:]] if (group, subcommand) == ("check", "static") else rest[1:]
+    return _dispatch(module_name, passthrough)
 
 
 if __name__ == "__main__":
