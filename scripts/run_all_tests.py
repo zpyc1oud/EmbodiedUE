@@ -138,6 +138,19 @@ def _resolve_jobs(args: argparse.Namespace) -> tuple[int, int, int]:
     )
 
 
+
+def static_only_commands(python_executable: str = sys.executable) -> list[tuple[str, list[str]]]:
+    """Return the CI-equivalent static verification stages for ``--static-only``."""
+
+    return [
+        ("Arch Boundaries", [python_executable, "scripts/check_arch_boundaries.py", "--strict"]),
+        ("Docs", [python_executable, "scripts/check_docs.py"]),
+        ("Ruff", [python_executable, "-m", "ruff", "check", "src", "scripts", "tests", "demos/BossArena/training"]),
+        ("Mypy", [python_executable, "-m", "mypy", "src", "tests"]),
+        ("Python", [python_executable, "-m", "pytest", "-q"]),
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     from scripts.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
     from scripts.test_runner_support import TestRun, add_runner_flags, positive_int
@@ -167,7 +180,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Preset parallel test execution (--e2e-jobs 2; keeps Python and UE Automation serial for 16 GB hosts).",
     )
+    parser.add_argument(
+        "--static-only",
+        action="store_true",
+        help="Run the CI-equivalent static gates (boundaries, docs, ruff, mypy, non-UE pytest) without UE.",
+    )
     args = parser.parse_args(argv)
+    if args.static_only:
+        static_stages = static_only_commands(sys.executable)
+        static_run = TestRun(
+            args.output_dir,
+            [name for name, _ in static_stages],
+            args.timeout,
+            show_progress=not args.no_progress,
+        )
+        for idx, (_, command) in enumerate(static_stages):
+            status = static_run.run(idx, command)
+            if status:
+                return status
+        return 0
     python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
     required_cases = selected_automation_cases()
 
