@@ -157,7 +157,6 @@ _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
     "src/uerl/core/config/configspec.py": (6, 4),
     "src/uerl/core/config/resolver.py": (6, 1),
-    "src/uerl/core/config/robot.py": (15, 0),
     "src/uerl/core/config/training_spec.py": (0, 4),
     "src/uerl/core/direct/robot_observation.py": (5, 0),
     "src/uerl/core/mdp/lib/_cache.py": (5, 0),
