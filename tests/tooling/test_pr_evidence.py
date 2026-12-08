@@ -79,3 +79,61 @@ def test_cli_strict_and_allow_blocked_exit_codes(tmp_path: Path) -> None:
     payload["git"]["dirty"] = True  # type: ignore[index]
     summary_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
     assert main(["--summary", str(summary_path), "--strict", "--allow-blocked"]) == 1
+
+
+def test_render_pr_evidence_includes_behavior_metrics_and_visual_artifacts(tmp_path: Path) -> None:
+    summary_path = tmp_path / "summary.yaml"
+    behavior_path = tmp_path / "behavior.yaml"
+    output_path = tmp_path / "evidence.md"
+    summary_payload = {
+        "schema_version": 2,
+        "git": {"commit": "1234567", "branch": "feat/behavior", "dirty": False, "dirty_files": []},
+        "stages": [{"name": "UE Verify", "status": "passed", "duration_s": 12.5, "returncode": 0}],
+    }
+    behavior_payload = {
+        "policy": "/Game/Policies/DA_PhantomX_Walk",
+        "phases": [
+            {
+                "phase_name": "Stand",
+                "passed": True,
+                "control_steps": 50,
+                "target_forward_cm_per_sec": 0.0,
+                "target_yaw_rate_deg_per_sec": 0.0,
+                "summary": "height=18.2cm",
+            },
+            {
+                "phase_name": "WalkForward",
+                "passed": True,
+                "control_steps": 100,
+                "target_forward_cm_per_sec": 60.0,
+                "target_yaw_rate_deg_per_sec": 0.0,
+                "summary": "vx=58.4cm/s",
+            },
+        ],
+    }
+    summary_path.write_text(yaml.safe_dump(summary_payload, sort_keys=False), encoding="utf-8")
+    behavior_path.write_text(yaml.safe_dump(behavior_payload, sort_keys=False), encoding="utf-8")
+
+    rc = main(
+        [
+            "--summary",
+            str(summary_path),
+            "--behavior-report",
+            str(behavior_path),
+            "--artifact",
+            "BossArena Contact Sheet=docs/media/contact_sheet.png",
+            "--artifact",
+            "Walk Clip=docs/media/phantomx-walk.mp4",
+            "--output",
+            str(output_path),
+            "--strict",
+        ]
+    )
+    assert rc == 0
+    rendered = output_path.read_text(encoding="utf-8")
+    assert "### Behavior Verification" in rendered
+    assert "`/Game/Policies/DA_PhantomX_Walk`" in rendered
+    assert "| WalkForward | **Passed** | 100 | 60.0 | 0.0 | vx=58.4cm/s |" in rendered
+    assert "### Verification Artifacts" in rendered
+    assert "![BossArena Contact Sheet](docs/media/contact_sheet.png)" in rendered
+    assert "- **Walk Clip**: `docs/media/phantomx-walk.mp4`" in rendered
