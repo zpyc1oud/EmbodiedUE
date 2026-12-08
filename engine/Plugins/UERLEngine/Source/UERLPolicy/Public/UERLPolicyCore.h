@@ -86,3 +86,16 @@ private:
 	double AccumulatedPhysicsSeconds = 0.0;
 	double AccumulatedGameSeconds = 0.0;
 };
+
+/** Convert a UE-unit scalar command value (cm, cm/s, deg, deg/s) into SI units (m, m/s, rad, rad/s). */
+UERLPOLICY_API float ConvertUERLValueUEToSI(float ValueUE, FName SIUnit);
+
+/** Evaluate default tilt-angle and ground-clearance fall conditions without UWorld/UObject dependencies. */
+UERLPOLICY_API bool EvaluateUERLDefaultFallCondition(
+	bool bHasRootPose,
+	bool bHasGroundClearance,
+	float TiltAngleDegrees,
+	float BodyClearanceCm,
+	float FallTiltAngleDegrees,
+	float MinBodyClearanceCm,
+	FString& OutReason);

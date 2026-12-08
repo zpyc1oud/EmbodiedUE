@@ -102,3 +102,29 @@ bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ObservationDt clamps to MaximumWindow"), FMath::IsNearlyEqual(Overrun.ObservationSeconds, 0.04, 1e-6));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreUnitAndFallTest,
+	"UERL.Unit.Policy.Core.UnitAndFall",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreUnitAndFallTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("cm/s -> m/s"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(150.0f, TEXT("m/s")), 1.5f, 1e-5f));
+	TestTrue(TEXT("cm -> m"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(50.0f, TEXT("m")), 0.5f, 1e-5f));
+	TestTrue(TEXT("deg/s -> rad/s"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(180.0f, TEXT("rad/s")), PI, 1e-5f));
+	TestTrue(TEXT("scalar passthrough"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(0.42f, TEXT("scalar")), 0.42f, 1e-5f));
+
+	FString Reason;
+	TestFalse(TEXT("Nominal pose does not fall"),
+		EvaluateUERLDefaultFallCondition(true, true, 15.0f, 30.0f, 70.0f, 10.0f, Reason));
+	TestTrue(TEXT("Excessive tilt triggers fall"),
+		EvaluateUERLDefaultFallCondition(true, true, 75.0f, 30.0f, 70.0f, 10.0f, Reason));
+	TestTrue(TEXT("Tilt reason mentions angle"), Reason.Contains(TEXT("Tilt angle")));
+
+	Reason.Reset();
+	TestTrue(TEXT("Low clearance triggers fall"),
+		EvaluateUERLDefaultFallCondition(true, true, 10.0f, 5.0f, 70.0f, 10.0f, Reason));
+	TestTrue(TEXT("Clearance reason mentions clearance"), Reason.Contains(TEXT("Body clearance")));
+	return true;
+}

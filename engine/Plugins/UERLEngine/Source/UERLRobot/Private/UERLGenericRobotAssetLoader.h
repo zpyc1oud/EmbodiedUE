@@ -15,11 +15,6 @@ class UWorld;
 struct FBodyInstance;
 struct FConstraintInstance;
 
-namespace Chaos
-{
-	enum class ESleepType : uint8;
-}
-
 /** Canonical body pose/velocity sampled in Slot space at spawn. */
 struct FUERLGenericRobotCanonicalBody
 {
@@ -85,7 +80,7 @@ struct FUERLGenericRobotSpawnedSlot
 	TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
 	FTransform ClaimedRelativeTransform = FTransform::Identity;
 	bool bClaimedSimulatePhysics = false;
-	TArray<TPair<FName, Chaos::ESleepType>> ClaimedSleepTypes;
+	TArray<TPair<FName, uint8>> ClaimedSleepTypes;
 	TArray<TPair<int32, bool>> ClaimedProjection;
 	TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
 	TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;

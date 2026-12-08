@@ -85,7 +85,7 @@ namespace
 			TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
 			FTransform ClaimedRelativeTransform = FTransform::Identity;
 			bool bClaimedSimulatePhysics = false;
-			TArray<TPair<FName, Chaos::ESleepType>> ClaimedSleepTypes;
+			TArray<TPair<FName, uint8>> ClaimedSleepTypes;
 			TArray<TPair<int32, bool>> ClaimedProjection;
 			TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
 			TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;

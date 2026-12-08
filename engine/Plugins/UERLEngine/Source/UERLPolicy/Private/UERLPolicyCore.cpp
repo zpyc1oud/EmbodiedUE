@@ -199,3 +199,51 @@ FUERLControlStepAccumulator::FStepDecision FUERLControlStepAccumulator::Evaluate
 			|| AccumulatedGameSeconds > MaximumWindow + TimingTolerance);
 	return Decision;
 }
+
+float ConvertUERLValueUEToSI(float ValueUE, FName SIUnit)
+{
+	static const FName UnitMetersPerSec(TEXT("m/s"));
+	static const FName UnitRadPerSec(TEXT("rad/s"));
+	static const FName UnitMeters(TEXT("m"));
+	static const FName UnitRadians(TEXT("rad"));
+
+	if (SIUnit == UnitMetersPerSec || SIUnit == UnitMeters)
+	{
+		return ValueUE / 100.0f;
+	}
+	if (SIUnit == UnitRadPerSec || SIUnit == UnitRadians)
+	{
+		return FMath::DegreesToRadians(ValueUE);
+	}
+	return ValueUE;
+}
+
+bool EvaluateUERLDefaultFallCondition(
+	bool bHasRootPose,
+	bool bHasGroundClearance,
+	float TiltAngleDegrees,
+	float BodyClearanceCm,
+	float FallTiltAngleDegrees,
+	float MinBodyClearanceCm,
+	FString& OutReason)
+{
+	if (bHasRootPose && TiltAngleDegrees > FallTiltAngleDegrees)
+	{
+		OutReason = FString::Printf(
+			TEXT("Tilt angle %.1f deg exceeded %.1f deg"),
+			TiltAngleDegrees,
+			FallTiltAngleDegrees);
+		return true;
+	}
+	if (MinBodyClearanceCm > 0.0f
+		&& bHasGroundClearance
+		&& BodyClearanceCm < MinBodyClearanceCm)
+	{
+		OutReason = FString::Printf(
+			TEXT("Body clearance %.1f cm dropped below %.1f cm"),
+			BodyClearanceCm,
+			MinBodyClearanceCm);
+		return true;
+	}
+	return false;
+}

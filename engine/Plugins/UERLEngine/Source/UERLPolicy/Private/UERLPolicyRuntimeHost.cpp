@@ -57,20 +57,7 @@ namespace
 
 float FUERLPolicyRuntimeHost::ConvertUEToSIValue(float ValueUE, FName SIUnit)
 {
-	static const FName UnitMetersPerSec(TEXT("m/s"));
-	static const FName UnitRadPerSec(TEXT("rad/s"));
-	static const FName UnitMeters(TEXT("m"));
-	static const FName UnitRadians(TEXT("rad"));
-
-	if (SIUnit == UnitMetersPerSec || SIUnit == UnitMeters)
-	{
-		return ValueUE / 100.0f;
-	}
-	if (SIUnit == UnitRadPerSec || SIUnit == UnitRadians)
-	{
-		return FMath::DegreesToRadians(ValueUE);
-	}
-	return ValueUE;
+	return ConvertUERLValueUEToSI(ValueUE, SIUnit);
 }
 
 USkeletalMeshComponent* FUERLPolicyRuntimeHost::ResolveOwnerMesh(
@@ -1051,25 +1038,14 @@ bool FUERLPolicyRuntimeHost::EvaluateDefaultFallCondition(
 	const FUERLPolicyRuntimeSettings& Settings,
 	FString& OutReason) const
 {
-	if (RootBodyPoseOffset != INDEX_NONE && LatestTelemetry.TiltAngleDegrees > Settings.FallTiltAngle)
-	{
-		OutReason = FString::Printf(
-			TEXT("Tilt angle %.1f deg exceeded %.1f deg"),
-			LatestTelemetry.TiltAngleDegrees,
-			Settings.FallTiltAngle);
-		return true;
-	}
-	if (Settings.MinBodyClearanceCm > 0.0f
-		&& RootGroundClearanceOffset != INDEX_NONE
-		&& LatestTelemetry.BodyClearanceCm < Settings.MinBodyClearanceCm)
-	{
-		OutReason = FString::Printf(
-			TEXT("Body clearance %.1f cm dropped below %.1f cm"),
-			LatestTelemetry.BodyClearanceCm,
-			Settings.MinBodyClearanceCm);
-		return true;
-	}
-	return false;
+	return EvaluateUERLDefaultFallCondition(
+		RootBodyPoseOffset != INDEX_NONE,
+		RootGroundClearanceOffset != INDEX_NONE,
+		LatestTelemetry.TiltAngleDegrees,
+		LatestTelemetry.BodyClearanceCm,
+		Settings.FallTiltAngle,
+		Settings.MinBodyClearanceCm,
+		OutReason);
 }
 
 void FUERLPolicyRuntimeHost::AdvanceBlendRamps(float DeltaSeconds, const FUERLPolicyRuntimeSettings& Settings)
