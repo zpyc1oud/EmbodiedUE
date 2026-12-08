@@ -9,6 +9,7 @@ from scripts.check_arch_boundaries import (
     REPO_ROOT,
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_CPP_HEADER_HYGIENE,
+    RULE_CPP_NNE_CONFINEMENT,
     RULE_CPP_ROBOT_HARDCODE,
     RULE_OPERATOR_REGISTRY_PARITY,
     RULE_PLUGIN_GAME_REF,
@@ -257,3 +258,18 @@ def test_ue_blueprint_abi_hygiene_requires_category_on_exposed_macros(tmp_path: 
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BLUEPRINT_ABI_HYGIENE}))
     assert not report.ok
     assert {item.line for item in report.violations} == {4, 6}
+
+
+def test_cpp_nne_confinement_blocks_nne_types_in_public_headers(tmp_path: Path) -> None:
+    hdr = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Public/LeakyNne.h"
+    hdr.parent.mkdir(parents=True)
+    hdr.write_text(
+        "#pragma once\n"
+        '#include "NNERuntimeCPU.h"\n'
+        "TSharedPtr<UE::NNE::IModelInstanceCPU> Instance;\n",
+        encoding="utf-8",
+    )
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_NNE_CONFINEMENT}))
+    assert not report.ok
+    assert {item.line for item in report.violations} == {2, 3}

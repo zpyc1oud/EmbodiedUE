@@ -61,6 +61,7 @@ boundary_rules:
 - PY_ESCAPE_HATCH_BUDGET
 - CPP_HEADER_HYGIENE
 - UE_BLUEPRINT_ABI_HYGIENE
+- CPP_NNE_CONFINEMENT
 ue_plugins:
   UERLEngine:
     descriptor: engine/Plugins/UERLEngine/UERLEngine.uplugin
