@@ -15,6 +15,7 @@ from scripts.check_arch_boundaries import (
     RULE_PY_ESCAPE_HATCH_BUDGET,
     RULE_PY_PACKAGE_DIRECTION,
     RULE_STALE_SURFACE_BAN,
+    RULE_UE_BLUEPRINT_ABI_HYGIENE,
     RULE_UE_BUILD_CLOSURE,
     RULE_UE_PLUGIN_SPLIT,
     main,
@@ -237,3 +238,22 @@ def test_cpp_header_hygiene_requires_pragma_once_and_bans_using_namespace(tmp_pa
     messages = [item.message for item in report.violations]
     assert any("#pragma once" in msg for msg in messages)
     assert any("using namespace" in msg for msg in messages)
+
+
+def test_ue_blueprint_abi_hygiene_requires_category_on_exposed_macros(tmp_path: Path) -> None:
+    hdr = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Public/SampleBp.h"
+    hdr.parent.mkdir(parents=True)
+    hdr.write_text(
+        "#pragma once\n"
+        'UFUNCTION(BlueprintCallable, Category="UERL|Policy")\n'
+        "void GoodFn();\n"
+        "UFUNCTION(BlueprintCallable)\n"
+        "void MissingCategoryFn();\n"
+        "UPROPERTY(EditAnywhere)\n"
+        "float MissingCategoryProp = 0.0f;\n",
+        encoding="utf-8",
+    )
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BLUEPRINT_ABI_HYGIENE}))
+    assert not report.ok
+    assert {item.line for item in report.violations} == {4, 6}
