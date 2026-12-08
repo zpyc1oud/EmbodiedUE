@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any
 
 from ...errors import ConfigError
 from ..config.robot import ObsType, RobotSpec
@@ -102,6 +102,20 @@ _OBSERVATION_SEMANTICS: dict[ObsType, str] = {
     ObsType.CONTACT_FORCE: "contact_force",
     ObsType.TERRAIN_HEIGHT: "terrain_height",
 }
+
+
+def _descriptor_name(descriptor: Mapping[str, Any]) -> str:
+    name = descriptor["name"]
+    if not isinstance(name, str):
+        raise TypeError(f"Expected string field descriptor name, got {type(name).__name__}")
+    return name
+
+
+def _descriptor_extensions(descriptor: Mapping[str, Any]) -> Mapping[str, Any]:
+    raw = descriptor.get("extensions", {})
+    if not isinstance(raw, Mapping):
+        raise TypeError(f"Expected mapping extensions on descriptor, got {type(raw).__name__}")
+    return raw
 
 
 def robot_observation_schema(
@@ -215,7 +229,7 @@ def validate_robot_observation_schema(
     projection = tuple(
         name
         for descriptor in state_requirements
-        if (name := cast(str, descriptor["name"])).startswith("robot.")
+        if (name := _descriptor_name(descriptor)).startswith("robot.")
     )
     if projection != expected:
         raise ConfigError(
@@ -249,7 +263,7 @@ def _robot_observation_names(
     spec: RobotSpec,
     observation_shapes: ObservationShapeTable,
 ) -> tuple[str, ...]:
-    return tuple(cast(str, descriptor["name"]) for descriptor in robot_observation_schema(spec, observation_shapes))
+    return tuple(_descriptor_name(descriptor) for descriptor in robot_observation_schema(spec, observation_shapes))
 
 
 def _descriptor_fields(
@@ -315,7 +329,7 @@ def _validate_declared_fields(
     kind: str,
 ) -> None:
     for expected in expected_fields:
-        name = cast(str, expected["name"])
+        name = _descriptor_name(expected)
         actual = available_fields.get(name)
         if actual is None:
             raise ConfigError(
@@ -334,8 +348,8 @@ def _validate_declared_fields(
                     code="ROBOT_SHAPE_AGREEMENT_MISMATCH",
                     path=f"{kind}.{name}.{key}",
                 )
-        expected_extensions = cast(Mapping[str, Any], expected.get("extensions", {}))
-        actual_extensions = cast(Mapping[str, Any], actual.get("extensions", {}))
+        expected_extensions = _descriptor_extensions(expected)
+        actual_extensions = _descriptor_extensions(actual)
         for key in ("body_index", "body_name", "joint_index", "joint_name", "observation_type"):
             if key in expected_extensions and actual_extensions.get(key) != expected_extensions[key]:
                 raise ConfigError(

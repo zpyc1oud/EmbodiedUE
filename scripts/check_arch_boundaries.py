@@ -179,12 +179,9 @@ _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
     "src/uerl/core/config/configspec.py": (6, 4),
     "src/uerl/core/config/resolver.py": (6, 1),
     "src/uerl/core/config/training_spec.py": (0, 4),
-    "src/uerl/core/direct/robot_observation.py": (5, 0),
-    "src/uerl/core/mdp/lib/_cache.py": (5, 0),
     "src/uerl/runtime/session/direct.py": (10, 0),
     "src/uerl/tasks/phantomx/registration.py": (11, 0),
     "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
-    "scripts/benchmark_runtime.py": (5, 0),
 }
 
 

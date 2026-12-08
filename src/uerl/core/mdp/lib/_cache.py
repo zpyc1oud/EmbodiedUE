@@ -78,8 +78,8 @@ def cached_state_fields(
 
     key = (state_slot, prefixes, semantic)
     cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
+    if isinstance(cached, torch.Tensor):
+        return cached
     state = ctx.transition_state if state_slot == "transition" else ctx.raw_state
     result = concat_fields(state, prefixes, semantic)
     ctx._cache[key] = result
@@ -97,8 +97,8 @@ def body_lin_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
 
     key = ("body_lin_vel_b", entity.body_field_names)
     cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
+    if isinstance(cached, torch.Tensor):
+        return cached
     pose = body_pose(ctx, entity)
     world_vel = cached_state_fields(ctx, "transition", entity.body_field_names, "body_linear_velocity")
     result = quat_rotate_inverse(pose[:, 3:7], world_vel[:, :3])
@@ -111,8 +111,8 @@ def body_ang_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
 
     key = ("body_ang_vel_b", entity.body_field_names)
     cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
+    if isinstance(cached, torch.Tensor):
+        return cached
     pose = body_pose(ctx, entity)
     world_ang = cached_state_fields(ctx, "transition", entity.body_field_names, "body_angular_velocity")
     result = quat_rotate_inverse(pose[:, 3:7], world_ang[:, :3])
@@ -125,8 +125,8 @@ def projected_gravity_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tenso
 
     key = ("projected_gravity_b", entity.body_field_names)
     cached = ctx._cache.get(key)
-    if cached is not None:
-        return cast(torch.Tensor, cached)
+    if isinstance(cached, torch.Tensor):
+        return cached
     pose = body_pose(ctx, entity)
     gravity = _gravity_vec(pose.dtype, pose.device).expand(pose.shape[0], 3)
     result = quat_rotate_inverse(pose[:, 3:7], gravity)

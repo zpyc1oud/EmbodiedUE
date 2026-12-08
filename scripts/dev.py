@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import cast
 
 _EntryFn = Callable[[list[str] | None], int]
@@ -20,6 +21,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
         "static": ("scripts.run_all_tests", "Run the full CI-equivalent static gate suite (--static-only)."),
         "feature-map": ("scripts.generate_feature_map", "Verify docs/feature-map.yaml matches the codebase."),
+        "state-chart": ("scripts.generate_state_chart", "Verify docs/session-state-chart.md matches session code."),
     },
     "test": {
         "all": ("scripts.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
@@ -56,6 +58,9 @@ def _print_group_help(group: str) -> None:
 
 
 def _dispatch(module_name: str, argv: list[str]) -> int:
+    repo_root = str(Path(__file__).resolve().parents[1])
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
     module = importlib.import_module(module_name)
     entry = cast(_EntryFn, module.main)
     return int(entry(argv))

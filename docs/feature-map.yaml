@@ -22,6 +22,7 @@ dev_cli:
     - docs
     - static
     - feature-map
+    - state-chart
     test:
     - all
     - e2e
