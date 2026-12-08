@@ -19,6 +19,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "boundaries": ("scripts.check_arch_boundaries", "Run static architectural boundary gates."),
         "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
         "static": ("scripts.run_all_tests", "Run the full CI-equivalent static gate suite (--static-only)."),
+        "feature-map": ("scripts.generate_feature_map", "Verify docs/feature-map.yaml matches the codebase."),
     },
     "test": {
         "all": ("scripts.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
