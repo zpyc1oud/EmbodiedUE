@@ -13,7 +13,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
 
 from ...errors import ConfigError
 from .robot_config import (
@@ -74,6 +73,15 @@ class JointTopology:
     default_position: float
 
 
+def _as_finite_float(value: object, error_message: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(error_message)
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(error_message)
+    return result
+
+
 def _constraint_frame_from_payload(payload: Mapping[str, object]) -> ConstraintFrame:
     """Convert a validated UE constraint frame payload to its typed form."""
     try:
@@ -83,16 +91,14 @@ def _constraint_frame_from_payload(payload: Mapping[str, object]) -> ConstraintF
         rotation_value = payload["rotation_xyzw"]
         if not isinstance(position_value, list) or not isinstance(rotation_value, list):
             raise ValueError("constraint frame values must be arrays")
-        position = cast(list[object], position_value)
-        rotation = cast(list[object], rotation_value)
-        if len(position) != 3 or len(rotation) != 4:
+        if len(position_value) != 3 or len(rotation_value) != 4:
             raise ValueError("constraint frame arrays must have lengths 3 and 4")
-        if not all(type(value) in {int, float} and not isinstance(value, bool) for value in position + rotation):
-            raise ValueError("constraint frame values must be numbers")
-        position_values = tuple(float(cast(float, value)) for value in position)
-        rotation_values = tuple(float(cast(float, value)) for value in rotation)
-        if not all(math.isfinite(value) for value in position_values + rotation_values):
-            raise ValueError("constraint frame values must be finite")
+        position_values = tuple(
+            _as_finite_float(value, "constraint frame values must be finite numbers") for value in position_value
+        )
+        rotation_values = tuple(
+            _as_finite_float(value, "constraint frame values must be finite numbers") for value in rotation_value
+        )
         rotation_length = math.sqrt(sum(value * value for value in rotation_values))
         if not math.isclose(rotation_length, 1.0, rel_tol=1e-6, abs_tol=1e-6):
             raise ValueError("constraint frame quaternion must be normalized")
@@ -132,7 +138,7 @@ class RobotTopology:
             raise ValueError("invalid topology response types")
         if not body_names_value or not all(isinstance(name, str) and name for name in body_names_value):
             raise ValueError("topology body names must be non-empty strings")
-        body_names = tuple(cast(list[str], body_names_value))
+        body_names = tuple(str(name) for name in body_names_value)
         if len(set(body_names)) != len(body_names):
             raise ValueError("topology body names must be unique")
         if len(body_motion_types_value) != len(body_names) or not all(
@@ -140,7 +146,7 @@ class RobotTopology:
             for motion_type in body_motion_types_value
         ):
             raise ValueError("topology body motion types are invalid")
-        body_motion_types = tuple(cast(list[str], body_motion_types_value))
+        body_motion_types = tuple(str(motion_type) for motion_type in body_motion_types_value)
         root_body_index = root_body_index_value
         fixed_base = fixed_base_value
         if not 0 <= root_body_index < len(body_names):
@@ -181,7 +187,7 @@ class RobotTopology:
         for item in joints_value:
             if not isinstance(item, Mapping) or set(item) != joint_keys:
                 raise ValueError("topology joint keys are invalid")
-            joint = cast(Mapping[str, object], item)
+            joint = item
             name = joint["name"]
             if not isinstance(name, str) or not name or name in seen_joint_names:
                 raise ValueError("topology joint names must be unique non-empty strings")
@@ -211,22 +217,15 @@ class RobotTopology:
             lower = joint["lower_limit"]
             upper = joint["upper_limit"]
             default_position = joint["default_position"]
-            if (
-                type(default_position) not in {int, float}
-                or isinstance(default_position, bool)
-                or not math.isfinite(float(cast(float, default_position)))
-            ):
-                raise ValueError("topology joint default position is invalid")
+            default_position_value = _as_finite_float(default_position, "topology joint default position is invalid")
             lower_value: float | None = None
             upper_value: float | None = None
             if (lower is None) != (upper is None):
                 raise ValueError("topology joint limits must be both null or both numeric")
             if lower is not None:
-                if any(type(value) not in {int, float} or isinstance(value, bool) for value in (lower, upper)):
-                    raise ValueError("topology joint limits are invalid")
-                lower_value = float(cast(float, lower))
-                upper_value = float(cast(float, upper))
-                if not math.isfinite(lower_value) or not math.isfinite(upper_value) or lower_value > upper_value:
+                lower_value = _as_finite_float(lower, "topology joint limits are invalid")
+                upper_value = _as_finite_float(upper, "topology joint limits are invalid")
+                if lower_value > upper_value:
                     raise ValueError("topology joint limits are invalid")
             joints.append(
                 JointTopology(
@@ -239,9 +238,13 @@ class RobotTopology:
                     unit=unit,
                     lower_limit=lower_value,
                     upper_limit=upper_value,
-                    child_frame=_constraint_frame_from_payload(cast(Mapping[str, object], joint["child_frame"])),
-                    parent_frame=_constraint_frame_from_payload(cast(Mapping[str, object], joint["parent_frame"])),
-                    default_position=float(cast(float, default_position)),
+                    child_frame=_constraint_frame_from_payload(
+                        joint["child_frame"] if isinstance(joint["child_frame"], Mapping) else {}
+                    ),
+                    parent_frame=_constraint_frame_from_payload(
+                        joint["parent_frame"] if isinstance(joint["parent_frame"], Mapping) else {}
+                    ),
+                    default_position=default_position_value,
                 )
             )
 
@@ -343,11 +346,10 @@ class RobotSpec:
         values: list[float] = []
         for target in self.reset:
             sampled_value = sampled[target.sample_key][slot_index]
-            component = (
-                cast(float, sampled_value)
-                if target.component_count == 1
-                else cast(tuple[float, ...], sampled_value)[target.component_index]
-            )
+            if isinstance(sampled_value, tuple):
+                component = sampled_value[target.component_index]
+            else:
+                component = sampled_value
             values.append(target.reference + component)
         return tuple(values)
 
