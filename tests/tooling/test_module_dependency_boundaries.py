@@ -228,7 +228,7 @@ def test_plugin_descriptors_isolate_game_runtime_from_training_modules() -> None
         "UERLPolicyEditor",
     }
     assert engine_modules.isdisjoint({"UERLWorker", "UERLTransport", "UERLTerrain"})
-    assert engine_plugins == {"NNERuntimeORT": True}
+    assert engine_plugins == {"NNERuntimeORT": True, "DataValidation": True}
     assert "ProceduralMeshComponent" not in engine_plugins
 
     training_modules = {entry["Name"] for entry in training_descriptor["Modules"]}

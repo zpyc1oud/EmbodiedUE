@@ -301,9 +301,7 @@ void FUERLPolicyRuntimeHost::Stop()
 	RuntimeState = EUERLRobotState::Idle;
 	LatestTelemetry = FUERLRobotTelemetry();
 	LatestTelemetry.State = RuntimeState;
-	LastSolverFrame = INDEX_NONE;
-	LastSolverTime = 0.0;
-	StepAccumulator.ResetAccumulators();
+	StepAccumulator.SetBaseline(INDEX_NONE, 0.0);
 	ActiveAsset.Reset();
 	PendingSwitchAsset.Reset();
 	ActiveControlInterface.Reset();
