@@ -97,12 +97,10 @@ uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
 
 Integrated training and deployment target **Windows x64 and Unreal Engine 5.8** (Python-only unit tests and config checks run without UE).
 
-| Tool | Purpose |
-|---|---|
-| **Git + Git LFS** | Check out source and pull binary `.uasset` / `.umap` content |
-| **Unreal Engine 5.8** | Build `UERLHostEditor Win64 Development` (`UERLEngine`, `UERLTraining`, `ProceduralMeshComponent`, `NNERuntimeORT`) |
-| **Python 3.11 + `uv`** | Install locked environment (`rsl-rl-lib==5.4.2`, `--extra cpu` or `--extra cu128`) |
-| **NVIDIA GPU (CUDA 12.8, optional)** | Optional GPU policy training on `cuda:0` |
+| Track | Required Tools | Notes |
+|---|---|---|
+| **Game Deployment Only** | **Unreal Engine 5.8** (`NNERuntimeORT` enabled) + `UERLEngine` plugin | **No Python or NVIDIA GPU needed** in packaged games; use `uv run uerl deploy` once to install into your project |
+| **RL Training & Plugin Build** | **Git + Git LFS**, **UE 5.8** (MSVC Win64), **Python 3.11 + `uv`**, optional **NVIDIA GPU (CUDA 12.8)** | Run `git lfs pull` before opening `.uproject`/`.uasset` files—unpulled LFS pointers fail to load in Unreal Editor |
 
 <a id="install-and-build"></a>
 ### Install and Build
@@ -158,14 +156,23 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 | UE 5.8 native component & Details architecture | [UE 5.8 Native Architecture](docs/ue58-native-architecture.md) |
 | Adding robots, external tasks, or numeric inputs | [Extending EmbodiedUE](docs/extending.md) |
 | Operators, units, timing, and architecture contracts | [Architecture Reference](docs/architecture.md) |
+| Machine-readable capability index (CLI, operators, plugins) | [Feature Map](docs/feature-map.yaml) · [Session State Chart](docs/session-state-chart.md) |
 | Run diagnostics and rollout debugging | [Troubleshooting](docs/troubleshooting.md) |
 | Test suites, parity corpus, and Chaos physics checks | [Testing Guide](tests/README.md) |
 | Issue-first workflow, validation gates, and PR evidence | [Contributing](CONTRIBUTING.md) |
 
-Run the Python test suite locally without UE:
+#### Bring Your Own `SkeletalMesh` (5-Step Checklist)
+
+1. Prepare a `SkeletalMesh` + `PhysicsAsset` (disable self-collision between adjacent parent/child bodies; ensure 1-DOF angular drives on actuated joints).
+2. Declare joints, observations, and reset ranges in a `robot.yaml` (or import from Isaac Lab USD; see [Extending EmbodiedUE](docs/extending.md)).
+3. Train and export a `.uerlpol` asset with `uv run uerl train` and `uv run uerl export`.
+4. Drag the `.uerlpol` into UE 5.8 Content Browser, assign `TargetMesh`, and run **Verify Behavior** in the Policy Preview tab.
+5. Attach `UUERLPhysicalControlComponent` (or spawn `AUERLRobotPawn`) and drive it via `AddMovementInput` or `AIController::MoveTo`.
+
+Run static gates and the Python test suite locally without UE:
 
 ```powershell
-uv run pytest -q
+uv run python scripts/dev.py check static   # or: uv run pytest -q
 ```
 
 ## License
