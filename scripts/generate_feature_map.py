@@ -1,0 +1,166 @@
+"""Generate and verify the machine-readable EmbodiedUE feature map (docs/feature-map.yaml).
+
+Gives coding agents and contributors one authoritative index of CLI commands,
+dev tooling routes, plan operators, UE plugins/commandlets, boundary rules,
+and canonical verification commands—checked for drift in pytest/CI.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.check_arch_boundaries import ALL_RULES, _python_registered_operators  # noqa: E402
+
+DEFAULT_OUTPUT = REPO_ROOT / "docs/feature-map.yaml"
+
+
+def _extract_cli_commands(cli_main: Path) -> list[str]:
+    tree = ast.parse(cli_main.read_text(encoding="utf-8-sig"), filename=str(cli_main))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "_COMMAND_NAMES":
+            if isinstance(node.value, (ast.Tuple, ast.List)):
+                return [
+                    elt.value
+                    for elt in node.value.elts
+                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                ]
+    return []
+
+
+def _extract_dev_routes(dev_py: Path) -> dict[str, list[str]]:
+    tree = ast.parse(dev_py.read_text(encoding="utf-8-sig"), filename=str(dev_py))
+    routes: dict[str, list[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "_ROUTES":
+            if isinstance(node.value, ast.Dict):
+                for key_node, val_node in zip(node.value.keys, node.value.values, strict=True):
+                    if (
+                        isinstance(key_node, ast.Constant)
+                        and isinstance(key_node.value, str)
+                        and isinstance(val_node, ast.Dict)
+                    ):
+                        subs = [
+                            k.value
+                            for k in val_node.keys
+                            if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                        ]
+                        routes[key_node.value] = subs
+    return routes
+
+
+def _extract_ue_plugins(repo_root: Path) -> dict[str, dict[str, Any]]:
+    plugins: dict[str, dict[str, Any]] = {}
+    for uplugin in sorted((repo_root / "engine/Plugins").glob("*/*.uplugin")):
+        data = json.loads(uplugin.read_text(encoding="utf-8-sig"))
+        name = uplugin.stem
+        plugins[name] = {
+            "descriptor": uplugin.relative_to(repo_root).as_posix(),
+            "modules": sorted(str(m["Name"]) for m in data.get("Modules", [])),
+            "plugin_deps": sorted(
+                str(p["Name"]) for p in data.get("Plugins", []) if bool(p.get("Enabled", False))
+            ),
+        }
+    return plugins
+
+
+def _extract_ue_commandlets(repo_root: Path) -> list[str]:
+    found: list[str] = []
+    plugins_root = repo_root / "engine/Plugins"
+    if plugins_root.is_dir():
+        for header in sorted(plugins_root.rglob("*Commandlet.h")):
+            found.append(header.stem)
+    return found
+
+
+def build_feature_map(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Inspect ``repo_root`` and return the deterministic feature map mapping."""
+
+    operators_py = repo_root / "src/uerl/core/mdp/operators.py"
+    operators = sorted(_python_registered_operators(operators_py)) if operators_py.is_file() else []
+
+    cli_main = repo_root / "src/uerl/cli/main.py"
+    product_cli = _extract_cli_commands(cli_main) if cli_main.is_file() else []
+
+    dev_py = repo_root / "scripts/dev.py"
+    dev_routes = _extract_dev_routes(dev_py) if dev_py.is_file() else {}
+
+    return {
+        "schema_version": 1,
+        "generated_by": "scripts/generate_feature_map.py",
+        "product_cli": {
+            "entrypoint": "uv run uerl <command>",
+            "commands": product_cli,
+        },
+        "dev_cli": {
+            "entrypoint": "uv run python scripts/dev.py <group> <command>",
+            "routes": dev_routes,
+        },
+        "plan_operators": operators,
+        "boundary_rules": list(ALL_RULES),
+        "ue_plugins": _extract_ue_plugins(repo_root),
+        "ue_commandlets": _extract_ue_commandlets(repo_root),
+        "verification": {
+            "static_suite": "uv run python scripts/dev.py check static",
+            "boundaries_only": "uv run python scripts/dev.py check boundaries --strict",
+            "docs_only": "uv run python scripts/dev.py check docs",
+            "full_ue_suite": "uv run python scripts/dev.py test all --fast --timeout 2400",
+            "pr_evidence": "uv run python scripts/dev.py evidence render --summary <summary.yaml> --strict",
+        },
+    }
+
+
+def render_feature_map_yaml(repo_root: Path = REPO_ROOT) -> str:
+    header = "# Auto-generated by scripts/generate_feature_map.py --write. Do not hand-edit.\n"
+    body = str(yaml.safe_dump(build_feature_map(repo_root), sort_keys=False, allow_unicode=True))
+    return header + body
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=REPO_ROOT, help="Repository root.")
+    parser.add_argument("--output", type=Path, default=None, help="Output YAML path (default: docs/feature-map.yaml).")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--write", action="store_true", help="Write the regenerated feature map.")
+    mode.add_argument("--check", action="store_true", help="Fail if the checked-in feature map is stale.")
+    args = parser.parse_args(argv)
+
+    repo_root = args.root.resolve()
+    target = args.output.resolve() if args.output is not None else (repo_root / "docs/feature-map.yaml")
+    expected = render_feature_map_yaml(repo_root)
+
+    if args.write:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(expected, encoding="utf-8")
+        print(f"[OK] Wrote feature map to {target}")
+        return 0
+
+    if not target.is_file():
+        print(
+            f"[FAIL] Missing feature map: {target}. Run 'python scripts/generate_feature_map.py --write'.",
+            file=sys.stderr,
+        )
+        return 1
+    actual = target.read_text(encoding="utf-8")
+    if actual != expected:
+        print(
+            f"[FAIL] Feature map {target} is out of date. Run 'python scripts/generate_feature_map.py --write'.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"[PASS] Feature map {target} is up to date.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
