@@ -73,6 +73,7 @@ ue_plugins:
     - UERLProvider
     - UERLRobot
     plugin_deps:
+    - DataValidation
     - NNERuntimeORT
   UERLTraining:
     descriptor: engine/Plugins/UERLTraining/UERLTraining.uplugin
