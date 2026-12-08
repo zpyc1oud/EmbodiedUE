@@ -234,7 +234,7 @@ class RobotRuntimeActuator:
                     code="ARTIFACT_TYPE_MISMATCH",
                     path=f"robot_runtime.actuators.{name}",
                 )
-            if not (value == value) or value in (float("inf"), float("-inf")):  # noqa: PLR0124
+            if not (value == value) or value in (float("inf"), float("-inf")):
                 raise ConfigError(
                     f"actuator {name} must be finite",
                     code="ARTIFACT_TYPE_MISMATCH",
@@ -1039,7 +1039,7 @@ def _parse_onnx_model(onnx_bytes: bytes) -> ModelProto:
     try:
         model = onnx.load_model_from_string(onnx_bytes)
         onnx.checker.check_model(model)
-    except Exception as exc:  # noqa: BLE001 — surface any onnx failure as ConfigError
+    except Exception as exc:
         raise ConfigError(
             f"ONNX segment is not a valid model: {exc}",
             code="ARTIFACT_ONNX_INVALID",

@@ -132,7 +132,7 @@ def _read_artifact_timing(artifact: Path | None) -> ArtifactTiming | None:
         from ..policy.artifact import PolicyArtifact
 
         return PolicyArtifact.read(artifact).timing
-    except Exception:  # noqa: BLE001 - caller reports artifact errors separately.
+    except Exception:
         return None
 
 

@@ -547,7 +547,7 @@ def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
         from uerl.policy.artifact import PolicyArtifact
 
         timing = PolicyArtifact.read(path).timing
-    except Exception as exc:  # noqa: BLE001 - report the artifact boundary failure to the operator.
+    except Exception as exc:
         return _check("artifact", False, f"invalid artifact {path}: {exc}"), None
     return _check("artifact", True, str(path)), timing
 

@@ -277,6 +277,7 @@ class DirectTask:
             may allocate result tensors but must not reset or mutate environment
             lifecycle state.
         """
+        del raw_state
 
         if self._actions is None:
             raise RuntimeError("DirectTask must bind RobotSpec before action preprocessing")

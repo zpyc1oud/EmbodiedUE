@@ -144,6 +144,7 @@ class WorkerProcessController:
             killed only after the graceful wait expires; an attached process is
             never touched. Repeated calls are no-ops.
         """
+        del reason
 
         handle, self._handle = self._handle, None
         if handle is None or handle.ownership is WorkerOwnership.ATTACHED or handle.process is None:

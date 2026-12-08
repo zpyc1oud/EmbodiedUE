@@ -1,0 +1,14 @@
+# Unreal Engine 5.8 C++ formatting baseline for EmbodiedUE plugins
+BasedOnStyle: Microsoft
+AccessModifierOffset: -4
+AlignAfterOpenBracket: Align
+AlignConsecutiveAssignments: None
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+BreakBeforeBraces: Allman
+ColumnLimit: 120
+IndentWidth: 4
+TabWidth: 4
+UseTab: Always
+PointerAlignment: Left
+SortIncludes: CaseSensitive
