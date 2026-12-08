@@ -10,6 +10,7 @@ Checks run locally (pre-commit) and in CI without Unreal Engine:
   - CPP_CHAOS_CONFINEMENT: Confine low-level Chaos/BodyInstance APIs to UERLRobot/Private.
   - PY_ESCAPE_HATCH_BUDGET: Ban bare type:ignore/noqa and ratchet per-file cast()/type:ignore counts.
   - CPP_HEADER_HYGIENE: Enforce #pragma once and ban 'using namespace' in plugin C++ headers.
+  - UE_BLUEPRINT_ABI_HYGIENE: Require Category= on exposed UFUNCTION/UPROPERTY in UERLEngine headers.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ RULE_OPERATOR_REGISTRY_PARITY = "OPERATOR_REGISTRY_PARITY"
 RULE_CPP_CHAOS_CONFINEMENT = "CPP_CHAOS_CONFINEMENT"
 RULE_PY_ESCAPE_HATCH_BUDGET = "PY_ESCAPE_HATCH_BUDGET"
 RULE_CPP_HEADER_HYGIENE = "CPP_HEADER_HYGIENE"
+RULE_UE_BLUEPRINT_ABI_HYGIENE = "UE_BLUEPRINT_ABI_HYGIENE"
 
 ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
@@ -46,6 +48,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_PY_ESCAPE_HATCH_BUDGET,
     RULE_CPP_HEADER_HYGIENE,
+    RULE_UE_BLUEPRINT_ABI_HYGIENE,
 )
 
 ENGINE_FORBIDDEN_PLUGINS = frozenset(
@@ -145,6 +148,10 @@ _PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
 _PY_CAST_CALL_RE = re.compile(r"\bcast\(")
 _PY_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 _CPP_USING_NS_RE = re.compile(r"\busing\s+namespace\b")
+_UE_REFLECT_MACRO_RE = re.compile(r"\b(UFUNCTION|UPROPERTY)\(([^)]*)\)", re.DOTALL)
+_UE_BP_EXPOSED_SPEC_RE = re.compile(
+    r"\b(?:BlueprintCallable|BlueprintPure|BlueprintAssignable|EditAnywhere|VisibleAnywhere)\b"
+)
 _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
@@ -820,6 +827,35 @@ def _check_cpp_header_hygiene(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
+
+def _check_ue_blueprint_abi_hygiene(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
+    if not engine_source.is_dir():
+        return violations
+
+    for header in sorted(engine_source.glob("*/Public/**/*.h")):
+        if not header.is_file() or _is_cpp_test_file(header):
+            continue
+        rel = _rel(repo_root, header)
+        cleaned = _strip_cpp_comments_preserving_lines(header.read_text(encoding="utf-8-sig"))
+        for match in _UE_REFLECT_MACRO_RE.finditer(cleaned):
+            macro_kind, spec = match.group(1), match.group(2)
+            if _UE_BP_EXPOSED_SPEC_RE.search(spec) and "Category" not in spec:
+                line_no = cleaned.count("\n", 0, match.start()) + 1
+                violations.append(
+                    BoundaryViolation(
+                        RULE_UE_BLUEPRINT_ABI_HYGIENE,
+                        "error",
+                        rel,
+                        line_no,
+                        f"Blueprint/Editor-exposed {macro_kind} is missing 'Category=...'.",
+                        f'Add Category="EmbodiedUE|..." inside {macro_kind}(...) for Blueprint discoverability.',
+                    )
+                )
+    return violations
+
+
 def run_boundary_checks(
     repo_root: Path = REPO_ROOT,
     *,
@@ -840,6 +876,7 @@ def run_boundary_checks(
         RULE_CPP_CHAOS_CONFINEMENT: _check_cpp_chaos_confinement,
         RULE_PY_ESCAPE_HATCH_BUDGET: _check_py_escape_hatch_budget,
         RULE_CPP_HEADER_HYGIENE: _check_cpp_header_hygiene,
+        RULE_UE_BLUEPRINT_ABI_HYGIENE: _check_ue_blueprint_abi_hygiene,
     }
     for rule in selected:
         violations.extend(dispatch[rule](repo_root))
