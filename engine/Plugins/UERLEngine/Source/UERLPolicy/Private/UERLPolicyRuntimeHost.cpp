@@ -269,43 +269,21 @@ bool FUERLPolicyRuntimeHost::Start(
 	RebuildStateFieldCaches(Settings);
 
 	const float ClampedWeight = FMath::Clamp(Settings.ActionBlendWeight, 0.0f, 1.0f);
-	LastSyncedActionWeightProp = ClampedWeight;
-	if (Settings.BlendInTime > 0.0f)
-	{
-		StartActionWeight = 0.0f;
-		TargetActionWeight = ClampedWeight;
-		EffectiveActionWeight = 0.0f;
-		ActionWeightBlendElapsed = 0.0f;
-		ActionWeightBlendDuration = Settings.BlendInTime;
-	}
-	else
-	{
-		StartActionWeight = ClampedWeight;
-		TargetActionWeight = ClampedWeight;
-		EffectiveActionWeight = ClampedWeight;
-		ActionWeightBlendElapsed = 0.0f;
-		ActionWeightBlendDuration = 0.0f;
-	}
+	ActionWeightRamp.BeginBlendIn(ClampedWeight, Settings.BlendInTime);
 
 	const float ClampedStrength = FMath::Clamp(Settings.ActuatorStrengthScale, 0.0f, 2.0f);
-	LastSyncedStrengthProp = ClampedStrength;
-	StartStrengthScale = ClampedStrength;
-	TargetStrengthScale = ClampedStrength;
-	EffectiveStrengthScale = ClampedStrength;
-	StrengthBlendElapsed = 0.0f;
-	StrengthBlendDuration = 0.0f;
+	StrengthScaleRamp.Reset(ClampedStrength);
 	AppliedStrengthScale = 1.0f;
-	if (EffectiveStrengthScale != 1.0f)
+	if (StrengthScaleRamp.Value() != 1.0f)
 	{
-		if (!Controller.SetTorqueScale(EffectiveStrengthScale, OutError))
+		if (!Controller.SetTorqueScale(StrengthScaleRamp.Value(), OutError))
 		{
 			Controller.Shutdown();
 			Fault(OutError);
 			return false;
 		}
-		AppliedStrengthScale = EffectiveStrengthScale;
+		AppliedStrengthScale = StrengthScaleRamp.Value();
 	}
-
 	RearmPolicyLoop(World);
 	UpdateTelemetry(false);
 	return true;
@@ -528,44 +506,15 @@ bool FUERLPolicyRuntimeHost::SoftReset(FString& OutError)
 
 void FUERLPolicyRuntimeHost::SetActionBlendWeight(float Weight, float BlendDurationSeconds)
 {
-	const float Clamped = FMath::Clamp(Weight, 0.0f, 1.0f);
-	LastSyncedActionWeightProp = Clamped;
-	if (!FMath::IsFinite(BlendDurationSeconds) || BlendDurationSeconds <= 0.0f)
-	{
-		EffectiveActionWeight = Clamped;
-		StartActionWeight = Clamped;
-		TargetActionWeight = Clamped;
-		ActionWeightBlendElapsed = 0.0f;
-		ActionWeightBlendDuration = 0.0f;
-	}
-	else
-	{
-		StartActionWeight = EffectiveActionWeight;
-		TargetActionWeight = Clamped;
-		ActionWeightBlendElapsed = 0.0f;
-		ActionWeightBlendDuration = BlendDurationSeconds;
-	}
+	ActionWeightRamp.SetTarget(Weight, BlendDurationSeconds, 0.0f, 1.0f);
 }
 
 void FUERLPolicyRuntimeHost::SetActuatorStrengthScale(float Scale, float BlendDurationSeconds)
 {
-	const float Clamped = FMath::Clamp(Scale, 0.0f, 2.0f);
-	LastSyncedStrengthProp = Clamped;
-	if (!FMath::IsFinite(BlendDurationSeconds) || BlendDurationSeconds <= 0.0f)
+	StrengthScaleRamp.SetTarget(Scale, BlendDurationSeconds, 0.0f, 2.0f);
+	if (!StrengthScaleRamp.IsBlending())
 	{
-		EffectiveStrengthScale = Clamped;
-		StartStrengthScale = Clamped;
-		TargetStrengthScale = Clamped;
-		StrengthBlendElapsed = 0.0f;
-		StrengthBlendDuration = 0.0f;
 		SyncStrengthScaleToController();
-	}
-	else
-	{
-		StartStrengthScale = EffectiveStrengthScale;
-		TargetStrengthScale = Clamped;
-		StrengthBlendElapsed = 0.0f;
-		StrengthBlendDuration = BlendDurationSeconds;
 	}
 	RefreshRuntimeState();
 }
@@ -1155,53 +1104,11 @@ bool FUERLPolicyRuntimeHost::EvaluateDefaultFallCondition(
 
 void FUERLPolicyRuntimeHost::AdvanceBlendRamps(float DeltaSeconds, const FUERLPolicyRuntimeSettings& Settings)
 {
-	const float ClampedActionProp = FMath::Clamp(Settings.ActionBlendWeight, 0.0f, 1.0f);
-	if (ClampedActionProp != LastSyncedActionWeightProp)
-	{
-		LastSyncedActionWeightProp = ClampedActionProp;
-		StartActionWeight = ClampedActionProp;
-		TargetActionWeight = ClampedActionProp;
-		EffectiveActionWeight = ClampedActionProp;
-		ActionWeightBlendElapsed = 0.0f;
-		ActionWeightBlendDuration = 0.0f;
-	}
-	if (ActionWeightBlendDuration > 0.0f)
-	{
-		ActionWeightBlendElapsed += FMath::Max(0.0f, DeltaSeconds);
-		const float Alpha = FMath::Clamp(ActionWeightBlendElapsed / ActionWeightBlendDuration, 0.0f, 1.0f);
-		EffectiveActionWeight = FMath::Lerp(StartActionWeight, TargetActionWeight, FMath::SmoothStep(0.0f, 1.0f, Alpha));
-		if (Alpha >= 1.0f)
-		{
-			EffectiveActionWeight = TargetActionWeight;
-			ActionWeightBlendDuration = 0.0f;
-			ActionWeightBlendElapsed = 0.0f;
-		}
-		LastSyncedActionWeightProp = EffectiveActionWeight;
-	}
+	ActionWeightRamp.SyncExternalProperty(Settings.ActionBlendWeight, 0.0f, 1.0f);
+	ActionWeightRamp.Advance(DeltaSeconds);
 
-	const float ClampedStrengthProp = FMath::Clamp(Settings.ActuatorStrengthScale, 0.0f, 2.0f);
-	if (ClampedStrengthProp != LastSyncedStrengthProp)
-	{
-		LastSyncedStrengthProp = ClampedStrengthProp;
-		StartStrengthScale = ClampedStrengthProp;
-		TargetStrengthScale = ClampedStrengthProp;
-		EffectiveStrengthScale = ClampedStrengthProp;
-		StrengthBlendElapsed = 0.0f;
-		StrengthBlendDuration = 0.0f;
-	}
-	if (StrengthBlendDuration > 0.0f)
-	{
-		StrengthBlendElapsed += FMath::Max(0.0f, DeltaSeconds);
-		const float Alpha = FMath::Clamp(StrengthBlendElapsed / StrengthBlendDuration, 0.0f, 1.0f);
-		EffectiveStrengthScale = FMath::Lerp(StartStrengthScale, TargetStrengthScale, FMath::SmoothStep(0.0f, 1.0f, Alpha));
-		if (Alpha >= 1.0f)
-		{
-			EffectiveStrengthScale = TargetStrengthScale;
-			StrengthBlendDuration = 0.0f;
-			StrengthBlendElapsed = 0.0f;
-		}
-		LastSyncedStrengthProp = EffectiveStrengthScale;
-	}
+	StrengthScaleRamp.SyncExternalProperty(Settings.ActuatorStrengthScale, 0.0f, 2.0f);
+	StrengthScaleRamp.Advance(DeltaSeconds);
 }
 
 void FUERLPolicyRuntimeHost::SyncStrengthScaleToController()
@@ -1210,7 +1117,7 @@ void FUERLPolicyRuntimeHost::SyncStrengthScaleToController()
 	{
 		return;
 	}
-	const float Desired = FMath::Clamp(EffectiveStrengthScale, 0.0f, 2.0f);
+	const float Desired = FMath::Clamp(StrengthScaleRamp.Value(), 0.0f, 2.0f);
 	const bool bExactBoundarySnap = (Desired == 1.0f && AppliedStrengthScale != 1.0f)
 		|| (Desired == 0.0f && AppliedStrengthScale != 0.0f);
 	if (!bExactBoundarySnap && FMath::Abs(Desired - AppliedStrengthScale) <= 1.0e-4f)
@@ -1236,7 +1143,7 @@ void FUERLPolicyRuntimeHost::RefreshRuntimeState()
 	{
 		RuntimeState = EUERLRobotState::Idle;
 	}
-	else if (EffectiveStrengthScale <= KINDA_SMALL_NUMBER)
+	else if (StrengthScaleRamp.Value() <= KINDA_SMALL_NUMBER)
 	{
 		RuntimeState = EUERLRobotState::Ragdoll;
 	}

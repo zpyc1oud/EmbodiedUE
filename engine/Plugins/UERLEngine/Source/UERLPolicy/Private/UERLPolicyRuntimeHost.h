@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "UERLPolicyAsset.h"
+#include "UERLPolicyCore.h"
 #include "UERLPolicyController.h"
 #include "UERLRobotTypes.h"
 
@@ -104,8 +105,8 @@ public:
 	UUERLPolicyAsset* GetActiveAsset() const { return ActiveAsset.Get(); }
 	const FUERLControlInterface& GetControlInterface() const { return ActiveControlInterface; }
 	double GetStandingClearanceCm() const { return MeasuredStandingClearanceCm; }
-	float GetEffectiveActuatorStrength() const { return EffectiveStrengthScale; }
-	float GetEffectiveActionWeight() const { return EffectiveActionWeight; }
+	float GetEffectiveActuatorStrength() const { return StrengthScaleRamp.Value(); }
+	float GetEffectiveActionWeight() const { return ActionWeightRamp.Value(); }
 	const FUERLControlTiming& GetLastControlTiming() const { return Controller.LastControlTiming(); }
 
 	FUERLPolicyController& GetController() { return Controller; }
@@ -151,19 +152,8 @@ private:
 	TMap<FName, double> CommandAges;
 	TSet<FName> TimedOutChannels;
 
-	float EffectiveActionWeight = 1.0f;
-	float StartActionWeight = 1.0f;
-	float TargetActionWeight = 1.0f;
-	float ActionWeightBlendElapsed = 0.0f;
-	float ActionWeightBlendDuration = 0.0f;
-	float LastSyncedActionWeightProp = 1.0f;
-
-	float EffectiveStrengthScale = 1.0f;
-	float StartStrengthScale = 1.0f;
-	float TargetStrengthScale = 1.0f;
-	float StrengthBlendElapsed = 0.0f;
-	float StrengthBlendDuration = 0.0f;
-	float LastSyncedStrengthProp = 1.0f;
+	FUERLScalarBlendRamp ActionWeightRamp;
+	FUERLScalarBlendRamp StrengthScaleRamp;
 	float AppliedStrengthScale = 1.0f;
 
 	int32 RootBodyPoseOffset = INDEX_NONE;
