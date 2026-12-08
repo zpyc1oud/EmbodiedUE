@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 from ..core.config import ResolvedRunConfig
 from ..core.config.robot import RobotSpec
@@ -42,6 +42,7 @@ from .configuration import (
 )
 from .export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_export_contract
 from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
+from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 _CONFIG_PATH = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
@@ -107,62 +108,6 @@ def parse_config_options(entries: Sequence[str]) -> dict[str, str]:
         index += 2
     return options
 
-
-def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
-    """Translate typed Python runner settings into one fresh RSL-RL config."""
-
-    parameters = cast(Mapping[str, Any], config.runner.parameters)
-    raw_hidden_dims = parameters.get("hidden_dims", (32, 32))
-    hidden_dims = tuple(cast(Sequence[int], raw_hidden_dims))
-    task_name = _task_name(config.task_id)
-    raw_obs_groups = cast(
-        Mapping[str, Sequence[str]],
-        parameters.get("obs_groups", {"actor": ["policy"], "critic": ["policy"]}),
-    )
-    obs_groups = {name: list(values) for name, values in raw_obs_groups.items()}
-    train_config: dict[str, Any] = {
-        "seed": config.worker.run_seed,
-        "num_steps_per_env": config.runner.rollout_length,
-        "save_interval": int(parameters.get("save_interval", 50)),
-        "experiment_name": str(parameters.get("experiment_name", task_name)),
-        "run_name": str(parameters.get("run_name", task_name)),
-        "obs_groups": obs_groups,
-        "actor": {
-            "class_name": str(parameters.get("actor_class_name", "rsl_rl.models.mlp_model:MLPModel")),
-            "hidden_dims": hidden_dims,
-            "activation": str(parameters.get("activation", "elu")),
-            "obs_normalization": bool(parameters.get("obs_normalization", False)),
-            "distribution_cfg": {
-                "class_name": "rsl_rl.modules.distribution:GaussianDistribution",
-                "init_std": float(parameters.get("init_std", 1.0)),
-            },
-        },
-        "critic": {
-            "class_name": str(parameters.get("critic_class_name", "rsl_rl.models.mlp_model:MLPModel")),
-            "hidden_dims": hidden_dims,
-            "activation": str(parameters.get("activation", "elu")),
-            "obs_normalization": bool(parameters.get("obs_normalization", False)),
-        },
-        "algorithm": {
-            "class_name": str(parameters.get("algorithm_class_name", "rsl_rl.algorithms.ppo:PPO")),
-            "num_learning_epochs": int(parameters.get("num_learning_epochs", 5)),
-            "num_mini_batches": int(parameters.get("num_mini_batches", 4)),
-            "clip_param": float(parameters.get("clip_param", 0.2)),
-            "gamma": float(parameters.get("gamma", 0.99)),
-            "lam": float(parameters.get("lam", 0.95)),
-            "learning_rate": float(parameters.get("learning_rate", 1.0e-3)),
-            "entropy_coef": float(parameters.get("entropy_coef", 0.01)),
-            "desired_kl": float(parameters.get("desired_kl", 0.01)),
-            "rnd_cfg": parameters.get("rnd_cfg"),
-            "symmetry_cfg": parameters.get("symmetry_cfg"),
-        },
-        "check_for_nan": bool(parameters.get("check_for_nan", True)),
-    }
-    if config.task.reference_dt_s is not None:
-        train_config["algorithm"]["reference_dt_s"] = config.task.reference_dt_s
-    return train_config
-
-
 def run_training(
     config: ResolvedRunConfig,
     *,
@@ -195,23 +140,9 @@ def run_training(
     if debug_rollouts < 1:
         raise ValueError("debug_rollouts must be positive")
     train_config = build_rsl_rl_train_config(config)
-    if debug_trace_path is not None:
-        if debug_trace_path.exists():
-            raise FileExistsError(debug_trace_path)
-        debug_algorithms = {
-            "rsl_rl.algorithms.ppo:PPO": "uerl.training.rsl_rl.debug_ppo:DebugPPO",
-            "uerl.training.rsl_rl.time_aware_ppo:TimeAwarePPO":
-                "uerl.training.rsl_rl.debug_ppo:DebugTimeAwarePPO",
-        }
-        algorithm_name = train_config["algorithm"]["class_name"]
-        if algorithm_name not in debug_algorithms:
-            raise ValueError("training debug supports the pinned PPO and TimeAwarePPO algorithms")
-        for model_name in ("actor", "critic"):
-            if train_config[model_name]["class_name"] != "rsl_rl.models.mlp_model:MLPModel":
-                raise ValueError("training debug requires the pinned MLPModel actor and critic")
-        train_config["algorithm"]["class_name"] = debug_algorithms[algorithm_name]
-    elif train_config["algorithm"]["class_name"] == "rsl_rl.algorithms.ppo:PPO":
-        train_config["algorithm"]["class_name"] = "uerl.training.rsl_rl.fast_ppo:FastPPO"
+    if debug_trace_path is not None and debug_trace_path.exists():
+        raise FileExistsError(debug_trace_path)
+    apply_rsl_rl_runtime_overrides(train_config, debug_enabled=debug_trace_path is not None)
     torch.manual_seed(config.worker.run_seed)
 
     registry = create_default_registry()
