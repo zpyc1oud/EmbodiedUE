@@ -63,3 +63,38 @@ for name in uerl.__all__:
     assert getattr(uerl, name) is value
     assert vars(uerl)[name] is value
 ''')
+
+
+def test_cli_main_and_codec_session_import_without_torch_or_socket_coupling() -> None:
+    _probe("""
+import ast
+import importlib.abc
+import sys
+from pathlib import Path
+
+class RejectTorch(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "torch" or fullname.startswith("torch."):
+            raise AssertionError("lightweight CLI entrypoint attempted to load torch")
+
+sys.meta_path.insert(0, RejectTorch())
+import uerl.cli.main as cli_main
+from uerl.core.codec.session import SocketBridgeSession
+
+assert "torch" not in sys.modules
+assert cli_main.main(["--help"]) == 0
+assert "check" in cli_main._COMMANDS
+assert SocketBridgeSession is not None
+
+session_src = Path("src/uerl/core/codec/session.py").read_text(encoding="utf-8")
+tree = ast.parse(session_src)
+imported_names = set()
+for node in ast.walk(tree):
+    if isinstance(node, ast.Import):
+        imported_names.update(alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom):
+        imported_names.update(alias.name for alias in node.names)
+assert "socket" not in imported_names
+assert "SocketTransport" not in imported_names
+assert "connect_socket_with_deadline" not in imported_names
+""")

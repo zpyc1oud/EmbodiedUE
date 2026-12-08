@@ -47,9 +47,9 @@ from .protocol_types import (
 )
 from .transport import (
     BridgeTransportFactory,
-    SocketTransport,
     Transport,
-    connect_socket_with_deadline,
+    apply_transport_deadline,
+    default_transport_factory,
 )
 
 
@@ -100,14 +100,7 @@ class SocketBridgeSession:
         self._client_name = client_name
         self._client_version = client_version
         self._session_id = session_id or uuid4()
-        self._transport_factory = transport_factory or (
-            lambda host, port, timeout_s: connect_socket_with_deadline(
-                host,
-                port,
-                timeout_s,
-                request_timeout_s,
-            )
-        )
+        self._transport_factory = transport_factory or default_transport_factory(request_timeout_s)
         self._connect_timeout_s = connect_timeout_s
         self._request_timeout_s = request_timeout_s
         self._protocol_range = protocol_range
@@ -687,8 +680,7 @@ class SocketBridgeSession:
             # timeout for each fragment would allow a stalled peer to hang forever.
             deadline = time.monotonic() + self._request_timeout_s
             self._last_exchange_deadline = deadline
-            if isinstance(transport, SocketTransport):
-                transport.set_deadline(deadline)
+            apply_transport_deadline(transport, deadline)
             version = (0, 0) if bootstrap else self._selected_protocol
             request = FrameHeader(
                 version[0],
@@ -747,8 +739,8 @@ class SocketBridgeSession:
         chunks: list[bytes] = []
         remaining = length
         while remaining:
-            if deadline is not None and isinstance(transport, SocketTransport):
-                transport.set_deadline(deadline)
+            if deadline is not None:
+                apply_transport_deadline(transport, deadline)
             # TCP may fragment any frame boundary, so accumulate until the
             # requested header or payload length is complete.
             chunk = transport.recv(remaining)
