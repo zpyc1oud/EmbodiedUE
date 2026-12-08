@@ -132,7 +132,7 @@ def _read_artifact_timing(artifact: Path | None) -> ArtifactTiming | None:
         from ..policy.artifact import PolicyArtifact
 
         return PolicyArtifact.read(artifact).timing
-    except Exception:
+    except (OSError, ValueError, ConfigError):
         return None
 
 

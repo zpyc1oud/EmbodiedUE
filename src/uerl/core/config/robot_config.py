@@ -9,7 +9,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import cast
 
 import yaml
 
@@ -166,7 +165,7 @@ def parse_robot_config(text: str, *, source: str = "<string>") -> RobotConfig:
         raise ConfigError("robot config is not valid YAML", code="INVALID_ROBOT_CONFIG", path=source) from exc
     if not isinstance(document, dict):
         raise ConfigError("robot config must be a YAML mapping", code="INVALID_ROBOT_CONFIG", path=source)
-    mapping = cast(Mapping[str, object], document)
+    mapping = document
     if set(mapping) != {"actuators", "observations", "reset"}:
         raise ConfigError(
             "robot config must contain exactly actuators, observations, and reset",
@@ -186,11 +185,11 @@ def _parse_actuators(raw: object) -> tuple[ActuatorConfig, ...]:
     actuators: list[ActuatorConfig] = []
     seen: set[str] = set()
     required = {"joint", "stiffness", "damping", "effort_limit", "default_pos", "action_scale"}
-    for index, item in enumerate(cast(list[object], raw)):
+    for index, item in enumerate(raw):
         path = f"actuators[{index}]"
         if not isinstance(item, dict):
             raise ConfigError("actuator must be a mapping", code="INVALID_ROBOT_CONFIG", path=path)
-        entry = cast(Mapping[str, object], item)
+        entry = item
         if set(entry) != required:
             missing = sorted(required - set(entry))
             raise ConfigError(f"actuator keys are invalid; missing={missing}", code="INVALID_ROBOT_CONFIG", path=path)
@@ -227,11 +226,11 @@ def _parse_observations(raw: object) -> tuple[ObservationConfig, ...]:
     if not isinstance(raw, list) or not raw:
         raise ConfigError("observations must be a non-empty list", code="INVALID_ROBOT_CONFIG", path="observations")
     observations: list[ObservationConfig] = []
-    for index, item in enumerate(cast(list[object], raw)):
+    for index, item in enumerate(raw):
         path = f"observations[{index}]"
         if not isinstance(item, dict):
             raise ConfigError("observation must be a mapping", code="INVALID_ROBOT_CONFIG", path=path)
-        entry = cast(Mapping[str, object], item)
+        entry = item
         item_keys = set(entry)
         if item_keys not in ({"type", "joint"}, {"type", "body"}):
             raise ConfigError(
@@ -261,17 +260,17 @@ def _parse_observations(raw: object) -> tuple[ObservationConfig, ...]:
 
 
 def _parse_reset(raw: object) -> ResetConfig:
-    if not isinstance(raw, dict) or set(cast(Mapping[str, object], raw)) != {"distributions"}:
+    if not isinstance(raw, dict) or set(raw) != {"distributions"}:
         raise ConfigError("reset must contain exactly distributions", code="INVALID_ROBOT_CONFIG", path="reset")
-    raw_distributions = cast(Mapping[str, object], raw)["distributions"]
+    raw_distributions = raw["distributions"]
     if not isinstance(raw_distributions, list):
         raise ConfigError("reset.distributions must be a list", code="INVALID_ROBOT_CONFIG", path="reset.distributions")
     distributions: list[ResetTarget] = []
-    for index, raw_distribution in enumerate(cast(list[object], raw_distributions)):
+    for index, raw_distribution in enumerate(raw_distributions):
         path = f"reset.distributions[{index}]"
         if not isinstance(raw_distribution, Mapping):
             raise ConfigError("reset distribution must be a mapping", code="INVALID_ROBOT_CONFIG", path=path)
-        distribution = cast(Mapping[str, object], raw_distribution)
+        distribution = raw_distribution
         required_keys = {"type", "distribution"}
         if set(distribution) != required_keys and set(distribution) != required_keys | {"joint"}:
             raise ConfigError("reset target keys are invalid", code="INVALID_ROBOT_CONFIG", path=path)
@@ -293,7 +292,7 @@ def _parse_reset(raw: object) -> ResetConfig:
             raise ConfigError(
                 "reset distribution must be a mapping", code="INVALID_ROBOT_CONFIG", path=f"{path}.distribution"
             )
-        inner = cast(Mapping[str, object], raw_distribution_value)
+        inner = raw_distribution_value
         if set(inner) != {"type", "lower", "upper", "stream_id"}:
             raise ConfigError(
                 "reset distribution keys are invalid", code="INVALID_ROBOT_CONFIG", path=f"{path}.distribution"
