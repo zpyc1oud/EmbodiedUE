@@ -51,6 +51,7 @@ from .robot_observation import (
 from .session import DirectSession
 from .task import DirectTask
 from .types import (
+    PhysicalCommandBatch,
     SessionSchema,
     StateBatch,
     StepContext,
@@ -380,42 +381,9 @@ class UERLDirectEnv:
         step_decimation = self._sample_step_decimation()
         transition_dt = self._physics_dt * step_decimation
         previous_state = self._current_state
-        debug = self._training_debug
-        if debug is not None and not debug.captures(self._debug_control_step):
-            debug = None
-        if self._training_debug is not None:
-            self.task.capture_reward_terms(debug is not None)
-        if debug is not None:
-            debug.record("environment_input", self._debug_control_step, {
-                "slot_ids": torch.arange(self.num_envs),
-                "episode_index": previous_state.episode_index,
-                "episode_steps": self.episode_length_buf,
-                "episode_solver_steps": self.episode_solver_steps,
-                "observation_dt": self._action_interval_dt,
-                "raw_state": previous_state.values,
-                "state_valid": previous_state.state_valid,
-                "fault_code": previous_state.slot_fault_code,
-                "observation_groups": self._last_observations,
-                "commands": self.task.command_source.current(),
-                "previous_policy_actions": self._previous_policy_actions,
-                "policy_actions": policy_actions,
-            })
-        trace_input: dict[str, object] | None = None
-        input_episode_step = 0
-        input_episode_elapsed_s = 0.0
-        input_observation_dt_s = 0.0
-        if self._step_trace_callback is not None:
-            input_episode_step = int(self.episode_length_buf[0].item())
-            input_episode_elapsed_s = float(self.episode_solver_steps[0].item()) * self._physics_dt
-            input_observation_dt_s = float(self._action_interval_dt[0].item())
-            trace_input = {
-                "raw_state": _trace_tensor_mapping(previous_state.values, 0),
-                "state_valid": bool(previous_state.state_valid[0].item()),
-                "fault_code": int(previous_state.slot_fault_code[0].item()),
-                "observation_groups": _trace_tensor_mapping(self._last_observations, 0),
-                "previous_action": _trace_tensor_row(self._previous_policy_actions, 0),
-                "commands": {},
-            }
+        debug, trace_input, input_episode_step, input_episode_elapsed_s, input_observation_dt_s = (
+            self._prepare_step_instrumentation(previous_state, policy_actions)
+        )
         previous_task_state = StateBatch(
             self._task_values(previous_state.values),
             previous_state.state_valid,
@@ -707,6 +675,112 @@ class UERLDirectEnv:
         }
         if self._terrain_enabled:
             info["terrain_level"] = self._terrain_levels.clone()
+        self._emit_step_instrumentation(
+            debug=debug,
+            trace_input=trace_input,
+            previous_state=previous_state,
+            input_episode_step=input_episode_step,
+            input_episode_elapsed_s=input_episode_elapsed_s,
+            input_observation_dt_s=input_observation_dt_s,
+            step_decimation=step_decimation,
+            transition_dt=transition_dt,
+            episode_elapsed_s=episode_elapsed_s,
+            policy_actions=policy_actions,
+            physical_command=physical_command,
+            transition=transition,
+            terminal_observation=terminal_observation,
+            rewards=rewards,
+            terminated=terminated,
+            truncated=truncated,
+            reason=reason,
+            terminal_episode_length=terminal_episode_length,
+            post_reset=post_reset,
+            reset_mask=reset_mask,
+            next_values=next_values,
+            next_state_valid=next_state_valid,
+            next_fault_code=next_fault_code,
+            next_episode_index=next_episode_index,
+            observations=observations,
+        )
+        return observations, rewards, terminated, truncated, info
+
+
+    def _prepare_step_instrumentation(
+        self,
+        previous_state: StateBatch,
+        policy_actions: torch.Tensor,
+    ) -> tuple[Any, dict[str, object] | None, int, float, float]:
+        debug = self._training_debug
+        if debug is not None and not debug.captures(self._debug_control_step):
+            debug = None
+        if self._training_debug is not None:
+            self.task.capture_reward_terms(debug is not None)
+        if debug is not None:
+            debug.record(
+                "environment_input",
+                self._debug_control_step,
+                {
+                    "slot_ids": torch.arange(self.num_envs),
+                    "episode_index": previous_state.episode_index,
+                    "episode_steps": self.episode_length_buf,
+                    "episode_solver_steps": self.episode_solver_steps,
+                    "observation_dt": self._action_interval_dt,
+                    "raw_state": previous_state.values,
+                    "state_valid": previous_state.state_valid,
+                    "fault_code": previous_state.slot_fault_code,
+                    "observation_groups": self._last_observations,
+                    "commands": self.task.command_source.current(),
+                    "previous_policy_actions": self._previous_policy_actions,
+                    "policy_actions": policy_actions,
+                },
+            )
+        trace_input: dict[str, object] | None = None
+        input_episode_step = 0
+        input_episode_elapsed_s = 0.0
+        input_observation_dt_s = 0.0
+        if self._step_trace_callback is not None:
+            input_episode_step = int(self.episode_length_buf[0].item())
+            input_episode_elapsed_s = float(self.episode_solver_steps[0].item()) * self._physics_dt
+            input_observation_dt_s = float(self._action_interval_dt[0].item())
+            trace_input = {
+                "raw_state": _trace_tensor_mapping(previous_state.values, 0),
+                "state_valid": bool(previous_state.state_valid[0].item()),
+                "fault_code": int(previous_state.slot_fault_code[0].item()),
+                "observation_groups": _trace_tensor_mapping(self._last_observations, 0),
+                "previous_action": _trace_tensor_row(self._previous_policy_actions, 0),
+                "commands": {},
+            }
+        return debug, trace_input, input_episode_step, input_episode_elapsed_s, input_observation_dt_s
+
+    def _emit_step_instrumentation(
+        self,
+        *,
+        debug: Any,
+        trace_input: dict[str, object] | None,
+        previous_state: StateBatch,
+        input_episode_step: int,
+        input_episode_elapsed_s: float,
+        input_observation_dt_s: float,
+        step_decimation: int,
+        transition_dt: float,
+        episode_elapsed_s: torch.Tensor,
+        policy_actions: torch.Tensor,
+        physical_command: PhysicalCommandBatch,
+        transition: TransitionState,
+        terminal_observation: Mapping[str, torch.Tensor],
+        rewards: torch.Tensor,
+        terminated: torch.Tensor,
+        truncated: torch.Tensor,
+        reason: Mapping[str, Any],
+        terminal_episode_length: torch.Tensor,
+        post_reset: StateBatch | None,
+        reset_mask: torch.Tensor,
+        next_values: Mapping[str, torch.Tensor],
+        next_state_valid: torch.Tensor,
+        next_fault_code: torch.Tensor,
+        next_episode_index: torch.Tensor,
+        observations: Mapping[str, torch.Tensor],
+    ) -> None:
         if self._step_trace_callback is not None and trace_input is not None:
             self._step_trace_callback(
                 {
@@ -753,24 +827,27 @@ class UERLDirectEnv:
                 }
             )
         if debug is not None:
-            debug.record("environment_output", self._debug_control_step, {
-                "slot_ids": torch.arange(self.num_envs),
-                "reset_mask": reset_mask,
-                "raw_state": next_values,
-                "state_valid": next_state_valid,
-                "fault_code": next_fault_code,
-                "episode_index": next_episode_index,
-                "episode_steps": self.episode_length_buf,
-                "episode_solver_steps": self.episode_solver_steps,
-                "commands": self.task.command_source.current(),
-                "observation_groups": observations,
-                "previous_policy_actions": self._previous_policy_actions,
-                "terminal_observation": terminal_observation,
-                "termination_reason": reason,
-            })
+            debug.record(
+                "environment_output",
+                self._debug_control_step,
+                {
+                    "slot_ids": torch.arange(self.num_envs),
+                    "reset_mask": reset_mask,
+                    "raw_state": next_values,
+                    "state_valid": next_state_valid,
+                    "fault_code": next_fault_code,
+                    "episode_index": next_episode_index,
+                    "episode_steps": self.episode_length_buf,
+                    "episode_solver_steps": self.episode_solver_steps,
+                    "commands": self.task.command_source.current(),
+                    "observation_groups": observations,
+                    "previous_policy_actions": self._previous_policy_actions,
+                    "terminal_observation": terminal_observation,
+                    "termination_reason": reason,
+                },
+            )
         if self._training_debug is not None:
             self._debug_control_step += 1
-        return observations, rewards, terminated, truncated, info
 
     def close(self, reason: str = "direct_env_close") -> None:
         """Close the typed Session exactly once without retrying or reconnecting.
