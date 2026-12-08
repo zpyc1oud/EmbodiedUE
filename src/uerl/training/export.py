@@ -198,42 +198,18 @@ class _OfflineDirectEnvStub:
 
 
 def _build_offline_export_vec_env(contract: ExportContract, config: ResolvedRunConfig) -> Any:
-    """Build a minimal ``VecEnv`` implementing only the observation-shape surface."""
+    """Build a minimal ``VecEnv`` via the confined ``rsl_rl`` adapter package."""
 
-    import torch
-    from rsl_rl.env import VecEnv
-    from tensordict import TensorDict
-
+    from uerl.training.rsl_rl.offline_vecenv import build_offline_export_vec_env
     from uerl.training.runner import ENVIRONMENT_DEVICE
 
-    class _OfflineExportVecEnv(VecEnv):  # type: ignore[misc]
-        def __init__(self) -> None:
-            self.direct_env = _OfflineDirectEnvStub()
-            self.cfg = config
-            self.num_envs = 1
-            self.num_actions = contract.num_actions
-            self.max_episode_length = 1
-            self.device = ENVIRONMENT_DEVICE
-
-        def get_observations(self) -> TensorDict:
-            return TensorDict(
-                {
-                    name: torch.zeros((1, width), dtype=torch.float32, device=self.device)
-                    for name, width in contract.observation_group_widths.items()
-                },
-                batch_size=[1],
-                device=self.device,
-            )
-
-        def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict[str, Any]]:
-            del actions
-            raise NotImplementedError("offline export environment does not step")
-
-        def reset(self, *, seed: int | None = None) -> tuple[TensorDict, dict[str, Any]]:
-            del seed
-            return self.get_observations(), {}
-
-    return _OfflineExportVecEnv()
+    return build_offline_export_vec_env(
+        direct_env_stub=_OfflineDirectEnvStub(),
+        config=config,
+        num_actions=contract.num_actions,
+        observation_group_widths=contract.observation_group_widths,
+        device=ENVIRONMENT_DEVICE,
+    )
 
 
 def export_policy_offline(
