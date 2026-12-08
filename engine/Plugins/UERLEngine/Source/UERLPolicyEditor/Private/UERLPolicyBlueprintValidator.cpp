@@ -8,6 +8,7 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_MakeArray.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -140,6 +141,8 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 
 	TArray<const UUERLRobotMovementComponent*> MovementTemplates;
 	TArray<const UUERLPhysicalControlComponent*> ControlTemplates;
+	TArray<const UCharacterMovementComponent*> CharacterMovementTemplates;
+	TArray<const USkeletalMeshComponent*> SkeletalMeshTemplates;
 
 	if (const USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript)
 	{
@@ -156,6 +159,14 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 			else if (const UUERLPhysicalControlComponent* CtrlComp = Cast<UUERLPhysicalControlComponent>(Node->ComponentTemplate))
 			{
 				ControlTemplates.AddUnique(CtrlComp);
+			}
+			else if (const UCharacterMovementComponent* CharMove = Cast<UCharacterMovementComponent>(Node->ComponentTemplate))
+			{
+				CharacterMovementTemplates.AddUnique(CharMove);
+			}
+			else if (const USkeletalMeshComponent* SkelMesh = Cast<USkeletalMeshComponent>(Node->ComponentTemplate))
+			{
+				SkeletalMeshTemplates.AddUnique(SkelMesh);
 			}
 		}
 	}
@@ -174,6 +185,14 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 				{
 					ControlTemplates.AddUnique(CtrlComp);
 				}
+				else if (const UCharacterMovementComponent* CharMove = Cast<UCharacterMovementComponent>(Comp))
+				{
+					CharacterMovementTemplates.AddUnique(CharMove);
+				}
+				else if (const USkeletalMeshComponent* SkelMesh = Cast<USkeletalMeshComponent>(Comp))
+				{
+					SkeletalMeshTemplates.AddUnique(SkelMesh);
+				}
 			}
 		}
 	}
@@ -181,6 +200,24 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 	if (MovementTemplates.IsEmpty() && ControlTemplates.IsEmpty())
 	{
 		return;
+	}
+
+	for (const UCharacterMovementComponent* CharMove : CharacterMovementTemplates)
+	{
+		MessageLog.Warning(
+			TEXT("CharacterMovementComponent '@@' conflicts with UERL Chaos locomotion. Use APawn / AUERLRobotPawn without CharacterMovementComponent."),
+			CharMove);
+	}
+
+	for (const USkeletalMeshComponent* SkelMesh : SkeletalMeshTemplates)
+	{
+		const ECollisionEnabled::Type CollisionMode = SkelMesh->GetCollisionEnabled();
+		if (CollisionMode == ECollisionEnabled::NoCollision || CollisionMode == ECollisionEnabled::QueryOnly)
+		{
+			MessageLog.Warning(
+				TEXT("SkeletalMeshComponent '@@' has physics collision disabled (NoCollision/QueryOnly); Chaos actuation requires PhysicsOnly or QueryAndPhysics."),
+				SkelMesh);
+		}
 	}
 
 	TArray<const UUERLPolicyAsset*> ValidPolicies;
