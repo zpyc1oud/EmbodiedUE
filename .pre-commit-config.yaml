@@ -14,7 +14,7 @@ repos:
         entry: uv run python scripts/check_arch_boundaries.py --strict
         language: system
         pass_filenames: false
-        files: ^(src|engine/Plugins)/|^scripts/check_arch_boundaries\.py$
+        files: ^(src|engine/Plugins|tests/parity/cases)/|^scripts/check_arch_boundaries\.py$
         stages: [pre-commit, pre-push]
       - id: ruff
         name: run Ruff checks
@@ -30,10 +30,10 @@ repos:
         stages: [pre-commit]
       - id: mypy-push
         name: run Mypy on src and tests
-        entry: uv run mypy src tests
+        entry: uv run mypy src tests scripts/check_arch_boundaries.py scripts/generate_pr_evidence.py demos/BossArena/training/src
         language: system
         pass_filenames: false
-        files: ^(src|tests|scripts|engine)/|^pyproject\.toml$
+        files: ^(src|tests|scripts|engine|demos/BossArena/training)/|^pyproject\.toml$
         stages: [pre-push]
       - id: fast-tests-push
         name: run fast Python test suite

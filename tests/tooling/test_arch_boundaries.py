@@ -7,8 +7,11 @@ from pathlib import Path
 
 from scripts.check_arch_boundaries import (
     REPO_ROOT,
+    RULE_CPP_CHAOS_CONFINEMENT,
     RULE_CPP_ROBOT_HARDCODE,
+    RULE_OPERATOR_REGISTRY_PARITY,
     RULE_PLUGIN_GAME_REF,
+    RULE_PY_ESCAPE_HATCH_BUDGET,
     RULE_PY_PACKAGE_DIRECTION,
     RULE_STALE_SURFACE_BAN,
     RULE_UE_BUILD_CLOSURE,
@@ -135,3 +138,86 @@ def test_plugin_game_ref_catches_ascii_utf16_and_lfs_pointers_but_allows_plugin_
     assert by_name["BadUtf16.uasset"].severity == "error"
     assert "/UERLTraining/Maps/Train" in by_name["BadUtf16.uasset"].message
     assert by_name["Pointer.uasset"].severity == "warning"
+
+
+def test_operator_registry_parity_catches_drift_and_missing_fixture(tmp_path: Path) -> None:
+    py_ops = tmp_path / "src/uerl/core/mdp/operators.py"
+    cpp_ops = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
+    cases = tmp_path / "tests/parity/cases/scale"
+    py_ops.parent.mkdir(parents=True)
+    cpp_ops.parent.mkdir(parents=True)
+    cases.mkdir(parents=True)
+
+    py_ops.write_text(
+        'register_operator(OperatorSpec(name="scale", arity=1))\n'
+        'register_operator(OperatorSpec(name="only_py", arity=1))\n',
+        encoding="utf-8",
+    )
+    cpp_ops.write_text(
+        'FUERLPlanOperator Scale;\n'
+        'Scale.Name = TEXT("scale");\n'
+        'RegisterPlanOperator(Scale);\n'
+        'FUERLPlanOperator OnlyCpp;\n'
+        'OnlyCpp.Name = TEXT("only_cpp");\n'
+        'RegisterPlanOperator(OnlyCpp);\n',
+        encoding="utf-8",
+    )
+    (cases / "basic.json").write_text(json.dumps({"plan": {"ops": [{"op": "scale"}]}}), encoding="utf-8")
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_OPERATOR_REGISTRY_PARITY}))
+    assert not report.ok
+    messages = [item.message for item in report.violations]
+    assert any("only_py" in msg and "missing in C++" in msg for msg in messages)
+    assert any("only_cpp" in msg and "missing in Python" in msg for msg in messages)
+    assert not any("'scale'" in msg for msg in messages)
+
+
+def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot_private(
+    tmp_path: Path,
+) -> None:
+    allowed = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/AllowedPhysics.cpp"
+    bad_policy = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyPolicy.cpp"
+    bad_public = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Public/LeakyHeader.h"
+    allowed.parent.mkdir(parents=True)
+    bad_policy.parent.mkdir(parents=True)
+    bad_public.parent.mkdir(parents=True)
+
+    allowed.write_text("FPhysicsCommand::ExecuteRead(Handle, [](const auto&) {});\n", encoding="utf-8")
+    bad_policy.write_text(
+        "// Chaos:: comment is ignored\n"
+        "Mesh->GetBodyInstance();\n"
+        "Mesh->SetAllBodiesSimulatePhysics(true);\n",
+        encoding="utf-8",
+    )
+    bad_public.write_text("Chaos::FPBDRigidParticle* Raw = nullptr;\n", encoding="utf-8")
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_CHAOS_CONFINEMENT}))
+    assert not report.ok
+    by_path = {(item.path, item.line) for item in report.violations}
+    assert ("engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyPolicy.cpp", 2) in by_path
+    assert ("engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyPolicy.cpp", 3) in by_path
+    assert ("engine/Plugins/UERLEngine/Source/UERLRobot/Public/LeakyHeader.h", 1) in by_path
+    assert all("AllowedPhysics.cpp" not in item.path for item in report.violations)
+
+
+def test_py_escape_hatch_budget_rejects_bare_ignores_and_cast_growth(tmp_path: Path) -> None:
+    sample = tmp_path / "src/uerl/sample_slop.py"
+    sample.parent.mkdir(parents=True)
+    sample.write_text(
+        "from typing import cast\n"
+        "a = cast(int, 1)\n"
+        "b = cast(int, 2)\n"
+        "c = cast(int, 3)\n"
+        "d = cast(int, 4)\n"
+        "e = cast(int, 5)\n"
+        "x = 1  # type: ignore\n"
+        "y = 2  # noqa\n",
+        encoding="utf-8",
+    )
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
+    assert not report.ok
+    messages = [item.message for item in report.violations]
+    assert any("Bare '# type: ignore'" in msg for msg in messages)
+    assert any("Bare '# noqa'" in msg for msg in messages)
+    assert any("5 cast() calls (budget: 4)" in msg for msg in messages)

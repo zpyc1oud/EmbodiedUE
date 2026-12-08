@@ -6,6 +6,9 @@ Checks run locally (pre-commit) and in CI without Unreal Engine:
   - CPP_ROBOT_HARDCODE: Ban robot-specific hardcoding and training back-refs in UERLEngine C++.
   - PY_PACKAGE_DIRECTION: Enforce Python package dependency direction via AST.
   - STALE_SURFACE_BAN: Reject retired pre-v0.1 formats, scripts, and flags.
+  - OPERATOR_REGISTRY_PARITY: Enforce Python/C++ plan operator registry and parity-fixture alignment.
+  - CPP_CHAOS_CONFINEMENT: Confine low-level Chaos/BodyInstance APIs to UERLRobot/Private.
+  - PY_ESCAPE_HATCH_BUDGET: Ban bare type:ignore/noqa and ratchet per-file cast()/type:ignore counts.
 """
 
 from __future__ import annotations
@@ -26,6 +29,9 @@ RULE_CPP_ROBOT_HARDCODE = "CPP_ROBOT_HARDCODE"
 RULE_PLUGIN_GAME_REF = "PLUGIN_GAME_REF"
 RULE_PY_PACKAGE_DIRECTION = "PY_PACKAGE_DIRECTION"
 RULE_STALE_SURFACE_BAN = "STALE_SURFACE_BAN"
+RULE_OPERATOR_REGISTRY_PARITY = "OPERATOR_REGISTRY_PARITY"
+RULE_CPP_CHAOS_CONFINEMENT = "CPP_CHAOS_CONFINEMENT"
+RULE_PY_ESCAPE_HATCH_BUDGET = "PY_ESCAPE_HATCH_BUDGET"
 
 ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
@@ -34,6 +40,9 @@ ALL_RULES: tuple[str, ...] = (
     RULE_PLUGIN_GAME_REF,
     RULE_PY_PACKAGE_DIRECTION,
     RULE_STALE_SURFACE_BAN,
+    RULE_OPERATOR_REGISTRY_PARITY,
+    RULE_CPP_CHAOS_CONFINEMENT,
+    RULE_PY_ESCAPE_HATCH_BUDGET,
 )
 
 ENGINE_FORBIDDEN_PLUGINS = frozenset(
@@ -117,6 +126,38 @@ _STALE_SCAN_SKIP_DIRS = frozenset(
 _STALE_SCAN_SKIP_FILES = frozenset(
     {"CHANGELOG.md", "scripts/check_arch_boundaries.py", "tests/tooling/test_arch_boundaries.py"}
 )
+_CPP_OP_NAME_ASSIGN_RE = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.Name\s*=\s*TEXT\(\s*"([^"]+)"\s*\)\s*;')
+_CPP_OP_REGISTER_RE = re.compile(r"\bRegisterPlanOperator\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;")
+_CPP_CHAOS_SURFACE_RE = re.compile(
+    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight)\b|\bChaos::"
+)
+_CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = (
+    "engine/Plugins/UERLEngine/Source/UERLRobot/Private/",
+)
+_CPP_CHAOS_ALLOWED_FILES = frozenset(
+    {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
+)
+_PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
+_PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
+_PY_CAST_CALL_RE = re.compile(r"\bcast\(")
+_PY_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
+_DEFAULT_MAX_CAST_PER_FILE = 4
+_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
+_LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
+    "src/uerl/core/config/configspec.py": (6, 4),
+    "src/uerl/core/config/resolver.py": (6, 1),
+    "src/uerl/core/config/robot.py": (15, 0),
+    "src/uerl/core/config/robot_config.py": (10, 0),
+    "src/uerl/core/config/training_spec.py": (0, 4),
+    "src/uerl/core/direct/robot_observation.py": (5, 0),
+    "src/uerl/core/mdp/lib/_cache.py": (5, 0),
+    "src/uerl/runtime/session/direct.py": (10, 0),
+    "src/uerl/tasks/phantomx/registration.py": (11, 0),
+    "src/uerl/training/policy_trace.py": (46, 0),
+    "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
+    "src/uerl/training/runner.py": (5, 0),
+    "scripts/benchmark_runtime.py": (5, 0),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,6 +535,250 @@ def _check_stale_surface_ban(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
+
+def _python_registered_operators(operators_py: Path) -> set[str]:
+    tree = ast.parse(operators_py.read_text(encoding="utf-8-sig"), filename=str(operators_py))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        is_register = (isinstance(func, ast.Name) and func.id == "register_operator") or (
+            isinstance(func, ast.Attribute) and func.attr == "register_operator"
+        )
+        if not is_register or not node.args:
+            continue
+        spec_arg = node.args[0]
+        if not isinstance(spec_arg, ast.Call):
+            continue
+        for kw in spec_arg.keywords:
+            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                names.add(kw.value.value)
+        if spec_arg.args and isinstance(spec_arg.args[0], ast.Constant) and isinstance(spec_arg.args[0].value, str):
+            names.add(spec_arg.args[0].value)
+    return names
+
+
+def _cpp_registered_operators(operators_cpp: Path) -> set[str]:
+    cleaned = _strip_cpp_comments_preserving_lines(operators_cpp.read_text(encoding="utf-8-sig"))
+    var_to_name: dict[str, str] = {}
+    for match in _CPP_OP_NAME_ASSIGN_RE.finditer(cleaned):
+        var_to_name[match.group(1)] = match.group(2)
+    registered: set[str] = set()
+    for match in _CPP_OP_REGISTER_RE.finditer(cleaned):
+        var_name = match.group(1)
+        if var_name in var_to_name:
+            registered.add(var_to_name[var_name])
+    return registered
+
+
+def _collect_json_ops(payload: object, out: set[str]) -> None:
+    if isinstance(payload, dict):
+        op_val = payload.get("op")
+        if isinstance(op_val, str):
+            out.add(op_val)
+        for value in payload.values():
+            _collect_json_ops(value, out)
+    elif isinstance(payload, list):
+        for item in payload:
+            _collect_json_ops(item, out)
+
+
+def _parity_covered_operators(cases_root: Path) -> set[str]:
+    covered: set[str] = set()
+    if not cases_root.is_dir():
+        return covered
+    for path in sorted(cases_root.rglob("*.json")):
+        if path.name.endswith(".expected.json"):
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        _collect_json_ops(payload, covered)
+    return covered
+
+
+def _check_operator_registry_parity(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    py_path = repo_root / "src/uerl/core/mdp/operators.py"
+    cpp_path = repo_root / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
+    cases_root = repo_root / "tests/parity/cases"
+
+    if not py_path.is_file() and not cpp_path.is_file():
+        return violations
+    if not py_path.is_file():
+        violations.append(
+            BoundaryViolation(
+                RULE_OPERATOR_REGISTRY_PARITY,
+                "error",
+                _rel(repo_root, py_path),
+                None,
+                "Missing Python operator registry while C++ UERLPolicyOperators.cpp exists.",
+                "Restore src/uerl/core/mdp/operators.py or keep Python/C++ operator sets aligned.",
+            )
+        )
+        return violations
+    if not cpp_path.is_file():
+        violations.append(
+            BoundaryViolation(
+                RULE_OPERATOR_REGISTRY_PARITY,
+                "error",
+                _rel(repo_root, cpp_path),
+                None,
+                "Missing C++ operator registry while Python operators.py exists.",
+                "Restore UERLPolicyOperators.cpp or keep Python/C++ operator sets aligned.",
+            )
+        )
+        return violations
+
+    py_ops = _python_registered_operators(py_path)
+    cpp_ops = _cpp_registered_operators(cpp_path)
+    for op in sorted(py_ops - cpp_ops):
+        violations.append(
+            BoundaryViolation(
+                RULE_OPERATOR_REGISTRY_PARITY,
+                "error",
+                _rel(repo_root, cpp_path),
+                None,
+                f"Operator '{op}' is registered in Python but missing in C++ UERLPolicyOperators.cpp.",
+                f"Register '{op}' via RegisterPlanOperator in UERLPolicyOperators.cpp "
+                "(see embodied-operator-admission).",
+            )
+        )
+    for op in sorted(cpp_ops - py_ops):
+        violations.append(
+            BoundaryViolation(
+                RULE_OPERATOR_REGISTRY_PARITY,
+                "error",
+                _rel(repo_root, py_path),
+                None,
+                f"Operator '{op}' is registered in C++ but missing in Python operators.py.",
+                f"Register '{op}' via register_operator in src/uerl/core/mdp/operators.py.",
+            )
+        )
+
+    if cases_root.is_dir():
+        covered = _parity_covered_operators(cases_root)
+        for op in sorted((py_ops | cpp_ops) - covered):
+            violations.append(
+                BoundaryViolation(
+                    RULE_OPERATOR_REGISTRY_PARITY,
+                    "error",
+                    _rel(repo_root, cases_root),
+                    None,
+                    f"Registered operator '{op}' has no JSON parity fixture under tests/parity/cases/.",
+                    f'Add an independently reviewed parity case referencing "op": "{op}" '
+                    f"under tests/parity/cases/{op}/.",
+                )
+            )
+    return violations
+
+
+def _is_chaos_surface_allowed(rel_path: str) -> bool:
+    if rel_path in _CPP_CHAOS_ALLOWED_FILES:
+        return True
+    return any(rel_path.startswith(prefix) for prefix in _CPP_CHAOS_ALLOWED_PREFIXES)
+
+
+def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
+    if not engine_source.is_dir():
+        return violations
+
+    cpp_files = sorted(
+        p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"}
+    )
+    for path in cpp_files:
+        if _is_cpp_test_file(path):
+            continue
+        rel = _rel(repo_root, path)
+        if _is_chaos_surface_allowed(rel):
+            continue
+        cleaned = _strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig"))
+        for line_no, line in enumerate(cleaned.splitlines(), 1):
+            match = _CPP_CHAOS_SURFACE_RE.search(line)
+            if match:
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_CHAOS_CONFINEMENT,
+                        "error",
+                        rel,
+                        line_no,
+                        f"Low-level Chaos/physics API '{match.group(0)}' used outside confined robot-physics layer.",
+                        "Confine direct Chaos/BodyInstance/SetAllBodies* calls to UERLRobot/Private "
+                        "(or UERLSlotCollisionPlan.cpp) and expose a safe higher-level interface.",
+                    )
+                )
+    return violations
+
+
+
+def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    for base in ("src", "scripts"):
+        root_dir = repo_root / base
+        if not root_dir.is_dir():
+            continue
+        for py_file in sorted(root_dir.rglob("*.py")):
+            rel = _rel(repo_root, py_file)
+            if rel == "scripts/check_arch_boundaries.py":
+                continue
+            content = py_file.read_text(encoding="utf-8-sig")
+            for line_no, line in enumerate(content.splitlines(), 1):
+                if _PY_BARE_TYPE_IGNORE_RE.search(line):
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_ESCAPE_HATCH_BUDGET,
+                            "error",
+                            rel,
+                            line_no,
+                            "Bare '# type: ignore' without an explicit mypy error code is forbidden.",
+                            "Fix the underlying type mismatch or narrow to '# type: ignore[<error-code>]'.",
+                        )
+                    )
+                if _PY_BARE_NOQA_RE.search(line):
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_ESCAPE_HATCH_BUDGET,
+                            "error",
+                            rel,
+                            line_no,
+                            "Bare '# noqa' without an explicit ruff rule code is forbidden.",
+                            "Fix the lint issue or narrow to '# noqa: <CODE>'.",
+                        )
+                    )
+            max_cast, max_ti = _LEGACY_ESCAPE_HATCH_CAPS.get(
+                rel, (_DEFAULT_MAX_CAST_PER_FILE, _DEFAULT_MAX_TYPE_IGNORE_PER_FILE)
+            )
+            cast_count = len(_PY_CAST_CALL_RE.findall(content))
+            if cast_count > max_cast:
+                violations.append(
+                    BoundaryViolation(
+                        RULE_PY_ESCAPE_HATCH_BUDGET,
+                        "error",
+                        rel,
+                        None,
+                        f"File has {cast_count} cast() calls (budget: {max_cast}).",
+                        "Replace typing.cast() with typed decoders, TypeGuard, or narrow helper functions.",
+                    )
+                )
+            ti_count = len(_PY_TYPE_IGNORE_RE.findall(content))
+            if ti_count > max_ti:
+                violations.append(
+                    BoundaryViolation(
+                        RULE_PY_ESCAPE_HATCH_BUDGET,
+                        "error",
+                        rel,
+                        None,
+                        f"File has {ti_count} '# type: ignore' comments (budget: {max_ti}).",
+                        "Resolve type errors in data structures instead of adding '# type: ignore' escape hatches.",
+                    )
+                )
+    return violations
+
+
 def run_boundary_checks(
     repo_root: Path = REPO_ROOT,
     *,
@@ -510,6 +795,9 @@ def run_boundary_checks(
         RULE_PLUGIN_GAME_REF: _check_plugin_game_refs,
         RULE_PY_PACKAGE_DIRECTION: _check_python_package_direction,
         RULE_STALE_SURFACE_BAN: _check_stale_surface_ban,
+        RULE_OPERATOR_REGISTRY_PARITY: _check_operator_registry_parity,
+        RULE_CPP_CHAOS_CONFINEMENT: _check_cpp_chaos_confinement,
+        RULE_PY_ESCAPE_HATCH_BUDGET: _check_py_escape_hatch_budget,
     }
     for rule in selected:
         violations.extend(dispatch[rule](repo_root))
