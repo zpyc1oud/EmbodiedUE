@@ -3,22 +3,37 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
+from collections.abc import Callable
+from typing import cast
 
-from . import check, config, deploy, diagnose, export, new, play, runs, tasks, train
+CommandEntry = Callable[[list[str] | None], int]
 
-_COMMANDS = {
-    "check": check.main,
-    "config": config.main,
-    "deploy": deploy.main,
-    "diagnose": diagnose.main,
-    "export": export.main,
-    "new": new.main,
-    "play": play.main,
-    "runs": runs.main,
-    "tasks": tasks.main,
-    "train": train.main,
-}
+_COMMAND_NAMES: tuple[str, ...] = (
+    "check",
+    "config",
+    "deploy",
+    "diagnose",
+    "export",
+    "new",
+    "play",
+    "runs",
+    "tasks",
+    "train",
+)
+
+
+def _make_lazy_command(name: str) -> CommandEntry:
+    def _run(argv: list[str] | None = None) -> int:
+        module = importlib.import_module(f"{__package__}.{name}")
+        entry = cast(CommandEntry, module.main)
+        return entry(argv)
+
+    return _run
+
+
+_COMMANDS: dict[str, CommandEntry] = {name: _make_lazy_command(name) for name in _COMMAND_NAMES}
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import socket
 import time
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
 class Transport(Protocol):
@@ -176,3 +176,28 @@ def connect_socket_with_deadline(
             # Retry only connection establishment until the single startup
             # deadline; never replay a partially sent protocol request.
             time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+
+
+def default_transport_factory(request_timeout_s: float) -> BridgeTransportFactory:
+    """Return the default TCP socket transport factory bound to ``request_timeout_s``."""
+
+    return lambda host, port, timeout_s: connect_socket_with_deadline(
+        host,
+        port,
+        timeout_s,
+        request_timeout_s,
+    )
+
+
+@runtime_checkable
+class DeadlineTransport(Protocol):
+    """Optional transport capability supporting absolute exchange deadlines."""
+
+    def set_deadline(self, deadline: float) -> None: ...
+
+
+def apply_transport_deadline(transport: Transport, deadline: float) -> None:
+    """Apply an exchange deadline when the concrete transport supports it."""
+
+    if isinstance(transport, DeadlineTransport):
+        transport.set_deadline(deadline)
