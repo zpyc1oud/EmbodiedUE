@@ -95,12 +95,10 @@ uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
 
 完整训练与部署流程面向 **Windows x64 和 Unreal Engine 5.8**（纯 Python 单元测试与配置检查可不启动 UE）。
 
-| 工具 | 用途 |
-|---|---|
-| **Git + Git LFS** | 拉取源码与二进制 `.uasset` / `.umap` 资产 |
-| **Unreal Engine 5.8** | 构建 `UERLHostEditor Win64 Development`（需 `UERLEngine`、`UERLTraining`、`ProceduralMeshComponent`、`NNERuntimeORT`） |
-| **Python 3.11 + `uv`** | 安装锁定依赖（`rsl-rl-lib==5.4.2`，互斥扩展 `--extra cpu` / `--extra cu128`） |
-| **NVIDIA GPU（CUDA 12.8，可选）** | 可选在 `cuda:0` 上加速策略训练 |
+| 使用场景 | 所需环境 | 说明 |
+|---|---|---|
+| **仅游戏部署** | **Unreal Engine 5.8**（启用 `NNERuntimeORT`）+ `UERLEngine` 插件 | **游戏包体零 Python、无需 NVIDIA GPU**；开发期可用 `uv run uerl deploy` 一键装入目标工程 |
+| **RL 训练与插件编译** | **Git + Git LFS**、**UE 5.8**（MSVC Win64）、**Python 3.11 + `uv`**、可选 **NVIDIA GPU（CUDA 12.8）** | 打开工程前务必执行 `git lfs pull`，否则未拉取的 LFS 指针 `.uasset` 会在编辑器中加载失败 |
 
 ### 安装与构建
 
@@ -155,14 +153,23 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 | 查看 UE 5.8 原生组件与反射面板设计 | [UE 5.8 原生目标架构](docs/ue58-native-architecture.md) |
 | 添加自定义机器人、外部任务或数值输入 | [扩展指南](docs/extending.md) |
 | 理解算子、单位、时序与核心契约 | [架构说明](docs/architecture.md) |
+| 机器可读能力地图（CLI、算子、插件、门禁） | [能力地图](docs/feature-map.yaml) · [会话状态图](docs/session-state-chart.md) |
 | 运行诊断与异常轨迹排查 | [故障排查与诊断](docs/troubleshooting.md) |
 | 编写测试、Parity 用例与物理回归验证 | [测试指南](tests/README.md) |
 | 参与 Issue 协作、门禁检查与提 PR | [贡献指南](CONTRIBUTING.md) |
 
-无需 UE，运行纯 Python 单元测试：
+#### 用你自己的 `SkeletalMesh` 接入（5 步清单）
+
+1. 准备 `SkeletalMesh` 与 `PhysicsAsset`（确保相邻父子骨骼已禁用自碰撞，驱动关节配置为单自由度 Angular Drive）。
+2. 在 `robot.yaml` 中声明关节、观测与重置范围（或从 Isaac Lab USD 导入，详见[扩展指南](docs/extending.md)）。
+3. 使用 `uv run uerl train` 与 `uv run uerl export` 训练并导出 `.uerlpol` 资产。
+4. 将 `.uerlpol` 拖入 UE 5.8 Content Browser，绑定 `TargetMesh` 并在策略预览面板点击 **Verify Behavior** 校验。
+5. 挂载 `UUERLPhysicalControlComponent`（或放置 `AUERLRobotPawn`），即可用 `AddMovementInput` 或 `AIController::MoveTo` 驱动。
+
+无需 UE，运行全部静态门禁与纯 Python 单元测试：
 
 ```powershell
-uv run pytest -q
+uv run python scripts/dev.py check static   # 或仅跑测试：uv run pytest -q
 ```
 
 ## 许可证与第三方说明
