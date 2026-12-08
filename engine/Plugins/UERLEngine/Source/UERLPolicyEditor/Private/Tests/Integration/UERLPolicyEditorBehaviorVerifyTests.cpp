@@ -1,8 +1,6 @@
-#include "../Unit/UERLPolicyEditorTestHelpers.h"
+#include "Tests/Unit/UERLPolicyEditorTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-using namespace UERLPolicyEditorTest;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLBehaviorVerificationAndComparisonTest,
@@ -11,6 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	(void)Parameters;
 	struct FScopedSyncPhysics5ms
 	{

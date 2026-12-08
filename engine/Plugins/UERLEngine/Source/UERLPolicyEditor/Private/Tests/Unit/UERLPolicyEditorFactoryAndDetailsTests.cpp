@@ -2,8 +2,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace UERLPolicyEditorTest;
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyEditorFactoryTest,
 	"UERL.Unit.Policy.Editor.AC_UE_UNIT_COMPONENT_004.FactoryAndReimport",
@@ -11,6 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	UUERLPolicyArtifactFactory* Factory = NewObject<UUERLPolicyArtifactFactory>(GetTransientPackageAsObject());
 	TestTrue(TEXT("factory accepts .uerlpol"), Factory->FactoryCanImport(TEXT("policy.uerlpol")));
 	TestFalse(TEXT("factory rejects unrelated files"), Factory->FactoryCanImport(TEXT("policy.json")));
@@ -85,6 +84,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	struct FScopedDeployPhysicsOverride
 	{
 		FScopedDeployPhysicsOverride()
@@ -304,6 +304,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	UUERLPolicyAsset* Asset = LoadShippedPolicyForDetails();
 	if (!TestNotNull(TEXT("shipped floating-base policy for fault details"), Asset))
 	{

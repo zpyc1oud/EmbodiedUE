@@ -273,3 +273,18 @@ def test_cpp_nne_confinement_blocks_nne_types_in_public_headers(tmp_path: Path) 
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_NNE_CONFINEMENT}))
     assert not report.ok
     assert {item.line for item in report.violations} == {2, 3}
+
+def test_cpp_chaos_confinement_blocks_chaos_namespace_outside_private_chaos(tmp_path: Path) -> None:
+    leaked = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/LeakyRobot.cpp"
+    leaked.parent.mkdir(parents=True)
+    leaked.write_text("Chaos::FVec3 BadVec;\n", encoding="utf-8")
+
+    allowed = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/AllowedChaos.cpp"
+    allowed.parent.mkdir(parents=True)
+    allowed.write_text("Chaos::FVec3 GoodVec;\n", encoding="utf-8")
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_CHAOS_CONFINEMENT}))
+    assert not report.ok
+    assert [(item.path, item.line) for item in report.violations] == [
+        ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/LeakyRobot.cpp", 1)
+    ]

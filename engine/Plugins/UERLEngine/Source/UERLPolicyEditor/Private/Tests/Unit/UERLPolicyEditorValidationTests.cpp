@@ -2,8 +2,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace UERLPolicyEditorTest;
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyEditorPackagingReadinessTest,
 	"UERL.Unit.Policy.Editor.AC_UE_EDITOR_CHECK_001.PackagingReadinessDecision",
@@ -11,6 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorPackagingReadinessTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	FString Message;
 	TestTrue(TEXT("a project with a game module is packaging-ready"),
 		UERLPolicyEditorChecks::EvaluatePackagingReadiness(true, false, Message));
@@ -47,6 +46,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorArtifactValidationTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	UUERLPolicyAsset* EmptyAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	FDataValidationContext EmptyContext;
 	TestEqual(TEXT("asset without bytes is invalid"),
@@ -89,6 +89,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorArtifactIssueCollectionTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	TArray<FUERLProjectCheckIssue> Issues;
 	UERLPolicyEditorChecks::CollectArtifactIssues(Issues);
 	TestEqual(TEXT("all shipped artifacts in this project pass the integrity check"), Issues.Num(), 0);
@@ -103,6 +104,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	TestNotNull(TEXT("editor world available"), World);
 	if (!World)
@@ -179,6 +181,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	FString SourcePath;
 	if (!TestTrue(TEXT("resolve editor artifact source"), ResolveEditorArtifact(SourcePath)))
 	{
@@ -354,6 +357,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	// 1. Planar locomotion policy (PhantomX variable-dt): SI -> UE unit conversion, derived overview, validation, AssetDefinition.
 	FString PhantomPath;
 	if (!TestTrue(TEXT("resolve phantomx_variable_dt.uerlpol"),
@@ -658,6 +662,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	(void)Parameters;
 	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
 	if (!TestNotNull(TEXT("shipped planar policy for host conflict checks"), Shipped))
@@ -852,6 +857,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPhysicsDiffPreviewTest::RunTest(const FString& Parameters)
 {
+	using namespace UERLPolicyEditorTest;
 	(void)Parameters;
 	UUERLPolicyAsset* Shipped = LoadShippedPolicyForDetails();
 	if (!TestNotNull(TEXT("shipped policy for physics diff test"), Shipped))

@@ -9,17 +9,17 @@
 
 namespace
 {
-	void ValidatePhysicsAssetSanity(
-		UObject* OwnerAsset,
+	bool ValidatePhysicsAssetSanity(
 		const UPhysicsAsset& PhysicsAsset,
-		FDataValidationContext& Context)
+		FDataValidationContext& Context,
+		FString& OutFatalError)
 	{
 		if (PhysicsAsset.SkeletalBodySetups.IsEmpty())
 		{
-			Context.AddError(FText::FromString(FString::Printf(
+			OutFatalError = FString::Printf(
 				TEXT("PhysicsAsset '%s' has no SkeletalBodySetups."),
-				*PhysicsAsset.GetPathName())));
-			return;
+				*PhysicsAsset.GetPathName());
+			return false;
 		}
 
 		for (const USkeletalBodySetup* BodySetup : PhysicsAsset.SkeletalBodySetups)
@@ -28,8 +28,8 @@ namespace
 			{
 				continue;
 			}
-			const bool bIsSimulated = BodySetup->PhysicsType == EPhysicsType::PhysType_Simulated
-				|| BodySetup->PhysicsType == EPhysicsType::PhysType_Default;
+			const bool bIsSimulated = BodySetup->PhysicsType == PhysType_Simulated
+				|| BodySetup->PhysicsType == PhysType_Default;
 			if (bIsSimulated && BodySetup->AggGeom.GetElementCount() == 0)
 			{
 				Context.AddWarning(FText::FromString(FString::Printf(
@@ -59,7 +59,7 @@ namespace
 					*Bone2.ToString())));
 			}
 		}
-		(void)OwnerAsset;
+		return true;
 	}
 }
 
@@ -98,7 +98,12 @@ EDataValidationResult UUERLPolicyAssetValidator::ValidateLoadedAsset_Implementat
 	{
 		if (const UPhysicsAsset* PhysicsAsset = TargetMesh->GetPhysicsAsset())
 		{
-			ValidatePhysicsAssetSanity(InAsset, *PhysicsAsset, Context);
+			FString PhysicsError;
+			if (!ValidatePhysicsAssetSanity(*PhysicsAsset, Context, PhysicsError))
+			{
+				AssetFails(InAsset, FText::FromString(PhysicsError));
+				return EDataValidationResult::Invalid;
+			}
 		}
 	}
 
