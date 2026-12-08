@@ -46,10 +46,6 @@ def test_registered_task_contracts_and_plans_are_consistent(task_id: str) -> Non
     assert task.capabilities is not None
     assert task.config is not None
 
-    # Every Task declaring observation/action plans must compile clean widths.
-    obs_plan = getattr(task, "observation_plan", None)
-    if obs_plan is not None:
-        assert obs_plan.group_widths().get("policy", 0) > 0
-    action_plan = getattr(task, "action_plan", None)
-    if action_plan is not None:
-        assert action_plan.action_width == task.num_actions
+    # Robot-agnostic tasks must fail closed if observation_plan is accessed before binding RobotSpec.
+    with pytest.raises(RuntimeError, match="RobotSpec"):
+        _ = task.observation_plan
