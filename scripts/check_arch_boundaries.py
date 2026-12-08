@@ -11,6 +11,7 @@ Checks run locally (pre-commit) and in CI without Unreal Engine:
   - PY_ESCAPE_HATCH_BUDGET: Ban bare type:ignore/noqa and ratchet per-file cast()/type:ignore counts.
   - CPP_HEADER_HYGIENE: Enforce #pragma once and ban 'using namespace' in plugin C++ headers.
   - UE_BLUEPRINT_ABI_HYGIENE: Require Category= on exposed UFUNCTION/UPROPERTY in UERLEngine headers.
+  - CPP_NNE_CONFINEMENT: Ban UE::NNE / NNERuntime headers & types in UERLEngine Public headers.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ RULE_CPP_CHAOS_CONFINEMENT = "CPP_CHAOS_CONFINEMENT"
 RULE_PY_ESCAPE_HATCH_BUDGET = "PY_ESCAPE_HATCH_BUDGET"
 RULE_CPP_HEADER_HYGIENE = "CPP_HEADER_HYGIENE"
 RULE_UE_BLUEPRINT_ABI_HYGIENE = "UE_BLUEPRINT_ABI_HYGIENE"
+RULE_CPP_NNE_CONFINEMENT = "CPP_NNE_CONFINEMENT"
 
 ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
@@ -49,6 +51,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_PY_ESCAPE_HATCH_BUDGET,
     RULE_CPP_HEADER_HYGIENE,
     RULE_UE_BLUEPRINT_ABI_HYGIENE,
+    RULE_CPP_NNE_CONFINEMENT,
 )
 
 ENGINE_FORBIDDEN_PLUGINS = frozenset(
@@ -149,6 +152,7 @@ _PY_CAST_CALL_RE = re.compile(r"\bcast\(")
 _PY_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 _CPP_USING_NS_RE = re.compile(r"\busing\s+namespace\b")
 _UE_REFLECT_MACRO_RE = re.compile(r"\b(UFUNCTION|UPROPERTY)\(([^)]*)\)", re.DOTALL)
+_CPP_NNE_PUBLIC_RE = re.compile(r"NNERuntimeCPU\.h|NNEModelData\.h|UE::NNE::|\bINNERuntime\w*")
 _UE_BP_EXPOSED_SPEC_RE = re.compile(
     r"\b(?:BlueprintCallable|BlueprintPure|BlueprintAssignable|EditAnywhere|VisibleAnywhere)\b"
 )
@@ -854,6 +858,34 @@ def _check_ue_blueprint_abi_hygiene(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
+
+def _check_cpp_nne_confinement(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
+    if not engine_source.is_dir():
+        return violations
+
+    for header in sorted(engine_source.glob("*/Public/**/*.h")):
+        if not header.is_file() or _is_cpp_test_file(header):
+            continue
+        rel = _rel(repo_root, header)
+        cleaned = _strip_cpp_comments_preserving_lines(header.read_text(encoding="utf-8-sig"))
+        for line_no, line in enumerate(cleaned.splitlines(), 1):
+            match = _CPP_NNE_PUBLIC_RE.search(line)
+            if match:
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_NNE_CONFINEMENT,
+                        "error",
+                        rel,
+                        line_no,
+                        f"Concrete NNE symbol '{match.group(0)}' leaked into Public header.",
+                        "Hide UE::NNE types in Private/ behind IUERLInferenceBackend.",
+                    )
+                )
+    return violations
+
+
 def run_boundary_checks(
     repo_root: Path = REPO_ROOT,
     *,
@@ -875,6 +907,7 @@ def run_boundary_checks(
         RULE_PY_ESCAPE_HATCH_BUDGET: _check_py_escape_hatch_budget,
         RULE_CPP_HEADER_HYGIENE: _check_cpp_header_hygiene,
         RULE_UE_BLUEPRINT_ABI_HYGIENE: _check_ue_blueprint_abi_hygiene,
+        RULE_CPP_NNE_CONFINEMENT: _check_cpp_nne_confinement,
     }
     for rule in selected:
         violations.extend(dispatch[rule](repo_root))
