@@ -398,7 +398,7 @@ def find_run_directory_for_checkpoint(checkpoint: Path) -> Path | None:
 class _SingleRegistration:
     registration: TaskRegistration
 
-    def resolve(self, task_id: str) -> TaskRegistration:
+    def resolve(self, _task_id: str) -> TaskRegistration:
         return self.registration
 
 

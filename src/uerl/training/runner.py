@@ -305,7 +305,6 @@ def run_training(
         if terrain_level is None:
             curriculum_manager = _attach_terrain_curriculum(
                 config,
-                task,
                 curriculum_manager,
             )
         direct_env = UERLDirectEnv(
@@ -480,7 +479,6 @@ def run_evaluation(
         if terrain_level is None:
             curriculum_manager = _attach_terrain_curriculum(
                 config,
-                task,
                 curriculum_manager,
             )
         else:
@@ -694,7 +692,6 @@ def _task_name(task_id: str) -> str:
 
 def _attach_terrain_curriculum(
     config: ResolvedRunConfig,
-    task: DirectTask,
     curriculum_manager: CurriculumManager | None,
 ) -> CurriculumManager | None:
     """Add the registered terrain term to a normal adaptive Run.

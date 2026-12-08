@@ -253,7 +253,7 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
     """Artifact JSON payload excludes topology / weight / normalizer fields."""
 
     artifact = _make_artifact()
-    payload = artifact._json_payload()  # noqa: SLF001 — intentional contract check
+    payload = artifact._json_payload()
     assert "architecture" not in payload
     assert "layers" not in payload
     assert "weights" not in payload
@@ -294,7 +294,7 @@ def test_artifact_timing_rejects_missing_or_invalid_values() -> None:
     """Timing is required on the wire and validates both derived intervals."""
 
     artifact = _make_artifact()
-    payload = artifact._json_payload()  # noqa: SLF001 — intentional contract check
+    payload = artifact._json_payload()
     payload.pop("timing")
     with pytest.raises(ConfigError) as missing:
         PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))
@@ -427,14 +427,14 @@ def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path
         restored = PolicyArtifact.read(path)
         restored.validate()
         assert restored.control_interface == original.control_interface, label
-        assert restored._json_payload()["control_interface"] == original._json_payload()["control_interface"], label  # noqa: SLF001
+        assert restored._json_payload()["control_interface"] == original._json_payload()["control_interface"], label
 
 
 def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
     """Missing or malformed control_interface fields and mismatched command ops fail cleanly."""
 
     artifact = _make_artifact()
-    payload = artifact._json_payload()  # noqa: SLF001 — intentional contract check
+    payload = artifact._json_payload()
     payload.pop("control_interface")
     with pytest.raises(ConfigError) as missing:
         PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))

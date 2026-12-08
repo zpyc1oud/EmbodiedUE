@@ -159,6 +159,7 @@ def build_phantomx_walk_cfg(
 ) -> DirectTaskCfg:
     """Flat-walk composed task (pursuit reuses this MDP; terrain variants ``replace`` it)."""
 
+    del control_dt
     base = RobotEntityCfg(body_names="base_link")
     tripod_a = RobotEntityCfg(body_names=("tibia_rf", "tibia_lm", "tibia_rr"))
     tripod_b = RobotEntityCfg(body_names=("tibia_lf", "tibia_rm", "tibia_lr"))
