@@ -5,6 +5,8 @@
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyCore.h"
 #include "UERLPolicyController.h"
+#include "Templates/UniquePtr.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLRobotTypes.h"
 
 class AActor;
@@ -140,7 +142,9 @@ private:
 	void AdvanceBlendRamps(float DeltaSeconds, const FUERLPolicyRuntimeSettings& Settings);
 	void SyncStrengthScaleToController();
 	void RefreshRuntimeState();
+	const IUERLPhysicsBackend& GetPhysicsBackend();
 
+	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
 	FUERLPolicyController Controller;
 	FUERLPolicyRuntimeCallbacks Callbacks;
 	TWeakObjectPtr<UUERLPolicyAsset> ActiveAsset;

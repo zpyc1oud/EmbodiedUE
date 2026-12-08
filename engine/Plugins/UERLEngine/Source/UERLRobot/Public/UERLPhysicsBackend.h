@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Templates/UniquePtr.h"
 #include "UERLPhysicsSnapshot.h"
 
@@ -38,7 +39,9 @@ public:
 		const FVector& Location,
 		const FVector& Up,
 		double& OutMeters,
-		FString& OutError) const = 0;
+		FString& OutError,
+		const AActor* IgnoreActor = nullptr,
+		ECollisionChannel TraceChannel = ECC_WorldStatic) const = 0;
 };
 
 /** Create the default UE 5.8 Chaos physics backend implementation. */

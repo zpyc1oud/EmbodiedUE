@@ -41,7 +41,9 @@ namespace
 			const FVector& Location,
 			const FVector& Up,
 			double& OutMeters,
-			FString& OutError) const override
+			FString& OutError,
+			const AActor* IgnoreActor,
+			ECollisionChannel TraceChannel) const override
 		{
 			OutMeters = 0.25;
 			OutError.Reset();

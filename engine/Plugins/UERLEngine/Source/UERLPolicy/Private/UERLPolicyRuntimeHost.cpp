@@ -5,7 +5,6 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
-#include "UERLPhysicsSnapshot.h"
 #include "UERLPolicyLog.h"
 #include "UERLPolicyPhysicsGate.h"
 
@@ -197,7 +196,7 @@ bool FUERLPolicyRuntimeHost::Start(
 	}
 
 	FUERLPhysicsSnapshot Snapshot;
-	if (!ReadUERLPhysicsSnapshot(World, &Owner, Snapshot, OutError))
+	if (!GetPhysicsBackend().ReadWorldSnapshot(World, &Owner, Snapshot, OutError))
 	{
 		Fault(OutError);
 		return false;
@@ -235,7 +234,7 @@ bool FUERLPolicyRuntimeHost::Start(
 	if (PolicyAsset.Overview.bFloatingBase)
 	{
 		double ClearanceMeters = 0.0;
-		if (!MeasureUERLWorldStaticClearanceMeters(
+		if (!GetPhysicsBackend().MeasureGroundClearanceMeters(
 			World,
 			TargetMesh.GetComponentLocation(),
 			Config.GroundNormal,
@@ -377,7 +376,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	}
 
 	FUERLPhysicsSnapshot Snapshot;
-	if (!ReadUERLPhysicsSnapshot(World, &Owner, Snapshot, OutError))
+	if (!GetPhysicsBackend().ReadWorldSnapshot(World, &Owner, Snapshot, OutError))
 	{
 		LastError = OutError;
 		return false;
@@ -895,6 +894,15 @@ void FUERLPolicyRuntimeHost::Fault(const FString& Error)
 	}
 }
 
+const IUERLPhysicsBackend& FUERLPolicyRuntimeHost::GetPhysicsBackend()
+{
+	if (!PhysicsBackend.IsValid())
+	{
+		PhysicsBackend = CreateUERLChaosPhysicsBackend();
+	}
+	return *PhysicsBackend;
+}
+
 void FUERLPolicyRuntimeHost::RefreshSolverBaseline(UWorld& World)
 {
 	LastSolverFrame = INDEX_NONE;
@@ -907,7 +915,7 @@ void FUERLPolicyRuntimeHost::RefreshSolverBaseline(UWorld& World)
 		LastSolverTime = Clock.SolverTime;
 		return;
 	}
-	if (ReadUERLSolverClock(World, Clock, Error))
+	if (GetPhysicsBackend().ReadSolverClock(World, Clock, Error))
 	{
 		LastSolverFrame = Clock.Frame;
 		LastSolverTime = Clock.SolverTime;
