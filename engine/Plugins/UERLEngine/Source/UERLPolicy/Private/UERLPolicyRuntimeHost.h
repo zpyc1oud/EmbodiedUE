@@ -153,8 +153,8 @@ private:
 	FUERLControlInterface ActiveControlInterface;
 	TMap<FName, TArray<FName>> ChannelSIUnits;
 	TMap<FName, TArray<float>> LatchedCommandsSI;
-	TMap<FName, double> CommandAges;
-	TSet<FName> TimedOutChannels;
+	FUERLCommandTimeoutTracker CommandTimeouts;
+	FUERLControlStepAccumulator StepAccumulator;
 
 	FUERLScalarBlendRamp ActionWeightRamp;
 	FUERLScalarBlendRamp StrengthScaleRamp;
@@ -173,10 +173,6 @@ private:
 	bool bFaulted = false;
 	bool bFallDetected = false;
 	bool bWarnedOwnerTimeDilation = false;
-	int32 LastSolverFrame = INDEX_NONE;
-	double LastSolverTime = 0.0;
-	double AccumulatedPhysicsSeconds = 0.0;
-	double AccumulatedGameSeconds = 0.0;
 	uint64 LifecycleGeneration = 0;
 	FString LastError;
 };

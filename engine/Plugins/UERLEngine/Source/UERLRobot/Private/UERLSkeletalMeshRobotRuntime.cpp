@@ -4,6 +4,7 @@
 #include "UERLHostInputs.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLProvider.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLSlotCollisionPlan.h"
 
 #include "Engine/World.h"
@@ -69,6 +70,7 @@ namespace
 class FUERLSkeletalMeshRobotRuntime::FImpl
 {
 public:
+	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend = CreateUERLChaosPhysicsBackend();
 	TUniquePtr<IUERLRobot> Robot;
 	TWeakObjectPtr<UWorld> World;
 	TWeakObjectPtr<USkeletalMeshComponent> ClaimedMesh;
@@ -395,7 +397,7 @@ bool FUERLSkeletalMeshRobotRuntime::ReadCompletedSolverClock(
 		OutError.Reset();
 		return true;
 	}
-	return ReadUERLSolverClock(*Impl->World.Get(), OutClock, OutError);
+	return Impl->PhysicsBackend->ReadSolverClock(*Impl->World.Get(), OutClock, OutError);
 }
 
 void FUERLSkeletalMeshRobotRuntime::ClearContactState()

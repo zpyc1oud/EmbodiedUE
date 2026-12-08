@@ -27,3 +27,78 @@ bool FUERLPolicyCoreBlendRampTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("External property change snaps ramp"), FMath::IsNearlyEqual(Ramp.Value(), 0.25f, 1e-5f));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreCommandTimeoutTest,
+	"UERL.Unit.Policy.Core.CommandTimeout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreCommandTimeoutTest::RunTest(const FString& Parameters)
+{
+	FUERLCommandTimeoutTracker Tracker;
+	Tracker.TouchChannel(TEXT("velocity"));
+
+	TestEqual(TEXT("Disabled timeout produces no expirations"), Tracker.Advance(1.0, 0.0f).Num(), 0);
+	Tracker.ResetAges();
+
+	const TArray<TPair<FName, double>> Before = Tracker.Advance(0.25, 0.5f);
+	TestEqual(TEXT("Before timeout produces no expirations"), Before.Num(), 0);
+
+	const TArray<TPair<FName, double>> First = Tracker.Advance(0.30, 0.5f);
+	TestEqual(TEXT("Crossing timeout fires once"), First.Num(), 1);
+	TestTrue(TEXT("Channel marked timed out"), Tracker.IsTimedOut(TEXT("velocity")));
+
+	const TArray<TPair<FName, double>> Repeat = Tracker.Advance(0.50, 0.5f);
+	TestEqual(TEXT("One-shot timeout does not re-fire without touch"), Repeat.Num(), 0);
+
+	Tracker.TouchChannel(TEXT("velocity"));
+	TestFalse(TEXT("Touch clears timed out flag"), Tracker.IsTimedOut(TEXT("velocity")));
+	TestEqual(TEXT("Touch resets channel age"), Tracker.GetAge(TEXT("velocity")), 0.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreStepAccumulatorTest,
+	"UERL.Unit.Policy.Core.StepAccumulator",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
+{
+	FUERLControlStepAccumulator Acc;
+	Acc.SetBaseline(10, 0.10);
+
+	// Bootstrap always steps at MinimumWindow without overrun.
+	const FUERLControlStepAccumulator::FStepDecision Boot = Acc.EvaluateStep(true, 0.02, 0.04);
+	TestTrue(TEXT("Bootstrap forces step"), Boot.bShouldStep);
+	TestEqual(TEXT("Bootstrap uses MinimumWindow"), Boot.ObservationSeconds, 0.02);
+	TestFalse(TEXT("Bootstrap does not flag overrun"), Boot.bOverrun);
+
+	// Stale frame ignored.
+	TestEqual(
+		TEXT("Stale frame is ignored"),
+		static_cast<uint8>(Acc.AdvanceSolverClock(10, 0.10, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive));
+
+	// Accumulate 10ms -> below 20ms min window.
+	Acc.AddGameDelta(0.01);
+	TestEqual(
+		TEXT("Valid 10ms advance"),
+		static_cast<uint8>(Acc.AdvanceSolverClock(12, 0.11, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced));
+	TestFalse(TEXT("10ms does not reach 20ms window"), Acc.EvaluateStep(false, 0.02, 0.04).bShouldStep);
+
+	// Accumulate another 10ms -> 20ms total -> steps without overrun.
+	Acc.AddGameDelta(0.01);
+	Acc.AdvanceSolverClock(14, 0.12, 0.005);
+	const FUERLControlStepAccumulator::FStepDecision Ready = Acc.EvaluateStep(false, 0.02, 0.04);
+	TestTrue(TEXT("20ms reaches decimation window"), Ready.bShouldStep);
+	TestTrue(TEXT("ObservationDt is ~20ms"), FMath::IsNearlyEqual(Ready.ObservationSeconds, 0.02, 1e-6));
+	TestFalse(TEXT("20ms is not overrun"), Ready.bOverrun);
+
+	// Overrun past 40ms clamps observation and flags overrun.
+	Acc.AdvanceSolverClock(20, 0.15, 0.005);
+	const FUERLControlStepAccumulator::FStepDecision Overrun = Acc.EvaluateStep(false, 0.02, 0.04);
+	TestTrue(TEXT("50ms triggers overrun"), Overrun.bOverrun);
+	TestTrue(TEXT("ObservationDt clamps to MaximumWindow"), FMath::IsNearlyEqual(Overrun.ObservationSeconds, 0.04, 1e-6));
+	return true;
+}

@@ -25,3 +25,64 @@ private:
 	float BlendDuration = 0.0f;
 	float LastSyncedProperty = 1.0f;
 };
+
+/**
+ * Pure, UWorld-free per-channel command age tracker and one-shot timeout detector.
+ */
+struct UERLPOLICY_API FUERLCommandTimeoutTracker
+{
+	void Reset();
+	void ResetAges();
+	void TouchChannel(FName ChannelName);
+	void RemoveChannel(FName ChannelName);
+
+	/** Advance all tracked channel ages and return channels newly exceeding TimeoutSeconds. */
+	TArray<TPair<FName, double>> Advance(double DeltaSeconds, float TimeoutSeconds);
+
+	double GetAge(FName ChannelName) const;
+	bool IsTimedOut(FName ChannelName) const;
+
+private:
+	TMap<FName, double> CommandAges;
+	TSet<FName> TimedOutChannels;
+};
+
+/**
+ * Pure, UWorld-free solver-clock accumulator and decimation-window gate.
+ */
+struct UERLPOLICY_API FUERLControlStepAccumulator
+{
+	enum class EClockAdvanceStatus : uint8
+	{
+		IgnoredStaleOrNonPositive,
+		InvalidLastDt,
+		Advanced,
+	};
+
+	struct FStepDecision
+	{
+		bool bShouldStep = false;
+		double ObservationSeconds = 0.0;
+		bool bOverrun = false;
+		double GameSeconds = 0.0;
+		double PhysicsSeconds = 0.0;
+	};
+
+	void ResetAccumulators();
+	void SetBaseline(int32 Frame, double SolverTime);
+	void AddGameDelta(double GameDeltaSeconds);
+
+	EClockAdvanceStatus AdvanceSolverClock(int32 ClockFrame, double ClockSolverTime, double ClockLastDt);
+	FStepDecision EvaluateStep(bool bBootstrapPending, double MinimumWindow, double MaximumWindow) const;
+
+	double GetPhysicsSeconds() const { return AccumulatedPhysicsSeconds; }
+	double GetGameSeconds() const { return AccumulatedGameSeconds; }
+	int32 GetLastSolverFrame() const { return LastSolverFrame; }
+	double GetLastSolverTime() const { return LastSolverTime; }
+
+private:
+	int32 LastSolverFrame = INDEX_NONE;
+	double LastSolverTime = 0.0;
+	double AccumulatedPhysicsSeconds = 0.0;
+	double AccumulatedGameSeconds = 0.0;
+};

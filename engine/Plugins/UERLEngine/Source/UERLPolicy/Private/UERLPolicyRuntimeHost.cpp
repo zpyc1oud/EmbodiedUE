@@ -145,9 +145,8 @@ void FUERLPolicyRuntimeHost::PopulateDefaultCommandsFromAsset(
 	for (const FUERLControlChannelSpec& Spec : Control.Channels)
 	{
 		LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(Asset, Spec));
-		CommandAges.Add(Spec.Name, 0.0);
+		CommandTimeouts.TouchChannel(Spec.Name);
 	}
-	TimedOutChannels.Reset();
 }
 
 bool FUERLPolicyRuntimeHost::Start(
@@ -262,8 +261,7 @@ bool FUERLPolicyRuntimeHost::Start(
 	CachedTiming = Controller.ActiveTiming();
 	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
 	LatchedCommandsSI.Reset();
-	CommandAges.Reset();
-	TimedOutChannels.Reset();
+	CommandTimeouts.Reset();
 	PopulateDefaultCommandsFromAsset(PolicyAsset, Controller.ActiveArtifact());
 	RebuildStateFieldCaches(Settings);
 
@@ -305,15 +303,13 @@ void FUERLPolicyRuntimeHost::Stop()
 	LatestTelemetry.State = RuntimeState;
 	LastSolverFrame = INDEX_NONE;
 	LastSolverTime = 0.0;
-	AccumulatedPhysicsSeconds = 0.0;
-	AccumulatedGameSeconds = 0.0;
+	StepAccumulator.ResetAccumulators();
 	ActiveAsset.Reset();
 	PendingSwitchAsset.Reset();
 	ActiveControlInterface.Reset();
 	ChannelSIUnits.Reset();
 	LatchedCommandsSI.Reset();
-	CommandAges.Reset();
-	TimedOutChannels.Reset();
+	CommandTimeouts.Reset();
 	CachedContactFields.Reset();
 	if (Callbacks.OnBootstrapTickEnableChanged)
 	{
@@ -402,7 +398,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		if (!Existing || Existing->Num() != Spec.Width)
 		{
 			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
-			CommandAges.Add(Spec.Name, 0.0);
+			CommandTimeouts.TouchChannel(Spec.Name);
 		}
 	}
 
@@ -467,8 +463,7 @@ bool FUERLPolicyRuntimeHost::ResetPose(FString& OutError)
 	}
 	bFallDetected = false;
 	++LifecycleGeneration;
-	AccumulatedPhysicsSeconds = 0.0;
-	AccumulatedGameSeconds = 0.0;
+	StepAccumulator.ResetAccumulators();
 	bBootstrapPending = true;
 	ResetCommandAges();
 	if (Callbacks.OnBootstrapTickEnableChanged)
@@ -491,8 +486,7 @@ bool FUERLPolicyRuntimeHost::SoftReset(FString& OutError)
 	Controller.Reset();
 	bFallDetected = false;
 	++LifecycleGeneration;
-	AccumulatedPhysicsSeconds = 0.0;
-	AccumulatedGameSeconds = 0.0;
+	StepAccumulator.ResetAccumulators();
 	bBootstrapPending = true;
 	ResetCommandAges();
 	if (Callbacks.OnBootstrapTickEnableChanged)
@@ -560,8 +554,7 @@ bool FUERLPolicyRuntimeHost::SetChannelValuesSI(
 	TArray<float>& Stored = LatchedCommandsSI.FindOrAdd(ChannelName);
 	Stored.Reset(ValuesSI.Num());
 	Stored.Append(ValuesSI.GetData(), ValuesSI.Num());
-	CommandAges.Add(ChannelName, 0.0);
-	TimedOutChannels.Remove(ChannelName);
+	CommandTimeouts.TouchChannel(ChannelName);
 	return true;
 }
 
@@ -629,19 +622,9 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
-	AccumulatedGameSeconds += GameDeltaSeconds;
-	TArray<TPair<FName, double>> NewlyTimedOut;
-	for (TPair<FName, double>& Age : CommandAges)
-	{
-		Age.Value += GameDeltaSeconds;
-		if (Settings.CommandTimeout > 0.0f
-			&& Age.Value >= static_cast<double>(Settings.CommandTimeout)
-			&& !TimedOutChannels.Contains(Age.Key))
-		{
-			TimedOutChannels.Add(Age.Key);
-			NewlyTimedOut.Emplace(Age.Key, Age.Value);
-		}
-	}
+	StepAccumulator.AddGameDelta(GameDeltaSeconds);
+	const TArray<TPair<FName, double>> NewlyTimedOut =
+		CommandTimeouts.Advance(GameDeltaSeconds, Settings.CommandTimeout);
 	for (const TPair<FName, double>& TimedOut : NewlyTimedOut)
 	{
 		const uint64 CallbackGen = LifecycleGeneration;
@@ -664,50 +647,37 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 	if (!bIsBootstrapTick)
 	{
-		if (LastSolverFrame != INDEX_NONE && Clock.Frame <= LastSolverFrame)
+		const FUERLControlStepAccumulator::EClockAdvanceStatus ClockStatus =
+			StepAccumulator.AdvanceSolverClock(Clock.Frame, Clock.SolverTime, Clock.LastDt);
+		if (ClockStatus == FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive)
 		{
 			return;
 		}
-		const int32 PreviousFrame = LastSolverFrame;
-		const double PhysicsSeconds = PreviousFrame == INDEX_NONE
-			? Clock.LastDt
-			: Clock.SolverTime - LastSolverTime;
-		LastSolverFrame = Clock.Frame;
-		LastSolverTime = Clock.SolverTime;
-		if (!FMath::IsFinite(PhysicsSeconds) || PhysicsSeconds <= 0.0)
-		{
-			return;
-		}
-		if (!FMath::IsFinite(Clock.LastDt) || Clock.LastDt <= 0.0)
+		if (ClockStatus == FUERLControlStepAccumulator::EClockAdvanceStatus::InvalidLastDt)
 		{
 			Fault(TEXT("completed solver clock has a non-positive last solver-step dt"));
 			return;
 		}
-		AccumulatedPhysicsSeconds += PhysicsSeconds;
 	}
 
-	const double MinimumWindow = CachedTiming.DtMin();
-	const double MaximumWindow = CachedTiming.DtMax();
-	const double TimingTolerance = FMath::Max(1.0e-7, MaximumWindow * 1.0e-5);
-	if (!bBootstrapPending && AccumulatedPhysicsSeconds < MinimumWindow - TimingTolerance)
+	const FUERLControlStepAccumulator::FStepDecision StepDecision = StepAccumulator.EvaluateStep(
+		bBootstrapPending,
+		CachedTiming.DtMin(),
+		CachedTiming.DtMax());
+	if (!StepDecision.bShouldStep)
 	{
 		return;
 	}
 
-	const double ObservationSeconds = bBootstrapPending
-		? MinimumWindow
-		: FMath::Clamp(AccumulatedPhysicsSeconds, MinimumWindow, MaximumWindow);
-	const bool bControlOverrun = !bBootstrapPending
-		&& (AccumulatedPhysicsSeconds > MaximumWindow + TimingTolerance
-			|| AccumulatedGameSeconds > MaximumWindow + TimingTolerance);
-	if (bControlOverrun)
+	const double ObservationSeconds = StepDecision.ObservationSeconds;
+	if (StepDecision.bOverrun)
 	{
 		const uint64 CallbackGen = LifecycleGeneration;
 		if (Callbacks.OnOverrun)
 		{
 			Callbacks.OnOverrun(
-				static_cast<float>(AccumulatedGameSeconds),
-				static_cast<float>(AccumulatedPhysicsSeconds),
+				static_cast<float>(StepDecision.GameSeconds),
+				static_cast<float>(StepDecision.PhysicsSeconds),
 				static_cast<float>(ObservationSeconds));
 		}
 		if (CallbackGen != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
@@ -863,8 +833,7 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 
 	RefreshRuntimeState();
-	AccumulatedPhysicsSeconds = 0.0;
-	AccumulatedGameSeconds = 0.0;
+	StepAccumulator.ResetAccumulators();
 }
 
 void FUERLPolicyRuntimeHost::Fault(const FString& Error)
@@ -905,20 +874,17 @@ const IUERLPhysicsBackend& FUERLPolicyRuntimeHost::GetPhysicsBackend()
 
 void FUERLPolicyRuntimeHost::RefreshSolverBaseline(UWorld& World)
 {
-	LastSolverFrame = INDEX_NONE;
-	LastSolverTime = 0.0;
+	StepAccumulator.SetBaseline(INDEX_NONE, 0.0);
 	FUERLSolverClockSnapshot Clock;
 	FString Error;
 	if (Controller.IsInitialized() && Controller.ReadCompletedSolverClock(Clock, Error))
 	{
-		LastSolverFrame = Clock.Frame;
-		LastSolverTime = Clock.SolverTime;
+		StepAccumulator.SetBaseline(Clock.Frame, Clock.SolverTime);
 		return;
 	}
 	if (GetPhysicsBackend().ReadSolverClock(World, Clock, Error))
 	{
-		LastSolverFrame = Clock.Frame;
-		LastSolverTime = Clock.SolverTime;
+		StepAccumulator.SetBaseline(Clock.Frame, Clock.SolverTime);
 	}
 }
 
@@ -928,8 +894,7 @@ void FUERLPolicyRuntimeHost::RearmPolicyLoop(UWorld& World)
 	bRunning = true;
 	bBootstrapPending = true;
 	bFaulted = false;
-	AccumulatedPhysicsSeconds = 0.0;
-	AccumulatedGameSeconds = 0.0;
+	StepAccumulator.ResetAccumulators();
 	RefreshSolverBaseline(World);
 	ResetCommandAges();
 	if (Callbacks.OnPrimaryTickEnableChanged)
@@ -945,11 +910,11 @@ void FUERLPolicyRuntimeHost::RearmPolicyLoop(UWorld& World)
 
 void FUERLPolicyRuntimeHost::ResetCommandAges()
 {
+	CommandTimeouts.Reset();
 	for (const TPair<FName, TArray<float>>& Pair : LatchedCommandsSI)
 	{
-		CommandAges.Add(Pair.Key, 0.0);
+		CommandTimeouts.TouchChannel(Pair.Key);
 	}
-	TimedOutChannels.Reset();
 }
 
 void FUERLPolicyRuntimeHost::RebuildStateFieldCaches(const FUERLPolicyRuntimeSettings& Settings)
@@ -1032,8 +997,7 @@ void FUERLPolicyRuntimeHost::SyncLatchedChannelsToControlInterface(const FUERLCo
 	for (const FName& ChannelName : StaleChannels)
 	{
 		LatchedCommandsSI.Remove(ChannelName);
-		CommandAges.Remove(ChannelName);
-		TimedOutChannels.Remove(ChannelName);
+		CommandTimeouts.RemoveChannel(ChannelName);
 	}
 }
 
