@@ -738,7 +738,7 @@ void FUERLPolicyRuntimeHost::Tick(
 
 	const uint64 StepGeneration = LifecycleGeneration;
 	bool bStepOk = false;
-	if (EffectiveActionWeight != 1.0f)
+	if (ActionWeightRamp.Value() != 1.0f)
 	{
 		auto ModifierLambda = [this](TArray<float>& InOutTargets, FString& ModifierError) -> bool
 		{
@@ -747,7 +747,7 @@ void FUERLPolicyRuntimeHost::Tick(
 			const int32 Count = FMath::Min(InOutTargets.Num(), Baseline.Num());
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
-				InOutTargets[Index] = FMath::Lerp(Baseline[Index], InOutTargets[Index], EffectiveActionWeight);
+				InOutTargets[Index] = FMath::Lerp(Baseline[Index], InOutTargets[Index], ActionWeightRamp.Value());
 			}
 			return true;
 		};
