@@ -9,6 +9,7 @@ Checks run locally (pre-commit) and in CI without Unreal Engine:
   - OPERATOR_REGISTRY_PARITY: Enforce Python/C++ plan operator registry and parity-fixture alignment.
   - CPP_CHAOS_CONFINEMENT: Confine low-level Chaos/BodyInstance APIs to UERLRobot/Private.
   - PY_ESCAPE_HATCH_BUDGET: Ban bare type:ignore/noqa and ratchet per-file cast()/type:ignore counts.
+  - CPP_HEADER_HYGIENE: Enforce #pragma once and ban 'using namespace' in plugin C++ headers.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ RULE_STALE_SURFACE_BAN = "STALE_SURFACE_BAN"
 RULE_OPERATOR_REGISTRY_PARITY = "OPERATOR_REGISTRY_PARITY"
 RULE_CPP_CHAOS_CONFINEMENT = "CPP_CHAOS_CONFINEMENT"
 RULE_PY_ESCAPE_HATCH_BUDGET = "PY_ESCAPE_HATCH_BUDGET"
+RULE_CPP_HEADER_HYGIENE = "CPP_HEADER_HYGIENE"
 
 ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
@@ -43,6 +45,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_OPERATOR_REGISTRY_PARITY,
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_PY_ESCAPE_HATCH_BUDGET,
+    RULE_CPP_HEADER_HYGIENE,
 )
 
 ENGINE_FORBIDDEN_PLUGINS = frozenset(
@@ -141,6 +144,7 @@ _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
 _PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
 _PY_CAST_CALL_RE = re.compile(r"\bcast\(")
 _PY_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
+_CPP_USING_NS_RE = re.compile(r"\busing\s+namespace\b")
 _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
@@ -153,7 +157,6 @@ _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
     "src/uerl/core/mdp/lib/_cache.py": (5, 0),
     "src/uerl/runtime/session/direct.py": (10, 0),
     "src/uerl/tasks/phantomx/registration.py": (11, 0),
-    "src/uerl/training/policy_trace.py": (46, 0),
     "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
     "src/uerl/training/runner.py": (5, 0),
     "scripts/benchmark_runtime.py": (5, 0),
@@ -779,6 +782,44 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
+
+def _check_cpp_header_hygiene(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    plugins_root = repo_root / "engine/Plugins"
+    if not plugins_root.is_dir():
+        return violations
+
+    for header in sorted(plugins_root.rglob("*.h")):
+        if not header.is_file() or _is_cpp_test_file(header):
+            continue
+        rel = _rel(repo_root, header)
+        cleaned = _strip_cpp_comments_preserving_lines(header.read_text(encoding="utf-8-sig"))
+        if "#pragma once" not in cleaned:
+            violations.append(
+                BoundaryViolation(
+                    RULE_CPP_HEADER_HYGIENE,
+                    "error",
+                    rel,
+                    1,
+                    "C++ header is missing '#pragma once'.",
+                    "Add '#pragma once' at the top of every plugin header.",
+                )
+            )
+        for line_no, line in enumerate(cleaned.splitlines(), 1):
+            if _CPP_USING_NS_RE.search(line):
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_HEADER_HYGIENE,
+                        "error",
+                        rel,
+                        line_no,
+                        "'using namespace' directive is forbidden in C++ headers.",
+                        "Qualify symbols explicitly in headers and keep 'using namespace' out of .h files.",
+                    )
+                )
+    return violations
+
+
 def run_boundary_checks(
     repo_root: Path = REPO_ROOT,
     *,
@@ -798,6 +839,7 @@ def run_boundary_checks(
         RULE_OPERATOR_REGISTRY_PARITY: _check_operator_registry_parity,
         RULE_CPP_CHAOS_CONFINEMENT: _check_cpp_chaos_confinement,
         RULE_PY_ESCAPE_HATCH_BUDGET: _check_py_escape_hatch_budget,
+        RULE_CPP_HEADER_HYGIENE: _check_cpp_header_hygiene,
     }
     for rule in selected:
         violations.extend(dispatch[rule](repo_root))

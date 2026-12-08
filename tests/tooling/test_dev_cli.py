@@ -37,11 +37,15 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(dev, "_dispatch", fake_dispatch)
     assert dev.main(["check", "boundaries", "--strict", "--json"]) == 0
     assert dev.main(["test", "e2e", "--suite", "worker"]) == 0
+    assert dev.main(["check", "static", "--no-progress"]) == 0
     assert dev.main(["evidence", "render", "--summary", "summary.yaml"]) == 0
+    assert dev.main(["evidence", "contact-sheet", "walk.mp4"]) == 0
     assert captured == [
         ("scripts.check_arch_boundaries", ["--strict", "--json"]),
         ("scripts.run_e2e", ["--suite", "worker"]),
+        ("scripts.run_all_tests", ["--static-only", "--no-progress"]),
         ("scripts.generate_pr_evidence", ["--summary", "summary.yaml"]),
+        ("scripts.make_contact_sheet", ["walk.mp4"]),
     ]
 
 

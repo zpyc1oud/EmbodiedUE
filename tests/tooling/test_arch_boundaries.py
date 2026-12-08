@@ -8,6 +8,7 @@ from pathlib import Path
 from scripts.check_arch_boundaries import (
     REPO_ROOT,
     RULE_CPP_CHAOS_CONFINEMENT,
+    RULE_CPP_HEADER_HYGIENE,
     RULE_CPP_ROBOT_HARDCODE,
     RULE_OPERATOR_REGISTRY_PARITY,
     RULE_PLUGIN_GAME_REF,
@@ -221,3 +222,18 @@ def test_py_escape_hatch_budget_rejects_bare_ignores_and_cast_growth(tmp_path: P
     assert any("Bare '# type: ignore'" in msg for msg in messages)
     assert any("Bare '# noqa'" in msg for msg in messages)
     assert any("5 cast() calls (budget: 4)" in msg for msg in messages)
+
+
+def test_cpp_header_hygiene_requires_pragma_once_and_bans_using_namespace(tmp_path: Path) -> None:
+    good = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Public/Good.h"
+    bad = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Public/Bad.h"
+    good.parent.mkdir(parents=True)
+    good.write_text("#pragma once\nstruct FGood {};\n", encoding="utf-8")
+    bad.write_text("using namespace std;\nstruct FBad {};\n", encoding="utf-8")
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_HEADER_HYGIENE}))
+    assert not report.ok
+    assert all(item.path.endswith("Bad.h") for item in report.violations)
+    messages = [item.message for item in report.violations]
+    assert any("#pragma once" in msg for msg in messages)
+    assert any("using namespace" in msg for msg in messages)
