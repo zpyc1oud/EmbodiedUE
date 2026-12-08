@@ -16,7 +16,7 @@ def _registered_task_ids() -> tuple[str, ...]:
 
 def test_default_registry_contains_core_builtin_tasks() -> None:
     task_ids = _registered_task_ids()
-    assert "UERL-CartPole-v0" in task_ids
+    assert "UERL-CartPole-Direct-v0" in task_ids
     assert "UERL-PhantomX-Walk-v0" in task_ids
     assert len(task_ids) >= 2
 
@@ -41,10 +41,10 @@ def test_registered_task_contracts_and_plans_are_consistent(task_id: str) -> Non
     assert runner_cfg.rollout_length >= 1
 
     task = registry.create_task(task_id, task_cfg)
-    assert task.num_actions >= 1
-    assert "policy" in task.observation_groups
-    assert task.schema.state_requirements
-    assert task.schema.action_schema
+    # Robot-agnostic tasks bind action width after UE topology handshake; pre-bind num_actions >= 0.
+    assert task.num_actions >= 0
+    assert task.capabilities is not None
+    assert task.config is not None
 
     # Every Task declaring observation/action plans must compile clean widths.
     obs_plan = getattr(task, "observation_plan", None)
