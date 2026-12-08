@@ -7,7 +7,7 @@ import re
 import struct
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import yaml
 
@@ -16,6 +16,46 @@ from ..core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 
 _TRACE_SCHEMA_VERSION = 1
 _ONNX_SHA1_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+
+def _as_dict(value: object, label: str = "mapping") -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected dict for {label}, got {type(value).__name__}")
+    return value
+
+
+def _as_mapping(value: object, label: str = "mapping") -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"Expected mapping for {label}, got {type(value).__name__}")
+    return value
+
+
+def _as_mapping_seq(value: object, label: str = "records") -> Sequence[Mapping[str, Any]]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise ValueError(f"Expected sequence for {label}, got {type(value).__name__}")
+    result: list[Mapping[str, Any]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise ValueError(f"Expected mapping element in {label}, got {type(item).__name__}")
+        result.append(item)
+    return result
+
+
+def _as_float_seq(value: object, label: str = "sequence") -> Sequence[float]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise ValueError(f"Expected float sequence for {label}, got {type(value).__name__}")
+    return [float(item) for item in value]
+
+
+def _as_named_float_seqs(value: object, label: str = "named sequences") -> Mapping[str, Sequence[float]]:
+    mapping = _as_mapping(value, label)
+    return {str(key): _as_float_seq(seq, f"{label}.{key}") for key, seq in mapping.items()}
+
+
+def _as_str_tuple(value: object, label: str = "string sequence") -> tuple[str, ...]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise ValueError(f"Expected string sequence for {label}, got {type(value).__name__}")
+    return tuple(str(item) for item in value)
+
 
 
 class TaskPolicyTraceRecorder:
@@ -32,8 +72,8 @@ class TaskPolicyTraceRecorder:
         self.path = Path(path)
         if self.path.exists():
             raise FileExistsError(f"trace already exists: {self.path}")
-        self.source = cast(dict[str, object], _yaml_value(source))
-        self.clock = cast(dict[str, object], _yaml_value(clock))
+        self.source = _as_dict(_yaml_value(source), 'source')
+        self.clock = _as_dict(_yaml_value(clock), 'clock')
         self.actor_observation_groups = tuple(actor_observation_groups)
         self.deployment_state_fields: tuple[str, ...] = ()
         self.records: list[dict[str, object]] = []
@@ -44,9 +84,9 @@ class TaskPolicyTraceRecorder:
 
         if self._finished:
             raise RuntimeError("cannot record a step after the trace is finished")
-        record = cast(dict[str, object], _yaml_value(step))
-        input_row = cast(dict[str, object], record["input"])
-        groups = cast(Mapping[str, Sequence[float | int | bool]], input_row["observation_groups"])
+        record = _as_dict(_yaml_value(step), 'step')
+        input_row = _as_dict(record["input"], "record.input")
+        groups = _as_named_float_seqs(input_row["observation_groups"], "observation_groups")
         absent = [name for name in self.actor_observation_groups if name not in groups]
         if absent:
             raise ValueError(f"Task trace is missing actor observation groups: {absent}")
@@ -210,7 +250,7 @@ def _read_trace(path: Path, *, expected_side: str) -> dict[str, Any]:
         raise ValueError(f"could not read {expected_side} trace {path}: {exc}") from exc
     if not isinstance(loaded, Mapping):
         raise ValueError(f"{expected_side} trace root must be a mapping")
-    trace = cast(dict[str, Any], loaded)
+    trace = _as_dict(loaded, 'trace')
     if trace.get("schema_version") != _TRACE_SCHEMA_VERSION:
         raise ValueError(f"unsupported trace schema in {path}: {trace.get('schema_version')!r}")
     source = trace.get("source")
@@ -236,8 +276,8 @@ def _read_trace(path: Path, *, expected_side: str) -> dict[str, Any]:
 
 
 def _identity_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[str]:
-    task_source = cast(Mapping[str, Any], task["source"])
-    ue_source = cast(Mapping[str, Any], ue["source"])
+    task_source = _as_mapping(task["source"])
+    ue_source = _as_mapping(ue["source"])
     reasons: list[str] = []
     for field in ("task_id", "robot_id", "map_package", "seed"):
         task_value = task_source.get(field)
@@ -307,7 +347,7 @@ def _layout_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[s
         reasons.append("Task deployment state field requirements are missing or invalid")
         required_fields: tuple[str, ...] = ()
     else:
-        required_fields = tuple(cast(Sequence[str], required_value))
+        required_fields = _as_str_tuple(required_value, 'required_fields')
         if len(set(required_fields)) != len(required_fields):
             reasons.append("Task deployment state field requirements contain duplicates")
 
@@ -373,7 +413,7 @@ def _layout_state_fields(
 
 def _index_records(trace: Mapping[str, Any], kind: str) -> dict[tuple[int, int], Mapping[str, Any]]:
     indexed: dict[tuple[int, int], Mapping[str, Any]] = {}
-    for record in cast(Sequence[Mapping[str, Any]], trace["records"]):
+    for record in _as_mapping_seq(trace["records"], "trace.records"):
         if record.get("kind") != kind:
             continue
         key = (int(record["episode_index"]), int(record["episode_step"]))
@@ -386,7 +426,7 @@ def _index_records(trace: Mapping[str, Any], kind: str) -> dict[tuple[int, int],
 def _records_of_kind(trace: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
     return [
         record
-        for record in cast(Sequence[Mapping[str, Any]], trace["records"])
+        for record in _as_mapping_seq(trace["records"], "trace.records")
         if record.get("kind") == kind
     ]
 
@@ -440,12 +480,12 @@ def _row_alignment_mismatches(
 
 
 def _command_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[str]:
-    task_input = cast(Mapping[str, Any], task["input"])
-    ue_input = cast(Mapping[str, Any], ue["input"])
+    task_input = _as_mapping(task["input"])
+    ue_input = _as_mapping(ue["input"])
     task_commands_value = task_input.get("commands", {})
     if not isinstance(task_commands_value, Mapping):
         return ["Task command values are not a channel mapping"]
-    task_commands = cast(Mapping[str, Any], task_commands_value)
+    task_commands = _as_mapping(task_commands_value)
     ue_commands_value = ue_input.get("commands", [])
     if not isinstance(ue_commands_value, Sequence) or isinstance(ue_commands_value, str | bytes):
         return ["UE command values are not a sequence"]
@@ -487,34 +527,34 @@ def _command_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[
 def _row_metrics(
     task: Mapping[str, Any], ue: Mapping[str, Any], required_fields: Sequence[str]
 ) -> dict[str, object]:
-    task_input = cast(Mapping[str, Any], task["input"])
-    ue_input = cast(Mapping[str, Any], ue["input"])
-    task_action = cast(Mapping[str, Any], task["action"])
-    ue_action = cast(Mapping[str, Any], ue["action"])
-    task_state = cast(Mapping[str, Sequence[float]], task_input["raw_state"])
+    task_input = _as_mapping(task["input"])
+    ue_input = _as_mapping(ue["input"])
+    task_action = _as_mapping(task["action"])
+    ue_action = _as_mapping(ue["action"])
+    task_state = _as_named_float_seqs(task_input["raw_state"])
     ue_state = _unpack_ue_state(ue_input)
     state_metrics = {
         name: _difference(task_state[name], ue_state[name])
         for name in required_fields
     }
-    task_physical = cast(Mapping[str, Sequence[float]], task_action["physical_commands"])
+    task_physical = _as_named_float_seqs(task_action["physical_commands"])
     return {
         "input_raw_state": state_metrics,
         "input_observation": _difference(
-            cast(Sequence[float], task_input["observation"]),
-            cast(Sequence[float], ue_input["observation"]),
+            _as_float_seq(task_input["observation"]),
+            _as_float_seq(ue_input["observation"]),
         ),
         "previous_action": _difference(
-            cast(Sequence[float], task_input["previous_action"]),
-            cast(Sequence[float], ue_input["previous_action"]),
+            _as_float_seq(task_input["previous_action"]),
+            _as_float_seq(ue_input["previous_action"]),
         ),
         "policy_action": _difference(
-            cast(Sequence[float], task_action["policy_action"]),
-            cast(Sequence[float], ue_action["policy_action"]),
+            _as_float_seq(task_action["policy_action"]),
+            _as_float_seq(ue_action["policy_action"]),
         ),
         "actuator_targets": _difference(
             task_physical[ROBOT_ACTUATOR_TARGET_FIELD],
-            cast(Sequence[float], ue_action["actuator_targets"]),
+            _as_float_seq(ue_action["actuator_targets"]),
         ),
     }
 
@@ -526,7 +566,7 @@ def _successor_comparison(
 ) -> dict[str, object]:
     """Compare pre-reset Task transition state to the next UE decision input."""
 
-    transition = cast(Mapping[str, Any], task["transition"])
+    transition = _as_mapping(task["transition"])
     if task.get("reset") is not None or transition.get("terminated") or transition.get("truncated"):
         return {"status": "reset_boundary", "reason": "terminal transition and reset are separate samples"}
     if transition.get("fault_code", 0):
@@ -551,8 +591,8 @@ def _successor_comparison(
     task_state_value = transition.get("raw_state")
     if not isinstance(task_state_value, Mapping):
         return {"status": "not_comparable", "reasons": ["Task successor raw state is invalid"]}
-    task_state = cast(Mapping[str, Sequence[float]], task_state_value)
-    ue_input = cast(Mapping[str, Any], ue_next["input"])
+    task_state = _as_named_float_seqs(task_state_value)
+    ue_input = _as_mapping(ue_next["input"])
     try:
         ue_state = _unpack_ue_state(ue_input)
     except (KeyError, TypeError, ValueError) as exc:
@@ -601,7 +641,7 @@ def _unpack_ue_state(ue_input: Mapping[str, Any]) -> dict[str, Sequence[float]]:
     if not isinstance(values_value, Sequence) or isinstance(values_value, str | bytes):
         raise ValueError("raw_state must be a flat numeric sequence")
     fields = fields_value
-    values = cast(Sequence[float], values_value)
+    values = _as_float_seq(values_value)
     unpacked: dict[str, Sequence[float]] = {}
     offset = 0
     for index, field in enumerate(fields):
@@ -627,10 +667,10 @@ def _unpack_ue_state(ue_input: Mapping[str, Any]) -> dict[str, Sequence[float]]:
 def _row_shape_mismatches(
     task: Mapping[str, Any], ue: Mapping[str, Any], required_fields: Sequence[str]
 ) -> list[str]:
-    task_input = cast(Mapping[str, Any], task["input"])
-    ue_input = cast(Mapping[str, Any], ue["input"])
-    task_action = cast(Mapping[str, Any], task["action"])
-    ue_action = cast(Mapping[str, Any], ue["action"])
+    task_input = _as_mapping(task["input"])
+    ue_input = _as_mapping(ue["input"])
+    task_action = _as_mapping(task["action"])
+    ue_action = _as_mapping(ue["action"])
     reasons: list[str] = []
     task_state_value = task_input.get("raw_state", {})
     if not isinstance(task_state_value, Mapping):
@@ -639,7 +679,7 @@ def _row_shape_mismatches(
         ue_state = _unpack_ue_state(ue_input)
     except (KeyError, TypeError, ValueError) as exc:
         return [f"UE raw state layout is invalid ({exc})"]
-    task_state = cast(Mapping[str, Sequence[float]], task_state_value)
+    task_state = _as_named_float_seqs(task_state_value)
     for name in required_fields:
         if name not in task_state:
             reasons.append(f"deployment-required raw state field {name!r} is missing from Task input")
@@ -666,7 +706,7 @@ def _row_shape_mismatches(
                 f"deployment-required raw state field {name!r} width differs "
                 f"(Task={len(task_state_values)}, UE={len(ue_state_values)})"
             )
-    task_physical = cast(Mapping[str, Sequence[float]], task_action.get("physical_commands", {}))
+    task_physical = _as_named_float_seqs(task_action.get("physical_commands", {}))
     task_targets = task_physical.get(ROBOT_ACTUATOR_TARGET_FIELD, ())
     comparisons = (
         ("observation", task_input.get("observation", ()), ue_input.get("observation", ())),
@@ -702,7 +742,7 @@ def _required_state_fields(trace: Mapping[str, Any]) -> tuple[str, ...]:
         or any(not isinstance(name, str) for name in required)
     ):
         return ()
-    return tuple(cast(Sequence[str], required))
+    return _as_str_tuple(required, 'required_fields')
 
 
 def _numeric_values(value: object, label: str) -> tuple[list[float] | None, str | None]:
@@ -750,18 +790,18 @@ def _task_field_layout(
     if not records:
         return layout
     first = records[0]
-    input_row = cast(Mapping[str, Any], first["input"])
-    action = cast(Mapping[str, Any], first["action"])
-    physical_commands = cast(Mapping[str, Sequence[float]], action["physical_commands"])
+    input_row = _as_mapping(first["input"])
+    action = _as_mapping(first["action"])
+    physical_commands = _as_named_float_seqs(action["physical_commands"])
     layout.update({
-        "raw_state_fields": _named_widths(cast(Mapping[str, Sequence[object]], input_row["raw_state"])),
+        "raw_state_fields": _named_widths(_as_named_float_seqs(input_row["raw_state"], "raw_state")),
         "observation_groups": _named_widths(
-            cast(Mapping[str, Sequence[object]], input_row["observation_groups"])
+            _as_named_float_seqs(input_row["observation_groups"], "observation_groups")
         ),
-        "actor_observation_width": len(cast(Sequence[object], input_row["observation"])),
+        "actor_observation_width": len(_as_float_seq(input_row["observation"], "observation")),
         "actor_observation_groups": list(actor_observation_groups),
-        "previous_action_width": len(cast(Sequence[object], input_row["previous_action"])),
-        "action_width": len(cast(Sequence[object], action["policy_action"])),
+        "previous_action_width": len(_as_float_seq(input_row["previous_action"], "previous_action")),
+        "action_width": len(_as_float_seq(action["policy_action"], "policy_action")),
         "actuator_target_width": len(physical_commands[ROBOT_ACTUATOR_TARGET_FIELD]),
     })
     return layout
