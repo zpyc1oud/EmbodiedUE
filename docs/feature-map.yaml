@@ -62,6 +62,7 @@ boundary_rules:
 - CPP_HEADER_HYGIENE
 - UE_BLUEPRINT_ABI_HYGIENE
 - CPP_NNE_CONFINEMENT
+- CPP_POLICY_CORE_CONFINEMENT
 ue_plugins:
   UERLEngine:
     descriptor: engine/Plugins/UERLEngine/UERLEngine.uplugin
