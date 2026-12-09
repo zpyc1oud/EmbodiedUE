@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import torch
 
+from tests.python.builders import build_chain_topology
 from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
 from uerl.core.direct.types import PhysicalCommandBatch
 from uerl.core.mdp.executor import ActionPlanExecutor
 from uerl.core.mdp.managers import ActionManager
@@ -42,50 +43,7 @@ reset:
         stream_id: reset.hip
 """
     )
-    frame = {
-        "position_metres": [0.0, 0.0, 0.0],
-        "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
-    }
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": "/Game/Test/SK_Test",
-            "body_names": ["base", "thigh", "shin"],
-            "body_motion_types": ["simulated", "simulated", "simulated"],
-            "root_body_index": 0,
-            "fixed_base": False,
-            "joints": [
-                {
-                    "name": "hip",
-                    "parent_body_index": 0,
-                    "child_body_index": 1,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": frame,
-                    "parent_frame": frame,
-                },
-                {
-                    "name": "knee",
-                    "parent_body_index": 1,
-                    "child_body_index": 2,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": frame,
-                    "parent_frame": frame,
-                },
-            ],
-        }
-    )
-    return merge_robot_spec(config, topology)
+    return merge_robot_spec(config, build_chain_topology(("base", "thigh", "shin"), ("hip", "knee")))
 
 
 def test_ac_py_unit_actmgr_001_process_caches_for_applied() -> None:

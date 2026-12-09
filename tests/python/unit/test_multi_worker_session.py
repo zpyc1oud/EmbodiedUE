@@ -10,20 +10,16 @@ from typing import Any, cast
 import pytest
 import torch
 
-from uerl import (
-    ConfigError,
+from uerl import ConfigError, ProtocolError, ResolvedRunConfig, SessionConfig, SessionError
+from uerl.core.codec import InitializeDescription
+from uerl.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
     PresentationMode,
-    ProtocolError,
-    ResolvedRunConfig,
     RslRlRunnerConfig,
-    SessionConfig,
-    SessionError,
     WorkerConfig,
 )
-from uerl.core.codec import InitializeDescription
 from uerl.core.config.robot import ObsType, RobotSpec, RobotTopology
 from uerl.core.config.snapshot import decode_worker_args
 from uerl.core.direct.robot_observation import ObservationShapeTable

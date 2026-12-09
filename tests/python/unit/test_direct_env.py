@@ -9,28 +9,27 @@ from typing import Any, cast
 import pytest
 import torch
 
-from uerl import (
+from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv
+from uerl.core.config import (
+    DirectTaskConfig,
+    LaunchMode,
+    LoggingConfig,
+    RobotSpec,
+    RslRlRunnerConfig,
+    WorkerConfig,
+)
+from uerl.core.direct import (
     CurriculumManager,
     CurriculumStep,
     CurriculumTerm,
-    DirectTask,
-    DirectTaskConfig,
     InitialState,
-    LaunchMode,
-    LoggingConfig,
     ObservationShapeTable,
     PhysicalCommandBatch,
     PostResetState,
-    ResolvedRunConfig,
-    RobotSpec,
-    RslRlRunnerConfig,
-    SessionConfig,
     SessionSchema,
     StepContext,
     TerminationResult,
     TransitionState,
-    UERLDirectEnv,
-    WorkerConfig,
 )
 from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
 from uerl.core.mdp.lib.events import EventEffect

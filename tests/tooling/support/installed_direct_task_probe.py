@@ -14,24 +14,26 @@ _INSTALLED_TARGET = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(_INSTALLED_TARGET))
 
 import uerl  # noqa: E402
-from uerl import (  # noqa: E402
+from uerl import UERLDirectEnv  # noqa: E402
+from uerl.assets.robots.cartpole import CARTPOLE_CFG  # noqa: E402
+from uerl.core.config import (  # noqa: E402
     ConstraintFrame,
-    InitialState,
     JointTopology,
     ObsType,
-    PhysicalCommandBatch,
-    PostResetState,
     RobotSpec,
     RobotTopology,
+    merge_robot_spec,
+)
+from uerl.core.direct import (  # noqa: E402
+    InitialState,
+    PhysicalCommandBatch,
+    PostResetState,
     SessionSchema,
     StateBatch,
     TransitionState,
-    UERLDirectEnv,
-    merge_robot_spec,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.assets.robots.cartpole import CARTPOLE_CFG  # noqa: E402
 from uerl.core.direct.capabilities import CapabilityStatus  # noqa: E402
 from uerl.core.direct.robot_observation import ObservationShapeTable  # noqa: E402
 from uerl.core.direct.task import DirectTask  # noqa: E402

@@ -8,16 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from uerl import (
-    ConfigError,
-    DirectTaskConfig,
-    LaunchMode,
-    LoggingConfig,
-    ResolvedRunConfig,
-    RslRlRunnerConfig,
-    SessionConfig,
-    WorkerConfig,
-)
+from uerl import ConfigError, ResolvedRunConfig, SessionConfig
+from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
 from uerl.core.config.canonical import to_jsonable
 from uerl.core.config.paths import ConfigPathResolver
 from uerl.core.config.snapshot import (

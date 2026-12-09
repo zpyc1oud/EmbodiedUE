@@ -2,14 +2,13 @@
 
 from pathlib import Path
 
-from uerl import (
+from uerl import ResolvedRunConfig, SessionConfig
+from uerl.core.config import (
     DirectTaskConfig,
     LoggingConfig,
-    ResolvedRunConfig,
     RslRlRunnerConfig,
     RunManifest,
     RunRecorder,
-    SessionConfig,
     WorkerConfig,
 )
 

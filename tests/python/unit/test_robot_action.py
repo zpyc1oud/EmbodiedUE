@@ -5,16 +5,8 @@ from __future__ import annotations
 import pytest
 import torch
 
-from uerl import (
-    ROBOT_ACTUATOR_TARGET_FIELD,
-    ActuatorSpec,
-    ConstraintFrame,
-    JointTopology,
-    RobotSpec,
-    RobotTopology,
-    resolve_robot_actions,
-    robot_actuator_action_schema,
-)
+from uerl.core.config import ActuatorSpec, ConstraintFrame, JointTopology, RobotSpec, RobotTopology
+from uerl.core.direct import ROBOT_ACTUATOR_TARGET_FIELD, resolve_robot_actions, robot_actuator_action_schema
 
 _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 

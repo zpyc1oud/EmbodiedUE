@@ -7,14 +7,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import (
+from uerl import SessionConfig
+from uerl.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
     ProtocolRequirements,
     RslRlRunnerConfig,
     RunConfigResolver,
-    SessionConfig,
     WorkerConfig,
 )
 from uerl.core.config.canonical import to_jsonable

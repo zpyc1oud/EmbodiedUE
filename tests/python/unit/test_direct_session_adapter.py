@@ -11,15 +11,10 @@ import numpy as np
 import pytest
 import torch
 
-from uerl import (
-    InitialState,
-    PhysicalCommandBatch,
-    SessionError,
-    SessionSchema,
-    UERLSessionAdapter,
-)
+from uerl import SessionError, UERLSessionAdapter
 from uerl.core.codec import FrameHeader, InitializeDescription, InitializeResult
 from uerl.core.config.robot import RobotSpec, RobotTopology
+from uerl.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
 
 
 def _descriptor(kind: str, payload_length: int, segments: list[dict[str, object]]) -> dict[str, object]:

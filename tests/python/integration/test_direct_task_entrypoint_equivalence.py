@@ -14,25 +14,25 @@ import pytest
 import torch
 
 from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
-from uerl import (
-    CartPoleTaskConfig,
+from uerl import UERLDirectEnv
+from uerl.core.config.models import DirectTaskConfig
+from uerl.core.config.robot import RobotSpec
+from uerl.core.direct import (
     InitialState,
     PhysicalCommandBatch,
     PostResetState,
     SessionSchema,
     TransitionState,
-    UERLDirectEnv,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.config.models import DirectTaskConfig
-from uerl.core.config.robot import RobotSpec
 from uerl.core.direct.capabilities import CapabilityStatus
 from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.core.direct.task import DirectTask
 from uerl.core.direct.types import StateBatch
 from uerl.core.mdp.lib.events import EventEffect
 from uerl.tasks.cartpole import (
+    CartPoleTaskConfig,
     create_cartpole_registration,
 )
 from uerl.tasks.registry import TaskRegistration, create_default_registry

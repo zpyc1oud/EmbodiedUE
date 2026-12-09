@@ -8,7 +8,9 @@ import pytest
 import torch
 
 from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
-from uerl import ConfigError, DirectTask, DirectTaskConfig, PhysicalCommandBatch
+from uerl import ConfigError, DirectTask
+from uerl.core.config import DirectTaskConfig
+from uerl.core.direct import PhysicalCommandBatch
 from uerl.core.direct.capabilities import CapabilityStatus
 from uerl.core.direct.types import StepContext, TerminationResult
 from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg, create_cartpole_task

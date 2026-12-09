@@ -9,17 +9,16 @@ from typing import Any
 import numpy as np
 
 from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
-from uerl import (
-    ObservationShapeTable,
-    ResolvedRunConfig,
-    SessionSchema,
-    UERLSession,
-    robot_actuator_action_schema,
-    robot_observation_schema,
-)
+from uerl import ResolvedRunConfig, UERLSession
 from uerl.core.codec import Layout, sha256_json
 from uerl.core.config.canonical import canonical_json, sha256_hex
 from uerl.core.config.yaml_loader import load_unique_yaml
+from uerl.core.direct import (
+    ObservationShapeTable,
+    SessionSchema,
+    robot_actuator_action_schema,
+    robot_observation_schema,
+)
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.training import build_launch_overrides, build_run_config
