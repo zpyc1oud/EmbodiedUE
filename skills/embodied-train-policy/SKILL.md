@@ -10,10 +10,10 @@ Use this skill when a UE 5.8 game developer wants to create, tune, evaluate, exp
 ## Core Operating Principles
 
 1. **Stay in Python / CLI unless C++ is explicitly required**: Robot declarations, MDP observations/rewards/terminations/events/curricula, training configs, evaluation, and `.uerlpol` export are 100% Python-driven. Do not modify `UERLEngine` C++ or Chaos solver settings to work around a reward or observation design issue.
-2. **Preflight before compute**: Always validate host paths and task declarations (`uerl check host`, `uerl check task`) and run a **1-iteration smoke run** before proposing a multi-hundred-iteration GPU training run.
+2. **Preflight before compute**: Always validate host paths and task declarations (`uerl check host`, `uerl check task <task_id>`) and run a **1-iteration smoke run** before proposing a multi-hundred-iteration GPU training run.
 3. **Human-in-the-loop gates**:
    - **Compute budget approval**: Before launching any long training run (`--max-iterations > 5`), report the planned iteration count, env count, and expected GPU wall time, and ask the developer to approve.
-   - **Visual / gameplay feel sign-off**: Metrics alone do not guarantee game-ready motion. Record an evaluation video (`uerl play --record`) and let the developer review gait quality, responsiveness, and recovery before final export/deploy.
+   - **Visual / gameplay feel sign-off**: Metrics alone do not guarantee game-ready motion. Record an evaluation video (`uerl play --record <mp4>`) and let the developer review gait quality, responsiveness, and recovery before final export/deploy.
 4. **Never leak training-only state into `.uerlpol`**: Keep observation noise (`noise=...`) and asymmetric privileged observations (`critic` group) declarative in Python; the exported `.uerlpol` artifact stays strictly `policy`-only and noise-free for UE 5.8 NNE deployment.
 
 ## Step-by-Step Workflow
@@ -25,7 +25,7 @@ Verify the UE 5.8 executable, host project, and available tasks:
 ```powershell
 uv run uerl check host
 uv run uerl tasks
-uv run uerl check task --task phantomx_walk
+uv run uerl check task phantomx_walk
 ```
 
 If `uerl check host` reports missing paths, create `%USERPROFILE%\.uerl\host.toml` (see `docs/training.md#ue-host-profile`) or pass `--host-profile`.
@@ -35,8 +35,8 @@ If `uerl check host` reports missing paths, create `%USERPROFILE%\.uerl\host.tom
 Generate clean starter skeletons in Python without writing UE C++:
 
 ```powershell
-uv run uerl new robot my_quadruped
-uv run uerl new task my_quadruped_walk
+uv run uerl new robot my_quadruped --asset /Game/Robots/MyQuadruped/SKM_MyQuadruped.SKM_MyQuadruped
+uv run uerl new task my_quadruped_walk --robot my_quadruped --template phantomx-walk
 ```
 
 When authoring or iterating on a `DirectTask` in Python:
@@ -48,7 +48,7 @@ When authoring or iterating on a `DirectTask` in Python:
 Re-run static task validation after every edit:
 
 ```powershell
-uv run uerl check task --task <task_id>
+uv run uerl check task <task_id>
 ```
 
 ### 3. 1-Iteration Smoke Run (Zero Wasted GPU Time)
@@ -63,7 +63,7 @@ Do **not** scale up iterations until the 1-iteration smoke run exits cleanly wit
 
 ### 4. Full Training (After Developer Budget Approval)
 
-Once the developer approves the compute budget, launch training with an explicit run name and iteration cap:
+Once the developer approves the compute budget, launch training with an explicit iteration cap:
 
 ```powershell
 uv run uerl train --task <task_id> --max-iterations 500
@@ -80,11 +80,11 @@ uv run uerl runs
 Always combine quantitative diagnostics with visual inspection:
 
 ```powershell
-uv run uerl diagnose summary --run <run_id>
-uv run uerl play --task <task_id> --run <run_id> --steps 500 --record --record-seconds 15 --record-fps 30
+uv run uerl diagnose training-trace <trace_path>
+uv run uerl play --task <task_id> --run <run_id> --steps 500 --record rollout.mp4 --record-seconds 15 --record-fps 30
 ```
 
-Use the diagnosis checklist in `references/workflow-checklist.md` to map symptoms (early falls, jittery actions, sliding/dragging feet, command ignoring, NaN blowups) to targeted single-variable reward or config adjustments. Change **one hypothesis per iteration** and compare against the prior run.
+Use the diagnosis checklist in [workflow-checklist.md](workflow-checklist.md) to map symptoms (early falls, jittery actions, sliding/dragging feet, command ignoring, NaN blowups) to targeted single-variable reward or config adjustments. Change **one hypothesis per iteration** and compare against the prior run.
 
 ### 6. Export Offline `.uerlpol` & Non-Invasive Deploy Preflight
 
@@ -100,7 +100,7 @@ uv run uerl deploy --project "D:\path\to\MyGame.uproject" --check
 
 ## References
 
-- `references/workflow-checklist.md`: Symptom-to-fix reward/MDP iteration table and pre-export sign-off checklist.
-- `docs/training.md`: Host profiles, multi-worker recipes, and video recording options.
-- `docs/deployment.md`: Importing `.uerlpol` into UE 5.8 Blueprints and packaging `UERLEngine`.
-- `docs/troubleshooting.md`: Worker connection, Chaos stability, and rollout debugging.
+- [workflow-checklist.md](workflow-checklist.md): Symptom-to-fix reward/MDP iteration table and pre-export sign-off checklist.
+- [docs/training.md](../../docs/training.md): Host profiles, multi-worker recipes, and video recording options.
+- [docs/deployment.md](../../docs/deployment.md): Importing `.uerlpol` into UE 5.8 Blueprints and packaging `UERLEngine`.
+- [docs/troubleshooting.md](../../docs/troubleshooting.md): Worker connection, Chaos stability, and rollout debugging.
