@@ -12,27 +12,7 @@ import pytest
 import torch
 
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl import (
-    DirectTask,
-    DirectTaskConfig,
-    InitialState,
-    LaunchMode,
-    LoggingConfig,
-    ObservationShapeTable,
-    PhysicalCommandBatch,
-    PostResetState,
-    ResolvedRunConfig,
-    RobotSpec,
-    RslRlRunnerConfig,
-    SessionConfig,
-    SessionSchema,
-    StepContext,
-    TerminationResult,
-    TransitionState,
-    UERLDirectEnv,
-    UERLSessionAdapter,
-    WorkerConfig,
-)
+from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv, UERLSessionAdapter
 from uerl.core.codec import (
     BatchCodec,
     BridgeProtocolError,
@@ -42,7 +22,25 @@ from uerl.core.codec import (
     Layout,
     sha256_json,
 )
+from uerl.core.config import (
+    DirectTaskConfig,
+    LaunchMode,
+    LoggingConfig,
+    RobotSpec,
+    RslRlRunnerConfig,
+    WorkerConfig,
+)
 from uerl.core.config.robot import RobotTopology, merge_robot_spec
+from uerl.core.direct import (
+    InitialState,
+    ObservationShapeTable,
+    PhysicalCommandBatch,
+    PostResetState,
+    SessionSchema,
+    StepContext,
+    TerminationResult,
+    TransitionState,
+)
 from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from uerl.core.direct.robot_observation import robot_observation_schema
 from uerl.core.mdp.lib import metrics as mdp_metrics

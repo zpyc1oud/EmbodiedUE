@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uerl import RunConfigResolver
+from uerl.core.config import RunConfigResolver
 from uerl.core.direct.task import DirectTask
 from uerl.tasks.cartpole import (
     CARTPOLE_ENVIRONMENT_ID,

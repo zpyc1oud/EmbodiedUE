@@ -4,14 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from uerl import (
+from uerl import ResolvedRunConfig, SessionConfig
+from uerl.core.config import (
     DirectTaskConfig,
     LoggingConfig,
-    ResolvedRunConfig,
     RslRlRunnerConfig,
     RunManifest,
     RunRecorder,
-    SessionConfig,
     WorkerConfig,
 )
 from uerl.core.config import manifest as manifest_module

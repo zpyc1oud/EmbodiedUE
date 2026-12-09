@@ -7,7 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import DirectTaskConfig, LoggingConfig, RslRlRunnerConfig, SessionConfig, WorkerConfig
+from uerl import SessionConfig
+from uerl.core.config import DirectTaskConfig, LoggingConfig, RslRlRunnerConfig, WorkerConfig
 from uerl.errors import RegistryError
 from uerl.tasks.evaluation import EvaluationSummary, format_generic_evaluation
 from uerl.tasks.registry import TaskRegistration, TaskRegistry, create_default_registry

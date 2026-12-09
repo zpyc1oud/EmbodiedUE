@@ -47,17 +47,18 @@ else:
 def test_public_types_retain_identity_and_cache_after_lazy_resolution() -> None:
     _probe('''
 import uerl
-from uerl import UERLDirectEnv, RobotConfig, UERLSession, CartPoleTaskConfig, ConfigError
-from uerl.core.direct import UERLDirectEnv as DirectType
+from uerl import UERLDirectEnv, RobotConfig, UERLSession, DirectTask, ConfigError
+from uerl.core.direct import UERLDirectEnv as DirectType, DirectTask as TaskType
 from uerl.core.config import RobotConfig as RobotType
 from uerl.runtime.session import UERLSession as SessionType
-from uerl.tasks.cartpole import CartPoleTaskConfig as TaskType
 from uerl.errors import ConfigError as ErrorType
 assert UERLDirectEnv is DirectType
 assert RobotConfig is RobotType
 assert UERLSession is SessionType
-assert CartPoleTaskConfig is TaskType
+assert DirectTask is TaskType
 assert ConfigError is ErrorType
+assert not hasattr(uerl, "CartPoleTaskConfig")
+assert not hasattr(uerl, "ProcessHandle")
 for name in uerl.__all__:
     value = getattr(uerl, name)
     assert getattr(uerl, name) is value

@@ -141,7 +141,7 @@ def test_robot_asset_reference_must_be_registered(asset_ref: str) -> None:
 
 def test_ac_py_unit_generic_003_resolver_rejects_removed_task_action_scale_override() -> None:
     """Keep action scaling exclusively in Robot semantics."""
-    from uerl import RunConfigResolver
+    from uerl.core.config import RunConfigResolver
     from uerl.tasks.registry import create_default_registry
 
     with pytest.raises(ConfigError) as raised:

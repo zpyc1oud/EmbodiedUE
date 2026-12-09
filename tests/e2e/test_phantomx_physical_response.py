@@ -22,19 +22,16 @@ import yaml
 
 from tests.e2e.support.physical_oracles import joint_consistency
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
-from uerl import (
+from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl.application.run_config import load_run_config_source
+from uerl.core.codec import Layout
+from uerl.core.config import PresentationMode
+from uerl.core.direct import (
     ObservationShapeTable,
-    PresentationMode,
-    ResolvedRunConfig,
     SessionSchema,
-    UERLDirectEnv,
-    UERLSession,
-    UERLSessionAdapter,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.application.run_config import load_run_config_source
-from uerl.core.codec import Layout
 from uerl.core.inputs import InputSpec, RayGroundFactory
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.registry import create_default_registry

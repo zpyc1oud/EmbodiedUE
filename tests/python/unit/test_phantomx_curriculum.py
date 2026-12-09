@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 import torch
 
-from uerl import CurriculumStep
+from uerl.core.direct import CurriculumStep
 from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
 from uerl.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,

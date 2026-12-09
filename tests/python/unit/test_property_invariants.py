@@ -14,25 +14,24 @@ import pytest
 import torch
 from onnx import TensorProto, helper
 
-from uerl import (
-    DirectTask,
+from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv
+from uerl.core.config import (
     DirectTaskConfig,
-    InitialState,
     LaunchMode,
     LoggingConfig,
+    RobotSpec,
+    RslRlRunnerConfig,
+    WorkerConfig,
+)
+from uerl.core.direct import (
+    InitialState,
     ObservationShapeTable,
     PhysicalCommandBatch,
     PostResetState,
-    ResolvedRunConfig,
-    RobotSpec,
-    RslRlRunnerConfig,
-    SessionConfig,
     SessionSchema,
     StepContext,
     TerminationResult,
     TransitionState,
-    UERLDirectEnv,
-    WorkerConfig,
 )
 from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from uerl.errors import ConfigError

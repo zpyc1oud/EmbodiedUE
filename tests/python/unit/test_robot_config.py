@@ -6,18 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from uerl import (
+from uerl import ConfigError, RobotConfig, load_robot_config
+from uerl.core.config import (
     ActuatorConfig,
-    ConfigError,
     ConstraintFrame,
     JointTopology,
     ObservationConfig,
     ObsType,
     ResetTarget,
     ResetTargetType,
-    RobotConfig,
     RobotTopology,
-    load_robot_config,
     merge_robot_spec,
     parse_robot_config,
 )

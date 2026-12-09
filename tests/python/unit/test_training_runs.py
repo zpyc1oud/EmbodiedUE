@@ -9,15 +9,8 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from uerl import (
-    DirectTaskConfig,
-    LaunchMode,
-    LoggingConfig,
-    ResolvedRunConfig,
-    RslRlRunnerConfig,
-    SessionConfig,
-    WorkerConfig,
-)
+from uerl import ResolvedRunConfig, SessionConfig
+from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
 from uerl.training.runner import run_training
 from uerl.training.runs import (
     list_runs,

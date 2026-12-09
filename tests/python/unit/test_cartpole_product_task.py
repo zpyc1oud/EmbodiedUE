@@ -18,19 +18,17 @@ from typing import Any
 import pytest
 import torch
 
-from uerl import (
-    ConfigError,
-    DirectTaskConfig,
+from uerl import ConfigError, UERLDirectEnv
+from uerl.core.config import DirectTaskConfig, ObsType
+from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.direct import (
     InitialState,
     ObservationShapeTable,
-    ObsType,
     StepContext,
     TerminationResult,
-    UERLDirectEnv,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
 from uerl.core.direct.task import DirectTask
 from uerl.tasks.cartpole import (
     CARTPOLE_CONTROL_DT,

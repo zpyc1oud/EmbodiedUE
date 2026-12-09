@@ -12,17 +12,16 @@ import numpy as np
 import pytest
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
-from uerl import (
-    ObservationShapeTable,
-    ResolvedRunConfig,
-    SessionSchema,
-    UERLSession,
-    robot_actuator_action_schema,
-    robot_observation_schema,
-)
+from uerl import ResolvedRunConfig, UERLSession
 from uerl.core.codec import BridgeProtocolError, Layout, sha256_json
 from uerl.core.config.canonical import canonical_json, sha256_hex, to_jsonable
 from uerl.core.config.yaml_loader import load_unique_yaml
+from uerl.core.direct import (
+    ObservationShapeTable,
+    SessionSchema,
+    robot_actuator_action_schema,
+    robot_observation_schema,
+)
 from uerl.core.direct.curriculum import TerrainCurriculum
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID

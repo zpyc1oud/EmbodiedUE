@@ -11,14 +11,14 @@ from typing import cast
 import pytest
 import torch
 
+from tests.python.builders import build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.config.robot import ObsType, RobotSpec, RobotTopology, merge_robot_spec
+from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
 from uerl.core.direct.robot_observation import robot_observation_schema
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
 from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
 from uerl.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
-    PHANTOMX_JOINTS,
     PhantomXTaskConfig,
     load_phantomx_training_config,
 )
@@ -45,43 +45,7 @@ _VARIANT_CASES = (
 
 
 def _robot_spec() -> RobotSpec:
-    training = load_phantomx_training_config(TRAINING_PATH)
-    body_names = ["base_link", *PHANTOMX_JOINTS]
-    joints: list[dict[str, object]] = []
-    for index, joint in enumerate(PHANTOMX_JOINTS):
-        joints.append(
-            {
-                "name": joint,
-                "parent_body_index": 0 if index % 3 == 0 else index,
-                "child_body_index": index + 1,
-                "degrees_of_freedom": 1,
-                "coordinate": "twist",
-                "coordinate_type": "revolute",
-                "unit": "rad",
-                "default_position": 0.0,
-                "lower_limit": -3.141592653589793,
-                "upper_limit": 3.141592653589793,
-                "child_frame": {
-                    "position_metres": [0.0, 0.0, 0.0],
-                    "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
-                },
-                "parent_frame": {
-                    "position_metres": [float(index - index % 3), 0.0, 0.0],
-                    "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
-                },
-            }
-        )
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": training.robot_asset_path,
-            "body_names": body_names,
-            "body_motion_types": ["simulated"] * len(body_names),
-            "root_body_index": 0,
-            "fixed_base": False,
-            "joints": joints,
-        }
-    )
-    return merge_robot_spec(training.robot_config, topology)
+    return build_phantomx_robot_spec(TRAINING_PATH)
 
 
 class _LatchSource:

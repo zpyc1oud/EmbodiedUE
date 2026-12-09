@@ -12,16 +12,9 @@ from uuid import UUID
 
 import numpy as np
 
-from uerl import (
-    ObservationShapeTable,
-    ObsType,
-    RobotSpec,
-    RobotTopology,
-    merge_robot_spec,
-    robot_actuator_action_schema,
-    robot_observation_schema,
-)
+from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec
 from uerl.core.config.canonical import to_jsonable
+from uerl.core.direct import ObservationShapeTable, robot_actuator_action_schema, robot_observation_schema
 from uerl.core.direct.types import SessionSchema
 from uerl.tasks.cartpole import load_cartpole_training_config
 

@@ -8,7 +8,7 @@ from typing import cast
 import pytest
 import torch
 
-from uerl import CurriculumManager, CurriculumStep, CurriculumTerm
+from uerl.core.direct import CurriculumManager, CurriculumStep, CurriculumTerm
 from uerl.core.mdp.executor import PlanExecutor
 from uerl.core.mdp.plan import ObservationPlan, PlanOp
 from uerl.core.mdp.terms import CurriculumCfg, CurrTermCfg

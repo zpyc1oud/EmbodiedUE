@@ -13,24 +13,12 @@ from uuid import UUID
 
 import pytest
 
-from uerl import (
-    ConfigError,
-    DirectTaskConfig,
-    LaunchMode,
-    LoggingConfig,
-    ProtocolError,
-    ResolvedRunConfig,
-    RslRlRunnerConfig,
-    SessionConfig,
-    SessionError,
-    SessionState,
-    UERLSession,
-    WorkerConfig,
-)
+from uerl import ConfigError, ProtocolError, ResolvedRunConfig, SessionConfig, SessionError, UERLSession
 from uerl.core.codec import FrameHeader, IBridgeSession, InitializeDescription, InitializeResult
+from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
 from uerl.core.config.robot import parse_robot_config
 from uerl.core.inputs.serialization import input_contract, parse_input_contract
-from uerl.runtime.session import WorkerProcessController
+from uerl.runtime.session import SessionState, WorkerProcessController
 from uerl.runtime.session.process import PopenFactory
 
 

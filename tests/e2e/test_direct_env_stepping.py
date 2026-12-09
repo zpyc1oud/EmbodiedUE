@@ -11,21 +11,14 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
-from uerl import (
-    ResolvedRunConfig,
-    SessionState,
-    StepContext,
-    TerminationResult,
-    UERLDirectEnv,
-    UERLSession,
-    UERLSessionAdapter,
-)
+from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UERLSessionAdapter
 from uerl.core.config.robot import ObservationConfig, ObsType
 from uerl.core.config.yaml_loader import load_unique_yaml
+from uerl.core.direct import StepContext, TerminationResult
 from uerl.core.direct.task import DirectTask
 from uerl.core.direct.types import SessionSchema
 from uerl.core.inputs import InputSpec, RayGroundFactory
-from uerl.runtime.session import WorkerProcessController
+from uerl.runtime.session import SessionState, WorkerProcessController
 from uerl.tasks.cartpole import (
     CARTPOLE_CONTROL_DT,
     CARTPOLE_TASK_ID,

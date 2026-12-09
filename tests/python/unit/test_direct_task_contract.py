@@ -8,14 +8,9 @@ from typing import cast
 import pytest
 import torch
 
-from uerl import (
-    DirectTask,
-    DirectTaskConfig,
-    PhysicalCommandBatch,
-    SessionSchema,
-    StepContext,
-    TerminationResult,
-)
+from uerl import DirectTask
+from uerl.core.config import DirectTaskConfig
+from uerl.core.direct import PhysicalCommandBatch, SessionSchema, StepContext, TerminationResult
 
 
 class _FakeTask(DirectTask):

@@ -8,18 +8,19 @@ from typing import cast
 import pytest
 import torch
 
+from tests.python.builders import build_chain_topology, build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import (
     generic_robot_observation_shapes,
     scalar_robot_observation_shapes,
 )
 from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
 from uerl.core.mdp.compile_observation import compile_observation_plan
 from uerl.core.mdp.executor import PlanInputs
 from uerl.core.mdp.managers import ObservationManager
 from uerl.core.mdp.terms import ObservationCfg, ObsGroupCfg, ObsTermCfg
 from uerl.errors import ConfigError
-from uerl.tasks.phantomx.config import PHANTOMX_FEET, PHANTOMX_JOINTS, load_phantomx_training_config
+from uerl.tasks.phantomx.config import PHANTOMX_FEET, PHANTOMX_JOINTS
 from uerl.tasks.phantomx.observation_plan import (
     PHANTOMX_JOINT_DEFAULTS,
     build_phantomx_observation_plan,
@@ -65,89 +66,11 @@ reset:
         stream_id: reset.hip
 """
     )
-    frame = {
-        "position_metres": [0.0, 0.0, 0.0],
-        "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
-    }
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": "/Game/Test/SK_Test",
-            "body_names": ["base", "thigh", "shin"],
-            "body_motion_types": ["simulated", "simulated", "simulated"],
-            "root_body_index": 0,
-            "fixed_base": False,
-            "joints": [
-                {
-                    "name": "hip",
-                    "parent_body_index": 0,
-                    "child_body_index": 1,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": frame,
-                    "parent_frame": frame,
-                },
-                {
-                    "name": "knee",
-                    "parent_body_index": 1,
-                    "child_body_index": 2,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": frame,
-                    "parent_frame": frame,
-                },
-            ],
-        }
-    )
-    return merge_robot_spec(config, topology)
+    return merge_robot_spec(config, build_chain_topology(("base", "thigh", "shin"), ("hip", "knee")))
 
 
 def _phantomx_spec() -> RobotSpec:
-    training = load_phantomx_training_config()
-    body_names = ["base_link", *PHANTOMX_JOINTS]
-    joints: list[dict[str, object]] = []
-    frame = {
-        "position_metres": [0.0, 0.0, 0.0],
-        "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
-    }
-    for index, joint in enumerate(PHANTOMX_JOINTS):
-        parent_body_index = 0 if index % 3 == 0 else index
-        joints.append(
-            {
-                "name": joint,
-                "parent_body_index": parent_body_index,
-                "child_body_index": index + 1,
-                "degrees_of_freedom": 1,
-                "coordinate": "twist",
-                "coordinate_type": "revolute",
-                "unit": "rad",
-                "default_position": 0.0,
-                "lower_limit": -3.14,
-                "upper_limit": 3.14,
-                "child_frame": frame,
-                "parent_frame": frame,
-            }
-        )
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": training.robot_asset_path,
-            "body_names": body_names,
-            "body_motion_types": ["simulated"] * len(body_names),
-            "root_body_index": 0,
-            "fixed_base": False,
-            "joints": joints,
-        }
-    )
-    return merge_robot_spec(training.robot_config, topology)
+    return build_phantomx_robot_spec(joint_limit=3.14, offset_legs=False)
 
 
 def test_ac_py_unit_obsmgr_001_scale_then_clip_order() -> None:

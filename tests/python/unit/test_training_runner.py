@@ -9,16 +9,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import (
-    ConfigError,
-    DirectTask,
+from uerl import ConfigError, DirectTask, ResolvedRunConfig, SessionConfig
+from uerl.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
     PresentationMode,
-    ResolvedRunConfig,
     RslRlRunnerConfig,
-    SessionConfig,
     WorkerConfig,
 )
 from uerl.core.config.snapshot import decode_worker_args
@@ -825,7 +822,6 @@ def test_run_training_persists_clean_export_contract_with_observation_noise(
     from tensordict import TensorDict
 
     import uerl.training.runner as module
-    from uerl import ObservationShapeTable
     from uerl.core.config.robot import (
         ObsType,
         RobotSpec,
@@ -833,6 +829,7 @@ def test_run_training_persists_clean_export_contract_with_observation_noise(
         merge_robot_spec,
         parse_robot_config,
     )
+    from uerl.core.direct import ObservationShapeTable
     from uerl.core.direct.capabilities import CapabilityStatus, TaskCapabilities, TaskCapability
     from uerl.core.inputs import InputField, InputSpec, ResolvedInput
     from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp

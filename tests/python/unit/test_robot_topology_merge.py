@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from uerl import ConfigError, ConstraintFrame, JointTopology, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl import ConfigError
+from uerl.core.config import ConstraintFrame, JointTopology, RobotTopology, merge_robot_spec, parse_robot_config
 
 _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 

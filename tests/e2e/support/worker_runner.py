@@ -16,7 +16,8 @@ from typing import Any, TextIO, cast
 import torch
 
 from tests.e2e.support.host import resolve_test_host, worker_log_path
-from uerl import PresentationMode, UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl.core.config import PresentationMode
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
 from uerl.training import WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config

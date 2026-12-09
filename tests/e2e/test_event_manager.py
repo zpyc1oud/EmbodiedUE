@@ -11,8 +11,9 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
-from uerl import PresentationMode, UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
 from uerl.core.codec import Layout
+from uerl.core.config import PresentationMode
 from uerl.core.config.robot import RobotSpec, RobotTopology
 from uerl.core.mdp.lib.events import randomize_initial_terrain_levels
 from uerl.core.mdp.managers.event import EventManager
