@@ -42,6 +42,10 @@ jobs:
           clean: false
           persist-credentials: false
 
+      - name: Clean stale untracked source files
+        shell: pwsh
+        run: git clean -fd engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
+
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
@@ -79,7 +83,7 @@ jobs:
             } else {
               $plan = uv run --no-sync python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
               $filters = @($plan.ue_automation_filters)
-              if ($filters.Count -eq 0) { $filters = @("UERL.Unit.Policy") }
+              if ($filters.Count -eq 0) { $filters = @("UERL.Unit") }
               $filterArg = ($filters -join "+")
             }
             Write-Host "Running UE Automation filters: $filterArg"
