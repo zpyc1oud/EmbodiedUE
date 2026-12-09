@@ -11,7 +11,7 @@ import pytest
 
 pytestmark = pytest.mark.l1_fast
 
-_FIXTURE_PATH = Path(__file__).resolve().parent / "cases" / "policy_core_replay" / "golden_trajectory.json"
+_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "policy_core_replay" / "golden_trajectory.json"
 
 
 def _smoothstep(alpha: float) -> float:

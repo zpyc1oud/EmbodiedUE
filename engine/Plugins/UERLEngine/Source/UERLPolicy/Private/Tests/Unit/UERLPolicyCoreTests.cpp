@@ -223,7 +223,7 @@ bool FUERLPolicyCoreGoldenReplayParityTest::RunTest(const FString& Parameters)
 	(void)Parameters;
 	const FString FixturePath = FPaths::Combine(
 		FPaths::ProjectDir(),
-		TEXT("../tests/parity/cases/policy_core_replay/golden_trajectory.json"));
+		TEXT("../tests/parity/fixtures/policy_core_replay/golden_trajectory.json"));
 
 	FString RawJson;
 	if (!TestTrue(TEXT("Loaded golden_trajectory.json"), FFileHelper::LoadFileToString(RawJson, *FixturePath)))
