@@ -9,6 +9,7 @@ import torch
 
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import (
+    ConstraintFrame,
     JointTopology,
     ObsType,
     RobotSpec,
@@ -143,8 +144,8 @@ reset:
                 lower_limit=-1.0,
                 upper_limit=1.0,
                 default_position=0.1,
-                child_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
-                parent_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+                child_frame=ConstraintFrame(position_metres=(0.0, 0.0, 0.0), rotation_xyzw=(0.0, 0.0, 0.0, 1.0)),
+                parent_frame=ConstraintFrame(position_metres=(0.0, 0.0, 0.0), rotation_xyzw=(0.0, 0.0, 0.0, 1.0)),
             ),
             JointTopology(
                 name="hip_r",
@@ -157,8 +158,8 @@ reset:
                 lower_limit=-1.0,
                 upper_limit=1.0,
                 default_position=-0.1,
-                child_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
-                parent_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+                child_frame=ConstraintFrame(position_metres=(0.0, 0.0, 0.0), rotation_xyzw=(0.0, 0.0, 0.0, 1.0)),
+                parent_frame=ConstraintFrame(position_metres=(0.0, 0.0, 0.0), rotation_xyzw=(0.0, 0.0, 0.0, 1.0)),
             ),
         ),
     )

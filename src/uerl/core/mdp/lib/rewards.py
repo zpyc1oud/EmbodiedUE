@@ -110,7 +110,7 @@ def joint_torque_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor
         torques = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "applied_torque")
         return torques.pow(2).sum(dim=1)
 
-    if ROBOT_ACTUATOR_TARGET_FIELD not in ctx.physical_command:
+    if ROBOT_ACTUATOR_TARGET_FIELD not in ctx.physical_command.values:
         raise ConfigError(
             f"joint_torque_l2 requires {first_torque_field!r} in transition_state or "
             f"{ROBOT_ACTUATOR_TARGET_FIELD!r} in physical_command",
