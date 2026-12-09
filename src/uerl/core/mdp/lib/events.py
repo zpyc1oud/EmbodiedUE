@@ -355,6 +355,8 @@ def reset_root_state_uniform(
                 [float(robot_spec.reset[pose_indices[c]].reference) for c in (3, 4, 5, 6)],
                 dtype=torch.float32,
             )
+            if float(torch.linalg.vector_norm(ref_q).item()) < 1e-6:
+                ref_q = torch.tensor([0.0, 0.0, 0.0, 1.0], dtype=torch.float32)
             delta_q = _quat_from_euler_xyz(roll[selected], pitch[selected], yaw[selected])
             composed = _quat_mul_xyzw(delta_q, ref_q.unsqueeze(0).expand_as(delta_q))
             for idx_offset, comp in enumerate((3, 4, 5, 6)):

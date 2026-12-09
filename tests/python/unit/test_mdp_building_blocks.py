@@ -88,14 +88,14 @@ reset:
     - type: root_pose
       distribution:
         type: constant
-        lower: 0.0
-        upper: 0.0
+        lower: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0]
+        upper: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0]
         stream_id: reset.root_pose
     - type: root_velocity
       distribution:
         type: constant
-        lower: 0.0
-        upper: 0.0
+        lower: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        upper: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         stream_id: reset.root_vel
     - type: joint_position
       joint: hip_l
