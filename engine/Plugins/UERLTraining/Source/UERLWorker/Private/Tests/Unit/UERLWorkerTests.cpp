@@ -1061,7 +1061,7 @@ bool FVerifyUERLPIEAttachClosedCommand::Update()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPIEAttachIntegrationTest,
-	"UERL.Integration.Worker.PIEAttach",
+	"UERL.Harness.Worker.PIEAttach",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FUERLPIEAttachIntegrationTest::RunTest(const FString& Parameters)

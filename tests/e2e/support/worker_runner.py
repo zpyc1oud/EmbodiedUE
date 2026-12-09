@@ -381,7 +381,7 @@ def run_pie_attach() -> bool:
                     UPROJECT,
                     TRAIN_MAP,
                     f"-uerltestpieattachport={port}",
-                    "-ExecCmds=Automation RunTests UERL.Integration.Worker.PIEAttach;Quit",
+                    "-ExecCmds=Automation RunTests UERL.Harness.Worker.PIEAttach;Quit",
                     *WORKER_LOCKSTEP_PHYSICS_ARGS,
                     "-nullrhi",
                     "-unattended",

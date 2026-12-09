@@ -13,6 +13,10 @@ PYTEST_TARGETS = {
     "boss-arena": ("tests/e2e/test_boss_arena.py",),
     "session": ("tests/e2e/test_session_lifecycle.py",),
     "direct-env": ("tests/e2e/test_direct_env_stepping.py",),
+    "smoke": (
+        "tests/e2e/test_session_lifecycle.py",
+        "tests/e2e/test_direct_env_stepping.py",
+    ),
     "worker": (
         "tests/e2e/test_cartpole_worker.py",
         "tests/e2e/test_phantomx_worker.py",
