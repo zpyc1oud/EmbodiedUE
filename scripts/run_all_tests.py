@@ -46,7 +46,7 @@ UE_AUTOMATION_GROUPS: tuple[tuple[str, str], ...] = (
 
 # These cases need a client, a freshly exported artifact, or the standalone demo project.
 E2E_AUTOMATION_CASES = {
-    "UERL.Integration.Worker.PIEAttach",
+    "UERL.Harness.Worker.PIEAttach",
     "UERL.E2E.Policy.FreshExport",
     "BossArena.Integration.BossDemo.ChaseAndBallisticImpact",
 }

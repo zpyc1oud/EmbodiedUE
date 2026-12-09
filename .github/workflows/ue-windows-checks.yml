@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Test mode: targeted | full | validate_assets | cook_smoke"
+        description: "Test mode: targeted | ue_unit | ue_integration | e2e_smoke | cook_smoke | validate_assets | full"
         required: false
         default: "targeted"
       filter:
-        description: "Optional explicit UE Automation filter (e.g. UERL.Unit.Policy)"
+        description: "Optional explicit UE Automation filter (used in targeted mode, e.g. UERL.Unit.Policy)"
         required: false
         default: ""
   pull_request:
@@ -33,7 +33,7 @@ jobs:
     # Set repository variable ENABLE_UE_WINDOWS_RUNNER=true once a [self-hosted, Windows, ue58] runner is attached.
     if: github.event_name == 'workflow_dispatch' || vars.ENABLE_UE_WINDOWS_RUNNER == 'true'
     runs-on: [self-hosted, Windows, ue58]
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - name: Check out source with LFS (preserve incremental build cache)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -50,10 +50,10 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: "0.12.19"
-          enable-cache: true
+          enable-cache: false
 
-      - name: Install dependencies (full mode only)
-        if: ${{ inputs.mode == 'full' }}
+      - name: Install dependencies (Python E2E / full modes only)
+        if: ${{ inputs.mode == 'full' || inputs.mode == 'e2e_smoke' }}
         shell: pwsh
         run: uv sync --locked --extra cpu --group dev
 
@@ -72,11 +72,20 @@ jobs:
           $editorCmd = "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
           if ($mode -eq "full") {
             uv run --no-sync python scripts/run_all_tests.py --fast --timeout 2400 --output-dir artifacts/ci-ue-run
+          } elseif ($mode -eq "e2e_smoke") {
+            Write-Host "Running fast Python-UE E2E smoke suite (session + direct-env)..."
+            uv run --no-sync python scripts/run_e2e.py --suite smoke --timeout 600
+          } elseif ($mode -eq "ue_unit") {
+            Write-Host "Running full UE Unit automation suite (UERL.Unit)..."
+            & $editorCmd $uproject /Engine/Maps/Entry "-ExecCmds=Automation RunTests UERL.Unit;Quit" -unattended -nullrhi -nosound -NoSplash
+          } elseif ($mode -eq "ue_integration") {
+            Write-Host "Running standalone UE Integration automation suite (UERL.Integration)..."
+            & $editorCmd $uproject /Engine/Maps/Entry "-ExecCmds=Automation RunTests UERL.Integration;Quit" -unattended -nullrhi -nosound -NoSplash
           } elseif ($mode -eq "validate_assets") {
             Write-Host "Running UE DataValidation commandlet..."
             & $editorCmd $uproject -run=DataValidation -unattended -nullrhi -nosound -NoSplash
           } elseif ($mode -eq "cook_smoke") {
-            Write-Host "Running UE Cook smoke commandlet (Win64 iterative)..."
+            Write-Host "Running UE Cook smoke commandlet (Windows iterative)..."
             & $editorCmd $uproject -run=Cook -targetplatform=Windows -iterate -unattended -nullrhi -nosound -NoSplash
           } else {
             if ($explicitFilter) {
