@@ -621,8 +621,8 @@ Without `--controller player`, the Task publishes its own commands.
 <a id="record-video-historical-examples"></a>
 ### Historical examples
 
-- [Walking](media/phantomx-walk.mp4): one robot on continuous terrain, 20 seconds.
-- [Terrain](media/phantomx-terrain.mp4): discrete box terrain, 20 seconds.
+- [Walking](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b): one robot on continuous terrain, 20 seconds.
+- [Terrain](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3): discrete box terrain, 20 seconds.
 
 <a id="multi-worker-and-cooked-standalone-workers"></a>
 ## Multi-worker and cooked standalone workers

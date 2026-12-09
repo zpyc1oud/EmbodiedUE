@@ -289,6 +289,38 @@ bool FUERLPhysicalControlCartPoleTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// Verify repeated Start/Tick/Stop cycles leave no stale running/faulted state or timeout carryover.
+	{
+		FUERLPolicyRuntimeHost CycleHost;
+		FUERLPolicyRuntimeSettings CycleSettings;
+		CycleSettings.CommandTimeout = 0.025f;
+		int32 CycleTimeouts = 0;
+		FUERLPolicyRuntimeCallbacks CycleCallbacks;
+		CycleCallbacks.OnCommandTimeout = [&CycleTimeouts](FName, float) { ++CycleTimeouts; };
+
+		for (int32 Cycle = 0; Cycle < 3; ++Cycle)
+		{
+			FString CycleError;
+			if (!TestTrue(FString::Printf(TEXT("lifecycle cycle %d starts"), Cycle),
+				CycleHost.Start(*World, *RigActor, *CartMesh, *CmdAsset, CycleSettings, CycleCallbacks, CycleError)))
+			{
+				break;
+			}
+			TestTrue(FString::Printf(TEXT("lifecycle cycle %d is running"), Cycle), CycleHost.IsRunning());
+			for (int32 Frame = 0; Frame < 4; ++Frame)
+			{
+				TickWorld(World, 0.010f);
+				CycleHost.Tick(*World, *RigActor, 0.010f, Frame == 0, CycleSettings);
+			}
+			CycleHost.Stop();
+			TestFalse(FString::Printf(TEXT("lifecycle cycle %d stops cleanly"), Cycle), CycleHost.IsRunning());
+			TestFalse(FString::Printf(TEXT("lifecycle cycle %d not faulted"), Cycle), CycleHost.IsFaulted());
+			TestEqual(FString::Printf(TEXT("lifecycle cycle %d returns to Idle"), Cycle),
+				CycleHost.GetState(), EUERLRobotState::Idle);
+		}
+		TestEqual(TEXT("each Start/Tick/Stop cycle re-arms command timeout exactly once"), CycleTimeouts, 3);
+	}
+
 	AddInfo(TEXT("[VERIFY] UUERLPhysicalControlComponent fixed-base non-Pawn control, UE->SI channels, ResetPose, SwitchBehavior, fault state, and CommandTimeout verified"));
 	return true;
 }

@@ -6,8 +6,6 @@ import argparse
 import json
 from pathlib import Path
 
-from ..training.runs import list_runs
-
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="List UE-RL training Runs without starting Unreal Engine.")
@@ -27,6 +25,8 @@ def _checkpoint_label(run_directory: Path, checkpoint: Path | None) -> str | Non
 
 
 def main(argv: list[str] | None = None) -> int:
+    from ..training.runs import list_runs
+
     args = _parser().parse_args(argv)
     rows = [
         {

@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import math
 import types
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import fields, is_dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol, Union, cast, get_args, get_origin, get_type_hints
+from typing import Any, Protocol, Union, get_args, get_origin, get_type_hints
 
 from ...errors import BridgeProtocolError, ConfigError
 from ..codec.frames import PROTOCOL
@@ -389,10 +389,13 @@ def _finite_vector(value: object, length: int) -> tuple[float, ...] | None:
 
     if not isinstance(value, (list, tuple)) or len(value) != length:
         return None
-    result = tuple(_finite_number(item) for item in value)
-    if any(item is None for item in result):
-        return None
-    return cast(tuple[float, ...], result)
+    result: list[float] = []
+    for item in value:
+        num = _finite_number(item)
+        if num is None:
+            return None
+        result.append(num)
+    return tuple(result)
 
 
 def _ordered_range(value: object) -> tuple[float, float] | None:
@@ -453,7 +456,7 @@ def _validate_terrain_config(terrain_config: Mapping[str, object]) -> None:
             code="INVALID_TERRAIN_CONFIG",
             path="worker.terrain_config.tiers",
         )
-    for expected_level, raw_tier in enumerate(cast(Sequence[object], raw_tiers)):
+    for expected_level, raw_tier in enumerate(raw_tiers):
         path = f"worker.terrain_config.tiers[{expected_level}]"
         if not isinstance(raw_tier, Mapping) or set(raw_tier) != {
             "level",
@@ -463,7 +466,7 @@ def _validate_terrain_config(terrain_config: Mapping[str, object]) -> None:
             "params",
         }:
             raise ConfigError("terrain tier keys are invalid", code="INVALID_TERRAIN_CONFIG", path=path)
-        tier = cast(Mapping[str, object], raw_tier)
+        tier = raw_tier
         if type(tier["level"]) is not int or tier["level"] != expected_level:
             raise ConfigError(
                 "terrain levels must be contiguous from zero",
@@ -502,7 +505,7 @@ def _validate_terrain_config(terrain_config: Mapping[str, object]) -> None:
                 code="INVALID_TERRAIN_CONFIG",
                 path=f"{path}.params",
             )
-        params = cast(Mapping[str, object], raw_params)
+        params = raw_params
         if primitive == "plane" and params:
             raise ConfigError("plane params must be empty", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
         if primitive == "heightfield":
@@ -596,14 +599,14 @@ def _validate_boxes_params(params: Mapping[str, object], path: str) -> None:
         raw_explicit = params["explicit"]
         if set(params) != {"explicit"} or not isinstance(raw_explicit, (list, tuple)):
             raise ConfigError("boxes explicit params are invalid", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
-        for index, raw_box in enumerate(cast(Sequence[object], raw_explicit)):
+        for index, raw_box in enumerate(raw_explicit):
             if not isinstance(raw_box, Mapping) or set(raw_box) != {"pose", "extent"}:
                 raise ConfigError(
                     "boxes explicit entry is invalid",
                     code="INVALID_TERRAIN_CONFIG",
                     path=f"{path}.params.explicit[{index}]",
                 )
-            box = cast(Mapping[str, object], raw_box)
+            box = raw_box
             pose = _finite_vector(box["pose"], 4)
             extent = _finite_vector(box["extent"], 3)
             if pose is None or extent is None:

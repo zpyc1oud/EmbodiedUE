@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Test mode: targeted (impacted UE filters) or full (run_all_tests --fast)"
+        description: "Test mode: targeted | full | validate_assets | cook_smoke"
         required: false
         default: "targeted"
       filter:
@@ -42,13 +42,18 @@ jobs:
           clean: false
           persist-credentials: false
 
+      - name: Clean stale untracked source files
+        shell: pwsh
+        run: git clean -fd engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
+
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: "0.12.19"
           enable-cache: true
 
-      - name: Install dependencies
+      - name: Install dependencies (full mode only)
+        if: ${{ inputs.mode == 'full' }}
         shell: pwsh
         run: uv sync --locked --extra cpu --group dev
 
@@ -58,24 +63,32 @@ jobs:
           if (-not $env:UE_ROOT) { throw "UE_ROOT environment variable is not set on this runner." }
           & "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development (Resolve-Path engine/UERLHost.uproject).Path -WaitMutex
 
-      - name: Run impacted UE Automation or full fast suite
+      - name: Run UE 5.8 verification
         shell: pwsh
         run: |
           $mode = "${{ inputs.mode || 'targeted' }}"
           $explicitFilter = "${{ inputs.filter }}"
+          $uproject = (Resolve-Path engine/UERLHost.uproject).Path
+          $editorCmd = "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
           if ($mode -eq "full") {
             uv run --no-sync python scripts/run_all_tests.py --fast --timeout 2400 --output-dir artifacts/ci-ue-run
+          } elseif ($mode -eq "validate_assets") {
+            Write-Host "Running UE DataValidation commandlet..."
+            & $editorCmd $uproject -run=DataValidation -unattended -nullrhi -nosound -NoSplash
+          } elseif ($mode -eq "cook_smoke") {
+            Write-Host "Running UE Cook smoke commandlet (Win64 iterative)..."
+            & $editorCmd $uproject -run=Cook -targetplatform=Win64 -iterate -unattended -nullrhi -nosound -NoSplash
           } else {
             if ($explicitFilter) {
               $filterArg = $explicitFilter
             } else {
-              $plan = uv run --no-sync python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
+              $plan = uv run --no-project python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
               $filters = @($plan.ue_automation_filters)
-              if ($filters.Count -eq 0) { $filters = @("UERL.Unit.Policy") }
+              if ($filters.Count -eq 0) { $filters = @("UERL.Unit") }
               $filterArg = ($filters -join "+")
             }
             Write-Host "Running UE Automation filters: $filterArg"
-            & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path engine/UERLHost.uproject).Path /Engine/Maps/Entry "-ExecCmds=Automation RunTests $filterArg;Quit" -unattended -nullrhi -nosound -NoSplash
+            & $editorCmd $uproject /Engine/Maps/Entry "-ExecCmds=Automation RunTests $filterArg;Quit" -unattended -nullrhi -nosound -NoSplash
           }
 
       - name: Upload UE verification artifacts

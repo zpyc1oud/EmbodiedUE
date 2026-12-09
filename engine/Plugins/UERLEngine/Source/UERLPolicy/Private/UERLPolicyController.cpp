@@ -1,6 +1,7 @@
 #include "UERLPolicyController.h"
 
 #include "UERLInterfaceTypes.h"
+#include "UERLPolicyCore.h"
 #include "UERLPolicyOperators.h"
 
 #include "Engine/World.h"
@@ -17,16 +18,7 @@ namespace
 
 	bool AssertFiniteValues(FString& OutError, const TCHAR* Label, TConstArrayView<float> Values)
 	{
-		for (int32 Index = 0; Index < Values.Num(); ++Index)
-		{
-			if (!FMath::IsFinite(Values[Index]))
-			{
-				return ControllerFail(
-					OutError,
-					FString::Printf(TEXT("%s[%d] is not finite"), Label, Index));
-			}
-		}
-		return true;
+		return ValidateUERLFiniteValues(Values, Label, OutError);
 	}
 
 	bool ParseObservationType(const FString& Text, EUERLObservationType& OutType)
@@ -918,20 +910,13 @@ bool FUERLPolicyController::Step(
 		}
 
 		CrossfadeElapsedSeconds += static_cast<float>(Timing.ObservationDtSeconds);
-		const float RawT = CrossfadeDurationSeconds > 0.0f
-			? FMath::Clamp(CrossfadeElapsedSeconds / CrossfadeDurationSeconds, 0.0f, 1.0f)
-			: 1.0f;
-		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, RawT);
-
-		AppliedTargets.SetNumUninitialized(ActivePipeline.Targets.Num());
-		for (int32 Index = 0; Index < ActivePipeline.Targets.Num(); ++Index)
-		{
-			const int32 PendingIdx = PendingPipeline->ActuatorRemap[Index];
-			AppliedTargets[Index] = FMath::Lerp(
-				ActivePipeline.Targets[Index],
-				PendingPipeline->Targets[PendingIdx],
-				Alpha);
-		}
+		const float Alpha = ComputeUERLCrossfadeAlpha(CrossfadeElapsedSeconds, CrossfadeDurationSeconds);
+		BlendUERLActuatorTargets(
+			ActivePipeline.Targets,
+			PendingPipeline->Targets,
+			PendingPipeline->ActuatorRemap,
+			Alpha,
+			AppliedTargets);
 		if (TargetModifier != nullptr)
 		{
 			if (!(*TargetModifier)(AppliedTargets, OutError))

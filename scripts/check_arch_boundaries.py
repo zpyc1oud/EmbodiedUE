@@ -141,13 +141,24 @@ _STALE_SCAN_SKIP_FILES = frozenset(
 _CPP_OP_NAME_ASSIGN_RE = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.Name\s*=\s*TEXT\(\s*"([^"]+)"\s*\)\s*;')
 _CPP_OP_REGISTER_RE = re.compile(r"\bRegisterPlanOperator\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;")
 _CPP_CHAOS_SURFACE_RE = re.compile(
-    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight)\b|\bChaos::"
+    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight)\b"
 )
+_CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
 _CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = (
     "engine/Plugins/UERLEngine/Source/UERLRobot/Private/",
 )
 _CPP_CHAOS_ALLOWED_FILES = frozenset(
     {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
+)
+_CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = (
+    "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",
+)
+_CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
+    {
+        "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
+        "engine/Plugins/UERLEngine/Source/UERLRobot/Private/UERLGenericRobotContactListener.h",
+        "engine/Plugins/UERLEngine/Source/UERLRobot/Private/UERLGroundQuery.h",
+    }
 )
 _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
 _PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
@@ -166,15 +177,10 @@ _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
     "src/uerl/core/config/configspec.py": (6, 4),
-    "src/uerl/core/config/resolver.py": (6, 1),
     "src/uerl/core/config/training_spec.py": (0, 4),
-    "src/uerl/core/direct/robot_observation.py": (5, 0),
-    "src/uerl/core/mdp/lib/_cache.py": (5, 0),
     "src/uerl/runtime/session/direct.py": (10, 0),
     "src/uerl/tasks/phantomx/registration.py": (11, 0),
     "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
-    "src/uerl/training/runner.py": (5, 0),
-    "scripts/benchmark_runtime.py": (5, 0),
 }
 
 
@@ -699,6 +705,12 @@ def _is_chaos_surface_allowed(rel_path: str) -> bool:
     return any(rel_path.startswith(prefix) for prefix in _CPP_CHAOS_ALLOWED_PREFIXES)
 
 
+def _is_chaos_namespace_allowed(rel_path: str) -> bool:
+    if rel_path in _CPP_CHAOS_NAMESPACE_ALLOWED_FILES:
+        return True
+    return any(rel_path.startswith(prefix) for prefix in _CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES)
+
+
 def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
     engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
@@ -712,23 +724,41 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
         if _is_cpp_test_file(path):
             continue
         rel = _rel(repo_root, path)
-        if _is_chaos_surface_allowed(rel):
+        allow_surface = _is_chaos_surface_allowed(rel)
+        allow_namespace = _is_chaos_namespace_allowed(rel)
+        if allow_surface and allow_namespace:
             continue
         cleaned = _strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig"))
         for line_no, line in enumerate(cleaned.splitlines(), 1):
-            match = _CPP_CHAOS_SURFACE_RE.search(line)
-            if match:
-                violations.append(
-                    BoundaryViolation(
-                        RULE_CPP_CHAOS_CONFINEMENT,
-                        "error",
-                        rel,
-                        line_no,
-                        f"Low-level Chaos/physics API '{match.group(0)}' used outside confined robot-physics layer.",
-                        "Confine direct Chaos/BodyInstance/SetAllBodies* calls to UERLRobot/Private "
-                        "(or UERLSlotCollisionPlan.cpp) and expose a safe higher-level interface.",
+            if not allow_namespace:
+                ns_match = _CPP_CHAOS_NAMESPACE_RE.search(line)
+                if ns_match:
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_CPP_CHAOS_CONFINEMENT,
+                            "error",
+                            rel,
+                            line_no,
+                            "Direct 'Chaos::' API used outside UERLRobot/Private/Chaos/.",
+                            "Confine direct Chaos:: types and solver calls to UERLRobot/Private/Chaos/ "
+                            "and expose a backend-agnostic helper.",
+                        )
                     )
-                )
+                    continue
+            if not allow_surface:
+                match = _CPP_CHAOS_SURFACE_RE.search(line)
+                if match:
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_CPP_CHAOS_CONFINEMENT,
+                            "error",
+                            rel,
+                            line_no,
+                            f"Low-level physics API '{match.group(0)}' used outside confined robot-physics layer.",
+                            "Confine direct BodyInstance/FPhysicsCommand/SetAllBodies* calls to UERLRobot/Private "
+                            "(or UERLSlotCollisionPlan.cpp) and expose a safe higher-level interface.",
+                        )
+                    )
     return violations
 
 

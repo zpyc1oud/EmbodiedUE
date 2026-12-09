@@ -10,7 +10,6 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from time import perf_counter
-from typing import cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -79,8 +78,10 @@ def measure(
 
     def checked_step() -> tuple[torch.Tensor, torch.Tensor, Mapping[str, object]]:
         observations, rewards, terminated, truncated, info = env.step(actions)
-        valid = cast(torch.Tensor, info["terminal_observation_valid"])
-        faults = cast(torch.Tensor, info["slot_fault_code"])
+        valid = info["terminal_observation_valid"]
+        faults = info["slot_fault_code"]
+        if not isinstance(valid, torch.Tensor) or not isinstance(faults, torch.Tensor):
+            raise RuntimeError("runtime benchmark expected tensor validity and fault fields")
         if not bool(valid.all()) or bool(faults.ne(0).any()):
             raise RuntimeError("runtime benchmark encountered an invalid or faulted Slot")
         if not bool(torch.isfinite(rewards).all()) or any(
@@ -96,15 +97,19 @@ def measure(
         step_start = clock()
         terminated, truncated, info = checked_step()
         latencies.append(clock() - step_start)
-        dt = float(cast(float, info["transition_dt"]))
+        raw_dt = info["transition_dt"]
+        if not isinstance(raw_dt, (int, float)):
+            raise RuntimeError("runtime benchmark received a non-numeric transition_dt")
+        dt = float(raw_dt)
         if not math.isfinite(dt) or dt <= 0:
             raise RuntimeError("runtime benchmark received an invalid completed interval")
         physical_seconds += dt
         completed_episodes += int((terminated | truncated).sum().item())
-        metrics = cast(Mapping[str, object], info["episode_metrics"])
-        for name, value in metrics.items():
-            if name.startswith("Perf/stage_"):
-                stage_seconds[name] = stage_seconds.get(name, 0.0) + float(cast(float, value))
+        metrics = info["episode_metrics"]
+        if isinstance(metrics, Mapping):
+            for name, value in metrics.items():
+                if name.startswith("Perf/stage_") and isinstance(value, (int, float)):
+                    stage_seconds[name] = stage_seconds.get(name, 0.0) + float(value)
     result = summarize(latencies, wall_seconds=clock() - start, simulated_seconds=physical_seconds, slots=env.num_envs)
     result.update(
         {

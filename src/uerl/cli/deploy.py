@@ -20,11 +20,10 @@ from ..application.project_installer import (
     scaffold_game_module,
     upsert_physics_ini,
 )
-from ..application.run_config import RESOLVED_CONFIG_FILENAME
+from ..core.config.options import RESOLVED_CONFIG_FILENAME
 from ..core.config.snapshot import resolved_config_from_yaml
 from ..errors import ConfigError
 from ..host import resolve_host_profile
-from ..training.runs import resolve_run_directory
 from .boundary import guard
 
 if TYPE_CHECKING:
@@ -106,6 +105,8 @@ def _resolve_artifact(reference: str, task_id: str | None) -> tuple[Path, Path |
     if reference != "latest" and path.is_file():
         run_directory = path.parent.parent if path.parent.name == "exported" else None
         return path, run_directory
+    from ..training.runs import resolve_run_directory
+
     run_directory = resolve_run_directory(reference, task_id=task_id)
     return _artifact_in_run(run_directory, task_id), run_directory
 

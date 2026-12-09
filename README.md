@@ -25,7 +25,7 @@ EmbodiedUE gives game robots physics-driven locomotion and balance trained direc
 |---|---|
 | https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b | https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3 |
 
-[Walking MP4](docs/media/phantomx-walk.mp4) · [Terrain MP4](docs/media/phantomx-terrain.mp4) · **[BossArena Physics Combat Demo](demos/BossArena/README.md)** *(playable 3x Giant PhantomX PIE baseline + 10x multi-skill training tasks)*
+[Walking MP4](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b) · [Terrain MP4](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3) · **[BossArena Physics Combat Demo](demos/BossArena/README.md)** *(playable 3x Giant PhantomX PIE baseline + 10x multi-skill training tasks)*
 
 > Sample policies shown above reflect historical runs; evaluate every policy in your target scene and frame rate.
 

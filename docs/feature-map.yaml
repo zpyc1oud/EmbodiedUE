@@ -22,6 +22,7 @@ dev_cli:
     - docs
     - static
     - feature-map
+    - state-chart
     test:
     - all
     - e2e
@@ -73,6 +74,7 @@ ue_plugins:
     - UERLProvider
     - UERLRobot
     plugin_deps:
+    - DataValidation
     - NNERuntimeORT
   UERLTraining:
     descriptor: engine/Plugins/UERLTraining/UERLTraining.uplugin

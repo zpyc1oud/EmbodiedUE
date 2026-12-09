@@ -1,13 +1,10 @@
 #include "UERLGenericRobotAssetLoader.h"
 
+#include "Chaos/UERLChaosBodyOps.h"
 #include "UERLGenericRobotCommandApplier.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 
-#include "Chaos/KinematicTargets.h"
-#include "Chaos/RigidParticles.h"
-#include "PBDRigidsSolver.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
@@ -19,7 +16,6 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "ReferenceSkeleton.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -113,14 +109,7 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 		if (Slot.bHasClaimedSettings && Slot.Component.IsValid())
 		{
 			USkeletalMeshComponent* Component = Slot.Component.Get();
-			for (const TPair<FName, Chaos::ESleepType>& SleepType : Slot.ClaimedSleepTypes)
-			{
-				const FBodyInstance* Body = Component->GetBodyInstance(SleepType.Key);
-				if (FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr)
-				{
-					Handle->GetGameThreadAPI().SetSleepType(SleepType.Value);
-				}
-			}
+			RestoreUERLChaosBodySleepTypes(*Component, Slot.ClaimedSleepTypes);
 			for (const FUERLGenericRobotClaimedIterations& Saved : Slot.ClaimedIterations)
 			{
 				if (FBodyInstance* Body = Component->GetBodyInstance(Saved.BodyName))
@@ -577,39 +566,13 @@ bool SpawnGenericRobotSlots(
 		{
 			const FName BodyName = Topology.BodyNames[BodyIndex];
 			FBodyInstance* Body = Slot.BodyInstances[BodyIndex];
-			FPhysicsActorHandle Handle = Body->GetPhysicsActorHandle();
-			checkf(Handle, TEXT("generic Robot body '%s' has no physics actor"), *BodyName.ToString());
-			if (!bOwnsActor)
-			{
-				Slot.ClaimedSleepTypes.Emplace(BodyName, Handle->GetGameThreadAPI().SleepType());
-			}
-			auto& PhysicsBody = Handle->GetGameThreadAPI();
-			const Chaos::EObjectStateType State = PhysicsBody.ObjectState();
-			if (State == Chaos::EObjectStateType::Dynamic || State == Chaos::EObjectStateType::Sleeping)
-			{
-				// A pending kinematic placement can overwrite the initial dynamic
-				// pose when Chaos first consumes the actor updates. Publish a None
-				// target without advancing the solver or changing kinematic bodies.
-				PhysicsBody.SetKinematicTarget(Chaos::FKinematicTarget());
-				if (!bOwnsActor)
-				{
-					Slot.ClaimedIterations.Add({BodyName, Body->PositionSolverIterationCount,
-						Body->VelocitySolverIterationCount, Body->ProjectionSolverIterationCount,
-						Body->GetPositionSolverIterationCount() >= 0});
-				}
-				const auto* Evolution = World.GetPhysicsScene()->GetSolver()->GetEvolution();
-				const bool bOverride = Body->GetPositionSolverIterationCount() >= 0;
-				const int32 Position = bOverride ? Body->GetPositionSolverIterationCount() : Evolution->GetNumPositionIterations();
-				const int32 Velocity = bOverride ? Body->GetVelocitySolverIterationCount() : Evolution->GetNumVelocityIterations();
-				const int32 Projection = bOverride ? Body->GetProjectionSolverIterationCount() : Evolution->GetNumProjectionIterations();
-				// Quantitative articulated support requires this solver accuracy.
-				// Keep larger authored counts and preserve the projection count.
-				Body->SetPositionSolverIterationCount(static_cast<uint8>(FMath::Clamp(Position, 32, 255)));
-				Body->SetVelocitySolverIterationCount(static_cast<uint8>(FMath::Clamp(Velocity, 8, 255)));
-				Body->SetProjectionSolverIterationCount(static_cast<uint8>(FMath::Clamp(Projection, 0, 255)));
-				Body->SetOverrideIterationCounts(true);
-			}
-			PhysicsBody.SetSleepType(Chaos::ESleepType::NeverSleep);
+			ConfigureUERLChaosBodyForControl(
+				World,
+				*Body,
+				BodyName,
+				!bOwnsActor,
+				Slot.ClaimedSleepTypes,
+				Slot.ClaimedIterations);
 		}
 		Component->WakeAllRigidBodies();
 		if (!FApp::CanEverRender())

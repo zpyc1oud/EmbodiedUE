@@ -4,19 +4,35 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import yaml
 
-from uerl.application.run_config import (
-    find_run_directory_for_checkpoint,
-    load_run_config_source,
-)
 from uerl.cli.boundary import guard, parse_overrides, validate_saved_run_overrides
 from uerl.cli.flags import EXPORT_FLAGS, add_common_flags, apply_common_flags
 from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.errors import ConfigError
-from uerl.training.export import export_policy_offline
-from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
+
+
+def find_run_directory_for_checkpoint(checkpoint: Path) -> Path | None:
+    """Lazy wrapper so importing uerl.cli.export stays torch-free while remaining patchable."""
+    from uerl.application.run_config import find_run_directory_for_checkpoint as _impl
+
+    return _impl(checkpoint)
+
+
+def load_run_config_source(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper so importing uerl.cli.export stays torch-free while remaining patchable."""
+    from uerl.application.run_config import load_run_config_source as _impl
+
+    return _impl(*args, **kwargs)
+
+
+def export_policy_offline(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper so importing uerl.cli.export stays torch-free while remaining patchable."""
+    from uerl.training.export import export_policy_offline as _impl
+
+    return _impl(*args, **kwargs)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -67,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         resolve_run_directory,
         robot_runtime_from_config,
     )
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
 
     parser = _parser()
     args, remaining = parser.parse_known_args(argv)

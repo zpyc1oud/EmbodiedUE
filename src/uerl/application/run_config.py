@@ -14,6 +14,7 @@ import yaml
 from ..core.config import ResolvedRunConfig, RunConfigResolver, WorkerConfig
 from ..core.config.canonical import canonical_json, to_jsonable
 from ..core.config.configspec import from_mapping
+from ..core.config.options import RESOLVED_CONFIG_FILENAME
 from ..core.config.snapshot import (
     CHECKPOINT_CONFIG_KEY,
     resolved_config_from_yaml,
@@ -23,7 +24,6 @@ from ..core.config.yaml_loader import load_unique_yaml
 from ..errors import ConfigError
 from ..tasks.registry import TaskRegistration, create_default_registry
 
-RESOLVED_CONFIG_FILENAME = "resolved_config.yaml"
 MANIFEST_FILENAME = "manifest.yaml"
 
 
