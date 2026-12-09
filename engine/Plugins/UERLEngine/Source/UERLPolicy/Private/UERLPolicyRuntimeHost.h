@@ -64,6 +64,7 @@ public:
 		FString& OutError);
 
 	void Stop();
+	void ShutdownWithoutCallbacks();
 
 	void FailActivation(const FString& Error, const FUERLPolicyRuntimeCallbacks& InCallbacks);
 

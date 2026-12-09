@@ -243,6 +243,10 @@ bool FUERLPolicyCore::Evaluate(
 	{
 		return false;
 	}
+	if (!ValidateUERLFiniteValues(Observation, TEXT("observation"), OutError))
+	{
+		return false;
+	}
 	const double StartSec = FPlatformTime::Seconds();
 	const bool bEvaluated = Network.Evaluate(Observation, Action, OutError);
 	InOutInferenceMs += (FPlatformTime::Seconds() - StartSec) * 1000.0;
@@ -250,8 +254,7 @@ bool FUERLPolicyCore::Evaluate(
 	{
 		return false;
 	}
-	if (!ValidateUERLFiniteValues(Observation, TEXT("observation"), OutError)
-		|| !ValidateUERLFiniteValues(Action, TEXT("action"), OutError))
+	if (!ValidateUERLFiniteValues(Action, TEXT("action"), OutError))
 	{
 		return false;
 	}
