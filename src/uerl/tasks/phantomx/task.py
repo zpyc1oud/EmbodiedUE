@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 import torch
 
 from uerl.core.config.models import DirectTaskConfig
 from uerl.core.config.robot import RobotSpec
-from uerl.core.direct.capabilities import CapabilityStatus, TaskCapabilities, TaskCapability
-from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
+from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.core.direct.task import CommandSource, DirectTask, DirectTaskCfg
 from uerl.core.direct.types import SessionSchema, StepContext, TerminationResult
-from uerl.errors import ConfigError
 from uerl.tasks.phantomx.commands import (
     PhantomXPursuitCommandSource,
     PhantomXVelocityCommandSource,
@@ -72,7 +69,6 @@ class PhantomXTask(DirectTask):
             device=device,
         )
         self._extra_state = tuple(extra_state)
-        self._noise_generator: torch.Generator | None = None
         builder = cfg_builder or (
             lambda task_params, spec: build_phantomx_walk_cfg(
                 task_params,
@@ -91,18 +87,6 @@ class PhantomXTask(DirectTask):
             observation_shapes=observation_shapes,
             extra_field_widths=extra_field_widths,
         )
-
-    @property
-    def capabilities(self) -> TaskCapabilities:
-        """The clean product actor uses the Manager plan; extra state is critic-only."""
-        report = super().capabilities
-        if (
-            type(self) is PhantomXTask
-            and report.train.status is CapabilityStatus.SUPPORTED
-            and self._noise_generator is None
-        ):
-            return replace(report, export=TaskCapability(CapabilityStatus.SUPPORTED))
-        return report
 
     @property
     def command_source(self) -> CommandSource:
@@ -149,116 +133,6 @@ class PhantomXTask(DirectTask):
         super().use_command_source(source)
         if isinstance(source, (PhantomXVelocityCommandSource, PhantomXPursuitCommandSource)):
             self._velocity_source = source
-
-    def build_observations(
-        self,
-        raw_state: Mapping[str, torch.Tensor],
-        state_valid: torch.Tensor,
-        previous_policy_actions: torch.Tensor,
-        control_frame_dt: torch.Tensor | None = None,
-        episode_elapsed_s: torch.Tensor | None = None,
-    ) -> Mapping[str, torch.Tensor]:
-        # Direct task callers (unit tests and offline plan probes) historically
-        # omitted dt.  The environment supplies the actual completed interval;
-        # this fallback keeps those callers on the valid bootstrap contract.
-        if control_frame_dt is None:
-            control_frame_dt = torch.full(
-                (previous_policy_actions.shape[0],),
-                self._control_dt,
-                dtype=previous_policy_actions.dtype,
-                device=previous_policy_actions.device,
-            )
-        if episode_elapsed_s is None:
-            episode_elapsed_s = torch.zeros(
-                (previous_policy_actions.shape[0],),
-                dtype=torch.float64,
-                device=previous_policy_actions.device,
-            )
-        groups = dict(
-            super().build_observations(
-                raw_state,
-                state_valid,
-                previous_policy_actions,
-                control_frame_dt,
-                episode_elapsed_s,
-            )
-        )
-        policy = groups["policy"]
-        groups["critic"] = torch.cat((policy, self._contact_force_block(raw_state)), dim=1)
-        groups["policy"] = self._corrupt_policy(policy)
-        return groups
-
-    def enable_observation_corruption(self, generator: torch.Generator) -> None:
-        """Add training-only noise to the actor Observation. The plan stays clean."""
-
-        self._noise_generator = generator
-
-    def _contact_force_block(self, raw_state: Mapping[str, torch.Tensor]) -> torch.Tensor:
-        if self.robot_spec is None:
-            raise ConfigError(
-                "contact-force critic block requires a bound RobotSpec",
-                code="CONFIG_MISSING_FIELD",
-                path="robot_spec",
-            )
-        shapes = self._require_observation_shapes()
-        cache = getattr(self, "_contact_force_names_cache", None)
-        if cache is not None and cache[0] is self.robot_spec and cache[1] == shapes:
-            names = cache[2]
-        else:
-            names = tuple(
-                cast(str, item["name"])
-                for item in robot_observation_schema(self.robot_spec, shapes)
-                if item["semantic"] == "contact_force"
-            )
-            self._contact_force_names_cache = (self.robot_spec, shapes, names)
-        columns = []
-        for name in names:
-            value = raw_state.get(name)
-            if value is None:
-                raise ConfigError(
-                    f"missing contact-force field {name!r}",
-                    code="CONFIG_MISSING_FIELD",
-                    path=name,
-                )
-            columns.append(value.reshape(value.shape[0], -1))
-        return torch.cat(columns, dim=1)
-
-    def _corrupt_policy(self, policy: torch.Tensor) -> torch.Tensor:
-        generator = self._noise_generator
-        if generator is None:
-            return policy
-        noise = self.phantomx_config.observation_noise
-        plan = self.observation_plan
-        cache = getattr(self, "_noise_schedule_cache", None)
-        if cache is not None and cache[0] is plan and cache[1] == noise:
-            schedule = cache[2]
-        else:
-            std_by_member = {
-                "lin_vel_b": noise.lin_vel_b,
-                "ang_vel_b": noise.ang_vel_b,
-                "gravity_b": noise.gravity_b,
-                "joint_pos_rel": noise.joint_pos_rel,
-                "joint_vel": noise.joint_vel,
-            }
-            produced = {op.output: op.width for op in plan.ops}
-            items: list[tuple[int, int, float]] = []
-            offset = 0
-            for member in plan.groups["policy"]:
-                width = produced[member]
-                std = float(std_by_member.get(member, 0.0))
-                if std > 0.0:
-                    items.append((offset, offset + width, std))
-                offset += width
-            schedule = tuple(items)
-            self._noise_schedule_cache = (plan, noise, schedule)
-        corrupted = policy.clone()
-        rows = policy.shape[0]
-        on_cpu = policy.device.type == "cpu"
-        for start, end, std in schedule:
-            draw = torch.empty((rows, end - start), dtype=policy.dtype)
-            draw.normal_(mean=0.0, std=std, generator=generator)
-            corrupted[:, start:end] += draw if on_cpu else draw.to(device=policy.device)
-        return corrupted
 
     def collect_metrics(
         self,

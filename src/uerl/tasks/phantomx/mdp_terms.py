@@ -47,18 +47,6 @@ PHANTOMX_METRIC_OWNERSHIP: Mapping[str, str] = {
 }
 
 
-def base_contact_force_exceeds(
-    ctx: StepContext,
-    *,
-    entity: RobotEntityCfg,
-    threshold_n: float,
-) -> torch.Tensor:
-    """Fail when scalar base contact force exceeds threshold (legacy PhantomX)."""
-
-    forces = _cached_state_fields(ctx, "transition", entity.body_field_names, "contact_force")
-    return forces[:, 0] > threshold_n
-
-
 def collect_phantomx_metrics(
     ctx: StepContext,
     terminations: TerminationResult,
@@ -252,6 +240,5 @@ def _resolve_phantomx_spec_assets(robot_spec: RobotSpec) -> _PhantomXSpecAssets:
 
 __all__ = [
     "PHANTOMX_METRIC_OWNERSHIP",
-    "base_contact_force_exceeds",
     "collect_phantomx_metrics",
 ]

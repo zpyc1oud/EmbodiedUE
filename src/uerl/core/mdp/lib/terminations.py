@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 
 from uerl.core.config.entity import RobotEntityCfg
@@ -50,10 +52,30 @@ def contact_force_exceeds(
     entity: RobotEntityCfg,
     threshold_n: float,
 ) -> torch.Tensor:
-    """Fail when any selected body's contact-force magnitude exceeds threshold (``>``)."""
+    """Fail when any selected body's contact-force magnitude exceeds threshold (``>``).
 
+    Supports both UE's 1-D scalar ``contact_force`` per body (shape ``(N, K)``)
+    and 3-D contact-force vectors per body (shape ``(N, 3 * K)``).
+    """
+
+    if not math.isfinite(threshold_n) or threshold_n < 0.0:
+        raise ConfigError(
+            f"contact_force_exceeds threshold_n must be finite and non-negative, got {threshold_n}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="threshold_n",
+        )
     forces = _cache.cached_state_fields(ctx, "transition", entity.body_field_names, "contact_force")
-    magnitude = torch.linalg.vector_norm(forces.reshape(forces.shape[0], -1, 3), dim=2).amax(dim=1)
+    num_bodies = len(entity.body_field_names)
+    if forces.shape[1] == num_bodies:
+        magnitude = forces.abs().amax(dim=1)
+    elif forces.shape[1] == 3 * num_bodies:
+        magnitude = torch.linalg.vector_norm(forces.reshape(forces.shape[0], num_bodies, 3), dim=2).amax(dim=1)
+    else:
+        raise ConfigError(
+            f"contact_force width {forces.shape[1]} does not match {num_bodies} scalar or 3-D bodies",
+            code="CONFIG_OUT_OF_RANGE",
+            path="contact_force",
+        )
     exceeded: torch.Tensor = magnitude > threshold_n
     return exceeded
 
@@ -68,6 +90,25 @@ def root_height_below(
 
     pose = _cache.body_pose(ctx, entity)
     return pose[:, 2] < minimum_m
+
+
+def ground_clearance_below(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    minimum_m: float,
+) -> torch.Tensor:
+    """Fail when any selected body's terrain-relative ``ground_clearance`` is below ``minimum_m``."""
+
+    if not math.isfinite(minimum_m):
+        raise ConfigError(
+            f"ground_clearance_below minimum_m must be finite, got {minimum_m}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="minimum_m",
+        )
+    clearance = _cache.cached_state_fields(ctx, "transition", entity.body_field_names, "ground_clearance")
+    below: torch.Tensor = clearance.amin(dim=1) < float(minimum_m)
+    return below
 
 
 def joint_limit_violated(
@@ -113,8 +154,10 @@ def joint_abs_exceeds(
 __all__ = [
     "bad_orientation",
     "contact_force_exceeds",
+    "ground_clearance_below",
     "joint_abs_exceeds",
     "joint_limit_violated",
     "root_height_below",
     "time_out",
+    "time_out_seconds",
 ]

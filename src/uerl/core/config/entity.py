@@ -94,6 +94,11 @@ class RobotEntityCfg:
     _body_field_names: tuple[str, ...] = field(default=(), repr=False)
     _joint_lower_limits: tuple[float | None, ...] = field(default=(), repr=False)
     _joint_upper_limits: tuple[float | None, ...] = field(default=(), repr=False)
+    _joint_default_positions: tuple[float, ...] = field(default=(), repr=False)
+    _joint_actuator_indices: tuple[int | None, ...] = field(default=(), repr=False)
+    _joint_stiffness: tuple[float, ...] = field(default=(), repr=False)
+    _joint_damping: tuple[float, ...] = field(default=(), repr=False)
+    _joint_effort_limits: tuple[float, ...] = field(default=(), repr=False)
     _resolved: bool = field(default=False, repr=False)
 
     @property
@@ -130,6 +135,31 @@ class RobotEntityCfg:
         self._require_resolved()
         return self._joint_upper_limits
 
+    @property
+    def joint_default_positions(self) -> tuple[float, ...]:
+        self._require_resolved()
+        return self._joint_default_positions
+
+    @property
+    def joint_actuator_indices(self) -> tuple[int | None, ...]:
+        self._require_resolved()
+        return self._joint_actuator_indices
+
+    @property
+    def joint_stiffness(self) -> tuple[float, ...]:
+        self._require_resolved()
+        return self._joint_stiffness
+
+    @property
+    def joint_damping(self) -> tuple[float, ...]:
+        self._require_resolved()
+        return self._joint_damping
+
+    @property
+    def joint_effort_limits(self) -> tuple[float, ...]:
+        self._require_resolved()
+        return self._joint_effort_limits
+
     def resolve(self, spec: RobotSpec) -> None:
         """Bind name/regex selectors to topology indices and plan field names."""
 
@@ -151,6 +181,36 @@ class RobotEntityCfg:
         body_field_names = tuple(f"robot.body.{body_names[index]}" for index in body_ids)
         joint_lower_limits = tuple(spec.topology.joints[index].lower_limit for index in joint_ids)
         joint_upper_limits = tuple(spec.topology.joints[index].upper_limit for index in joint_ids)
+        actuator_by_joint = {
+            actuator.joint_index: (act_idx, actuator)
+            for act_idx, actuator in enumerate(spec.actuators)
+        }
+        default_positions: list[float] = []
+        actuator_indices: list[int | None] = []
+        stiffness_values: list[float] = []
+        damping_values: list[float] = []
+        effort_limits: list[float] = []
+        for index in joint_ids:
+            bound = actuator_by_joint.get(index)
+            if bound is not None:
+                act_idx, actuator = bound
+                default_positions.append(float(actuator.default_pos))
+                actuator_indices.append(act_idx)
+                stiffness_values.append(float(actuator.stiffness))
+                damping_values.append(float(actuator.damping))
+                effort_limits.append(float(actuator.effort_limit))
+            else:
+                default_positions.append(float(spec.topology.joints[index].default_position))
+                actuator_indices.append(None)
+                stiffness_values.append(0.0)
+                damping_values.append(0.0)
+                effort_limits.append(0.0)
+
+        joint_default_positions = tuple(default_positions)
+        joint_actuator_indices = tuple(actuator_indices)
+        joint_stiffness = tuple(stiffness_values)
+        joint_damping = tuple(damping_values)
+        joint_effort_limits = tuple(effort_limits)
 
         if self._resolved:
             if (
@@ -160,6 +220,8 @@ class RobotEntityCfg:
                 or body_field_names != self._body_field_names
                 or joint_lower_limits != self._joint_lower_limits
                 or joint_upper_limits != self._joint_upper_limits
+                or joint_default_positions != self._joint_default_positions
+                or joint_actuator_indices != self._joint_actuator_indices
             ):
                 raise ConfigError(
                     "RobotEntityCfg.resolve is not idempotent for this spec",
@@ -174,6 +236,11 @@ class RobotEntityCfg:
         object.__setattr__(self, "_body_field_names", body_field_names)
         object.__setattr__(self, "_joint_lower_limits", joint_lower_limits)
         object.__setattr__(self, "_joint_upper_limits", joint_upper_limits)
+        object.__setattr__(self, "_joint_default_positions", joint_default_positions)
+        object.__setattr__(self, "_joint_actuator_indices", joint_actuator_indices)
+        object.__setattr__(self, "_joint_stiffness", joint_stiffness)
+        object.__setattr__(self, "_joint_damping", joint_damping)
+        object.__setattr__(self, "_joint_effort_limits", joint_effort_limits)
         object.__setattr__(self, "_resolved", True)
 
     def _require_resolved(self) -> None:

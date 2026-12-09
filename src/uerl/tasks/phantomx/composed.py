@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec
+from uerl.core.config.robot import ObsType, RobotSpec
 from uerl.core.direct.task import DirectTaskCfg
 from uerl.core.mdp import lib as mdp
 from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
@@ -15,6 +15,7 @@ from uerl.core.mdp.terms import (
     CurriculumCfg,
     CurrTermCfg,
     DoneTermCfg,
+    GaussianNoiseCfg,
     ObservationCfg,
     ObsGroupCfg,
     ObsTermCfg,
@@ -23,13 +24,13 @@ from uerl.core.mdp.terms import (
     TerminationCfg,
 )
 from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
-from uerl.tasks.phantomx import mdp_terms as px_mdp
 from uerl.tasks.phantomx.config import (
     PHANTOMX_CONTROL_FRAME_DT_SCALE,
     PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH,
     PHANTOMX_FEET,
     PHANTOMX_JOINTS,
     PHANTOMX_TERRAIN_CONFIG_PATH,
+    PhantomXObservationNoiseConfig,
     PhantomXTaskConfig,
 )
 from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
@@ -39,9 +40,11 @@ def build_phantomx_observation_cfg(
     robot_spec: RobotSpec,
     *,
     gait_frequency_hz: float = 2.0,
+    observation_noise: PhantomXObservationNoiseConfig | None = None,
 ) -> ObservationCfg:
     """Declarative observation terms matching ticket 11 / ``build_phantomx_observation_plan``."""
 
+    noise = PhantomXObservationNoiseConfig() if observation_noise is None else observation_noise
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
     defaults_by_joint.update({actuator.joint: actuator.default_pos for actuator in robot_spec.actuators})
     terms: dict[str, ObsTermCfg] = {
@@ -58,12 +61,21 @@ def build_phantomx_observation_cfg(
             params={"field": "robot.body.base_link.body_angular_velocity"},
         ),
         "quat": ObsTermCfg(op="slice", inputs=("pose",), params={"start": 3, "width": 4}),
-        "lin_vel_b": ObsTermCfg(op="rotate_inverse", inputs=("quat", "lin_vel_w")),
-        "ang_vel_b": ObsTermCfg(op="rotate_inverse", inputs=("quat", "ang_vel_w")),
+        "lin_vel_b": ObsTermCfg(
+            op="rotate_inverse",
+            inputs=("quat", "lin_vel_w"),
+            noise=GaussianNoiseCfg(mean=0.0, std=float(noise.lin_vel_b)),
+        ),
+        "ang_vel_b": ObsTermCfg(
+            op="rotate_inverse",
+            inputs=("quat", "ang_vel_w"),
+            noise=GaussianNoiseCfg(mean=0.0, std=float(noise.ang_vel_b)),
+        ),
         "gravity_b": ObsTermCfg(
             op="projected_gravity",
             inputs=("quat",),
             params={"gravity": (0.0, 0.0, -1.0)},
+            noise=GaussianNoiseCfg(mean=0.0, std=float(noise.gravity_b)),
         ),
         "velocity_cmd": ObsTermCfg(
             op="command",
@@ -108,8 +120,13 @@ def build_phantomx_observation_cfg(
         op="joint_pos_rel",
         inputs=("joint_pos",),
         params={"default": tuple(defaults_by_joint[joint] for joint in PHANTOMX_JOINTS)},
+        noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_pos_rel)),
     )
-    terms["joint_vel"] = ObsTermCfg(op="concat", inputs=tuple(joint_vel_slots))
+    terms["joint_vel"] = ObsTermCfg(
+        op="concat",
+        inputs=tuple(joint_vel_slots),
+        noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_vel)),
+    )
     terms["prev_action"] = ObsTermCfg(
         op="previous_action", params={"width": len(robot_spec.actuators)}
     )
@@ -120,7 +137,7 @@ def build_phantomx_observation_cfg(
         op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)}
     )
 
-    members = (
+    policy_members = (
         "lin_vel_b",
         "ang_vel_b",
         "gravity_b",
@@ -134,7 +151,45 @@ def build_phantomx_observation_cfg(
         "control_frame_dt",
         "gait_phase",
     )
-    return ObservationCfg(groups={"policy": ObsGroupCfg(terms=terms, members=members)})
+
+    critic_terms: dict[str, ObsTermCfg] = {}
+    contact_force_slots: list[str] = []
+    for index, obs in enumerate(robot_spec.observations):
+        if obs.type is not ObsType.CONTACT_FORCE:
+            continue
+        prefix = "robot.body" if obs.target_kind == "body" else "robot.joint"
+        slot = f"critic_contact_force_{index}"
+        critic_terms[slot] = ObsTermCfg(
+            op="select",
+            params={"field": f"{prefix}.{obs.target}.contact_force"},
+        )
+        contact_force_slots.append(slot)
+    if contact_force_slots:
+        if len(contact_force_slots) == 1:
+            critic_members = (*policy_members, contact_force_slots[0])
+        else:
+            critic_terms["critic_contact_forces"] = ObsTermCfg(
+                op="concat",
+                inputs=tuple(contact_force_slots),
+            )
+            critic_members = (*policy_members, "critic_contact_forces")
+    else:
+        critic_members = policy_members
+
+    return ObservationCfg(
+        groups={
+            "policy": ObsGroupCfg(
+                terms=terms,
+                members=policy_members,
+                enable_corruption=True,
+            ),
+            "critic": ObsGroupCfg(
+                terms=critic_terms,
+                members=critic_members,
+                enable_corruption=False,
+            ),
+        }
+    )
 
 
 def build_phantomx_action_cfg(robot_spec: RobotSpec, *, action_clip: float) -> ActionCfg:
@@ -168,7 +223,7 @@ def build_phantomx_walk_cfg(
     terminations = TerminationCfg(
         terms={
             "base_contact": DoneTermCfg(
-                func=px_mdp.base_contact_force_exceeds,
+                func=mdp.terminations.contact_force_exceeds,
                 params={
                     "entity": base,
                     "threshold_n": params.base_contact_force_threshold,
@@ -288,7 +343,9 @@ def build_phantomx_walk_cfg(
         task=params,
         actions=build_phantomx_action_cfg(robot_spec, action_clip=params.action_clip),
         observations=build_phantomx_observation_cfg(
-            robot_spec, gait_frequency_hz=params.gait_frequency_hz
+            robot_spec,
+            gait_frequency_hz=params.gait_frequency_hz,
+            observation_noise=params.observation_noise,
         ),
         terminations=terminations,
         rewards=rewards,
