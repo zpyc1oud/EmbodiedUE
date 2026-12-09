@@ -112,7 +112,7 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 			RestoreUERLChaosBodySleepTypes(*Component, Slot.ClaimedSleepTypes);
 			for (const FUERLGenericRobotClaimedIterations& Saved : Slot.ClaimedIterations)
 			{
-				if (FBodyInstance* Body = Component->GetBodyInstance(Saved.BodyName))
+				if (FBodyInstance* Body = FindUERLChaosBody(Component, Saved.BodyName))
 				{
 					Body->SetPositionSolverIterationCount(Saved.Position);
 					Body->SetVelocitySolverIterationCount(Saved.Velocity);
@@ -306,7 +306,7 @@ bool SpawnGenericRobotSlots(
 		const FName ClaimedCollisionProfile = bOwnsActor ? NAME_None : Component->GetCollisionProfileName();
 		const TEnumAsByte<EComponentMobility::Type> ClaimedMobility = Component->Mobility;
 		const TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = Component->GetCollisionEnabled();
-		const FBodyInstance* RootBodyInstance = Component->GetBodyInstance();
+		const FBodyInstance* RootBodyInstance = FindUERLChaosBody(Component);
 		const bool bClaimedNotifyRigidBodyCollision = RootBodyInstance
 			? RootBodyInstance->bNotifyRigidBodyCollision : false;
 		const bool bClaimedGravityEnabled = Component->IsGravityEnabled();
@@ -366,7 +366,7 @@ bool SpawnGenericRobotSlots(
 			Component->RegisterComponent();
 		}
 		const bool bComponentIsOwnerRoot = !bOwnsActor && Owner && Owner->GetRootComponent() == Component;
-		Component->SetAllBodiesSimulatePhysics(false);
+		SetUERLChaosAllBodiesSimulatePhysics(*Component, false);
 		const bool bFloatingRoot = Topology.BodyMotionTypes.IsValidIndex(Topology.RootBodyIndex)
 			&& Topology.BodyMotionTypes[Topology.RootBodyIndex] == EUERLBodyMotionType::Simulated;
 		if (bFloatingRoot)
@@ -391,7 +391,7 @@ bool SpawnGenericRobotSlots(
 			for (const FName BodyName : Topology.BodyNames)
 			{
 				const int32 BoneIndex = RefSkeleton.FindBoneIndex(BodyName);
-				FBodyInstance* Body = Component->GetBodyInstance(BodyName);
+				FBodyInstance* Body = FindUERLChaosBody(Component, BodyName);
 				if (Body && BoneIndex != INDEX_NONE)
 				{
 					const FTransform RefBoneWorld =
@@ -440,7 +440,7 @@ bool SpawnGenericRobotSlots(
 		Slot.BodyInstances.Reserve(Topology.BodyNames.Num());
 		for (const FName BodyName : Topology.BodyNames)
 		{
-			FBodyInstance* Body = Component->GetBodyInstance(BodyName);
+			FBodyInstance* Body = FindUERLChaosBody(Component, BodyName);
 			if (!Body)
 			{
 				OutError = FString::Printf(
@@ -578,7 +578,7 @@ bool SpawnGenericRobotSlots(
 		if (!FApp::CanEverRender())
 		{
 			Component->SetComponentTickEnabled(false);
-			Component->SetAllBodiesPhysicsBlendWeight(0.0f);
+			SetUERLChaosAllBodiesPhysicsBlendWeight(*Component, 0.0f);
 		}
 	}
 	return true;

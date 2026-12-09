@@ -10,6 +10,31 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "UERLGenericRobotAssetLoader.h"
 
+FBodyInstance* FindUERLChaosBody(USkeletalMeshComponent* Component, FName BodyName)
+{
+	return Component ? Component->GetBodyInstance(BodyName) : nullptr;
+}
+
+void SetUERLChaosAllBodiesSimulatePhysics(USkeletalMeshComponent& Component, bool bSimulate)
+{
+	Component.SetAllBodiesSimulatePhysics(bSimulate);
+}
+
+void SetUERLChaosAllBodiesPhysicsBlendWeight(USkeletalMeshComponent& Component, float Weight)
+{
+	Component.SetAllBodiesPhysicsBlendWeight(Weight);
+}
+
+void ExecuteUERLChaosPhysicsRead(USkeletalMeshComponent* Component, TFunctionRef<void()> Fn)
+{
+	FPhysicsCommand::ExecuteRead(Component, Fn);
+}
+
+void ExecuteUERLChaosPhysicsRead(UWorld* World, TFunctionRef<void()> Fn)
+{
+	FPhysicsCommand::ExecuteRead(World ? World->GetPhysicsScene() : nullptr, Fn);
+}
+
 void RestoreUERLChaosBodySleepTypes(
 	USkeletalMeshComponent& Component,
 	TConstArrayView<TPair<FName, uint8>> SavedSleepTypes)

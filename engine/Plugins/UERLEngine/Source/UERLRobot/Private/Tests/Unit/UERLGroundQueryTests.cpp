@@ -1,5 +1,5 @@
 #include "Misc/AutomationTest.h"
-#include "UERLGroundQuery.h"
+#include "Chaos/UERLGroundQuery.h"
 #include "UERLPhysicsSnapshot.h"
 #include "UERLRayGroundInput.h"
 #include "UERLSlotCollisionPlan.h"

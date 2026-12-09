@@ -1,4 +1,5 @@
 #include "UERLGenericRobotResetApplier.h"
+#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotResetJoints.h"
@@ -26,7 +27,7 @@ namespace
 			return false;
 		}
 		const FName RootName = Topology.BodyNames[Topology.RootBodyIndex];
-		FBodyInstance* RootInstance = Slot.Component->GetBodyInstance(RootName);
+		FBodyInstance* RootInstance = FindUERLChaosBody(Slot.Component, RootName);
 		if (!RootInstance)
 		{
 			OutError = FString::Printf(
@@ -86,7 +87,7 @@ namespace
 		RebasedBodies.Reserve(Topology.BodyNames.Num());
 		for (const FName BodyName : Topology.BodyNames)
 		{
-			FBodyInstance* BodyInstance = Slot.Component->GetBodyInstance(BodyName);
+			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, BodyName);
 			if (!BodyInstance)
 			{
 				OutError = FString::Printf(
@@ -114,7 +115,7 @@ namespace
 		}
 		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
 		{
-			FBodyInstance* BodyInstance = Slot.Component->GetBodyInstance(Topology.BodyNames[BodyIndex]);
+			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex]);
 			const FUERLGenericBodyState& Rebased = RebasedBodies[BodyIndex];
 			BodyInstance->SetBodyTransform(Rebased.Transform, ETeleportType::TeleportPhysics, false);
 			BodyInstance->SetLinearVelocity(Rebased.LinearVelocity, false);
@@ -249,7 +250,7 @@ bool ResetGenericRobotSlots(
 		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
 		{
 			checkf(
-				Slot->Component->GetBodyInstance(Topology.BodyNames[BodyIndex]),
+				FindUERLChaosBody(Slot->Component, Topology.BodyNames[BodyIndex]),
 				TEXT("generic Robot reset body %d is missing"), BodyIndex);
 		}
 		if (Row.Values.IsEmpty())
@@ -332,7 +333,7 @@ bool ResetGenericRobotSlots(
 			TEXT("generic Robot canonical body state count does not match topology"));
 		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
 		{
-			FBodyInstance* Body = Slot->Component->GetBodyInstance(Topology.BodyNames[BodyIndex]);
+			FBodyInstance* Body = FindUERLChaosBody(Slot->Component, Topology.BodyNames[BodyIndex]);
 			checkf(Body, TEXT("generic Robot reset body %d is missing"), BodyIndex);
 			const FUERLGenericRobotCanonicalBody& Canonical = (*Slot->CanonicalBodies)[BodyIndex];
 			Body->ClearForces();

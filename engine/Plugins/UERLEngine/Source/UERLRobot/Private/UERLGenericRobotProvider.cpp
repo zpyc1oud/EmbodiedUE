@@ -1,9 +1,10 @@
 #include "UERLGenericRobotProvider.h"
+#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLBatchBinding.h"
 #include "UERLInputProvider.h"
 #include "UERLGenericRobotAssetLoader.h"
-#include "UERLGenericRobotContactListener.h"
+#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotCommandApplier.h"
 #include "UERLGenericRobotObservationSampler.h"
 #include "UERLGenericRobotResetApplier.h"
@@ -487,7 +488,7 @@ namespace
 					const int32 Count = End - Start;
 					TArray<TArray<FGenericRobotSupportProbeInput, TInlineAllocator<16>>, TInlineAllocator<32>> ChunkInputs;
 					ChunkInputs.SetNum(Count);
-					FPhysicsCommand::ExecuteRead(World->GetPhysicsScene(), [&]()
+					ExecuteUERLChaosPhysicsRead(World, [&]()
 					{
 						for (int32 LocalIdx = 0; LocalIdx < Count; ++LocalIdx)
 						{
@@ -901,7 +902,7 @@ namespace
 			for (int32 Row = 0; Row < Event.SlotIds.Num(); ++Row)
 			{
 				USkeletalMeshComponent* Component = Slots[Event.SlotIds[Row]].Component.Get();
-				const FBodyInstance* RootBody = Component->GetBodyInstance(RootBodyName);
+				const FBodyInstance* RootBody = FindUERLChaosBody(Component, RootBodyName);
 				UPhysicalMaterial* Material = NewObject<UPhysicalMaterial>(
 					Component, NAME_None, RF_Transient, RootBody ? RootBody->GetSimplePhysicalMaterial() : nullptr);
 				Material->StaticFriction = static_cast<float>(Event.Values[Row].X);

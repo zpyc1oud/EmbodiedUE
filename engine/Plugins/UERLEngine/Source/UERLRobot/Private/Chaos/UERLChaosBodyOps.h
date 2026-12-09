@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 
 class USkeletalMeshComponent;
 class UWorld;
@@ -8,9 +9,20 @@ struct FBodyInstance;
 struct FUERLGenericRobotClaimedIterations;
 
 /**
- * Confined Chaos body-state helpers (sleep type, kinematic target clearing,
- * and solver iteration floor enforcement) used by UERLGenericRobotAssetLoader.
+ * Confined Chaos body-state and physics-lock helpers used by UERLRobot/Private
+ * so all direct Chaos::, FPhysicsCommand, GetBodyInstance, and SetAllBodies*
+ * calls stay strictly under UERLRobot/Private/Chaos/.
  */
+FBodyInstance* FindUERLChaosBody(USkeletalMeshComponent* Component, FName BodyName = NAME_None);
+
+void SetUERLChaosAllBodiesSimulatePhysics(USkeletalMeshComponent& Component, bool bSimulate);
+
+void SetUERLChaosAllBodiesPhysicsBlendWeight(USkeletalMeshComponent& Component, float Weight);
+
+void ExecuteUERLChaosPhysicsRead(USkeletalMeshComponent* Component, TFunctionRef<void()> Fn);
+
+void ExecuteUERLChaosPhysicsRead(UWorld* World, TFunctionRef<void()> Fn);
+
 void RestoreUERLChaosBodySleepTypes(
 	USkeletalMeshComponent& Component,
 	TConstArrayView<TPair<FName, uint8>> SavedSleepTypes);

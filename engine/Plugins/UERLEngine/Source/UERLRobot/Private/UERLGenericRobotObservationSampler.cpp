@@ -1,9 +1,10 @@
 #include "UERLGenericRobotObservationSampler.h"
+#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLBatchBinding.h"
-#include "UERLGenericRobotContactListener.h"
+#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotKinematics.h"
-#include "UERLGroundQuery.h"
+#include "Chaos/UERLGroundQuery.h"
 #include "UERLInterfaceTypes.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -26,7 +27,7 @@ namespace
 			return (*Slot.BodyInstances)[BodyIndex];
 		}
 		return Topology.BodyNames.IsValidIndex(BodyIndex)
-			? Slot.Component->GetBodyInstance(Topology.BodyNames[BodyIndex])
+			? FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex])
 			: nullptr;
 	}
 
@@ -679,7 +680,7 @@ namespace
 			}
 			else
 			{
-				FPhysicsCommand::ExecuteRead(Slot.Component, ReadPhysicsAndPreparedGround);
+				ExecuteUERLChaosPhysicsRead(Slot.Component, ReadPhysicsAndPreparedGround);
 			}
 		}
 
@@ -941,7 +942,7 @@ bool WriteGenericRobotObservationBatch(
 
 	bool bSuccess = true;
 	FPreparedGroundCache SharedGroundCache;
-	FPhysicsCommand::ExecuteRead(World->GetPhysicsScene(), [&]()
+	ExecuteUERLChaosPhysicsRead(World, [&]()
 	{
 		for (int32 I = 0; I < SlotIds.Num(); ++I)
 		{

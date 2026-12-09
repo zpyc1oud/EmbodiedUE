@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PhysicsEngine/ConstraintDrives.h"
-#include "UERLGenericRobotContactListener.h"
+#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
