@@ -82,7 +82,8 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Null-world Chaos clock populates error message"), ChaosError.IsEmpty());
 	}
 
-	const FUERLMockPhysicsBackend MockBackend;
+	const FUERLMockPhysicsBackend MockBackendImpl;
+	const IUERLPhysicsBackend& MockBackend = MockBackendImpl;
 	TestEqual(TEXT("Mock backend name is Mock"), MockBackend.BackendName(), FName(TEXT("Mock")));
 
 	FUERLPhysicsSnapshot Snapshot;
