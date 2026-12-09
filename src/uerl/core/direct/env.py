@@ -377,7 +377,7 @@ class UERLDirectEnv:
         """
 
         self._ensure_open()
-        policy_actions = policy_actions.to(device=self.device)
+        policy_actions = self._validate_step_actions(policy_actions)
         step_decimation = self._sample_step_decimation()
         transition_dt = self._physics_dt * step_decimation
         previous_state = self._current_state
@@ -425,80 +425,25 @@ class UERLDirectEnv:
             transition_task_state.episode_index,
         )
 
-        # Faulted or invalid Worker rows receive fixed handling; compact only
-        # valid rows so task mathematics cannot consume fallback state values.
         with self._stage("reward_term"):
-            task_valid = transition.state_valid & transition.slot_fault_code.eq(0)
-            all_valid = bool(task_valid.all())
-            valid_context: StepContext | None = None
-            valid_terminations: TerminationResult | None = None
-            metrics: Mapping[str, torch.Tensor | float] = {}
-
-            if all_valid:
-                valid_ids = self._all_slot_ids
-                valid_context = StepContext(
-                    raw_state=previous_task_state.values,
-                    previous_policy_actions=self._previous_policy_actions,
-                    policy_actions=policy_actions,
-                    physical_command=physical_command,
-                    transition_state=scored_state.values,
-                    state_valid=scored_state.state_valid,
-                    slot_fault_code=scored_state.slot_fault_code,
-                    episode_steps=self.episode_length_buf,
-                    transition_dt=transition_dt,
-                    slot_ids=valid_ids,
-                    episode_elapsed_s=episode_elapsed_s,
-                    _all_slots_contiguous=True,
-                )
-                valid_terminations = self.task.compute_terminations(valid_context)
-                terminated = valid_terminations.terminated.to(device=self.device, dtype=torch.bool)
-                truncated = valid_terminations.truncated.to(device=self.device, dtype=torch.bool)
-                rewards = self.task.compute_rewards(valid_context, valid_terminations).to(
-                    device=self.device, dtype=torch.float32
-                )
-                raw_metrics = self.task.collect_metrics(valid_context, valid_terminations)
-                metrics = {
-                    name: value.to(device=self.device) if isinstance(value, torch.Tensor) else value
-                    for name, value in raw_metrics.items()
-                }
-            else:
-                valid_ids = torch.nonzero(task_valid, as_tuple=False).flatten()
-                terminated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
-                truncated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
-                terminated[~task_valid] = True
-                rewards = torch.full(
-                    (self.num_envs,),
-                    self.task.slot_fault_reward,
-                    dtype=torch.float32,
-                    device=self.device,
-                )
-                if valid_ids.numel():
-                    valid_context = _compact_context(
-                        previous_task_state,
-                        scored_state,
-                        physical_command,
-                        self._previous_policy_actions,
-                        policy_actions,
-                        transition_dt,
-                        self.episode_length_buf,
-                        episode_elapsed_s,
-                        valid_ids,
-                    )
-                    valid_terminations = self.task.compute_terminations(valid_context)
-                    terminated[valid_ids] = valid_terminations.terminated.to(
-                        device=self.device, dtype=torch.bool
-                    )
-                    truncated[valid_ids] = valid_terminations.truncated.to(
-                        device=self.device, dtype=torch.bool
-                    )
-                    valid_rewards = self.task.compute_rewards(valid_context, valid_terminations)
-                    rewards[valid_ids] = valid_rewards.to(device=self.device, dtype=torch.float32)
-                    metrics = _expand_mapping(
-                        self.task.collect_metrics(valid_context, valid_terminations),
-                        valid_ids,
-                        self.num_envs,
-                        self.device,
-                    )
+            (
+                task_valid,
+                all_valid,
+                valid_ids,
+                valid_terminations,
+                terminated,
+                truncated,
+                rewards,
+                metrics,
+            ) = self._score_step_transition(
+                transition=transition,
+                previous_task_state=previous_task_state,
+                scored_state=scored_state,
+                physical_command=physical_command,
+                policy_actions=policy_actions,
+                transition_dt=transition_dt,
+                episode_elapsed_s=episode_elapsed_s,
+            )
 
         self._episode_return += rewards
         if debug is not None:
@@ -579,43 +524,16 @@ class UERLDirectEnv:
         )
         if manager_levels is not None:
             self._terrain_levels = manager_levels.to(device=self.device, dtype=torch.uint16)
-        if any_reset:
-            next_values = (
-                dict(transition.values)
-                if (not self._include_terminal_info and self._owns_fresh_batches)
-                else _clone_mapping(transition.values)
+        post_reset, next_values, next_state_valid, next_fault_code, next_episode_index = (
+            self._apply_step_resets(
+                transition=transition,
+                reset_mask=reset_mask,
+                any_reset=any_reset,
+                transition_dt=transition_dt,
+                next_policy_actions=next_policy_actions,
+                next_action_interval_dt=next_action_interval_dt,
             )
-            next_state_valid = transition.state_valid.clone()
-            next_fault_code = transition.slot_fault_code.clone()
-            next_episode_index = transition.episode_index.clone()
-            with self._stage("reset_roundtrip"):
-                post_reset_state = self._move_state(self._reset_slots(reset_mask))
-            post_reset = post_reset_state
-            if self.event_manager is not None:
-                self.event_manager.reset(reset_mask)
-            for name, value in next_values.items():
-                value[reset_mask] = post_reset_state.values[name][reset_mask]
-            next_state_valid[reset_mask] = post_reset_state.state_valid[reset_mask]
-            next_fault_code = _merge_metadata_rows(
-                next_fault_code, post_reset_state.slot_fault_code, reset_mask
-            )
-            next_episode_index = _merge_metadata_rows(
-                next_episode_index, post_reset_state.episode_index, reset_mask
-            )
-            # Consume the completed window before reset installs new command timers.
-            # Use merged valid state so faulted rows do not reach command math.
-            self.task.refresh_command(next_values, dt=transition_dt)
-            self.task.on_reset(reset_mask, post_reset_state.values)
-            self.episode_length_buf[reset_mask] = 0
-            self.episode_solver_steps[reset_mask] = 0
-            self._episode_return[reset_mask] = 0.0
-            next_policy_actions[reset_mask] = 0.0
-            next_action_interval_dt[reset_mask] = self._physics_dt * self._decimation_range[0]
-        else:
-            next_values = dict(transition.values)
-            next_state_valid = transition.state_valid
-            next_fault_code = transition.slot_fault_code
-            next_episode_index = transition.episode_index
+        )
 
         self.task.refresh_command(
             next_values, dt=None if any_reset else transition_dt
@@ -704,6 +622,172 @@ class UERLDirectEnv:
         )
         return observations, rewards, terminated, truncated, info
 
+
+    def _validate_step_actions(self, policy_actions: torch.Tensor) -> torch.Tensor:
+        """Validate action batch shape and finiteness before mutating step state."""
+
+        actions = policy_actions.to(device=self.device)
+        if actions.ndim < 1 or actions.shape[0] != self.num_envs:
+            raise ValueError(
+                f"policy_actions first dimension must equal num_envs ({self.num_envs}), "
+                f"got shape {tuple(actions.shape)}"
+            )
+        if not bool(torch.isfinite(actions).all()):
+            raise ValueError("policy_actions must contain only finite values (no NaN or Inf)")
+        return actions
+
+    def _score_step_transition(
+        self,
+        *,
+        transition: TransitionState,
+        previous_task_state: StateBatch,
+        scored_state: StateBatch,
+        physical_command: PhysicalCommandBatch,
+        policy_actions: torch.Tensor,
+        transition_dt: float,
+        episode_elapsed_s: torch.Tensor,
+    ) -> tuple[
+        torch.Tensor,
+        bool,
+        torch.Tensor,
+        TerminationResult | None,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        Mapping[str, torch.Tensor | float],
+    ]:
+        """Compute terminations, rewards, and metrics while isolating faulted rows."""
+
+        task_valid = transition.state_valid & transition.slot_fault_code.eq(0)
+        all_valid = bool(task_valid.all())
+        valid_terminations: TerminationResult | None = None
+        metrics: Mapping[str, torch.Tensor | float] = {}
+
+        if all_valid:
+            valid_ids = self._all_slot_ids
+            valid_context = StepContext(
+                raw_state=previous_task_state.values,
+                previous_policy_actions=self._previous_policy_actions,
+                policy_actions=policy_actions,
+                physical_command=physical_command,
+                transition_state=scored_state.values,
+                state_valid=scored_state.state_valid,
+                slot_fault_code=scored_state.slot_fault_code,
+                episode_steps=self.episode_length_buf,
+                transition_dt=transition_dt,
+                slot_ids=valid_ids,
+                episode_elapsed_s=episode_elapsed_s,
+                _all_slots_contiguous=True,
+            )
+            valid_terminations = self.task.compute_terminations(valid_context)
+            terminated = valid_terminations.terminated.to(device=self.device, dtype=torch.bool)
+            truncated = valid_terminations.truncated.to(device=self.device, dtype=torch.bool)
+            rewards = self.task.compute_rewards(valid_context, valid_terminations).to(
+                device=self.device, dtype=torch.float32
+            )
+            raw_metrics = self.task.collect_metrics(valid_context, valid_terminations)
+            metrics = {
+                name: value.to(device=self.device) if isinstance(value, torch.Tensor) else value
+                for name, value in raw_metrics.items()
+            }
+        else:
+            valid_ids = torch.nonzero(task_valid, as_tuple=False).flatten()
+            terminated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+            truncated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+            terminated[~task_valid] = True
+            rewards = torch.full(
+                (self.num_envs,),
+                self.task.slot_fault_reward,
+                dtype=torch.float32,
+                device=self.device,
+            )
+            if valid_ids.numel():
+                valid_context = _compact_context(
+                    previous_task_state,
+                    scored_state,
+                    physical_command,
+                    self._previous_policy_actions,
+                    policy_actions,
+                    transition_dt,
+                    self.episode_length_buf,
+                    episode_elapsed_s,
+                    valid_ids,
+                )
+                valid_terminations = self.task.compute_terminations(valid_context)
+                terminated[valid_ids] = valid_terminations.terminated.to(
+                    device=self.device, dtype=torch.bool
+                )
+                truncated[valid_ids] = valid_terminations.truncated.to(
+                    device=self.device, dtype=torch.bool
+                )
+                valid_rewards = self.task.compute_rewards(valid_context, valid_terminations)
+                rewards[valid_ids] = valid_rewards.to(device=self.device, dtype=torch.float32)
+                metrics = _expand_mapping(
+                    self.task.collect_metrics(valid_context, valid_terminations),
+                    valid_ids,
+                    self.num_envs,
+                    self.device,
+                )
+        return task_valid, all_valid, valid_ids, valid_terminations, terminated, truncated, rewards, metrics
+
+    def _apply_step_resets(
+        self,
+        *,
+        transition: TransitionState,
+        reset_mask: torch.Tensor,
+        any_reset: bool,
+        transition_dt: float,
+        next_policy_actions: torch.Tensor,
+        next_action_interval_dt: torch.Tensor,
+    ) -> tuple[
+        StateBatch | None,
+        dict[str, torch.Tensor],
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]:
+        """Merge post-reset rows strictly for masked slots without touching surviving slots."""
+
+        if not any_reset:
+            return (
+                None,
+                dict(transition.values),
+                transition.state_valid,
+                transition.slot_fault_code,
+                transition.episode_index,
+            )
+
+        next_values = (
+            dict(transition.values)
+            if (not self._include_terminal_info and self._owns_fresh_batches)
+            else _clone_mapping(transition.values)
+        )
+        next_state_valid = transition.state_valid.clone()
+        next_fault_code = transition.slot_fault_code.clone()
+        next_episode_index = transition.episode_index.clone()
+        with self._stage("reset_roundtrip"):
+            post_reset_state = self._move_state(self._reset_slots(reset_mask))
+        if self.event_manager is not None:
+            self.event_manager.reset(reset_mask)
+        for name, value in next_values.items():
+            value[reset_mask] = post_reset_state.values[name][reset_mask]
+        next_state_valid[reset_mask] = post_reset_state.state_valid[reset_mask]
+        next_fault_code = _merge_metadata_rows(
+            next_fault_code, post_reset_state.slot_fault_code, reset_mask
+        )
+        next_episode_index = _merge_metadata_rows(
+            next_episode_index, post_reset_state.episode_index, reset_mask
+        )
+        # Consume the completed window before reset installs new command timers.
+        # Use merged valid state so faulted rows do not reach command math.
+        self.task.refresh_command(next_values, dt=transition_dt)
+        self.task.on_reset(reset_mask, post_reset_state.values)
+        self.episode_length_buf[reset_mask] = 0
+        self.episode_solver_steps[reset_mask] = 0
+        self._episode_return[reset_mask] = 0.0
+        next_policy_actions[reset_mask] = 0.0
+        next_action_interval_dt[reset_mask] = self._physics_dt * self._decimation_range[0]
+        return post_reset_state, next_values, next_state_valid, next_fault_code, next_episode_index
 
     def _prepare_step_instrumentation(
         self,

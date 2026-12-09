@@ -544,10 +544,11 @@ def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
     if not path.is_file():
         return _check("artifact", False, f"missing artifact: {path}"), None
     try:
+        from uerl.errors import ConfigError
         from uerl.policy.artifact import PolicyArtifact
 
         timing = PolicyArtifact.read(path).timing
-    except Exception as exc:
+    except (ConfigError, OSError, ValueError) as exc:
         return _check("artifact", False, f"invalid artifact {path}: {exc}"), None
     return _check("artifact", True, str(path)), timing
 
