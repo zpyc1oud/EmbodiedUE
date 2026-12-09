@@ -178,5 +178,6 @@ def test_embodied_native_skills_are_discovered_and_validated(tmp_path: Path) -> 
     assert repo_skills == {
         "embodied-operator-admission",
         "embodied-ue-validation",
+        "embodied-train-policy",
         "embodied-pr-evidence",
     }
