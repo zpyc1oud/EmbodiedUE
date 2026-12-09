@@ -1,5 +1,10 @@
 #include <limits>
 #include "Misc/AutomationTest.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UERLPolicyCore.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -205,5 +210,116 @@ bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
 	BlendUERLTargetsWithBaseline(Baseline, Targets, 0.25f);
 	TestTrue(TEXT("Baseline blend 0 = 2.0"), FMath::IsNearlyEqual(Targets[0], 2.0f, 1e-5f));
 	TestTrue(TEXT("Baseline blend 1 = 3.0"), FMath::IsNearlyEqual(Targets[1], 3.0f, 1e-5f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreGoldenReplayParityTest,
+	"UERL.Unit.Policy.Core.GoldenReplayParity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreGoldenReplayParityTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FString FixturePath = FPaths::Combine(
+		FPaths::ProjectDir(),
+		TEXT("../tests/parity/cases/policy_core_replay/golden_trajectory.json"));
+
+	FString RawJson;
+	if (!TestTrue(TEXT("Loaded golden_trajectory.json"), FFileHelper::LoadFileToString(RawJson, *FixturePath)))
+	{
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(RawJson);
+	if (!TestTrue(TEXT("Parsed golden_trajectory.json"), FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid()))
+	{
+		return false;
+	}
+
+	const float BlendTarget = static_cast<float>(Root->GetNumberField(TEXT("blend_target")));
+	const float BlendDuration = static_cast<float>(Root->GetNumberField(TEXT("blend_duration")));
+	const int32 InitialFrame = static_cast<int32>(Root->GetNumberField(TEXT("initial_solver_frame")));
+	const double InitialTime = Root->GetNumberField(TEXT("initial_solver_time"));
+	const double MinWindow = Root->GetNumberField(TEXT("min_window"));
+	const double MaxWindow = Root->GetNumberField(TEXT("max_window"));
+
+	TArray<float> Baseline;
+	for (const TSharedPtr<FJsonValue>& Val : Root->GetArrayField(TEXT("baseline_targets")))
+	{
+		Baseline.Add(static_cast<float>(Val->AsNumber()));
+	}
+
+	FUERLScalarBlendRamp Ramp;
+	Ramp.BeginBlendIn(BlendTarget, BlendDuration);
+
+	FUERLControlStepAccumulator Accum;
+	Accum.SetBaseline(InitialFrame, InitialTime);
+
+	const TArray<TSharedPtr<FJsonValue>>& Steps = Root->GetArrayField(TEXT("steps"));
+	TestEqual(TEXT("Golden trajectory has 10 steps"), Steps.Num(), 10);
+
+	for (int32 Idx = 0; Idx < Steps.Num(); ++Idx)
+	{
+		const TSharedPtr<FJsonObject> StepObj = Steps[Idx]->AsObject();
+		const float Dt = static_cast<float>(StepObj->GetNumberField(TEXT("dt")));
+		const int32 SolverFrame = static_cast<int32>(StepObj->GetNumberField(TEXT("solver_frame")));
+		const double SolverTime = StepObj->GetNumberField(TEXT("solver_time"));
+		const double LastDt = StepObj->GetNumberField(TEXT("last_dt"));
+		const float CmdUE = static_cast<float>(StepObj->GetNumberField(TEXT("cmd_ue_cm_s")));
+
+		TArray<float> Targets;
+		for (const TSharedPtr<FJsonValue>& Val : StepObj->GetArrayField(TEXT("raw_targets")))
+		{
+			Targets.Add(static_cast<float>(Val->AsNumber()));
+		}
+
+		FString FiniteErr;
+		TestTrue(
+			FString::Printf(TEXT("Step %d raw targets finite"), Idx),
+			ValidateUERLFiniteValues(Targets, TEXT("raw_targets"), FiniteErr));
+
+		const auto AdvanceStatus = Accum.AdvanceSolverClock(SolverFrame, SolverTime, LastDt);
+		TestEqual(
+			FString::Printf(TEXT("Step %d solver clock advanced"), Idx),
+			AdvanceStatus,
+			FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced);
+
+		const auto Decision = Accum.EvaluateStep(false, MinWindow, MaxWindow);
+		Ramp.Advance(Dt);
+		BlendUERLTargetsWithBaseline(Baseline, Targets, Ramp.Value());
+		const float CmdSI = ConvertUERLValueUEToSI(CmdUE, FName(TEXT("m/s")));
+
+		const TSharedPtr<FJsonObject> Expected = StepObj->GetObjectField(TEXT("expected"));
+		TestEqual(
+			FString::Printf(TEXT("Step %d should_step"), Idx),
+			Decision.bShouldStep,
+			Expected->GetBoolField(TEXT("should_step")));
+		TestEqual(
+			FString::Printf(TEXT("Step %d overrun"), Idx),
+			Decision.bOverrun,
+			Expected->GetBoolField(TEXT("overrun")));
+		TestTrue(
+			FString::Printf(TEXT("Step %d blend_weight"), Idx),
+			FMath::IsNearlyEqual(Ramp.Value(), static_cast<float>(Expected->GetNumberField(TEXT("blend_weight"))), 1e-4f));
+		TestTrue(
+			FString::Printf(TEXT("Step %d cmd_si_m_s"), Idx),
+			FMath::IsNearlyEqual(CmdSI, static_cast<float>(Expected->GetNumberField(TEXT("cmd_si_m_s"))), 1e-4f));
+
+		const TArray<TSharedPtr<FJsonValue>>& WantTargets = Expected->GetArrayField(TEXT("blended_targets"));
+		TestEqual(FString::Printf(TEXT("Step %d target count"), Idx), Targets.Num(), WantTargets.Num());
+		for (int32 Ch = 0; Ch < Targets.Num(); ++Ch)
+		{
+			TestTrue(
+				FString::Printf(TEXT("Step %d target[%d]"), Idx, Ch),
+				FMath::IsNearlyEqual(Targets[Ch], static_cast<float>(WantTargets[Ch]->AsNumber()), 1e-4f));
+		}
+
+		if (Decision.bShouldStep)
+		{
+			Accum.ResetAccumulators();
+		}
+	}
 	return true;
 }
