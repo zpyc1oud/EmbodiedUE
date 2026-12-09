@@ -25,7 +25,7 @@ EmbodiedUE 让游戏中的物理机器人在 **Unreal Engine 5.8 Chaos** 中直�
 |---|---|
 | https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b | https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3 |
 
-[步行演示 MP4](docs/media/phantomx-walk.mp4) · [地形演示 MP4](docs/media/phantomx-terrain.mp4) · **[BossArena 物理战斗 Demo](demos/BossArena/README.md)** *（支持 PIE 试玩 3x 巨型 PhantomX Boss 基线，并附带 10x 多技能训练任务）*
+[步行演示 MP4](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b) · [地形演示 MP4](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3) · **[BossArena 物理战斗 Demo](demos/BossArena/README.md)** *（支持 PIE 试玩 3x 巨型 PhantomX Boss 基线，并附带 10x 多技能训练任务）*
 
 > 视频展示历史策略运行效果；实际使用请结合目标场景和目标帧率独立评估新策略。
 
