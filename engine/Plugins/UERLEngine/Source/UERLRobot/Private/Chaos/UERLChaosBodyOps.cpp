@@ -9,6 +9,8 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "UERLGenericRobotAssetLoader.h"
+#include "UERLPhysicsBackend.h"
+#include "UERLSlotCollisionPlan.h"
 
 FBodyInstance* FindUERLChaosBody(USkeletalMeshComponent* Component, FName BodyName)
 {
@@ -90,4 +92,28 @@ void ConfigureUERLChaosBodyForControl(
 		Body.SetOverrideIterationCounts(true);
 	}
 	PhysicsBody.SetSleepType(Chaos::ESleepType::NeverSleep);
+}
+
+bool ApplyUERLSlotCollisionProfileToBody(
+	const FUERLSlotCollisionProfile& Profile,
+	FBodyInstance& Body)
+{
+	checkf(Profile.IsValid(), TEXT("Slot collision profile is not compiled"));
+	if (Profile.Scope() == EUERLEnvironmentCollisionScope::SlotIsolated)
+	{
+		return true;
+	}
+	FPhysicsActorHandle Handle = Body.GetPhysicsActorHandle();
+	if (Handle == nullptr)
+	{
+		return false;
+	}
+	auto* BaseParticle = Handle->GetParticle_LowLevel();
+	Chaos::FPBDRigidParticle* Particle = BaseParticle ? BaseParticle->CastToRigidParticle() : nullptr;
+	if (Particle == nullptr)
+	{
+		return false;
+	}
+	Particle->SetCollisionGroup(Profile.CollisionGroup());
+	return true;
 }

@@ -4,7 +4,6 @@
 #include "Engine/EngineTypes.h"
 
 class UPrimitiveComponent;
-struct FBodyInstance;
 
 /** Select whether Environment collision geometry belongs to one Slot or the whole World. */
 enum class EUERLEnvironmentCollisionScope : uint8
@@ -31,8 +30,6 @@ public:
 	void ApplyRobot(UPrimitiveComponent& Component) const;
 	/** Configure an Environment-owned primitive for this isolated Slot. */
 	void ApplySlotEnvironment(UPrimitiveComponent& Component) const;
-	/** Apply the shared-world group to one initialized Robot physics body. */
-	bool ApplyRobotBody(FBodyInstance& Body) const;
 
 private:
 	FUERLSlotCollisionProfile(

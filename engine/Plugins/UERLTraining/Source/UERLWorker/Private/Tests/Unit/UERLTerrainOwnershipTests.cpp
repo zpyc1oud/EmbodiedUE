@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "PreviewScene.h"
 #include "ProceduralMeshComponent.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLSlotCollisionPlan.h"
 #include "UERLTerrainGenerator.h"
 
@@ -131,7 +132,7 @@ bool FUERLSharedTerrainPhysicsTest::RunTest(const FString& Parameters)
 	Body->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Body->RegisterComponent();
 	Body->SetSimulatePhysics(true);
-	CollisionPlan.Profile(0).ApplyRobotBody(*Body->GetBodyInstance());
+	ApplyUERLSlotCollisionProfileToBody(CollisionPlan.Profile(0), *Body->GetBodyInstance());
 
 	constexpr float PhysicsDt = 1.0f / 120.0f;
 	for (int32 Tick = 0; Tick < 240; ++Tick)

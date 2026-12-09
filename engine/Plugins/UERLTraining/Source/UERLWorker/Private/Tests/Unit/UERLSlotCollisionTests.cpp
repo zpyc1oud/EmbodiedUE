@@ -7,6 +7,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PreviewScene.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLSlotCollisionPlan.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -106,7 +107,7 @@ bool FUERLSharedWorldCollisionPlanTest::RunTest(const FString& Parameters)
 	if (Body)
 	{
 		TestTrue(TEXT("shared-world group applies to the initialized Chaos body"),
-			Plan.Profile(7).ApplyRobotBody(*Body));
+			ApplyUERLSlotCollisionProfileToBody(Plan.Profile(7), *Body));
 		FPhysicsActorHandle Handle = Body->GetPhysicsActorHandle();
 		Chaos::FPBDRigidParticle* Particle = Handle
 			? Handle->GetParticle_LowLevel()->CastToRigidParticle()
@@ -249,7 +250,7 @@ bool FUERLSharedWorldCollisionPhysicsTest::RunTest(const FString& Parameters)
 		Body->RegisterComponent();
 		Body->SetSimulatePhysics(true);
 		Body->SetEnableGravity(bGravity);
-		Plan.Profile(SlotId).ApplyRobotBody(*Body->GetBodyInstance());
+		ApplyUERLSlotCollisionProfileToBody(Plan.Profile(SlotId), *Body->GetBodyInstance());
 		Body->SetPhysicsLinearVelocity(Velocity);
 		return Body;
 	};

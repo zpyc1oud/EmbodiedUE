@@ -147,17 +147,11 @@ _CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
 _CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = (
     "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",
 )
-_CPP_CHAOS_ALLOWED_FILES = frozenset(
-    {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
-)
+_CPP_CHAOS_ALLOWED_FILES: frozenset[str] = frozenset()
 _CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = (
     "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",
 )
-_CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
-    {
-        "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
-    }
-)
+_CPP_CHAOS_NAMESPACE_ALLOWED_FILES: frozenset[str] = frozenset()
 _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
 _PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
 _PY_CAST_CALL_RE = re.compile(r"\bcast\(")
@@ -754,7 +748,7 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
                             line_no,
                             f"Low-level physics API '{match.group(0)}' used outside confined robot-physics layer.",
                             "Confine direct BodyInstance/FPhysicsCommand/SetAllBodies* calls to UERLRobot/Private "
-                            "(or UERLSlotCollisionPlan.cpp) and expose a safe higher-level interface.",
+                            "and expose a safe higher-level interface.",
                         )
                     )
     return violations

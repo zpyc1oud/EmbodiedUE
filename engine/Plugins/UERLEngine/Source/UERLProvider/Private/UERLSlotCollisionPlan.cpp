@@ -1,8 +1,6 @@
 #include "UERLSlotCollisionPlan.h"
 
 #include "Components/PrimitiveComponent.h"
-#include "PhysicsEngine/BodyInstance.h"
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 bool FUERLSlotCollisionProfile::IsValid() const
 {
@@ -52,27 +50,6 @@ void FUERLSlotCollisionProfile::ApplySlotEnvironment(UPrimitiveComponent& Compon
 	Component.SetCollisionObjectType(SlotChannel);
 	Component.SetCollisionResponseToAllChannels(ECR_Ignore);
 	Component.SetCollisionResponseToChannel(SlotChannel, ECR_Block);
-}
-
-bool FUERLSlotCollisionProfile::ApplyRobotBody(FBodyInstance& Body) const
-{
-	checkf(IsValid(), TEXT("Slot collision profile is not compiled"));
-	if (CollisionScope == EUERLEnvironmentCollisionScope::SlotIsolated)
-	{
-		return true;
-	}
-	FPhysicsActorHandle Handle = Body.GetPhysicsActorHandle();
-	if (Handle == nullptr)
-	{
-		return false;
-	}
-	Chaos::FPBDRigidParticle* Particle = Handle->GetParticle_LowLevel()->CastToRigidParticle();
-	if (Particle == nullptr)
-	{
-		return false;
-	}
-	Particle->SetCollisionGroup(CollisionGroupValue);
-	return true;
 }
 
 bool FUERLSlotCollisionPlan::Compile(

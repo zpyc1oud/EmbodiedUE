@@ -1,4 +1,5 @@
 #include "UERLGenericRobotAssetLoader.h"
+#include "UERLPhysicsBackend.h"
 
 #include "Chaos/UERLChaosBodyOps.h"
 #include "UERLGenericRobotCommandApplier.h"
@@ -460,7 +461,7 @@ bool SpawnGenericRobotSlots(
 					return false;
 				}
 			}
-			else if (!Context.CollisionProfile.ApplyRobotBody(*Body))
+			else if (!ApplyUERLSlotCollisionProfileToBody(Context.CollisionProfile, *Body))
 			{
 				OutError = FString::Printf(
 					TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),

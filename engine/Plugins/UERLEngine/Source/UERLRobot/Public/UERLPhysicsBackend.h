@@ -7,6 +7,8 @@
 
 class AActor;
 class UWorld;
+struct FBodyInstance;
+struct FUERLSlotCollisionProfile;
 
 /**
  * Backend-agnostic RL physics semantics interface (Isaac-Lab-style separation
@@ -43,3 +45,8 @@ public:
 
 /** Create the default UE 5.8 Chaos physics backend bound to a specific UWorld. */
 UERLROBOT_API TUniquePtr<IUERLPhysicsBackend> CreateUERLChaosPhysicsBackend(UWorld* World);
+
+/** Apply a compiled shared-world Slot collision profile to one initialized Chaos physics body. */
+UERLROBOT_API bool ApplyUERLSlotCollisionProfileToBody(
+	const FUERLSlotCollisionProfile& Profile,
+	FBodyInstance& Body);
