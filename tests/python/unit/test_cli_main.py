@@ -10,12 +10,11 @@ import pytest
 
 from uerl import training
 from uerl.application.run_config import RunConfig
-from uerl.cli import check
+from uerl.cli import check, runs
 from uerl.cli import config as config_cli
 from uerl.cli import export as export_cli
 from uerl.cli import main as cli
 from uerl.cli import play as play_cli
-from uerl.cli import runs
 from uerl.cli import tasks as tasks_cli
 from uerl.cli import train as train_cli
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
