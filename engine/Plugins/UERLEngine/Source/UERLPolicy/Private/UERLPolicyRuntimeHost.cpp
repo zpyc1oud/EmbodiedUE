@@ -217,6 +217,9 @@ bool FUERLPolicyRuntimeHost::Start(
 
 	// Measure standing clearance only for floating-base robots; fixed-base assemblies stay mounted in place.
 	MeasuredStandingClearanceCm = 0.0;
+	MeasuredInitialRootHeightMeters = 0.0;
+	MeasuredGroundOrigin = Config.GroundOrigin;
+	bHasMeasuredGroundOrigin = false;
 	if (PolicyAsset.Overview.bFloatingBase)
 	{
 		double ClearanceMeters = 0.0;
@@ -234,6 +237,9 @@ bool FUERLPolicyRuntimeHost::Start(
 		Config.InitialRootHeightMeters = ClearanceMeters;
 		Config.GroundOrigin = TargetMesh.GetComponentLocation() - Config.GroundNormal * (ClearanceMeters * 100.0);
 		MeasuredStandingClearanceCm = ClearanceMeters * 100.0;
+		MeasuredInitialRootHeightMeters = ClearanceMeters;
+		MeasuredGroundOrigin = Config.GroundOrigin;
+		bHasMeasuredGroundOrigin = true;
 	}
 
 	if (!Controller.InitializeFromBytes(World, PolicyAsset.ArtifactBytes, Config, OutError))
@@ -295,6 +301,10 @@ void FUERLPolicyRuntimeHost::Stop()
 	LatchedCommandsSI.Reset();
 	CommandTimeouts.Reset();
 	CachedContactFields.Reset();
+	MeasuredStandingClearanceCm = 0.0;
+	MeasuredInitialRootHeightMeters = 0.0;
+	MeasuredGroundOrigin = FVector::ZeroVector;
+	bHasMeasuredGroundOrigin = false;
 	if (Callbacks.OnBootstrapTickEnableChanged)
 	{
 		Callbacks.OnBootstrapTickEnableChanged(false);
@@ -388,7 +398,8 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 
 	FUERLPolicyControllerConfig NewConfig;
 	NewConfig.AssetPath = NewAsset.TargetMesh->GetPathName();
-	NewConfig.GroundOrigin = Owner.GetActorLocation();
+	NewConfig.GroundOrigin = bHasMeasuredGroundOrigin ? MeasuredGroundOrigin : Owner.GetActorLocation();
+	NewConfig.InitialRootHeightMeters = bHasMeasuredGroundOrigin ? MeasuredInitialRootHeightMeters : 0.0;
 	NewConfig.GroundNormal = FVector::UpVector;
 	NewConfig.GroundQueryIgnoreActor = &Owner;
 	NewConfig.bClaimAuthoredActor = true;

@@ -169,6 +169,9 @@ private:
 	EUERLRobotState RuntimeState = EUERLRobotState::Idle;
 	FUERLRobotTelemetry LatestTelemetry;
 	double MeasuredStandingClearanceCm = 0.0;
+	double MeasuredInitialRootHeightMeters = 0.0;
+	FVector MeasuredGroundOrigin = FVector::ZeroVector;
+	bool bHasMeasuredGroundOrigin = false;
 	bool bRunning = false;
 	bool bBootstrapPending = false;
 	bool bFaulted = false;
