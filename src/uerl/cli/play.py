@@ -6,10 +6,6 @@ import argparse
 from pathlib import Path
 from typing import cast
 
-from ..application.run_config import (
-    find_run_directory_for_checkpoint,
-    load_run_config_source,
-)
 from ..core.config.canonical import canonical_json
 from ..core.config.manifest import capture_git_identity
 from ..core.config.snapshot import decode_worker_args, encode_worker_args
@@ -138,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.run is None:
         checkpoint = args.checkpoint
         assert checkpoint is not None
+        from ..application.run_config import find_run_directory_for_checkpoint
+
         run_directory = find_run_directory_for_checkpoint(checkpoint)
     else:
         run_directory = resolve_run_directory(args.run, task_id=args.task)
@@ -167,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.map_name:
         direct_overrides["session.map_path"] = args.map_name
     validate_saved_run_overrides(parser, direct_overrides, operation="play")
+    from ..application.run_config import load_run_config_source
+
     run_config_source = load_run_config_source(args.task, run_directory, strict=True, checkpoint=checkpoint)
     base_config = run_config_source.resolve(direct_overrides).config
     if base_config.worker.slot_count != 1:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 
-from ..tasks.registry import create_default_registry
 from .boundary import guard
 
 
@@ -25,6 +24,8 @@ def _robot_asset_name(asset_path: str) -> str:
 def _task_rows(filter_text: str | None = None) -> list[dict[str, object]]:
     needle = filter_text.casefold() if filter_text else None
     rows: list[dict[str, object]] = []
+    from ..tasks.registry import create_default_registry
+
     registry = create_default_registry()
     for registration in registry.list():
         worker = registry.create_worker_config(registration.task_id)

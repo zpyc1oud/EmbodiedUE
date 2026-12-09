@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from ..core.config import ResolvedRunConfig
+from ..core.config.options import parse_config_options as parse_config_options
 from ..core.config.robot import RobotSpec
 from ..core.direct.capabilities import CapabilityStatus
 from ..core.direct.curriculum import CurriculumManager
@@ -45,7 +46,6 @@ from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
 from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
-_CONFIG_PATH = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
 # Adaptive Runs register the terrain term under this name; fixed-level Runs omit it.
 _TERRAIN_CURRICULUM_TERM = "terrain"
 # Keep UE/Session state and Task mathematics on CPU. RSL-RL receives this
@@ -76,37 +76,7 @@ class TrainingResult:
     iterations: int
 
 
-def parse_config_options(entries: Sequence[str]) -> dict[str, str]:
-    """Parse repeated ``--dotted.path value`` entries into Resolver input.
 
-    Args:
-        entries: Unknown command-line tokens left after fixed entry arguments
-            have been parsed.
-
-    Returns:
-        A mapping of unique configuration paths to their raw string values.
-
-    Raises:
-        ValueError: If an entry does not use the direct path/value syntax, a
-            value is missing, or a path occurs more than once.
-    """
-
-    options: dict[str, str] = {}
-    index = 0
-    while index < len(entries):
-        token = entries[index]
-        if not token.startswith("--") or token == "--":
-            raise ValueError(f"expected --<dotted-path> <value>, got {token!r}")
-        path = token[2:]
-        if "=" in path or not _CONFIG_PATH.fullmatch(path):
-            raise ValueError(f"expected --<dotted-path> <value>, got {token!r}")
-        if path in options:
-            raise ValueError(f"duplicate configuration path: {path}")
-        if index + 1 >= len(entries) or entries[index + 1].startswith("--"):
-            raise ValueError(f"missing value for configuration path: {path}")
-        options[path] = entries[index + 1]
-        index += 2
-    return options
 
 def run_training(
     config: ResolvedRunConfig,

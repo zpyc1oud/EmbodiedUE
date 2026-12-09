@@ -5,15 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
-from ..application.run_config import resolve_run_config
-from ..core.direct.capabilities import TaskCapabilities
 from ..errors import ConfigError, RegistryError, UERLError
-from ..policy.artifact import ArtifactTiming, PolicyArtifact
-from ..tasks.registry import create_default_registry
-from ..training import robot_runtime_from_config
+
+if TYPE_CHECKING:
+    from ..core.direct.capabilities import TaskCapabilities
 from .boundary import describe, parse_overrides
 from .host_check import add_host_arguments, run_host_check
 
@@ -48,6 +47,11 @@ def _task_report(
     run: Path | None = None,
     artifact_path: Path | None = None,
 ) -> tuple[dict[str, object], TaskCapabilities]:
+    from ..application.run_config import resolve_run_config
+    from ..policy.artifact import ArtifactTiming, PolicyArtifact
+    from ..tasks.registry import create_default_registry
+    from ..training import robot_runtime_from_config
+
     registry = create_default_registry()
     registration = registry.resolve(task_id)
     if run is not None and overrides:

@@ -98,3 +98,19 @@ assert "socket" not in imported_names
 assert "SocketTransport" not in imported_names
 assert "connect_socket_with_deadline" not in imported_names
 """)
+
+
+def test_all_cli_modules_import_without_torch() -> None:
+    _probe("""
+import importlib
+import sys
+from pathlib import Path
+
+for path in sorted(Path("src/uerl/cli").glob("*.py")):
+    if path.name == "__init__.py":
+        continue
+    importlib.import_module(f"uerl.cli.{path.stem}")
+
+assert "torch" not in sys.modules, "importing uerl.cli.* must not eagerly import torch"
+assert "rsl_rl" not in sys.modules, "importing uerl.cli.* must not eagerly import rsl_rl"
+""")

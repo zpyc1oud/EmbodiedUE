@@ -89,7 +89,7 @@ def suggest_task_ids(task_id: str) -> list[str]:
 def parse_overrides(parser: argparse.ArgumentParser, tokens: list[str]) -> dict[str, str]:
     """Parse trailing ``--dotted.path value`` tokens or exit with parser usage."""
 
-    from ..training import parse_config_options
+    from ..core.config.options import parse_config_options
 
     try:
         return parse_config_options(tokens)
