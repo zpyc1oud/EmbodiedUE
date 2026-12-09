@@ -247,3 +247,54 @@ bool EvaluateUERLDefaultFallCondition(
 	}
 	return false;
 }
+
+bool ValidateUERLFiniteValues(
+	TConstArrayView<float> Values,
+	const TCHAR* Label,
+	FString& OutError)
+{
+	for (int32 Index = 0; Index < Values.Num(); ++Index)
+	{
+		if (!FMath::IsFinite(Values[Index]))
+		{
+			OutError = FString::Printf(TEXT("%s[%d] is not finite"), Label, Index);
+			return false;
+		}
+	}
+	return true;
+}
+
+float ComputeUERLCrossfadeAlpha(float ElapsedSeconds, float DurationSeconds)
+{
+	const float RawT = DurationSeconds > 0.0f
+		? FMath::Clamp(ElapsedSeconds / DurationSeconds, 0.0f, 1.0f)
+		: 1.0f;
+	return FMath::SmoothStep(0.0f, 1.0f, RawT);
+}
+
+void BlendUERLActuatorTargets(
+	TConstArrayView<float> ActiveTargets,
+	TConstArrayView<float> PendingTargets,
+	TConstArrayView<int32> PendingRemap,
+	float Alpha,
+	TArray<float>& OutBlended)
+{
+	OutBlended.SetNumUninitialized(ActiveTargets.Num());
+	for (int32 Index = 0; Index < ActiveTargets.Num(); ++Index)
+	{
+		const int32 PendingIdx = PendingRemap[Index];
+		OutBlended[Index] = FMath::Lerp(ActiveTargets[Index], PendingTargets[PendingIdx], Alpha);
+	}
+}
+
+void BlendUERLTargetsWithBaseline(
+	TConstArrayView<float> Baseline,
+	TArrayView<float> InOutTargets,
+	float ActionWeight)
+{
+	const int32 Count = FMath::Min(InOutTargets.Num(), Baseline.Num());
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		InOutTargets[Index] = FMath::Lerp(Baseline[Index], InOutTargets[Index], ActionWeight);
+	}
+}

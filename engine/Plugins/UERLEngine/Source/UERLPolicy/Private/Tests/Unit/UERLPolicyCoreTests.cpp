@@ -1,3 +1,4 @@
+#include <limits>
 #include "Misc/AutomationTest.h"
 #include "UERLPolicyCore.h"
 
@@ -126,5 +127,40 @@ bool FUERLPolicyCoreUnitAndFallTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Low clearance triggers fall"),
 		EvaluateUERLDefaultFallCondition(true, true, 10.0f, 5.0f, 70.0f, 10.0f, Reason));
 	TestTrue(TEXT("Clearance reason mentions clearance"), Reason.Contains(TEXT("Body clearance")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreTargetsAndCrossfadeTest,
+	"UERL.Unit.Policy.Core.TargetsAndCrossfade",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
+{
+	FString Error;
+	const TArray<float> FiniteVals = { 0.0f, -1.5f, 2.25f };
+	TestTrue(TEXT("Finite values pass validation"), ValidateUERLFiniteValues(FiniteVals, TEXT("targets"), Error));
+
+	const TArray<float> BadVals = { 0.0f, std::numeric_limits<float>::quiet_NaN() };
+	TestFalse(TEXT("NaN fails finite validation"), ValidateUERLFiniteValues(BadVals, TEXT("targets"), Error));
+	TestTrue(TEXT("Error identifies index 1"), Error.Contains(TEXT("targets[1]")));
+
+	TestTrue(TEXT("Zero duration crossfade alpha is 1.0"), FMath::IsNearlyEqual(ComputeUERLCrossfadeAlpha(0.0f, 0.0f), 1.0f, 1e-5f));
+	TestTrue(TEXT("Halfway crossfade alpha is 0.5"), FMath::IsNearlyEqual(ComputeUERLCrossfadeAlpha(0.25f, 0.5f), 0.5f, 1e-4f));
+
+	const TArray<float> Active = { 0.0f, 10.0f };
+	const TArray<float> Pending = { 20.0f, 4.0f };
+	const TArray<int32> Remap = { 1, 0 };
+	TArray<float> Blended;
+	BlendUERLActuatorTargets(Active, Pending, Remap, 0.5f, Blended);
+	TestEqual(TEXT("Blended count matches Active"), Blended.Num(), 2);
+	TestTrue(TEXT("Remapped target 0 blends 0 -> 4"), FMath::IsNearlyEqual(Blended[0], 2.0f, 1e-5f));
+	TestTrue(TEXT("Remapped target 1 blends 10 -> 20"), FMath::IsNearlyEqual(Blended[1], 15.0f, 1e-5f));
+
+	const TArray<float> Baseline = { 1.0f, 2.0f };
+	TArray<float> Targets = { 5.0f, 6.0f };
+	BlendUERLTargetsWithBaseline(Baseline, Targets, 0.25f);
+	TestTrue(TEXT("Baseline blend 0 = 2.0"), FMath::IsNearlyEqual(Targets[0], 2.0f, 1e-5f));
+	TestTrue(TEXT("Baseline blend 1 = 3.0"), FMath::IsNearlyEqual(Targets[1], 3.0f, 1e-5f));
 	return true;
 }

@@ -99,3 +99,26 @@ UERLPOLICY_API bool EvaluateUERLDefaultFallCondition(
 	float FallTiltAngleDegrees,
 	float MinBodyClearanceCm,
 	FString& OutReason);
+
+/** Validate that every element in Values is finite (neither NaN nor Inf). */
+UERLPOLICY_API bool ValidateUERLFiniteValues(
+	TConstArrayView<float> Values,
+	const TCHAR* Label,
+	FString& OutError);
+
+/** Compute smoothstep crossfade alpha in [0, 1] for a hot-swap transition. */
+UERLPOLICY_API float ComputeUERLCrossfadeAlpha(float ElapsedSeconds, float DurationSeconds);
+
+/** Blend ActiveTargets toward remapped PendingTargets by Alpha in [0, 1]. */
+UERLPOLICY_API void BlendUERLActuatorTargets(
+	TConstArrayView<float> ActiveTargets,
+	TConstArrayView<float> PendingTargets,
+	TConstArrayView<int32> PendingRemap,
+	float Alpha,
+	TArray<float>& OutBlended);
+
+/** Lerp InOutTargets from Baseline toward InOutTargets by ActionWeight. */
+UERLPOLICY_API void BlendUERLTargetsWithBaseline(
+	TConstArrayView<float> Baseline,
+	TArrayView<float> InOutTargets,
+	float ActionWeight);

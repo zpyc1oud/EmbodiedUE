@@ -697,12 +697,7 @@ void FUERLPolicyRuntimeHost::Tick(
 		auto ModifierLambda = [this](TArray<float>& InOutTargets, FString& ModifierError) -> bool
 		{
 			(void)ModifierError;
-			const TArray<float>& Baseline = Controller.BaselineActuatorTargets();
-			const int32 Count = FMath::Min(InOutTargets.Num(), Baseline.Num());
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				InOutTargets[Index] = FMath::Lerp(Baseline[Index], InOutTargets[Index], ActionWeightRamp.Value());
-			}
+			BlendUERLTargetsWithBaseline(Controller.BaselineActuatorTargets(), InOutTargets, ActionWeightRamp.Value());
 			return true;
 		};
 		const TFunctionRef<bool(TArray<float>&, FString&)> ModifierRef(ModifierLambda);
