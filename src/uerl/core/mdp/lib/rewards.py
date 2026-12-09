@@ -8,10 +8,12 @@ enter the deploy/export path, so there is no parity corpus for these functions.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 
 import torch
 
 from uerl.core.config.entity import RobotEntityCfg
+from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from uerl.core.direct.types import StepContext, TerminationResult
 from uerl.core.mdp.lib import _cache
 from uerl.errors import ConfigError
@@ -89,10 +91,60 @@ def joint_acc_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
 
 
 def joint_torque_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of squared applied joint torques for the selected joints."""
+    """Sum of squared joint torques for the selected joints.
 
-    torques = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "applied_torque")
-    return torques.pow(2).sum(dim=1)
+    Uses ``applied_torque`` from ``transition_state`` when published; otherwise
+    computes the clamped PD effort ``kp * (target - q) - kd * qd`` from
+    ``ctx.physical_command[ROBOT_ACTUATOR_TARGET_FIELD]`` and the actuator gains
+    resolved onto ``entity``.
+    """
+
+    if not entity.joint_field_names:
+        raise ConfigError(
+            "joint_torque_l2 requires an entity with at least one selected joint",
+            code="CONFIG_OUT_OF_RANGE",
+            path="entity",
+        )
+    first_torque_field = f"{entity.joint_field_names[0]}.applied_torque"
+    if first_torque_field in ctx.transition_state:
+        torques = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "applied_torque")
+        return torques.pow(2).sum(dim=1)
+
+    if ROBOT_ACTUATOR_TARGET_FIELD not in ctx.physical_command.values:
+        raise ConfigError(
+            f"joint_torque_l2 requires {first_torque_field!r} in transition_state or "
+            f"{ROBOT_ACTUATOR_TARGET_FIELD!r} in physical_command",
+            code="CONFIG_MISSING_FIELD",
+            path="joint_torque_l2",
+        )
+    target_all = ctx.physical_command[ROBOT_ACTUATOR_TARGET_FIELD]
+    actuator_indices = entity.joint_actuator_indices
+    if any(idx is None for idx in actuator_indices):
+        raise ConfigError(
+            "joint_torque_l2 PD effort fallback requires all selected joints to be actuated",
+            code="CONFIG_OUT_OF_RANGE",
+            path="entity",
+        )
+    positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
+    velocities = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_velocity")
+    index_tensor = torch.tensor(
+        [int(idx) for idx in actuator_indices if idx is not None],
+        dtype=torch.long,
+        device=target_all.device,
+    )
+    targets = target_all.index_select(1, index_tensor).to(device=positions.device, dtype=positions.dtype)
+    kp = positions.new_tensor(entity.joint_stiffness)
+    kd = positions.new_tensor(entity.joint_damping)
+    limit = positions.new_tensor(entity.joint_effort_limits)
+    effort = kp * (targets - positions) - kd * velocities
+    effort = torch.where(limit > 0.0, effort.clamp(-limit, limit), effort)
+    return effort.square().sum(dim=1)
+
+
+def action_l2(ctx: StepContext) -> torch.Tensor:
+    """Sum of squared policy actions (Isaac Lab ``action_l2``)."""
+
+    return ctx.policy_actions.square().sum(dim=1)
 
 
 def action_rate_l2(ctx: StepContext) -> torch.Tensor:
@@ -145,11 +197,269 @@ def is_terminated(ctx: StepContext, *, terminations: TerminationResult) -> torch
     return terminations.terminated.to(dtype=torch.float32)
 
 
+def is_terminated_term(
+    ctx: StepContext,
+    *,
+    terminations: TerminationResult,
+    term_name: str,
+) -> torch.Tensor:
+    """1 where the named termination term fired on this step (Isaac Lab ``is_terminated_term``)."""
+
+    del ctx
+    mask = terminations.reason.get(term_name)
+    if mask is None:
+        raise ConfigError(
+            f"unknown termination term {term_name!r}; available: {sorted(terminations.reason)!r}",
+            code="CONFIG_MISSING_FIELD",
+            path="term_name",
+        )
+    result: torch.Tensor = mask.to(dtype=torch.float32)
+    return result
+
+
 def joint_pos_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
     """Sum of squared joint positions for the selected joints."""
 
     positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     return positions.pow(2).sum(dim=1)
+
+
+def joint_deviation_l1(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    default_positions: Sequence[float] | None = None,
+) -> torch.Tensor:
+    """L1 deviation of selected joint positions from their default pose."""
+
+    positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
+    defaults = _default_positions_tensor(positions, entity, default_positions)
+    return (positions - defaults).abs().sum(dim=1)
+
+
+def joint_deviation_l2(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    default_positions: Sequence[float] | None = None,
+) -> torch.Tensor:
+    """Squared L2 deviation of selected joint positions from their default pose."""
+
+    positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
+    defaults = _default_positions_tensor(positions, entity, default_positions)
+    return (positions - defaults).square().sum(dim=1)
+
+
+def joint_pos_limits(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    soft_limit_factor: float = 1.0,
+) -> torch.Tensor:
+    """Soft joint position limit violation penalty (Isaac Lab ``joint_pos_limits``)."""
+
+    if not math.isfinite(soft_limit_factor) or not 0.0 < soft_limit_factor <= 1.0:
+        raise ConfigError(
+            f"joint_pos_limits soft_limit_factor must be in (0, 1], got {soft_limit_factor}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="soft_limit_factor",
+        )
+    positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
+    penalty = torch.zeros(positions.shape[0], dtype=positions.dtype, device=positions.device)
+    factor = float(soft_limit_factor)
+    for col, (lower, upper) in enumerate(
+        zip(entity.joint_lower_limits, entity.joint_upper_limits, strict=True)
+    ):
+        if lower is None and upper is None:
+            continue
+        value = positions[:, col]
+        if lower is not None and upper is not None:
+            mid = 0.5 * (lower + upper)
+            half = 0.5 * (upper - lower) * factor
+            soft_low = mid - half
+            soft_high = mid + half
+            penalty = penalty + torch.relu(soft_low - value) + torch.relu(value - soft_high)
+        elif lower is not None:
+            penalty = penalty + torch.relu(lower - value)
+        elif upper is not None:
+            penalty = penalty + torch.relu(value - upper)
+    return penalty
+
+
+def undesired_contacts(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    threshold_n: float = 1.0,
+    contact_semantic: str = "contact_force",
+) -> torch.Tensor:
+    """Count selected bodies whose contact force magnitude exceeds ``threshold_n``."""
+
+    if not math.isfinite(threshold_n) or threshold_n < 0.0:
+        raise ConfigError(
+            f"undesired_contacts threshold_n must be finite and non-negative, got {threshold_n}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="threshold_n",
+        )
+    magnitudes = _body_contact_magnitudes(ctx, entity, contact_semantic)
+    return (magnitudes > float(threshold_n)).to(dtype=torch.float32).sum(dim=1)
+
+
+def stand_still_joint_deviation(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    command_channel: str,
+    command_threshold: float = 0.05,
+    default_positions: Sequence[float] | None = None,
+) -> torch.Tensor:
+    """L1 joint deviation from default pose gated by near-zero velocity command."""
+
+    if not math.isfinite(command_threshold) or command_threshold < 0.0:
+        raise ConfigError(
+            f"stand_still_joint_deviation command_threshold must be non-negative, got {command_threshold}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="command_threshold",
+        )
+    deviation = joint_deviation_l1(ctx, entity=entity, default_positions=default_positions)
+    command = _command_tensor(ctx, command_channel)
+    cmd_speed = _command_speed(command)
+    standing = cmd_speed <= float(command_threshold)
+    return torch.where(standing, deviation, torch.zeros_like(deviation))
+
+
+def feet_slide(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    contact_threshold: float = 0.25,
+    contact_semantic: str = "contact_force",
+) -> torch.Tensor:
+    """Penalize planar linear speed of feet while in ground contact (Isaac Lab ``feet_slide``)."""
+
+    if not math.isfinite(contact_threshold) or contact_threshold < 0.0:
+        raise ConfigError(
+            f"feet_slide contact_threshold must be finite and non-negative, got {contact_threshold}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="contact_threshold",
+        )
+    num_feet = len(entity.body_field_names)
+    vel = _cache.cached_state_fields(ctx, "transition", entity.body_field_names, "body_linear_velocity")
+    if vel.shape[1] != 3 * num_feet:
+        raise ConfigError(
+            f"feet_slide expected body_linear_velocity width {3 * num_feet}, got {vel.shape[1]}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="body_linear_velocity",
+        )
+    vel_3d = vel.reshape(vel.shape[0], num_feet, 3)
+    planar_speed = torch.linalg.vector_norm(vel_3d[:, :, :2], dim=2)
+    in_contact = (_body_contact_magnitudes(ctx, entity, contact_semantic) > float(contact_threshold)).to(
+        dtype=planar_speed.dtype
+    )
+    result: torch.Tensor = (planar_speed * in_contact).sum(dim=1)
+    return result
+
+
+class FeetAirTime:
+    """Stateful reward for feet air time on first ground contact (Isaac Lab ``feet_air_time``).
+
+    Accumulates per-Slot, per-foot air time in Python from ``contact`` /
+    ``contact_force`` and ``ctx.transition_dt``, supporting sparse ``slot_ids``
+    and per-Slot ``reset(mask)`` driven by ``RewardManager.reset``.
+    """
+
+    def __init__(self, *, batch_size: int | None = None) -> None:
+        self._batch_size = batch_size
+        self._current_air_time: torch.Tensor | None = None
+        self._was_in_contact: torch.Tensor | None = None
+
+    def _ensure_buffers(self, rows: int, num_feet: int, device: torch.device) -> None:
+        total_slots = max(rows, self._batch_size or rows)
+        if (
+            self._current_air_time is None
+            or self._was_in_contact is None
+            or self._current_air_time.shape != (total_slots, num_feet)
+            or self._current_air_time.device != device
+        ):
+            self._current_air_time = torch.zeros((total_slots, num_feet), dtype=torch.float32, device=device)
+            self._was_in_contact = torch.zeros((total_slots, num_feet), dtype=torch.bool, device=device)
+
+    def reset(self, mask: torch.Tensor) -> None:
+        """Clear air-time accumulators for Slots selected by boolean ``mask``."""
+
+        if self._current_air_time is None or self._was_in_contact is None:
+            return
+        bool_mask = mask.to(device=self._current_air_time.device, dtype=torch.bool).reshape(-1)
+        self._current_air_time[bool_mask] = 0.0
+        self._was_in_contact[bool_mask] = False
+
+    def __call__(
+        self,
+        ctx: StepContext,
+        *,
+        entity: RobotEntityCfg,
+        threshold_s: float,
+        command_channel: str | None = None,
+        command_threshold: float = 0.05,
+        contact_semantic: str = "contact_force",
+        contact_threshold: float = 0.25,
+    ) -> torch.Tensor:
+        if not math.isfinite(threshold_s) or threshold_s < 0.0:
+            raise ConfigError(
+                f"feet_air_time threshold_s must be finite and non-negative, got {threshold_s}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="threshold_s",
+            )
+        dt = float(ctx.transition_dt) if ctx.transition_dt is not None else 0.02
+        if not math.isfinite(dt) or dt < 0.0:
+            raise ConfigError(
+                f"feet_air_time requires finite non-negative transition_dt, got {dt}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="transition_dt",
+            )
+        magnitudes = _body_contact_magnitudes(ctx, entity, contact_semantic)
+        in_contact = magnitudes > float(contact_threshold)
+        rows, num_feet = int(in_contact.shape[0]), int(in_contact.shape[1])
+
+        slot_ids = ctx.slot_ids
+        max_slot = (
+            rows
+            if slot_ids is None or slot_ids.numel() == 0
+            else max(rows, int(slot_ids.max().item()) + 1)
+        )
+        self._ensure_buffers(max_slot, num_feet, in_contact.device)
+        assert self._current_air_time is not None
+        assert self._was_in_contact is not None
+
+        if slot_ids is None or ctx._all_slots_contiguous:
+            prev_air = self._current_air_time[:rows]
+            prev_contact = self._was_in_contact[:rows]
+        else:
+            prev_air = self._current_air_time[slot_ids]
+            prev_contact = self._was_in_contact[slot_ids]
+
+        first_contact = in_contact & ~prev_contact
+        last_air_time = torch.where(first_contact, prev_air, torch.zeros_like(prev_air))
+        next_air = torch.where(in_contact, torch.zeros_like(prev_air), prev_air + dt)
+
+        if slot_ids is None or ctx._all_slots_contiguous:
+            self._current_air_time[:rows] = next_air
+            self._was_in_contact[:rows] = in_contact
+        else:
+            self._current_air_time[slot_ids] = next_air
+            self._was_in_contact[slot_ids] = in_contact
+
+        reward = ((last_air_time - float(threshold_s)).clamp(min=0.0) * first_contact.to(dtype=torch.float32)).sum(
+            dim=1
+        )
+        if command_channel is not None:
+            cmd_speed = _command_speed(_command_tensor(ctx, command_channel))
+            moving = cmd_speed > float(command_threshold)
+            reward = torch.where(moving, reward, torch.zeros_like(reward))
+        return reward
+
+
+feet_air_time = FeetAirTime
 
 
 def joint_vel_l1(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
@@ -179,8 +489,8 @@ def gait_phase_contact(
             code="CONFIG_OUT_OF_RANGE",
             path="gait_phase_contact.frequency_hz",
         )
-    c_a = _cache.cached_state_fields(ctx, "transition", group_a.body_field_names, contact_semantic) > contact_threshold
-    c_b = _cache.cached_state_fields(ctx, "transition", group_b.body_field_names, contact_semantic) > contact_threshold
+    c_a = _body_contact_magnitudes(ctx, group_a, contact_semantic) > contact_threshold
+    c_b = _body_contact_magnitudes(ctx, group_b, contact_semantic) > contact_threshold
     a_contact = c_a.to(dtype=torch.float32).mean(dim=1)
     b_contact = c_b.to(dtype=torch.float32).mean(dim=1)
 
@@ -198,9 +508,7 @@ def gait_phase_contact(
     both_stance = 0.5 * (a_contact + b_contact)
 
     command = _command_tensor(ctx, command_channel)
-    cmd_speed = torch.linalg.vector_norm(command[:, :2], dim=1)
-    if command.shape[1] >= 3:
-        cmd_speed = cmd_speed + 0.25 * command[:, 2].abs()
+    cmd_speed = _command_speed(command)
     moving = cmd_speed > moving_threshold
 
     moving_match = torch.where(
@@ -209,6 +517,47 @@ def gait_phase_contact(
         torch.where(sin_phi < -deadzone, stance_a_swing_b, torch.full_like(sin_phi, 0.5)),
     )
     return torch.where(moving, moving_match, both_stance)
+
+
+def _body_contact_magnitudes(
+    ctx: StepContext,
+    entity: RobotEntityCfg,
+    contact_semantic: str,
+) -> torch.Tensor:
+    raw = _cache.cached_state_fields(ctx, "transition", entity.body_field_names, contact_semantic)
+    num_bodies = len(entity.body_field_names)
+    if raw.shape[1] == num_bodies:
+        return raw.abs()
+    if raw.shape[1] == 3 * num_bodies:
+        mag: torch.Tensor = torch.linalg.vector_norm(raw.reshape(raw.shape[0], num_bodies, 3), dim=2)
+        return mag
+    raise ConfigError(
+        f"{contact_semantic} width {raw.shape[1]} does not match {num_bodies} scalar or 3-D bodies",
+        code="CONFIG_OUT_OF_RANGE",
+        path=contact_semantic,
+    )
+
+
+def _default_positions_tensor(
+    positions: torch.Tensor,
+    entity: RobotEntityCfg,
+    override: Sequence[float] | None,
+) -> torch.Tensor:
+    values = entity.joint_default_positions if override is None else tuple(float(v) for v in override)
+    if len(values) != positions.shape[1]:
+        raise ConfigError(
+            f"default_positions length {len(values)} != selected joint count {positions.shape[1]}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="default_positions",
+        )
+    return positions.new_tensor(values).unsqueeze(0)
+
+
+def _command_speed(command: torch.Tensor) -> torch.Tensor:
+    speed: torch.Tensor = torch.linalg.vector_norm(command[:, :2], dim=1)
+    if command.shape[1] >= 3:
+        speed = speed + 0.25 * command[:, 2].abs()
+    return speed
 
 
 def _command_tensor(ctx: StepContext, channel: str) -> torch.Tensor:
@@ -222,19 +571,29 @@ def _command_tensor(ctx: StepContext, channel: str) -> torch.Tensor:
 
 
 __all__ = [
+    "FeetAirTime",
+    "action_l2",
     "action_rate_l2",
     "ang_vel_xy_l2",
     "base_height_l2",
+    "feet_air_time",
+    "feet_slide",
     "flat_orientation_l2",
     "gait_phase_contact",
     "is_alive",
     "is_terminated",
+    "is_terminated_term",
     "joint_acc_l2",
+    "joint_deviation_l1",
+    "joint_deviation_l2",
     "joint_pos_l2",
+    "joint_pos_limits",
     "joint_torque_l2",
     "joint_vel_l1",
     "joint_vel_l2",
     "lin_vel_z_l2",
+    "stand_still_joint_deviation",
     "track_ang_vel_z",
     "track_lin_vel_xy",
+    "undesired_contacts",
 ]

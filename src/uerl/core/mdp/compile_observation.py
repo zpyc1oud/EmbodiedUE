@@ -76,7 +76,7 @@ def compile_observation_plan(
                 code="CONFIG_OUT_OF_RANGE",
                 path=f"groups.{group_name}.concatenate",
             )
-        if not group.terms:
+        if not group.terms and not group.members:
             raise ConfigError(
                 f"observation group {group_name!r} has no terms",
                 code="CONFIG_OUT_OF_RANGE",
@@ -109,7 +109,7 @@ def compile_observation_plan(
             for op in term_ops:
                 produced[op.output] = op.width
 
-        members = _group_members(group, path=f"groups.{group_name}")
+        members = _group_members(group, produced=produced, path=f"groups.{group_name}")
         width = 0
         for member in members:
             if member not in produced:
@@ -144,7 +144,12 @@ def compile_observation_plan(
     )
 
 
-def _group_members(group: ObsGroupCfg, *, path: str) -> tuple[str, ...]:
+def _group_members(
+    group: ObsGroupCfg,
+    *,
+    produced: Mapping[str, int],
+    path: str,
+) -> tuple[str, ...]:
     declared = tuple(group.terms.keys())
     if group.members is None:
         return declared
@@ -154,7 +159,7 @@ def _group_members(group: ObsGroupCfg, *, path: str) -> tuple[str, ...]:
             code="CONFIG_OUT_OF_RANGE",
             path=f"{path}.members",
         )
-    unknown = [name for name in group.members if name not in group.terms]
+    unknown = [name for name in group.members if name not in group.terms and name not in produced]
     if unknown:
         raise ConfigError(
             f"group references unknown term {unknown[0]!r}",

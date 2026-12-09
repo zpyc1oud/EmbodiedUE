@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
 import torch
 
 from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotConfig, RobotSpec
+from uerl.core.config.robot import ResetTargetType, RobotConfig, RobotSpec
 
 
 class EventSessionBridge(Protocol):
@@ -277,6 +278,241 @@ def sample_robot_reset_event(
         bridge.write_robot_reset_values(values, mask)
 
 
+def reset_root_state_uniform(
+    bridge: EventSessionBridge,
+    mask: torch.Tensor,
+    *,
+    robot_spec: RobotSpec,
+    pose_range: Mapping[str, tuple[float, float]] | None = None,
+    velocity_range: Mapping[str, tuple[float, float]] | None = None,
+    generator: torch.Generator,
+) -> None:
+    """Sample uniform root pose/velocity offsets and pack ``robot_spec.reset`` automatically.
+
+    ``pose_range`` accepts keys in ``{"x", "y", "z", "roll", "pitch", "yaw"}``
+    (metres / radians relative to the reference ``ROOT_POSE``).
+    ``velocity_range`` accepts keys in ``{"x", "y", "z", "roll", "pitch", "yaw"}``
+    (m/s and rad/s relative to the reference ``ROOT_VELOCITY``).
+    """
+
+    if not robot_spec.reset:
+        return
+    valid_keys = {"x", "y", "z", "roll", "pitch", "yaw"}
+    pose_bounds = dict(pose_range or {})
+    vel_bounds = dict(velocity_range or {})
+    unknown_pose = set(pose_bounds) - valid_keys
+    if unknown_pose:
+        raise ValueError(f"unsupported pose_range keys: {sorted(unknown_pose)}")
+    unknown_vel = set(vel_bounds) - valid_keys
+    if unknown_vel:
+        raise ValueError(f"unsupported velocity_range keys: {sorted(unknown_vel)}")
+
+    num_slots = int(mask.numel())
+    selected = torch.nonzero(mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
+    values = _base_reset_buffer(bridge, robot_spec, num_slots)
+    if not selected.numel():
+        bridge.write_robot_reset_values(values, mask)
+        return
+
+    pose_indices: dict[int, int] = {}
+    vel_indices: dict[int, int] = {}
+    for wire_idx, target in enumerate(robot_spec.reset):
+        if target.target_type is ResetTargetType.ROOT_POSE:
+            pose_indices[target.component_index] = wire_idx
+        elif target.target_type is ResetTargetType.ROOT_VELOCITY:
+            vel_indices[target.component_index] = wire_idx
+
+    if pose_indices and pose_bounds:
+        pos_keys = ("x", "y", "z")
+        for comp, key in enumerate(pos_keys):
+            if key in pose_bounds and comp in pose_indices:
+                wire_idx = pose_indices[comp]
+                offset = _uniform_range(
+                    pose_bounds[key], shape=(num_slots,), selected=selected, generator=generator
+                )
+                ref = float(robot_spec.reset[wire_idx].reference)
+                values[selected, wire_idx] = ref + offset[selected]
+
+        if any(k in pose_bounds for k in ("roll", "pitch", "yaw")) and all(
+            c in pose_indices for c in (3, 4, 5, 6)
+        ):
+            roll = (
+                _uniform_range(pose_bounds["roll"], shape=(num_slots,), selected=selected, generator=generator)
+                if "roll" in pose_bounds
+                else torch.zeros(num_slots, dtype=torch.float32)
+            )
+            pitch = (
+                _uniform_range(pose_bounds["pitch"], shape=(num_slots,), selected=selected, generator=generator)
+                if "pitch" in pose_bounds
+                else torch.zeros(num_slots, dtype=torch.float32)
+            )
+            yaw = (
+                _uniform_range(pose_bounds["yaw"], shape=(num_slots,), selected=selected, generator=generator)
+                if "yaw" in pose_bounds
+                else torch.zeros(num_slots, dtype=torch.float32)
+            )
+            ref_q = torch.tensor(
+                [float(robot_spec.reset[pose_indices[c]].reference) for c in (3, 4, 5, 6)],
+                dtype=torch.float32,
+            )
+            if float(torch.linalg.vector_norm(ref_q).item()) < 1e-6:
+                ref_q = torch.tensor([0.0, 0.0, 0.0, 1.0], dtype=torch.float32)
+            delta_q = _quat_from_euler_xyz(roll[selected], pitch[selected], yaw[selected])
+            composed = _quat_mul_xyzw(delta_q, ref_q.unsqueeze(0).expand_as(delta_q))
+            for idx_offset, comp in enumerate((3, 4, 5, 6)):
+                values[selected, pose_indices[comp]] = composed[:, idx_offset]
+
+    if vel_indices and vel_bounds:
+        vel_keys = ("x", "y", "z", "roll", "pitch", "yaw")
+        for comp, key in enumerate(vel_keys):
+            if key in vel_bounds and comp in vel_indices:
+                wire_idx = vel_indices[comp]
+                offset = _uniform_range(
+                    vel_bounds[key], shape=(num_slots,), selected=selected, generator=generator
+                )
+                ref = float(robot_spec.reset[wire_idx].reference)
+                values[selected, wire_idx] = ref + offset[selected]
+
+    bridge.write_robot_reset_values(values, mask)
+
+
+def reset_joints_by_offset(
+    bridge: EventSessionBridge,
+    mask: torch.Tensor,
+    *,
+    robot_spec: RobotSpec,
+    position_range: tuple[float, float],
+    velocity_range: tuple[float, float] = (0.0, 0.0),
+    entity: RobotEntityCfg | None = None,
+    generator: torch.Generator,
+) -> None:
+    """Sample additive uniform joint position/velocity offsets into ``robot_spec.reset``."""
+
+    _reset_joints_wire(
+        bridge,
+        mask,
+        robot_spec=robot_spec,
+        position_range=position_range,
+        velocity_range=velocity_range,
+        entity=entity,
+        generator=generator,
+        mode="offset",
+    )
+
+
+def reset_joints_by_scale(
+    bridge: EventSessionBridge,
+    mask: torch.Tensor,
+    *,
+    robot_spec: RobotSpec,
+    position_range: tuple[float, float],
+    velocity_range: tuple[float, float] = (1.0, 1.0),
+    entity: RobotEntityCfg | None = None,
+    generator: torch.Generator,
+) -> None:
+    """Sample multiplicative uniform joint position/velocity scales into ``robot_spec.reset``."""
+
+    _reset_joints_wire(
+        bridge,
+        mask,
+        robot_spec=robot_spec,
+        position_range=position_range,
+        velocity_range=velocity_range,
+        entity=entity,
+        generator=generator,
+        mode="scale",
+    )
+
+
+def _reset_joints_wire(
+    bridge: EventSessionBridge,
+    mask: torch.Tensor,
+    *,
+    robot_spec: RobotSpec,
+    position_range: tuple[float, float],
+    velocity_range: tuple[float, float],
+    entity: RobotEntityCfg | None,
+    generator: torch.Generator,
+    mode: str,
+) -> None:
+    if not robot_spec.reset:
+        return
+    allowed_joints: set[int] | None = None
+    if entity is not None:
+        if not entity.resolved:
+            entity.resolve(robot_spec)
+        allowed_joints = set(entity.joint_ids)
+
+    num_slots = int(mask.numel())
+    selected = torch.nonzero(mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
+    values = _base_reset_buffer(bridge, robot_spec, num_slots)
+    if not selected.numel():
+        bridge.write_robot_reset_values(values, mask)
+        return
+
+    for wire_idx, target in enumerate(robot_spec.reset):
+        if target.target_type not in (ResetTargetType.JOINT_POSITION, ResetTargetType.JOINT_VELOCITY):
+            continue
+        if allowed_joints is not None and target.joint_index not in allowed_joints:
+            continue
+        value_range = (
+            position_range if target.target_type is ResetTargetType.JOINT_POSITION else velocity_range
+        )
+        draws = _uniform_range(value_range, shape=(num_slots,), selected=selected, generator=generator)
+        ref = float(target.reference)
+        sampled = ref + draws[selected] if mode == "offset" else ref * draws[selected]
+        if target.target_type is ResetTargetType.JOINT_POSITION and target.joint_index is not None:
+            joint_top = robot_spec.topology.joints[target.joint_index]
+            if joint_top.lower_limit is not None:
+                sampled = sampled.clamp(min=float(joint_top.lower_limit))
+            if joint_top.upper_limit is not None:
+                sampled = sampled.clamp(max=float(joint_top.upper_limit))
+        values[selected, wire_idx] = sampled
+
+    bridge.write_robot_reset_values(values, mask)
+
+
+def _base_reset_buffer(
+    bridge: EventSessionBridge,
+    robot_spec: RobotSpec,
+    num_slots: int,
+) -> torch.Tensor:
+    width = len(robot_spec.reset)
+    existing = getattr(bridge, "robot_reset_values", None)
+    if isinstance(existing, torch.Tensor) and existing.shape == (num_slots, width):
+        return existing.detach().clone().to(dtype=torch.float32)
+    refs = torch.tensor([float(t.reference) for t in robot_spec.reset], dtype=torch.float32)
+    return refs.unsqueeze(0).expand(num_slots, width).clone()
+
+
+def _quat_from_euler_xyz(
+    roll: torch.Tensor,
+    pitch: torch.Tensor,
+    yaw: torch.Tensor,
+) -> torch.Tensor:
+    cr, sr = (0.5 * roll).cos(), (0.5 * roll).sin()
+    cp, sp = (0.5 * pitch).cos(), (0.5 * pitch).sin()
+    cy, sy = (0.5 * yaw).cos(), (0.5 * yaw).sin()
+    qx = sr * cp * cy - cr * sp * sy
+    qy = cr * sp * cy + sr * cp * sy
+    qz = cr * cp * sy - sr * sp * cy
+    qw = cr * cp * cy + sr * sp * sy
+    return torch.stack((qx, qy, qz, qw), dim=1)
+
+
+def _quat_mul_xyzw(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    ax, ay, az, aw = a.unbind(dim=1)
+    bx, by, bz, bw = b.unbind(dim=1)
+    qx = aw * bx + ax * bw + ay * bz - az * by
+    qy = aw * by - ax * bz + ay * bw + az * bx
+    qz = aw * bz + ax * by - ay * bx + az * bw
+    qw = aw * bw - ax * bx - ay * by - az * bz
+    quat = torch.stack((qx, qy, qz, qw), dim=1)
+    norm = torch.linalg.vector_norm(quat, dim=1, keepdim=True).clamp(min=1e-8)
+    unit: torch.Tensor = quat / norm
+    return unit
+
+
 def randomize_initial_terrain_levels(
     bridge: EventSessionBridge,
     mask: torch.Tensor,
@@ -311,6 +547,9 @@ __all__ = [
     "randomize_ground_friction",
     "randomize_initial_terrain_levels",
     "randomize_terrain_tier_params",
+    "reset_joints_by_offset",
+    "reset_joints_by_scale",
+    "reset_root_state_uniform",
     "sample_robot_reset_distributions",
     "sample_robot_reset_event",
 ]

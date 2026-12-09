@@ -2,11 +2,62 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import field
 from typing import Any, Literal
 
 from uerl.core.config.configspec import MISSING, configspec
 from uerl.core.config.entity import RobotEntityCfg
+from uerl.errors import ConfigError
+
+
+@configspec
+class UniformNoiseCfg:
+    """Training-only uniform noise applied to an observation term."""
+
+    n_min: float = -1.0
+    n_max: float = 1.0
+    operation: Literal["add", "scale", "abs"] = "add"
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.n_min) or not math.isfinite(self.n_max) or self.n_min > self.n_max:
+            raise ConfigError(
+                f"UniformNoiseCfg requires finite n_min <= n_max, got ({self.n_min}, {self.n_max})",
+                code="CONFIG_OUT_OF_RANGE",
+                path="noise",
+            )
+        if self.operation not in ("add", "scale", "abs"):
+            raise ConfigError(
+                f"unsupported noise operation {self.operation!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="noise.operation",
+            )
+
+
+@configspec
+class GaussianNoiseCfg:
+    """Training-only Gaussian noise applied to an observation term."""
+
+    mean: float = 0.0
+    std: float = 1.0
+    operation: Literal["add", "scale", "abs"] = "add"
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.mean) or not math.isfinite(self.std) or self.std < 0.0:
+            raise ConfigError(
+                f"GaussianNoiseCfg requires finite mean and std >= 0, got mean={self.mean}, std={self.std}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="noise",
+            )
+        if self.operation not in ("add", "scale", "abs"):
+            raise ConfigError(
+                f"unsupported noise operation {self.operation!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="noise.operation",
+            )
+
+
+ObsNoiseCfg = UniformNoiseCfg | GaussianNoiseCfg
 
 
 @configspec
@@ -68,6 +119,8 @@ class ObsTermCfg:
 
     Convenience fields ``scale`` then ``clip`` expand to separate plan ops in
     that fixed order (scale into the target unit, then clip in that unit).
+    ``noise`` is strictly training-only and never enters the compiled
+    ``ObservationPlan`` or exported ``.uerlpol`` artifacts.
     """
 
     op: str = MISSING
@@ -75,6 +128,7 @@ class ObsTermCfg:
     inputs: tuple[str, ...] = ()
     scale: float | tuple[float, ...] = 1.0
     clip: tuple[float, float] | None = None
+    noise: ObsNoiseCfg | None = None
 
 
 @configspec
@@ -82,13 +136,16 @@ class ObsGroupCfg:
     """Named observation terms that form one observation group.
 
     When ``members`` is omitted, every term name joins the group in declaration
-    order. Set ``members`` to select a subset so intermediate slots can exist
-    without entering the concatenated group vector.
+    order. Set ``members`` to select a subset (including terms already produced
+    by earlier groups such as ``policy`` when building a privileged ``critic``
+    group). ``enable_corruption`` activates training-only term ``noise`` when
+    the ``ObservationManager`` has an active noise generator.
     """
 
-    terms: dict[str, ObsTermCfg] = MISSING
+    terms: dict[str, ObsTermCfg] = field(default_factory=dict)
     concatenate: bool = True
     members: tuple[str, ...] | None = None
+    enable_corruption: bool = False
 
 
 @configspec
@@ -138,10 +195,13 @@ __all__ = [
     "DoneTermCfg",
     "EventCfg",
     "EventTermCfg",
+    "GaussianNoiseCfg",
     "ObsGroupCfg",
+    "ObsNoiseCfg",
     "ObsTermCfg",
     "ObservationCfg",
     "RewTermCfg",
     "RewardCfg",
     "TerminationCfg",
+    "UniformNoiseCfg",
 ]

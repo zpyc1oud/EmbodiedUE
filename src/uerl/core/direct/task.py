@@ -154,6 +154,7 @@ class DirectTask:
         self._observations: ObservationManager | None = None
         self._terminations: TerminationManager | None = None
         self._rewards: RewardManager | None = None
+        self._noise_generator: torch.Generator | None = None
         if manager_cfg is not None or cfg_factory is not None:
             if robot_spec is not None:
                 self._assemble(robot_spec, observation_shapes)
@@ -326,6 +327,23 @@ class DirectTask:
         if self._observations is None:
             raise RuntimeError("DirectTask must bind RobotSpec before observation building")
         del state_valid
+        if control_frame_dt is None and any(
+            op.op == "control_frame_dt" for op in self._observations.runtime_plan.ops
+        ):
+            control_frame_dt = torch.full(
+                (previous_policy_actions.shape[0],),
+                self.control_dt,
+                dtype=previous_policy_actions.dtype,
+                device=previous_policy_actions.device,
+            )
+        if episode_elapsed_s is None and any(
+            op.op == "phase_clock" for op in self._observations.runtime_plan.ops
+        ):
+            episode_elapsed_s = torch.zeros(
+                (previous_policy_actions.shape[0],),
+                dtype=torch.float64,
+                device=previous_policy_actions.device,
+            )
         self.refresh_command(raw_state)
         return self._observations.compute_raw(
             raw_state,
@@ -338,6 +356,13 @@ class DirectTask:
                 None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)
             ),
         )
+
+    def enable_observation_corruption(self, generator: torch.Generator) -> None:
+        """Enable training-only observation noise on the assembled ObservationManager."""
+
+        self._noise_generator = generator
+        if self._observations is not None:
+            self._observations.enable_corruption(generator)
 
     @property
     def termination_terms(self) -> tuple[TerminationTerm, ...]:
@@ -557,6 +582,11 @@ class DirectTask:
                 CapabilityStatus.UNKNOWN,
                 "observation/action plans are checked after binding the Worker RobotSpec",
             )
+        elif manager_ready and self._observations is not None and self._observations.corruption_enabled:
+            plan_capability = TaskCapability(
+                CapabilityStatus.UNKNOWN,
+                "training-only observation corruption is enabled; disable corruption before export",
+            )
         elif manager_ready and not custom_plan:
             plan_capability = TaskCapability(CapabilityStatus.SUPPORTED)
         elif custom_plan:
@@ -635,6 +665,8 @@ class DirectTask:
         manager = self._curriculum_manager
         if manager is not None:
             manager.reset(reset_mask, post_reset_values)
+        if self._terminations is not None:
+            self._terminations.reset(reset_mask)
         if self._rewards is not None:
             self._rewards.reset(reset_mask)
         reset_command = getattr(self._command_source, "reset", None)
@@ -683,6 +715,8 @@ class DirectTask:
             command_channels=command_channels or None,
             extra_field_widths=self._extra_field_widths,
         )
+        if self._noise_generator is not None:
+            self._observations.enable_corruption(self._noise_generator)
         self._terminations = TerminationManager(cfg.terminations, robot_spec)
         self._rewards = RewardManager(
             cfg.rewards,
@@ -732,6 +766,18 @@ class DirectTask:
         if self._rewards is None:
             raise RuntimeError("DirectTask must bind RobotSpec before reward use")
         return self._rewards
+
+    @property
+    def reward_manager(self) -> RewardManager | None:
+        """Return the assembled RewardManager, if any."""
+
+        return self._rewards
+
+    @property
+    def termination_manager(self) -> TerminationManager | None:
+        """Return the assembled TerminationManager, if any."""
+
+        return self._terminations
 
     @property
     def observation_plan(self) -> ObservationPlan:

@@ -1,13 +1,15 @@
-"""Curriculum terms shared across tasks (terrain level progression)."""
+"""Curriculum terms shared across tasks (terrain progression & parameter scheduling)."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol
 
 import torch
 
 from uerl.core.direct.curriculum import CurriculumStep, CurriculumTerm, TerrainCurriculum
+from uerl.errors import ConfigError
 
 _STATE_FIELDS = {
     "levels",
@@ -17,6 +19,19 @@ _STATE_FIELDS = {
     "progress",
     "rollover_rng_state",
 }
+
+
+class RewardWeightMutable(Protocol):
+    """Minimal manager surface needed by :class:`ModifyRewardWeightTerm`."""
+
+    def term_weight(self, name: str) -> float: ...
+    def set_term_weight(self, name: str, weight: float) -> None: ...
+
+
+class TermParamMutable(Protocol):
+    """Minimal manager surface needed by :class:`ModifyTermCfgTerm`."""
+
+    def set_term_param(self, term_name: str, param_name: str, value: Any) -> None: ...
 
 
 class TerrainLevelTerm(CurriculumTerm):
@@ -194,6 +209,235 @@ class TerrainLevelTerm(CurriculumTerm):
         return pose
 
 
+class ModifyRewardWeightTerm(CurriculumTerm):
+    """Schedule a named reward term's weight by step threshold or linear ramp.
+
+    Supports two mutually exclusive modes:
+    - **Step threshold**: pass ``num_steps`` and ``weight``; once the update
+      counter reaches ``num_steps``, the term weight switches to ``weight``.
+    - **Linear interpolation**: pass ``start_step``, ``end_step``,
+      ``start_weight``, and ``end_weight``; linearly interpolates between
+      ``start_weight`` and ``end_weight`` over ``[start_step, end_step]``.
+    """
+
+    def __init__(
+        self,
+        *,
+        reward_manager: RewardWeightMutable,
+        term_name: str,
+        num_steps: int | None = None,
+        weight: float | None = None,
+        start_step: int | None = None,
+        end_step: int | None = None,
+        start_weight: float | None = None,
+        end_weight: float | None = None,
+    ) -> None:
+        if not term_name:
+            raise ConfigError(
+                "term_name must be non-empty",
+                code="CONFIG_OUT_OF_RANGE",
+                path="term_name",
+            )
+        threshold_mode = num_steps is not None or weight is not None
+        linear_mode = any(v is not None for v in (start_step, end_step, start_weight, end_weight))
+        if threshold_mode == linear_mode:
+            raise ConfigError(
+                "specify either (num_steps, weight) or (start_step, end_step, start_weight, end_weight)",
+                code="CONFIG_OUT_OF_RANGE",
+                path="schedule",
+            )
+        self._reward_manager = reward_manager
+        self._term_name = term_name
+        self._step_count = 0
+        self._initial_weight = float(reward_manager.term_weight(term_name))
+        if threshold_mode:
+            if num_steps is None or weight is None or num_steps < 0 or not math.isfinite(weight):
+                raise ConfigError(
+                    "threshold schedule requires non-negative num_steps and finite weight",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path="schedule",
+                )
+            self._mode = "threshold"
+            self._num_steps = int(num_steps)
+            self._target_weight = float(weight)
+            self._start_step = 0
+            self._end_step = 0
+            self._start_weight = self._initial_weight
+            self._end_weight = float(weight)
+        else:
+            if (
+                start_step is None
+                or end_step is None
+                or start_weight is None
+                or end_weight is None
+                or start_step < 0
+                or end_step <= start_step
+                or not math.isfinite(start_weight)
+                or not math.isfinite(end_weight)
+            ):
+                raise ConfigError(
+                    "linear schedule requires 0 <= start_step < end_step and finite start/end weights",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path="schedule",
+                )
+            self._mode = "linear"
+            self._num_steps = 0
+            self._target_weight = float(end_weight)
+            self._start_step = int(start_step)
+            self._end_step = int(end_step)
+            self._start_weight = float(start_weight)
+            self._end_weight = float(end_weight)
+
+    @property
+    def step_count(self) -> int:
+        return self._step_count
+
+    def _compute_weight(self, step_count: int) -> float:
+        if self._mode == "threshold":
+            return self._target_weight if step_count >= self._num_steps else self._initial_weight
+        if step_count <= self._start_step:
+            return self._start_weight
+        if step_count >= self._end_step:
+            return self._end_weight
+        alpha = (step_count - self._start_step) / (self._end_step - self._start_step)
+        return self._start_weight + alpha * (self._end_weight - self._start_weight)
+
+    def update(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
+        del step
+        self._step_count += 1
+        current = self._compute_weight(self._step_count)
+        self._reward_manager.set_term_weight(self._term_name, current)
+        return {"weight": current}
+
+    def state_dict(self) -> Mapping[str, object]:
+        return {"step_count": self._step_count}
+
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        if set(state) != {"step_count"} or type(state["step_count"]) is not int or state["step_count"] < 0:
+            raise ValueError("ModifyRewardWeightTerm checkpoint state is invalid")
+        self._step_count = int(state["step_count"])
+        self._reward_manager.set_term_weight(self._term_name, self._compute_weight(self._step_count))
+
+
+class ModifyTermCfgTerm(CurriculumTerm):
+    """Generic parameter scheduler for any manager exposing ``set_term_param``.
+
+    Supports step-threshold, linear float interpolation, or a custom callable
+    ``schedule(step_count: int) -> Any``.
+    """
+
+    def __init__(
+        self,
+        *,
+        manager: TermParamMutable,
+        term_name: str,
+        param_name: str,
+        num_steps: int | None = None,
+        value: Any = None,
+        initial_value: Any = None,
+        start_step: int | None = None,
+        end_step: int | None = None,
+        start_value: float | None = None,
+        end_value: float | None = None,
+        schedule: Callable[[int], Any] | None = None,
+    ) -> None:
+        if not term_name or not param_name:
+            raise ConfigError(
+                "term_name and param_name must be non-empty",
+                code="CONFIG_OUT_OF_RANGE",
+                path="term_name",
+            )
+        threshold_mode = num_steps is not None
+        linear_mode = any(v is not None for v in (start_step, end_step, start_value, end_value))
+        callable_mode = schedule is not None
+        if sum((threshold_mode, linear_mode, callable_mode)) != 1:
+            raise ConfigError(
+                "specify exactly one of threshold (num_steps, value), linear (start/end), or schedule callable",
+                code="CONFIG_OUT_OF_RANGE",
+                path="schedule",
+            )
+        self._manager = manager
+        self._term_name = term_name
+        self._param_name = param_name
+        self._step_count = 0
+        self._schedule_fn: Callable[[int], Any]
+        if callable_mode:
+            assert schedule is not None
+            self._schedule_fn = schedule
+        elif threshold_mode:
+            if num_steps is None or num_steps < 0:
+                raise ConfigError(
+                    "num_steps must be non-negative",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path="num_steps",
+                )
+            threshold = int(num_steps)
+            target_value = value
+            init_val = initial_value
+
+            def _threshold_fn(step_count: int) -> Any:
+                return target_value if step_count >= threshold else init_val
+
+            self._schedule_fn = _threshold_fn
+        else:
+            if (
+                start_step is None
+                or end_step is None
+                or start_value is None
+                or end_value is None
+                or start_step < 0
+                or end_step <= start_step
+                or not math.isfinite(start_value)
+                or not math.isfinite(end_value)
+            ):
+                raise ConfigError(
+                    "linear schedule requires 0 <= start_step < end_step and finite start/end values",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path="schedule",
+                )
+            s_step, e_step = int(start_step), int(end_step)
+            s_val, e_val = float(start_value), float(end_value)
+
+            def _linear_fn(step_count: int) -> float:
+                if step_count <= s_step:
+                    return s_val
+                if step_count >= e_step:
+                    return e_val
+                alpha = (step_count - s_step) / (e_step - s_step)
+                return s_val + alpha * (e_val - s_val)
+
+            self._schedule_fn = _linear_fn
+
+    @property
+    def step_count(self) -> int:
+        return self._step_count
+
+    def update(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
+        del step
+        self._step_count += 1
+        val = self._schedule_fn(self._step_count)
+        if val is not None:
+            self._manager.set_term_param(self._term_name, self._param_name, val)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return {self._param_name: float(val)}
+        return {}
+
+    def state_dict(self) -> Mapping[str, object]:
+        return {"step_count": self._step_count}
+
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        if set(state) != {"step_count"} or type(state["step_count"]) is not int or state["step_count"] < 0:
+            raise ValueError("ModifyTermCfgTerm checkpoint state is invalid")
+        self._step_count = int(state["step_count"])
+        val = self._schedule_fn(self._step_count)
+        if val is not None:
+            self._manager.set_term_param(self._term_name, self._param_name, val)
+
+
+modify_reward_weight = ModifyRewardWeightTerm
+modify_term_cfg = ModifyTermCfgTerm
+
+
 def _heading(quat_xyzw: torch.Tensor) -> torch.Tensor:
     x, y, z, w = quat_xyzw.unbind(dim=1)
     return torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y.square() + z.square()))
@@ -212,4 +456,12 @@ def _finite_values(value: object, length: int, *, non_negative: bool) -> list[fl
     return [float(item) for item in value]
 
 
-__all__ = ["TerrainLevelTerm"]
+__all__ = [
+    "ModifyRewardWeightTerm",
+    "ModifyTermCfgTerm",
+    "RewardWeightMutable",
+    "TermParamMutable",
+    "TerrainLevelTerm",
+    "modify_reward_weight",
+    "modify_term_cfg",
+]
