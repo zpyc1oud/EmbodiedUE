@@ -6,6 +6,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UERLPolicyCore.h"
+#include "UERLPolicyTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyCoreBlendRampTest,
@@ -321,5 +322,157 @@ bool FUERLPolicyCoreGoldenReplayParityTest::RunTest(const FString& Parameters)
 			Accum.ResetAccumulators();
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreEndToEndStepTest,
+	"UERL.Unit.Policy.Core.EndToEndStep",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreEndToEndStepTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLPolicyTestHelpers;
+
+	const FString CasePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+		FPaths::ProjectDir(),
+		TEXT("../tests/parity/cases/deploy/phantomx/multistep_walk.json")));
+
+	FString Error;
+	TSharedPtr<FJsonObject> Root;
+	if (!TestTrue(TEXT("Loaded multistep_walk.json"), LoadJsonObject(CasePath, Root, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FString ArtifactRelative;
+	if (!TestTrue(TEXT("Case has artifact path"), Root->TryGetStringField(TEXT("artifact"), ArtifactRelative)))
+	{
+		return false;
+	}
+	FString ArtifactPath;
+	if (!TestTrue(TEXT("Resolved artifact path"), ResolveArtifactPath(ArtifactRelative, ArtifactPath, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TArray<uint8> ArtifactBytes;
+	if (!TestTrue(TEXT("Read artifact bytes"), FFileHelper::LoadFileToArray(ArtifactBytes, *ArtifactPath)))
+	{
+		return false;
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* StepsValues = nullptr;
+	if (!TestTrue(TEXT("Case has steps"), Root->TryGetArrayField(TEXT("steps"), StepsValues) && StepsValues && StepsValues->Num() >= 3))
+	{
+		return false;
+	}
+	double Tolerance = 2.0e-5;
+	Root->TryGetNumberField(TEXT("tolerance"), Tolerance);
+
+	FUERLPolicyCore Core;
+	if (!TestTrue(TEXT("Core loads artifact from bytes without UWorld"), Core.LoadArtifactFromBytes(ArtifactBytes, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const TSharedPtr<FJsonObject> FirstStep = (*StepsValues)[0]->AsObject();
+	const TSharedPtr<FJsonObject>* FirstRaw = nullptr;
+	if (!TestTrue(TEXT("Step 0 has raw_state"), FirstStep.IsValid() && FirstStep->TryGetObjectField(TEXT("raw_state"), FirstRaw) && FirstRaw && FirstRaw->IsValid()))
+	{
+		return false;
+	}
+	TArray<FUERLFieldDescriptor> StateFields;
+	TArray<float> FirstRawFlat;
+	if (!TestTrue(TEXT("Packed initial raw_state"), PackRawStateFromNamed(Core.Artifact.ObservationPlan(), *FirstRaw, StateFields, FirstRawFlat, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const int32 ActuatorCount = Core.Artifact.RobotRuntime().Actuators.Num();
+	if (!TestTrue(TEXT("Core compiles without UWorld"), Core.Compile(StateFields, ActuatorCount, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	// Negative check 1: missing command channel fails loudly.
+	FUERLPolicyCommands EmptyCommands;
+	FString MissingCmdErr;
+	TestFalse(TEXT("Missing command channel rejected"), Core.Step(FirstRawFlat, EmptyCommands, 0.02, 0.0, MissingCmdErr));
+	TestTrue(TEXT("Missing command error mentions missing"), MissingCmdErr.Contains(TEXT("missing")));
+
+	// Negative check 2: non-finite raw_state fails loudly.
+	TArray<float> NaNRaw = FirstRawFlat;
+	NaNRaw[0] = std::numeric_limits<float>::quiet_NaN();
+	FString NaNErr;
+	TestFalse(TEXT("NaN raw_state rejected"), Core.Step(NaNRaw, EmptyCommands, 0.02, 0.0, NaNErr));
+	TestTrue(TEXT("NaN error mentions raw_state"), NaNErr.Contains(TEXT("raw_state")));
+
+	// Multi-step end-to-end parity directly through FUERLPolicyCore::Step.
+	for (int32 StepIndex = 0; StepIndex < StepsValues->Num(); ++StepIndex)
+	{
+		const TSharedPtr<FJsonObject> Step = (*StepsValues)[StepIndex]->AsObject();
+		const TSharedPtr<FJsonObject>* RawObj = nullptr;
+		const TSharedPtr<FJsonObject>* CmdObj = nullptr;
+		if (!Step.IsValid()
+			|| !Step->TryGetObjectField(TEXT("raw_state"), RawObj)
+			|| !Step->TryGetObjectField(TEXT("commands"), CmdObj))
+		{
+			AddError(FString::Printf(TEXT("Step %d missing raw_state or commands"), StepIndex));
+			return false;
+		}
+
+		TArray<FUERLFieldDescriptor> StepFields;
+		TArray<float> RawFlat;
+		if (!PackRawStateFromNamed(Core.Artifact.ObservationPlan(), *RawObj, StepFields, RawFlat, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		FUERLPolicyCommands StepCommands;
+		for (const FUERLPolicyCommandChannel& Channel : Core.RequiredCommandChannels)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+			TArray<float> Floats;
+			if (!(*CmdObj)->TryGetArrayField(Channel.Name.ToString(), Values)
+				|| !ParseFloatArray(Values, Floats, Error))
+			{
+				AddError(Error);
+				return false;
+			}
+			StepCommands.Set(Channel.Name, Floats);
+		}
+
+		if (!TestTrue(
+			FString::Printf(TEXT("Core.Step %d succeeds"), StepIndex),
+			Core.Step(RawFlat, StepCommands, 0.02, StepIndex * 0.02, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		TArray<float> ExpectedAction;
+		TArray<float> ExpectedTargets;
+		const TArray<TSharedPtr<FJsonValue>>* ExpActionVals = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* ExpTargetVals = nullptr;
+		if (!Step->TryGetArrayField(TEXT("expected_action"), ExpActionVals)
+			|| !Step->TryGetArrayField(TEXT("expected_targets"), ExpTargetVals)
+			|| !ParseFloatArray(ExpActionVals, ExpectedAction, Error)
+			|| !ParseFloatArray(ExpTargetVals, ExpectedTargets, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		AssertFloatCloseAtolRtol(*this, FString::Printf(TEXT("Core step %d action"), StepIndex), Core.Action, ExpectedAction, static_cast<float>(Tolerance));
+		AssertFloatCloseAtolRtol(*this, FString::Printf(TEXT("Core step %d targets"), StepIndex), Core.Targets, ExpectedTargets, static_cast<float>(Tolerance));
+	}
+
 	return true;
 }

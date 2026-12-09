@@ -5,7 +5,6 @@
 #include "UERLPolicyOperators.h"
 
 #include "Engine/World.h"
-#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 
 namespace
@@ -14,11 +13,6 @@ namespace
 	{
 		OutError = Message;
 		return false;
-	}
-
-	bool AssertFiniteValues(FString& OutError, const TCHAR* Label, TConstArrayView<float> Values)
-	{
-		return ValidateUERLFiniteValues(Values, Label, OutError);
 	}
 
 	bool ParseObservationType(const FString& Text, EUERLObservationType& OutType)
@@ -125,64 +119,6 @@ namespace
 		return true;
 	}
 
-	bool CollectRequiredCommands(
-		const FUERLObservationPlan& Plan,
-		TArray<FUERLPolicyCommandChannel>& OutChannels,
-		TMap<FName, int32>& OutWidths,
-		FString& OutError)
-	{
-		OutChannels.Reset();
-		OutWidths.Reset();
-		for (int32 OpIndex = 0; OpIndex < Plan.Ops.Num(); ++OpIndex)
-		{
-			const FUERLPlanOp& Op = Plan.Ops[OpIndex];
-			if (Op.Op != FName(TEXT("command")))
-			{
-				continue;
-			}
-			const FString* ChannelText = Op.Params.Strings.Find(TEXT("channel"));
-			if (ChannelText == nullptr || ChannelText->IsEmpty())
-			{
-				return ControllerFail(
-					OutError,
-					FString::Printf(TEXT("ops[%d] command missing params.channel"), OpIndex));
-			}
-			const FName Channel(*ChannelText);
-			if (const int32* Existing = OutWidths.Find(Channel))
-			{
-				if (*Existing != Op.Width)
-				{
-					return ControllerFail(
-						OutError,
-						FString::Printf(
-							TEXT("command channel '%s' declared with conflicting widths %d and %d"),
-							*Channel.ToString(),
-							*Existing,
-							Op.Width));
-				}
-				continue;
-			}
-			OutWidths.Add(Channel, Op.Width);
-			FUERLPolicyCommandChannel& Entry = OutChannels.AddDefaulted_GetRef();
-			Entry.Name = Channel;
-			Entry.Width = Op.Width;
-		}
-		return true;
-	}
-
-	void BuildBaselineTargets(
-		const FUERLPolicyRobotRuntime& RobotRuntime,
-		TArray<float>& OutBaseline)
-	{
-		OutBaseline.Reset(RobotRuntime.Actuators.Num());
-		for (const FUERLPolicyRobotRuntimeActuator& Actuator : RobotRuntime.Actuators)
-		{
-			OutBaseline.Add(Actuator.Stiffness > 0.0
-				? static_cast<float>(Actuator.DefaultPosition)
-				: 0.0f);
-		}
-	}
-
 	bool SameDeclaredInput(const FUERLResolvedInput& A, const FUERLResolvedInput& B)
 	{
 		if (A.Spec.Name != B.Spec.Name
@@ -204,53 +140,6 @@ namespace
 		}
 		return true;
 	}
-}
-
-void FUERLPolicyCommands::Set(FName Channel, TConstArrayView<float> Values)
-{
-	TArray<float>& Slot = Channels.FindOrAdd(Channel);
-	Slot.SetNumUninitialized(Values.Num());
-	if (Values.Num() > 0)
-	{
-		FMemory::Memcpy(Slot.GetData(), Values.GetData(), Values.Num() * sizeof(float));
-	}
-}
-
-const TArray<float>* FUERLPolicyCommands::Find(FName Channel) const
-{
-	return Channels.Find(Channel);
-}
-
-void FUERLPolicyCommands::Reset()
-{
-	Channels.Reset();
-}
-
-void FUERLPolicyController::FPolicyPipeline::Reset()
-{
-	Artifact.Reset();
-	ObservationRuntime.Reset();
-	ActionRuntime.Reset();
-	Network.Reset();
-	SelectedStateFields.Reset();
-	RequiredCommandChannels.Reset();
-	BaselineTargets.Reset();
-	RawState.Reset();
-	Observation.Reset();
-	Action.Reset();
-	Targets.Reset();
-	PreviousAction.Reset();
-	UnionStateCopyMap.Reset();
-	ActuatorRemap.Reset();
-}
-
-void FUERLPolicyController::FPolicyPipeline::ClearHistoryBuffers()
-{
-	for (float& Value : PreviousAction) { Value = 0.0f; }
-	for (float& Value : RawState) { Value = 0.0f; }
-	for (float& Value : Observation) { Value = 0.0f; }
-	for (float& Value : Action) { Value = 0.0f; }
-	for (float& Value : Targets) { Value = 0.0f; }
 }
 
 FUERLPolicyController::FUERLPolicyController() = default;
@@ -317,107 +206,6 @@ bool FUERLPolicyController::BuildRuntimeConfigFromArtifact(
 	return true;
 }
 
-bool FUERLPolicyController::CompilePipeline(
-	FPolicyPipeline& Pipeline,
-	const TArray<FUERLFieldDescriptor>& AvailableStateFields,
-	int32 ActuatorCount,
-	FString& OutError) const
-{
-	if (!Pipeline.Network.Build(Pipeline.Artifact, OutError))
-	{
-		return false;
-	}
-	TMap<FName, int32> CommandWidths;
-	if (!CollectRequiredCommands(
-		Pipeline.Artifact.ObservationPlan(),
-		Pipeline.RequiredCommandChannels,
-		CommandWidths,
-		OutError))
-	{
-		return false;
-	}
-
-	Pipeline.SelectedStateFields.Reset();
-	int32 RawWidth = 0;
-	for (const FName RequiredName : Pipeline.Artifact.ObservationPlan().StateRequirements)
-	{
-		const FUERLFieldDescriptor* Found = AvailableStateFields.FindByPredicate(
-			[RequiredName](const FUERLFieldDescriptor& Candidate)
-			{
-				return Candidate.Name == RequiredName;
-			});
-		if (!Found)
-		{
-			return ControllerFail(
-				OutError,
-				FString::Printf(TEXT("required state field '%s' is unavailable"), *RequiredName.ToString()));
-		}
-		Pipeline.SelectedStateFields.Add(*Found);
-		RawWidth += Found->Width;
-	}
-
-	if (!Pipeline.ObservationRuntime.Compile(
-		Pipeline.Artifact.ObservationPlan(),
-		Pipeline.SelectedStateFields,
-		CommandWidths,
-		OutError))
-	{
-		return false;
-	}
-
-	TMap<FName, int32> ActionCommandWidths;
-	if (Pipeline.Artifact.ActionPlan().CommandFields.Num() == 1 && ActuatorCount > 0)
-	{
-		ActionCommandWidths.Add(Pipeline.Artifact.ActionPlan().CommandFields[0], ActuatorCount);
-	}
-	else if (Pipeline.Artifact.ActionPlan().CommandFields.Num() == ActuatorCount)
-	{
-		for (const FName FieldName : Pipeline.Artifact.ActionPlan().CommandFields)
-		{
-			ActionCommandWidths.Add(FieldName, 1);
-		}
-	}
-	if (!Pipeline.ActionRuntime.Compile(Pipeline.Artifact.ActionPlan(), ActionCommandWidths, OutError))
-	{
-		return false;
-	}
-	if (Pipeline.ObservationRuntime.OutputWidth() != Pipeline.Network.InputWidth())
-	{
-		return ControllerFail(
-			OutError,
-			FString::Printf(
-				TEXT("observation plan width %d != network input width %d"),
-				Pipeline.ObservationRuntime.OutputWidth(),
-				Pipeline.Network.InputWidth()));
-	}
-	if (Pipeline.ActionRuntime.OutputWidth() != ActuatorCount)
-	{
-		return ControllerFail(
-			OutError,
-			FString::Printf(
-				TEXT("action plan output width %d != actuator count %d"),
-				Pipeline.ActionRuntime.OutputWidth(),
-				ActuatorCount));
-	}
-	if (Pipeline.Network.OutputWidth() != Pipeline.Artifact.ActionPlan().PolicyWidth)
-	{
-		return ControllerFail(
-			OutError,
-			FString::Printf(
-				TEXT("network output width %d != action plan policy_width %d"),
-				Pipeline.Network.OutputWidth(),
-				Pipeline.Artifact.ActionPlan().PolicyWidth));
-	}
-
-	BuildBaselineTargets(Pipeline.Artifact.RobotRuntime(), Pipeline.BaselineTargets);
-	Pipeline.RawState.SetNumZeroed(RawWidth);
-	Pipeline.Observation.SetNumZeroed(Pipeline.ObservationRuntime.OutputWidth());
-	Pipeline.Action.SetNumZeroed(Pipeline.Network.OutputWidth());
-	Pipeline.Targets.SetNumZeroed(Pipeline.ActionRuntime.OutputWidth());
-	Pipeline.PreviousAction.SetNumZeroed(Pipeline.Network.OutputWidth());
-	return true;
-}
-
 bool FUERLPolicyController::Initialize(
 	UWorld& World,
 	const FUERLPolicyControllerConfig& Config,
@@ -453,7 +241,7 @@ bool FUERLPolicyController::InitializeFromBytes(
 		return ControllerFail(OutError, TEXT("policy controller world placement is invalid"));
 	}
 
-	if (!ActivePipeline.Artifact.LoadFromBytes(ArtifactBytes, OutError))
+	if (!ActivePipeline.LoadArtifactFromBytes(ArtifactBytes, OutError))
 	{
 		return false;
 	}
@@ -471,7 +259,7 @@ bool FUERLPolicyController::InitializeFromBytes(
 		return false;
 	}
 
-	if (!CompilePipeline(ActivePipeline, Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError))
+	if (!ActivePipeline.Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError))
 	{
 		Robot.Reset();
 		ActivePipeline.Reset();
@@ -507,8 +295,8 @@ bool FUERLPolicyController::BeginHotSwap(
 		return ControllerFail(OutError, TEXT("HotSwapPolicy requires valid artifact bytes and AssetPath"));
 	}
 
-	TUniquePtr<FPolicyPipeline> Candidate = MakeUnique<FPolicyPipeline>();
-	if (!Candidate->Artifact.LoadFromBytes(NewArtifactBytes, OutError))
+	TUniquePtr<FUERLPolicyCore> Candidate = MakeUnique<FUERLPolicyCore>();
+	if (!Candidate->LoadArtifactFromBytes(NewArtifactBytes, OutError))
 	{
 		return false;
 	}
@@ -552,9 +340,6 @@ bool FUERLPolicyController::BeginHotSwap(
 
 	if (!FMath::IsFinite(BlendDurationSeconds) || BlendDurationSeconds <= 0.0f)
 	{
-		// Build a dry-run copy of Robot's available state fields by reconfiguring in-place directly.
-		// CompilePipeline validates the network/plans before mutating ActivePipeline; if anything fails
-		// after Robot.ReconfigureInPlace, restore ActivePipeline's runtime config.
 		FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
 		FString OldConfigError;
 		BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError);
@@ -563,7 +348,7 @@ bool FUERLPolicyController::BeginHotSwap(
 		{
 			return false;
 		}
-		if (!CompilePipeline(*Candidate, Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError))
+		if (!Candidate->Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError))
 		{
 			FString RollbackError;
 			Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
@@ -654,18 +439,18 @@ bool FUERLPolicyController::BeginHotSwap(
 		return false;
 	}
 	const TArray<FUERLFieldDescriptor>& UnionFields = Robot.SelectedStateFields();
-	if (!CompilePipeline(*Candidate, UnionFields, Robot.ActuatorCount(), OutError))
+	if (!Candidate->Compile(UnionFields, Robot.ActuatorCount(), OutError))
 	{
 		FString RollbackError;
 		Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
 		return false;
 	}
 
-	auto BuildCopyMap = [&UnionFields](FPolicyPipeline& Pipeline) -> bool
+	auto BuildCopyMap = [&UnionFields](FUERLPolicyCore& Core) -> bool
 	{
-		Pipeline.UnionStateCopyMap.Reset();
+		Core.UnionStateCopyMap.Reset();
 		int32 DstOffset = 0;
-		for (const FUERLFieldDescriptor& Wanted : Pipeline.SelectedStateFields)
+		for (const FUERLFieldDescriptor& Wanted : Core.SelectedStateFields)
 		{
 			int32 SrcOffset = 0;
 			bool bFound = false;
@@ -673,7 +458,7 @@ bool FUERLPolicyController::BeginHotSwap(
 			{
 				if (UnionField.Name == Wanted.Name && UnionField.Width == Wanted.Width)
 				{
-					Pipeline.UnionStateCopyMap.Add({ SrcOffset, DstOffset, Wanted.Width });
+					Core.UnionStateCopyMap.Add({ SrcOffset, DstOffset, Wanted.Width });
 					bFound = true;
 					break;
 				}
@@ -702,82 +487,6 @@ bool FUERLPolicyController::BeginHotSwap(
 	CrossfadeDurationSeconds = BlendDurationSeconds;
 	CrossfadeElapsedSeconds = 0.0f;
 	bHotSwapJustCompleted = false;
-	return true;
-}
-
-bool FUERLPolicyController::EvaluatePipeline(
-	FPolicyPipeline& Pipeline,
-	const FUERLPolicyCommands& Commands,
-	double ObservationDtSeconds,
-	bool bCaptureDiagnostics,
-	TMap<FName, TArray<float>>& OutStepCommands,
-	double& InOutInferenceMs,
-	FString& OutError)
-{
-	if (!AssertFiniteValues(OutError, TEXT("raw_state"), Pipeline.RawState))
-	{
-		return false;
-	}
-
-	FUERLPlanInputs ObsInputs;
-	ObsInputs.RawState = Pipeline.RawState;
-	ObsInputs.PreviousAction = Pipeline.PreviousAction;
-	ObsInputs.ControlFrameDtSeconds = static_cast<float>(ObservationDtSeconds);
-	ObsInputs.EpisodeElapsedSeconds = EpisodeElapsedSeconds;
-	for (const FUERLPolicyCommandChannel& Channel : Pipeline.RequiredCommandChannels)
-	{
-		const TArray<float>* Values = Commands.Find(Channel.Name);
-		if (Values == nullptr)
-		{
-			return ControllerFail(
-				OutError,
-				FString::Printf(TEXT("required command channel '%s' is missing"), *Channel.Name.ToString()));
-		}
-		if (Values->Num() != Channel.Width)
-		{
-			return ControllerFail(
-				OutError,
-				FString::Printf(
-					TEXT("command channel '%s' width %d does not match required width %d"),
-					*Channel.Name.ToString(),
-					Values->Num(),
-					Channel.Width));
-		}
-		ObsInputs.Commands.Add(Channel.Name, *Values);
-		if (bCaptureDiagnostics)
-		{
-			OutStepCommands.Add(Channel.Name, *Values);
-		}
-	}
-
-	if (!Pipeline.ObservationRuntime.Execute(ObsInputs, Pipeline.Observation, OutError))
-	{
-		return false;
-	}
-	const double StartSec = FPlatformTime::Seconds();
-	const bool bEvaluated = Pipeline.Network.Evaluate(Pipeline.Observation, Pipeline.Action, OutError);
-	InOutInferenceMs += (FPlatformTime::Seconds() - StartSec) * 1000.0;
-	if (!bEvaluated)
-	{
-		return false;
-	}
-	if (!AssertFiniteValues(OutError, TEXT("observation"), Pipeline.Observation)
-		|| !AssertFiniteValues(OutError, TEXT("action"), Pipeline.Action))
-	{
-		return false;
-	}
-
-	FUERLPlanInputs ActionInputs;
-	ActionInputs.PolicyAction = Pipeline.Action;
-	ActionInputs.PreviousAction = Pipeline.PreviousAction;
-	if (!Pipeline.ActionRuntime.Execute(ActionInputs, Pipeline.Targets, OutError))
-	{
-		return false;
-	}
-	if (!AssertFiniteValues(OutError, TEXT("targets"), Pipeline.Targets))
-	{
-		return false;
-	}
 	return true;
 }
 
@@ -822,10 +531,10 @@ bool FUERLPolicyController::Step(
 		{
 			return false;
 		}
-		if (!EvaluatePipeline(
-			ActivePipeline,
+		if (!ActivePipeline.Evaluate(
 			Commands,
 			Timing.ObservationDtSeconds,
+			EpisodeElapsedSeconds,
 			bNeedStepCommands,
 			StepCommands,
 			StepInferenceMs,
@@ -840,7 +549,7 @@ bool FUERLPolicyController::Step(
 			{
 				return false;
 			}
-			if (!AssertFiniteValues(OutError, TEXT("post_processed_targets"), AppliedTargets))
+			if (!ValidateUERLFiniteValues(AppliedTargets, TEXT("post_processed_targets"), OutError))
 			{
 				return false;
 			}
@@ -859,18 +568,8 @@ bool FUERLPolicyController::Step(
 		{
 			return false;
 		}
-		auto CopyFromUnion = [this](FPolicyPipeline& Pipeline)
-		{
-			for (const FStateCopySpan& Span : Pipeline.UnionStateCopyMap)
-			{
-				FMemory::Memcpy(
-					Pipeline.RawState.GetData() + Span.DstOffset,
-					UnionRawState.GetData() + Span.SrcOffset,
-					Span.Width * sizeof(float));
-			}
-		};
-		CopyFromUnion(ActivePipeline);
-		CopyFromUnion(*PendingPipeline);
+		ActivePipeline.CopyStateFromUnion(UnionRawState);
+		PendingPipeline->CopyStateFromUnion(UnionRawState);
 
 		const double ActiveObsDt = FMath::Clamp(
 			Timing.ObservationDtSeconds,
@@ -881,10 +580,10 @@ bool FUERLPolicyController::Step(
 			PendingPipeline->Artifact.Timing().DtMin(),
 			PendingPipeline->Artifact.Timing().DtMax());
 
-		if (!EvaluatePipeline(
-			ActivePipeline,
+		if (!ActivePipeline.Evaluate(
 			Commands,
 			ActiveObsDt,
+			EpisodeElapsedSeconds,
 			bNeedStepCommands,
 			StepCommands,
 			StepInferenceMs,
@@ -893,10 +592,10 @@ bool FUERLPolicyController::Step(
 			return false;
 		}
 		TMap<FName, TArray<float>> PendingStepCommands;
-		if (!EvaluatePipeline(
-			*PendingPipeline,
+		if (!PendingPipeline->Evaluate(
 			Commands,
 			PendingObsDt,
+			EpisodeElapsedSeconds,
 			bNeedStepCommands,
 			PendingStepCommands,
 			StepInferenceMs,
@@ -924,7 +623,7 @@ bool FUERLPolicyController::Step(
 				return false;
 			}
 		}
-		if (!AssertFiniteValues(OutError, TEXT("crossfaded_targets"), AppliedTargets))
+		if (!ValidateUERLFiniteValues(AppliedTargets, TEXT("crossfaded_targets"), OutError))
 		{
 			return false;
 		}
@@ -966,10 +665,10 @@ bool FUERLPolicyController::Step(
 		LastPreviousActionInput.Reset();
 		LastStepCommands.Reset();
 	}
-	ActivePipeline.PreviousAction = ActivePipeline.Action;
+	ActivePipeline.CommitActionHistory();
 	if (PendingPipeline.IsValid())
 	{
-		PendingPipeline->PreviousAction = PendingPipeline->Action;
+		PendingPipeline->CommitActionHistory();
 		if (CrossfadeElapsedSeconds >= CrossfadeDurationSeconds)
 		{
 			FString ReconfError;
