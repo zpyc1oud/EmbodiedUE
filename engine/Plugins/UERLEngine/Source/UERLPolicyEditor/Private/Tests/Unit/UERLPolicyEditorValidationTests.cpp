@@ -948,7 +948,6 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 	using namespace UERLPolicyEditorTest;
 	(void)Parameters;
 
-	UUERLPolicyAssetValidator* Validator = NewObject<UUERLPolicyAssetValidator>(GetTransientPackageAsObject());
 	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackageAsObject());
 	UPhysicsAsset* PhysAsset = NewObject<UPhysicsAsset>(GetTransientPackageAsObject());
 	Mesh->SetPhysicsAsset(PhysAsset);
@@ -956,11 +955,16 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 	UUERLPolicyAsset* PolicyAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	PolicyAsset->TargetMesh = Mesh;
 
+	auto RunFreshValidator = [PolicyAsset](FDataValidationContext& Ctx) -> EDataValidationResult
+	{
+		UUERLPolicyAssetValidator* FreshValidator = NewObject<UUERLPolicyAssetValidator>(GetTransientPackageAsObject());
+		return FreshValidator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+	};
+
 	// 1. Empty SkeletalBodySetups must fail with Invalid (not silently Valid).
 	{
 		FDataValidationContext Ctx;
-		const EDataValidationResult Result =
-			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		const EDataValidationResult Result = RunFreshValidator(Ctx);
 		TestEqual(TEXT("Empty PhysicsAsset returns Invalid"), Result, EDataValidationResult::Invalid);
 	}
 
@@ -972,8 +976,7 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 	PhysAsset->UpdateBodySetupIndexMap();
 	{
 		FDataValidationContext Ctx;
-		const EDataValidationResult Result =
-			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		const EDataValidationResult Result = RunFreshValidator(Ctx);
 		TestEqual(TEXT("Zero-shape body stays Valid"), Result, EDataValidationResult::Valid);
 		TestTrue(TEXT("Zero-shape body emits warning"), Ctx.GetNumWarnings() >= 1);
 	}
@@ -996,8 +999,7 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 
 	{
 		FDataValidationContext Ctx;
-		const EDataValidationResult Result =
-			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		const EDataValidationResult Result = RunFreshValidator(Ctx);
 		TestEqual(TEXT("Adjacent self-collision stays Valid"), Result, EDataValidationResult::Valid);
 		TestTrue(TEXT("Adjacent self-collision emits warning"), Ctx.GetNumWarnings() >= 1);
 	}
@@ -1006,8 +1008,7 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 	PhysAsset->DisableCollision(0, 1);
 	{
 		FDataValidationContext Ctx;
-		const EDataValidationResult Result =
-			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		const EDataValidationResult Result = RunFreshValidator(Ctx);
 		TestEqual(TEXT("Clean PhysicsAsset returns Valid"), Result, EDataValidationResult::Valid);
 		TestEqual(TEXT("Clean PhysicsAsset emits zero warnings"), Ctx.GetNumWarnings(), 0);
 	}
