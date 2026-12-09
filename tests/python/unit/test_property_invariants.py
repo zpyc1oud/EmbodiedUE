@@ -196,7 +196,10 @@ def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, 
         ),
         control_interface=ControlInterface(kind="custom", channels=()),
         onnx=_make_tiny_onnx(3, 2),
-        metadata=ArtifactMetadata(run_hash="f" * 64, git_identity={"commit": "deadbeef", "ref": "main", "dirty": False}),
+        metadata=ArtifactMetadata(
+            run_hash="f" * 64,
+            git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},
+        ),
         timing=ArtifactTiming(1.0 / 60.0, 1, 2),
     )
     good_path = tmp_path / "good.uerlpol"
