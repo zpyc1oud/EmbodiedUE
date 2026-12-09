@@ -77,7 +77,7 @@ class UnrealMCPClient:
             try:
                 text = self.call_tool_text("editor_get_map_info", timeout=10.0)
                 return json.loads(text)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 last_err = exc
                 time.sleep(0.5)
         raise RuntimeError(f"Unreal Editor MCP node did not become available within {wait_s}s: {last_err}")
