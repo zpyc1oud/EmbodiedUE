@@ -561,7 +561,7 @@ def _derive_width(
         width = int(operator.output_width(input_widths, _plan_params(params)))
     except ConfigError:
         raise
-    except Exception as exc:
+    except (ValueError, TypeError, KeyError, IndexError) as exc:
         raise ConfigError(
             f"width derivation failed for operator {op_name!r}: {exc}",
             code="CONFIG_OUT_OF_RANGE",
