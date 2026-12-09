@@ -312,7 +312,7 @@ class _IsolationSession:
         self.descriptor: Mapping[str, Any] = {}
         self._reset_marker = reset_marker
         self._state = (torch.arange(num_envs, dtype=torch.float32) + 1.0).reshape(num_envs, 1)
-        self._episode = torch.zeros(num_envs, dtype=torch.uint64)
+        self._episode = torch.zeros(num_envs, dtype=torch.int64)
         self.closed = False
 
     @property
@@ -333,7 +333,7 @@ class _IsolationSession:
             {"state.pos": self._state.clone()},
             torch.ones(self.num_slots, dtype=torch.bool),
             torch.zeros(self.num_slots, dtype=torch.uint16),
-            self._episode.clone(),
+            self._episode.to(dtype=torch.uint64),
         )
 
     def acknowledge_ready(self) -> None:
@@ -346,7 +346,7 @@ class _IsolationSession:
             {"state.pos": self._state.clone()},
             torch.ones(self.num_slots, dtype=torch.bool),
             torch.zeros(self.num_slots, dtype=torch.uint16),
-            self._episode.clone(),
+            self._episode.to(dtype=torch.uint64),
         )
 
     def reset(
@@ -363,7 +363,7 @@ class _IsolationSession:
             {"state.pos": self._state.clone()},
             torch.ones(self.num_slots, dtype=torch.bool),
             torch.zeros(self.num_slots, dtype=torch.uint16),
-            self._episode.clone(),
+            self._episode.to(dtype=torch.uint64),
         )
 
     def close(self, reason: str = "closed") -> None:
