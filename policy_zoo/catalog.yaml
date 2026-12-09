@@ -1,0 +1,74 @@
+schema_version: 1
+ue_target_version: "5.8"
+plugin: UERLEngine
+
+policies:
+  - id: phantomx-flat-walk-v0.1
+    robot: phantomx
+    task: phantomx_walk
+    version: "0.1.0"
+    status: bundled
+    summary: "Flat-ground omnidirectional velocity-tracking hexapod locomotion baseline bundled inside UERLEngine."
+    ue_sample_map: "/UERLEngine/Maps/L_UERLQuickStart"
+    ue_policy_asset: "/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk"
+    ue_mesh_asset: "/UERLEngine/Samples/PhantomX/SK_PhantomX"
+    repo_files:
+      - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.uasset"
+      - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/PA_PhantomX.uasset"
+      - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/SK_PhantomX.uasset"
+      - "engine/Plugins/UERLEngine/Content/Maps/L_UERLQuickStart.umap"
+    control_hz: 50
+    target_fps_cadence: "30-120 FPS (variable-dt [1, 7] decimation window)"
+    eval_card:
+      terrain: "flat"
+      command_channels:
+        - name: "velocity_command"
+          width: 3
+          units: ["m/s", "m/s", "rad/s"]
+      tracking_rmse_mps: null
+      survival_rate: null
+      notes: "Bundled zero-Python quickstart baseline; quantitative eval numbers populated per release candidate."
+
+  - id: phantomx-terrain-walk-v0.1
+    robot: phantomx
+    task: phantomx_terrain_walk
+    version: "0.1.0"
+    status: planned
+    summary: "Uneven-terrain hexapod locomotion baseline trained with ray-ground perception and curriculum."
+    ue_sample_map: null
+    ue_policy_asset: null
+    ue_mesh_asset: "/UERLEngine/Samples/PhantomX/SK_PhantomX"
+    repo_files: []
+    control_hz: 50
+    target_fps_cadence: "30-120 FPS (variable-dt [1, 7] decimation window)"
+    eval_card:
+      terrain: "procedural_rough_and_slopes"
+      command_channels:
+        - name: "velocity_command"
+          width: 3
+          units: ["m/s", "m/s", "rad/s"]
+      tracking_rmse_mps: null
+      survival_rate: null
+      notes: "Slot reserved for release-candidate uneven-terrain .uerlpol checkpoint."
+
+  - id: phantomx-pursuit-v0.1
+    robot: phantomx
+    task: phantomx_pursuit
+    version: "0.1.0"
+    status: planned
+    summary: "Goal-pursuit / combat-maneuvering hexapod baseline for game AI target tracking."
+    ue_sample_map: null
+    ue_policy_asset: null
+    ue_mesh_asset: "/UERLEngine/Samples/PhantomX/SK_PhantomX"
+    repo_files: []
+    control_hz: 50
+    target_fps_cadence: "30-120 FPS (variable-dt [1, 7] decimation window)"
+    eval_card:
+      terrain: "flat"
+      command_channels:
+        - name: "velocity_command"
+          width: 3
+          units: ["m/s", "m/s", "rad/s"]
+      tracking_rmse_mps: null
+      survival_rate: null
+      notes: "Slot reserved for release-candidate pursuit/combat .uerlpol checkpoint."

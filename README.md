@@ -154,6 +154,7 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 | Host profiles, training recipes, video recording | [Training Guide](docs/training.md) |
 | AI coding agent training workflow (`uerl` CLI) | [embodied-train-policy Skill](skills/embodied-train-policy/SKILL.md) |
 | Importing `.uerlpol`, Blueprint/AI integration, packaging | [Deployment Guide](docs/deployment.md) |
+| Pretrained Policy Zoo & 5-minute zero-Python UE 5.8 quickstart | [Policy Zoo Quickstart](docs/policy-zoo.md) |
 | UE 5.8 native component & Details architecture | [UE 5.8 Native Architecture](docs/ue58-native-architecture.md) |
 | Adding robots, external tasks, or numeric inputs | [Extending EmbodiedUE](docs/extending.md) |
 | Operators, units, timing, and architecture contracts | [Architecture Reference](docs/architecture.md) |
