@@ -145,7 +145,7 @@ _CPP_CHAOS_SURFACE_RE = re.compile(
 )
 _CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
 _CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = (
-    "engine/Plugins/UERLEngine/Source/UERLRobot/Private/",
+    "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",
 )
 _CPP_CHAOS_ALLOWED_FILES = frozenset(
     {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
@@ -156,8 +156,6 @@ _CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = (
 _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
     {
         "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
-        "engine/Plugins/UERLEngine/Source/UERLRobot/Private/UERLGenericRobotContactListener.h",
-        "engine/Plugins/UERLEngine/Source/UERLRobot/Private/UERLGroundQuery.h",
     }
 )
 _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")

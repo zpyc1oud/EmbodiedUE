@@ -1,6 +1,7 @@
 #include "UERLRayGroundInput.h"
+#include "Chaos/UERLChaosBodyOps.h"
 
-#include "UERLGroundQuery.h"
+#include "Chaos/UERLGroundQuery.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -201,7 +202,7 @@ namespace UERLRayGroundPrivate
 			}
 			bool bTraceOk = true;
 			FString TraceError;
-			FPhysicsCommand::ExecuteRead(Slot->World->GetPhysicsScene(), [&]()
+			ExecuteUERLChaosPhysicsRead(Slot->World.Get(), [&]()
 			{
 				FUERLPreparedGroundTargets PreparedTargets;
 				PrepareUERLPermittedGroundTargets_AssumesLocked(PermittedComps, PreparedTargets);

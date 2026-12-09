@@ -178,7 +178,7 @@ def test_operator_registry_parity_catches_drift_and_missing_fixture(tmp_path: Pa
 def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot_private(
     tmp_path: Path,
 ) -> None:
-    allowed = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/AllowedPhysics.cpp"
+    allowed = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/AllowedPhysics.cpp"
     bad_policy = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyPolicy.cpp"
     bad_public = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Public/LeakyHeader.h"
     allowed.parent.mkdir(parents=True)

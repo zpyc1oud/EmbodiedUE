@@ -23,7 +23,7 @@
 
 #include "UERLBatchBinding.h"
 #include "UERLGenericRobotCommandApplier.h"
-#include "UERLGenericRobotContactListener.h"
+#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLRegistry.h"

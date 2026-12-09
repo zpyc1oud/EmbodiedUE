@@ -1,4 +1,5 @@
 #include "UERLGenericRobotResetJoints.h"
+#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLGenericRobotKinematics.h"
 
@@ -32,7 +33,8 @@ namespace
 		FString& OutError)
 	{
 		checkf(Slot.Component, TEXT("generic Robot joint subtree has no component"));
-		FBodyInstance* RootInstance = Slot.Component->GetBodyInstance(
+		FBodyInstance* RootInstance = FindUERLChaosBody(
+			Slot.Component,
 			Topology.BodyNames[SubtreeRootBodyIndex]);
 		if (!RootInstance)
 		{
@@ -52,7 +54,7 @@ namespace
 			{
 				continue;
 			}
-			FBodyInstance* BodyInstance = Slot.Component->GetBodyInstance(Topology.BodyNames[BodyIndex]);
+			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex]);
 			if (!BodyInstance)
 			{
 				OutError = TEXT("generic Robot joint subtree has no runtime body instance");
@@ -70,7 +72,7 @@ namespace
 			{
 				continue;
 			}
-			FBodyInstance* BodyInstance = Slot.Component->GetBodyInstance(Topology.BodyNames[BodyIndex]);
+			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex]);
 			const FUERLGenericBodyState& Body = RebasedBodies[BodyIndex];
 			BodyInstance->SetBodyTransform(Body.Transform, ETeleportType::TeleportPhysics, false);
 			BodyInstance->SetLinearVelocity(Body.LinearVelocity, false);
@@ -116,8 +118,8 @@ bool SetGenericRobotJointReset(
 	}
 	const FName ChildName = Topology.BodyNames[Joint.ChildBodyIndex];
 	const FName ParentName = Topology.BodyNames[Joint.ParentBodyIndex];
-	FBodyInstance* ChildInstance = Slot.Component->GetBodyInstance(ChildName);
-	FBodyInstance* ParentInstance = Slot.Component->GetBodyInstance(ParentName);
+	FBodyInstance* ChildInstance = FindUERLChaosBody(Slot.Component, ChildName);
+	FBodyInstance* ParentInstance = FindUERLChaosBody(Slot.Component, ParentName);
 	if (!ChildInstance || !ParentInstance)
 	{
 		OutError = FString::Printf(

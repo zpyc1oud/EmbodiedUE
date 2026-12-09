@@ -1,6 +1,6 @@
 #include "Misc/AutomationTest.h"
 
-#include "UERLGenericRobotContactListener.h"
+#include "Chaos/UERLGenericRobotContactListener.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

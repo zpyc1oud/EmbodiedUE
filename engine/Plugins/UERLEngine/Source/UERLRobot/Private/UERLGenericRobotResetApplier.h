@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "UERLGenericRobotAssetLoader.h"
-#include "UERLGenericRobotContactListener.h"
+#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLInterfaceTypes.h"
 
 class AActor;
