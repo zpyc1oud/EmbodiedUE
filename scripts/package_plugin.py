@@ -60,7 +60,21 @@ def _check_plugin_boundaries(repo_root: Path) -> bool:
     if not script.is_file():
         return True
     completed = subprocess.run(
-        [sys.executable, str(script), "--root", str(repo_root), "--rule", "PLUGIN_GAME_REF", "--strict"],
+        [
+            sys.executable,
+            str(script),
+            "--root",
+            str(repo_root),
+            "--rule",
+            "UE_PLUGIN_SPLIT",
+            "--rule",
+            "UE_BUILD_CLOSURE",
+            "--rule",
+            "CPP_ROBOT_HARDCODE",
+            "--rule",
+            "PLUGIN_GAME_REF",
+            "--strict",
+        ],
         check=False,
     )
     return completed.returncode == 0
@@ -98,7 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
     if not args.skip_boundary_check and not _check_plugin_boundaries(repo_root):
-        print("Plugin boundary check failed (PLUGIN_GAME_REF).", file=sys.stderr)
+        print(
+            "Plugin boundary check failed "
+            "(UE_PLUGIN_SPLIT/UE_BUILD_CLOSURE/CPP_ROBOT_HARDCODE/PLUGIN_GAME_REF).",
+            file=sys.stderr,
+        )
         return 1
     uat = Path(command[0])
     if not uat.is_file():

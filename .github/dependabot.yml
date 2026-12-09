@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # rsl-rl-lib 6.x has breaking PPO/runner/model API changes (see PR #151); keep on 5.x until migrated.
+      - dependency-name: "rsl-rl-lib"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

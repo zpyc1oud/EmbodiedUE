@@ -119,11 +119,19 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
 
 
 def _git_changed_files(repo_root: Path, base: str) -> list[str]:
-    out = subprocess.check_output(
-        ["git", "diff", "--name-only", base],
-        cwd=repo_root,
-        text=True,
-    )
+    try:
+        out = subprocess.check_output(
+            ["git", "diff", "--name-only", f"{base}...HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except subprocess.CalledProcessError:
+        out = subprocess.check_output(
+            ["git", "diff", "--name-only", base],
+            cwd=repo_root,
+            text=True,
+        )
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
