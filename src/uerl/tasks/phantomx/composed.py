@@ -164,6 +164,7 @@ def build_phantomx_observation_cfg(
             params={"field": f"{prefix}.{obs.target}.contact_force"},
         )
         contact_force_slots.append(slot)
+    critic_members: tuple[str, ...]
     if contact_force_slots:
         if len(contact_force_slots) == 1:
             critic_members = (*policy_members, contact_force_slots[0])

@@ -9,21 +9,17 @@ import torch
 
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import (
-    ActuatorConfig,
     JointTopology,
     ObsType,
-    ResetConfig,
-    ResetTarget,
-    ResetTargetType,
-    RobotConfig,
     RobotSpec,
     RobotTopology,
     merge_robot_spec,
+    parse_robot_config,
 )
 from uerl.core.direct.curriculum import CurriculumManager, CurriculumStep
 from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.types import StepContext, TerminationResult
+from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
 from uerl.core.mdp.lib import commands as cmd_lib
 from uerl.core.mdp.lib import curriculum as curr_lib
@@ -50,103 +46,120 @@ pytestmark = pytest.mark.l1_fast
 
 
 def _biped_spec() -> RobotSpec:
+    config = parse_robot_config(
+        """
+actuators:
+  - joint: hip_l
+    stiffness: 20.0
+    damping: 2.0
+    effort_limit: 10.0
+    default_pos: 0.2
+    action_scale: 0.5
+  - joint: hip_r
+    stiffness: 20.0
+    damping: 2.0
+    effort_limit: 10.0
+    default_pos: -0.2
+    action_scale: 0.5
+observations:
+  - type: body_pose
+    body: base
+  - type: body_linear_velocity
+    body: base
+  - type: contact_force
+    body: base
+  - type: contact_force
+    body: foot_l
+  - type: contact_force
+    body: foot_r
+  - type: ground_clearance
+    body: base
+  - type: joint_position
+    joint: hip_l
+  - type: joint_position
+    joint: hip_r
+  - type: joint_velocity
+    joint: hip_l
+  - type: joint_velocity
+    joint: hip_r
+reset:
+  distributions:
+    - type: root_pose
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.root_pose
+    - type: root_velocity
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.root_vel
+    - type: joint_position
+      joint: hip_l
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.hip_l
+    - type: joint_position
+      joint: hip_r
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.hip_r
+    - type: joint_velocity
+      joint: hip_l
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.hip_l_vel
+    - type: joint_velocity
+      joint: hip_r
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.hip_r_vel
+"""
+    )
     topology = RobotTopology(
+        body_names=("base", "foot_l", "foot_r"),
+        body_motion_types=("dynamic", "dynamic", "dynamic"),
+        root_body_index=0,
+        fixed_base=False,
         joints=(
             JointTopology(
                 name="hip_l",
+                parent_body_index=0,
+                child_body_index=1,
+                coordinate="swing1",
                 coordinate_type="revolute",
                 degrees_of_freedom=1,
                 unit="rad",
                 lower_limit=-1.0,
                 upper_limit=1.0,
                 default_position=0.1,
+                child_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+                parent_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
             ),
             JointTopology(
                 name="hip_r",
+                parent_body_index=0,
+                child_body_index=2,
+                coordinate="swing1",
                 coordinate_type="revolute",
                 degrees_of_freedom=1,
                 unit="rad",
                 lower_limit=-1.0,
                 upper_limit=1.0,
                 default_position=-0.1,
+                child_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+                parent_frame=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
             ),
-        ),
-        body_names=("base", "foot_l", "foot_r"),
-    )
-    config = RobotConfig(
-        actuators=(
-            ActuatorConfig(
-                joint="hip_l",
-                stiffness=20.0,
-                damping=2.0,
-                effort_limit=10.0,
-                default_pos=0.2,
-                action_scale=0.5,
-            ),
-            ActuatorConfig(
-                joint="hip_r",
-                stiffness=20.0,
-                damping=2.0,
-                effort_limit=10.0,
-                default_pos=-0.2,
-                action_scale=0.5,
-            ),
-        ),
-        observations=(
-            {"type": "body_pose", "target": "base"},
-            {"type": "body_linear_velocity", "target": "base"},
-            {"type": "contact_force", "target": "base"},
-            {"type": "contact_force", "target": "foot_l"},
-            {"type": "contact_force", "target": "foot_r"},
-            {"type": "ground_clearance", "target": "base"},
-            {"type": "joint_position", "target": "hip_l"},
-            {"type": "joint_position", "target": "hip_r"},
-            {"type": "joint_velocity", "target": "hip_l"},
-            {"type": "joint_velocity", "target": "hip_r"},
-        ),
-        reset=ResetConfig(
-            distributions=(
-                ResetTarget(
-                    target_type=ResetTargetType.ROOT_POSE,
-                    reference=(0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0),
-                    lower=(0.0,) * 7,
-                    upper=(0.0,) * 7,
-                ),
-                ResetTarget(
-                    target_type=ResetTargetType.ROOT_VELOCITY,
-                    reference=(0.0,) * 6,
-                    lower=(0.0,) * 6,
-                    upper=(0.0,) * 6,
-                ),
-                ResetTarget(
-                    target_type=ResetTargetType.JOINT_POSITION,
-                    joint="hip_l",
-                    reference=0.2,
-                    lower=0.0,
-                    upper=0.0,
-                ),
-                ResetTarget(
-                    target_type=ResetTargetType.JOINT_POSITION,
-                    joint="hip_r",
-                    reference=-0.2,
-                    lower=0.0,
-                    upper=0.0,
-                ),
-                ResetTarget(
-                    target_type=ResetTargetType.JOINT_VELOCITY,
-                    joint="hip_l",
-                    reference=0.0,
-                    lower=0.0,
-                    upper=0.0,
-                ),
-                ResetTarget(
-                    target_type=ResetTargetType.JOINT_VELOCITY,
-                    joint="hip_r",
-                    reference=0.0,
-                    lower=0.0,
-                    upper=0.0,
-                ),
-            )
         ),
     )
     return merge_robot_spec(config, topology)
@@ -184,7 +197,9 @@ def _ctx(
         previous_policy_actions=(
             torch.zeros((rows, 2)) if previous_policy_actions is None else previous_policy_actions
         ),
-        physical_command=physical_command or {},
+        physical_command=PhysicalCommandBatch(physical_command or {}),
+        state_valid=torch.ones(rows, dtype=torch.bool),
+        slot_fault_code=torch.zeros(rows, dtype=torch.uint16),
         episode_steps=torch.ones(rows, dtype=torch.long),
         transition_dt=transition_dt,
         slot_ids=slot_ids,

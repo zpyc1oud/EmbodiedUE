@@ -507,7 +507,8 @@ def _quat_mul_xyzw(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     qw = aw * bw - ax * bx - ay * by - az * bz
     quat = torch.stack((qx, qy, qz, qw), dim=1)
     norm = torch.linalg.vector_norm(quat, dim=1, keepdim=True).clamp(min=1e-8)
-    return quat / norm
+    unit: torch.Tensor = quat / norm
+    return unit
 
 
 def randomize_initial_terrain_levels(

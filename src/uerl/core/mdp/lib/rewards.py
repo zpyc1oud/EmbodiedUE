@@ -110,14 +110,14 @@ def joint_torque_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor
         torques = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "applied_torque")
         return torques.pow(2).sum(dim=1)
 
-    target_all = ctx.physical_command.get(ROBOT_ACTUATOR_TARGET_FIELD)
-    if target_all is None:
+    if ROBOT_ACTUATOR_TARGET_FIELD not in ctx.physical_command:
         raise ConfigError(
             f"joint_torque_l2 requires {first_torque_field!r} in transition_state or "
             f"{ROBOT_ACTUATOR_TARGET_FIELD!r} in physical_command",
             code="CONFIG_MISSING_FIELD",
             path="joint_torque_l2",
         )
+    target_all = ctx.physical_command[ROBOT_ACTUATOR_TARGET_FIELD]
     actuator_indices = entity.joint_actuator_indices
     if any(idx is None for idx in actuator_indices):
         raise ConfigError(
@@ -213,7 +213,8 @@ def is_terminated_term(
             code="CONFIG_MISSING_FIELD",
             path="term_name",
         )
-    return mask.to(dtype=torch.float32)
+    result: torch.Tensor = mask.to(dtype=torch.float32)
+    return result
 
 
 def joint_pos_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
@@ -355,7 +356,8 @@ def feet_slide(
     in_contact = (_body_contact_magnitudes(ctx, entity, contact_semantic) > float(contact_threshold)).to(
         dtype=planar_speed.dtype
     )
-    return (planar_speed * in_contact).sum(dim=1)
+    result: torch.Tensor = (planar_speed * in_contact).sum(dim=1)
+    return result
 
 
 class FeetAirTime:
@@ -527,7 +529,8 @@ def _body_contact_magnitudes(
     if raw.shape[1] == num_bodies:
         return raw.abs()
     if raw.shape[1] == 3 * num_bodies:
-        return torch.linalg.vector_norm(raw.reshape(raw.shape[0], num_bodies, 3), dim=2)
+        mag: torch.Tensor = torch.linalg.vector_norm(raw.reshape(raw.shape[0], num_bodies, 3), dim=2)
+        return mag
     raise ConfigError(
         f"{contact_semantic} width {raw.shape[1]} does not match {num_bodies} scalar or 3-D bodies",
         code="CONFIG_OUT_OF_RANGE",
@@ -551,7 +554,7 @@ def _default_positions_tensor(
 
 
 def _command_speed(command: torch.Tensor) -> torch.Tensor:
-    speed = torch.linalg.vector_norm(command[:, :2], dim=1)
+    speed: torch.Tensor = torch.linalg.vector_norm(command[:, :2], dim=1)
     if command.shape[1] >= 3:
         speed = speed + 0.25 * command[:, 2].abs()
     return speed

@@ -357,7 +357,7 @@ class DirectTask:
             ),
         )
 
-    def enable_observation_corruption(self, generator: torch.Generator | None) -> None:
+    def enable_observation_corruption(self, generator: torch.Generator) -> None:
         """Enable training-only observation noise on the assembled ObservationManager."""
 
         self._noise_generator = generator
