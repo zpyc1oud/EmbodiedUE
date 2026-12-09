@@ -77,7 +77,7 @@ jobs:
             & $editorCmd $uproject -run=DataValidation -unattended -nullrhi -nosound -NoSplash
           } elseif ($mode -eq "cook_smoke") {
             Write-Host "Running UE Cook smoke commandlet (Win64 iterative)..."
-            & $editorCmd $uproject -run=Cook -targetplatform=Win64 -iterate -unattended -nullrhi -nosound -NoSplash
+            & $editorCmd $uproject -run=Cook -targetplatform=Windows -iterate -unattended -nullrhi -nosound -NoSplash
           } else {
             if ($explicitFilter) {
               $filterArg = $explicitFilter
