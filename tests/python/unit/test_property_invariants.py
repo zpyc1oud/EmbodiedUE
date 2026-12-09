@@ -389,7 +389,7 @@ def _make_isolation_env(num_envs: int, terminate_slots: set[int]) -> UERLDirectE
         logging=LoggingConfig(),
         normalized_hash="prop-test-hash",
     )
-    return UERLDirectEnv(cast(Any, session), task, config=config)
+    return UERLDirectEnv(cast(Any, session), task, resolved_config=config)
 
 
 @pytest.mark.parametrize("seed", list(range(15)))
