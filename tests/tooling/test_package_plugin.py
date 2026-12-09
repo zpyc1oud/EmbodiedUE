@@ -82,3 +82,9 @@ def test_create_plugin_zip_omits_intermediate_and_prefixes_plugin_name(tmp_path:
     assert "UERLEngine/UERLEngine.uplugin" in names
     assert "UERLEngine/Binaries/Win64/UnrealEditor-UERLPolicy.dll" in names
     assert not any("Intermediate" in name or "Saved" in name for name in names)
+
+
+def test_policy_zoo_doc_extract_path_matches_zip_prefix() -> None:
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "policy-zoo.md").read_text(encoding="utf-8")
+    assert "Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/`" in doc
+    assert "Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/UERLEngine/`" not in doc

@@ -16,6 +16,7 @@ policies:
       - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.uasset"
       - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/PA_PhantomX.uasset"
       - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/SK_PhantomX.uasset"
+      - "engine/Plugins/UERLEngine/Content/Samples/PhantomX/SK_PhantomX_Skeleton.uasset"
       - "engine/Plugins/UERLEngine/Content/Maps/L_UERLQuickStart.umap"
     control_hz: 50
     target_fps_cadence: "30-120 FPS (variable-dt [1, 7] decimation window)"

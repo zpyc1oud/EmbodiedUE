@@ -278,7 +278,7 @@ if (-not $ueRoot) { throw 'Set UE_ROOT to the UE 5.8 installation root.' }
 $ueCmd = "$ueRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $project = (Resolve-Path 'engine/UERLHost.uproject').Path
 $runDir = (Resolve-Path 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>').Path
-$map = '/Game/Maps/UERLPolicyDemo'
+$map = '/UERLEngine/Maps/L_UERLQuickStart'
 & "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
 ```
 

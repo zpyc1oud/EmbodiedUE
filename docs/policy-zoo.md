@@ -8,11 +8,12 @@ Try a physical RL robot in **Unreal Engine 5.8** with **zero Python runtime depe
 
 ### Option A: Use a Prebuilt `UERLEngine` Plugin Archive
 
-1. **Install the plugin**: Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/UERLEngine/`.
+1. **Install the plugin**: Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/` (the archive already includes the top-level `UERLEngine/` folder, resulting in `<YourUE58Project>/Plugins/UERLEngine/UERLEngine.uplugin`).
 2. **Enable & open**: Launch your UE 5.8 project and enable the **UERLEngine** plugin if prompted.
-3. **Open the bundled sample map**: In the Content Browser (enable *Show Plugin Content*), open:
+3. **Configure 200 Hz Chaos physics**: In *Project Settings → Engine → Physics*, enable **Async Fixed Time Step** (`0.005 s`) — or enable **Substepping** (`MaxSubstepDeltaTime = 0.005`, `MaxSubsteps >= 7`) — so `DA_PhantomX_FlatWalk` matches its 200 Hz training physics cadence.
+4. **Open the bundled sample map**: In the Content Browser (enable *Show Plugin Content*), open:
    - `/UERLEngine/Maps/L_UERLQuickStart`
-4. **Press Play (PIE)**: The bundled PhantomX hexapod (`DA_PhantomX_FlatWalk`, `SK_PhantomX`, `PA_PhantomX`) runs live Chaos physics + UE NNE inference immediately with zero Python installed.
+5. **Press Play (PIE)**: The bundled PhantomX hexapod (`DA_PhantomX_FlatWalk`, `SK_PhantomX`, `PA_PhantomX`) runs live Chaos physics + UE NNE inference immediately with zero Python installed.
 
 ### Option B: Build a Self-Contained `UERLEngine` Package from This Repo
 
