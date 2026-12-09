@@ -1081,7 +1081,7 @@ wheels = [
 
 [[package]]
 name = "rsl-rl-lib"
-version = "5.4.2"
+version = "6.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "gitpython" },
@@ -1094,14 +1094,10 @@ dependencies = [
     { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
     { name = "torch", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
-    { name = "torchvision", version = "0.26.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torchvision", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-12-ue-rl-engine-cpu' and extra != 'extra-12-ue-rl-engine-cu128') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torchvision", version = "0.26.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-ue-rl-engine-cpu') or (extra == 'extra-12-ue-rl-engine-cpu' and extra == 'extra-12-ue-rl-engine-cu128')" },
-    { name = "torchvision", version = "0.26.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-12-ue-rl-engine-cu128'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cc/a6/11460213f75318253ae20d792802faa0c3cfe2b49e29ec785e590cd81eaa/rsl_rl_lib-5.4.2.tar.gz", hash = "sha256:688e881db7f7af06d12e5498fd6f0c41b0e2f858dc0667f5fd68219c86b9667d", size = 66011, upload-time = "2026-07-15T09:45:34.847Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/22/75b1ccd1cd0269a33410b05c5f0e4ea10be7d81091536d7155f4b8439e07/rsl_rl_lib-6.0.0.tar.gz", hash = "sha256:897bd85901ea947611bc3e3d65f410acb1a7f0a8b9a5e5f9adc6b546ccc5a0db", size = 86605, upload-time = "2026-11-20T16:37:45.277Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/fa/7f4da9b79f98c1f6d899b80723da8ede4c408a30f5a832ce8e94f92c1052/rsl_rl_lib-5.4.2-py3-none-any.whl", hash = "sha256:8fe07f6746df351f23467e0825e17e776835cb172d7e3fdf806120774bab61a3", size = 92923, upload-time = "2026-07-15T09:45:33.579Z" },
+    { url = "https://files.pythonhosted.org/packages/00/bf/3ae0152b9b80cd2944bc6f51b687e6f0a3f6ff31dd3db5c56c4b8e6e9e6a/rsl_rl_lib-6.0.0-py3-none-any.whl", hash = "sha256:7d7c19830fa8481470f8969f056548238d4c1217f09ff74493f1becabf2c969b", size = 122393, upload-time = "2026-11-20T16:37:43.904Z" },
 ]
 
 [[package]]
@@ -1442,7 +1438,7 @@ requires-dist = [
     { name = "onnxruntime", specifier = ">=1.29.0" },
     { name = "pillow", specifier = ">=11.2.0" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "rsl-rl-lib", specifier = "==5.4.2" },
+    { name = "rsl-rl-lib", specifier = "==6.0.0" },
     { name = "tensorboard", specifier = ">=2.16" },
     { name = "torch", specifier = ">=2.6" },
     { name = "torch", marker = "extra == 'cpu'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "ue-rl-engine", extra = "cpu" } },
