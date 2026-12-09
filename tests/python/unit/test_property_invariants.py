@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import onnx
@@ -209,14 +210,11 @@ def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, 
     bad_path = tmp_path / f"bad_{seed}.uerlpol"
     mode = seed % 3
     if mode == 0:
-        # Random prefix truncation
         cut = rng.randint(0, max(1, len(raw) - 2))
         bad_path.write_bytes(bytes(raw[:cut]))
     elif mode == 1:
-        # Random garbage bytes
         bad_path.write_bytes(rng.randbytes(rng.randint(1, 256)))
     else:
-        # Corrupt header/body bytes
         for _ in range(rng.randint(1, 6)):
             idx = rng.randint(0, min(len(raw) - 1, 64))
             raw[idx] ^= rng.randint(1, 255)
@@ -274,13 +272,15 @@ class _IsolationTask(DirectTask):
         raw_state: Mapping[str, torch.Tensor],
     ) -> PhysicalCommandBatch:
         del raw_state
-        return PhysicalCommandBatch({"cmd.act": policy_actions.squeeze(-1).to(dtype=torch.float32)})
+        return PhysicalCommandBatch({"cmd.act": policy_actions.reshape(-1, 1).to(dtype=torch.float32)})
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
         n = context.policy_actions.shape[0]
+        slot_ids = context.slot_ids
+        assert slot_ids is not None
         terminated = torch.zeros(n, dtype=torch.bool, device=context.policy_actions.device)
         for idx in range(n):
-            slot_id = int(context.slot_ids[idx].item())
+            slot_id = int(slot_ids[idx].item())
             if slot_id in self._terminate_slots and int(context.episode_steps[idx].item()) >= 2:
                 terminated[idx] = True
         truncated = torch.zeros(n, dtype=torch.bool, device=context.policy_actions.device)
@@ -288,7 +288,7 @@ class _IsolationTask(DirectTask):
 
     def compute_rewards(self, context: StepContext, terminations: TerminationResult) -> torch.Tensor:
         del terminations
-        return context.transition_state["state.pos"].to(dtype=torch.float32)
+        return context.transition_state["state.pos"].reshape(-1).to(dtype=torch.float32)
 
     def build_observations(
         self,
@@ -308,48 +308,66 @@ class _IsolationSession:
     """In-memory deterministic session whose slots evolve strictly independently."""
 
     def __init__(self, num_envs: int, reset_marker: float = -42.0) -> None:
-        self.num_envs = num_envs
+        self.num_slots = num_envs
+        self.descriptor: Mapping[str, Any] = {}
         self._reset_marker = reset_marker
-        self._state = torch.arange(num_envs, dtype=torch.float32) + 1.0
+        self._state = (torch.arange(num_envs, dtype=torch.float32) + 1.0).reshape(num_envs, 1)
         self._episode = torch.zeros(num_envs, dtype=torch.uint64)
-        self.last_step_timing: dict[str, float] = {}
         self.closed = False
 
-    def initialize(self, *_args: object, **_kwargs: object) -> InitialState:
+    @property
+    def last_step_timing(self) -> Mapping[str, float]:
+        return {}
+
+    @property
+    def last_reset_timing(self) -> Mapping[str, float]:
+        return {}
+
+    def initialize_with_robot_spec(
+        self,
+        schema: SessionSchema,
+        bind_robot_spec: Callable[[RobotSpec, ObservationShapeTable], SessionSchema],
+    ) -> InitialState:
+        del schema, bind_robot_spec
         return InitialState(
-            values={"state.pos": self._state.clone()},
-            state_valid=torch.ones(self.num_envs, dtype=torch.bool),
-            slot_fault_code=torch.zeros(self.num_envs, dtype=torch.uint16),
-            episode_index=self._episode.clone(),
-            observation_shapes=ObservationShapeTable({}),
+            {"state.pos": self._state.clone()},
+            torch.ones(self.num_slots, dtype=torch.bool),
+            torch.zeros(self.num_slots, dtype=torch.uint16),
+            self._episode.clone(),
         )
 
     def acknowledge_ready(self) -> None:
         return None
 
-    def step(self, command: PhysicalCommandBatch, *, step_decimation: int = 1) -> TransitionState:
+    def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
         del step_decimation
-        self._state = self._state + command.values["cmd.act"]
+        self._state = self._state + command["cmd.act"]
         return TransitionState(
-            values={"state.pos": self._state.clone()},
-            state_valid=torch.ones(self.num_envs, dtype=torch.bool),
-            slot_fault_code=torch.zeros(self.num_envs, dtype=torch.uint16),
-            episode_index=self._episode.clone(),
+            {"state.pos": self._state.clone()},
+            torch.ones(self.num_slots, dtype=torch.bool),
+            torch.zeros(self.num_slots, dtype=torch.uint16),
+            self._episode.clone(),
         )
 
-    def reset(self, reset_mask: torch.Tensor, *, seed: int | None = None) -> PostResetState:
-        del seed
+    def reset(
+        self,
+        reset_mask: torch.Tensor,
+        terrain_levels: torch.Tensor | None = None,
+        reset_values: torch.Tensor | None = None,
+    ) -> PostResetState:
+        del terrain_levels, reset_values
         mask = reset_mask.to(dtype=torch.bool)
         self._state[mask] = self._reset_marker
         self._episode[mask] = self._episode[mask] + 1
         return PostResetState(
-            values={"state.pos": self._state.clone()},
-            state_valid=torch.ones(self.num_envs, dtype=torch.bool),
-            slot_fault_code=torch.zeros(self.num_envs, dtype=torch.uint16),
-            episode_index=self._episode.clone(),
+            {"state.pos": self._state.clone()},
+            torch.ones(self.num_slots, dtype=torch.bool),
+            torch.zeros(self.num_slots, dtype=torch.uint16),
+            self._episode.clone(),
         )
 
-    def close(self, _reason: str = "closed") -> None:
+    def close(self, reason: str = "closed") -> None:
+        del reason
         self.closed = True
 
 
@@ -358,22 +376,20 @@ def _make_isolation_env(num_envs: int, terminate_slots: set[int]) -> UERLDirectE
     session = _IsolationSession(num_envs=num_envs)
     config = ResolvedRunConfig(
         task_id="test.isolation",
-        robot=RobotSpec(
-            id="test.robot",
-            blueprint_class="/Game/Test.Test_C",
-            fixed_base=False,
-        ),
-        session=SessionConfig(
-            num_envs=num_envs,
+        task_version="1.0.0",
+        session=SessionConfig(mode=LaunchMode.ATTACH),
+        worker=WorkerConfig(
+            slot_count=num_envs,
             physics_dt=1.0 / 60.0,
-            decimation=1,
-            seed=7,
+            decimation=(1, 1),
+            run_seed=7,
         ),
-        worker=WorkerConfig(mode=LaunchMode.HEADLESS),
-        logging=LoggingConfig(run_directory=Path(".")),
+        task=DirectTaskConfig(),
         runner=RslRlRunnerConfig(),
+        logging=LoggingConfig(),
+        normalized_hash="prop-test-hash",
     )
-    return UERLDirectEnv(task=task, session=session, config=config)  # type: ignore[arg-type]
+    return UERLDirectEnv(cast(Any, session), task, config=config)
 
 
 @pytest.mark.parametrize("seed", list(range(15)))
