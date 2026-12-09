@@ -4,32 +4,10 @@
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UERLPolicyArtifact.h"
+#include "UERLPolicyCore.h"
 #include "UERLPolicyNetwork.h"
 #include "UERLPolicyPlanRuntime.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
-
-/**
- * Host-supplied command channel values for one control step.
- *
- * Channels are declared by the observation plan's ``command`` operators.
- * Missing or wrong-width channels fail ``Step`` — never silent zero-fill.
- */
-struct UERLPOLICY_API FUERLPolicyCommands
-{
-	void Set(FName Channel, TConstArrayView<float> Values);
-	const TArray<float>* Find(FName Channel) const;
-	void Reset();
-
-private:
-	TMap<FName, TArray<float>> Channels;
-};
-
-/** One required host command channel (name + width) derived from the artifact. */
-struct UERLPOLICY_API FUERLPolicyCommandChannel
-{
-	FName Name;
-	int32 Width = 0;
-};
 
 /**
  * Controller config: artifact + asset + world placement only.
@@ -94,8 +72,8 @@ struct UERLPOLICY_API FUERLPolicyStepTrace
 #endif
 
 /**
- * Robot-agnostic policy control loop:
- * collect state -> observation plan -> NNE -> action plan -> apply commands.
+ * Robot-agnostic UE host adapter bridging FUERLSkeletalMeshRobotRuntime
+ * to the UWorld-free FUERLPolicyCore stepping engine (plus hot-swap crossfading).
  */
 class UERLPOLICY_API FUERLPolicyController
 {
@@ -117,7 +95,7 @@ public:
 	/**
 	 * Hot-swap to a new policy artifact on the live robot without resetting physics pose.
 	 * When BlendDurationSeconds <= 0, swaps immediately; otherwise smoothstep-crossfades
-	 * decoded targets while running both pipelines against the shared robot runtime.
+	 * decoded targets while running both cores against the shared robot runtime.
 	 */
 	bool BeginHotSwap(
 		UWorld& World,
@@ -202,52 +180,12 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FUERLPolicyControllerResetBuffersTest;
 #endif
-	struct FStateCopySpan
-	{
-		int32 SrcOffset = 0;
-		int32 DstOffset = 0;
-		int32 Width = 0;
-	};
-
-	struct FPolicyPipeline
-	{
-		FUERLPolicyArtifact Artifact;
-		FUERLPlanRuntime ObservationRuntime;
-		FUERLPlanRuntime ActionRuntime;
-		FUERLPolicyNetwork Network;
-		TArray<FUERLFieldDescriptor> SelectedStateFields;
-		TArray<FUERLPolicyCommandChannel> RequiredCommandChannels;
-		TArray<float> BaselineTargets;
-		TArray<float> RawState;
-		TArray<float> Observation;
-		TArray<float> Action;
-		TArray<float> Targets;
-		TArray<float> PreviousAction;
-		TArray<FStateCopySpan> UnionStateCopyMap;
-		TArray<int32> ActuatorRemap;
-
-		void Reset();
-		void ClearHistoryBuffers();
-	};
 
 	bool BuildRuntimeConfigFromArtifact(
 		const FUERLPolicyArtifact& InArtifact,
 		const FUERLPolicyControllerConfig& Config,
 		FUERLSkeletalMeshRobotRuntimeConfig& OutRuntimeConfig,
 		FString& OutError) const;
-	bool CompilePipeline(
-		FPolicyPipeline& Pipeline,
-		const TArray<FUERLFieldDescriptor>& AvailableStateFields,
-		int32 ActuatorCount,
-		FString& OutError) const;
-	bool EvaluatePipeline(
-		FPolicyPipeline& Pipeline,
-		const FUERLPolicyCommands& Commands,
-		double ObservationDtSeconds,
-		bool bCaptureDiagnostics,
-		TMap<FName, TArray<float>>& OutStepCommands,
-		double& InOutInferenceMs,
-		FString& OutError);
 
 	bool bInitialized = false;
 	bool bHotSwapJustCompleted = false;
@@ -259,8 +197,8 @@ private:
 	FUERLControlTiming LastTiming;
 
 	FUERLSkeletalMeshRobotRuntime Robot;
-	FPolicyPipeline ActivePipeline;
-	TUniquePtr<FPolicyPipeline> PendingPipeline;
+	FUERLPolicyCore ActivePipeline;
+	TUniquePtr<FUERLPolicyCore> PendingPipeline;
 	FUERLSkeletalMeshRobotRuntimeConfig PendingFinalRuntimeConfig;
 	TArray<float> UnionRawState;
 	TArray<float> AppliedTargets;

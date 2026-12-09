@@ -1,6 +1,112 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UERLPolicyArtifact.h"
+#include "UERLPolicyNetwork.h"
+#include "UERLPolicyPlanRuntime.h"
+
+/**
+ * Host-supplied command channel values for one control step.
+ *
+ * Channels are declared by the observation plan's ``command`` operators.
+ * Missing or wrong-width channels fail ``Evaluate``/``Step`` — never silent zero-fill.
+ */
+struct UERLPOLICY_API FUERLPolicyCommands
+{
+	void Set(FName Channel, TConstArrayView<float> Values);
+	const TArray<float>* Find(FName Channel) const;
+	void Reset();
+
+private:
+	TMap<FName, TArray<float>> Channels;
+};
+
+/** One required host command channel (name + width) derived from the artifact. */
+struct UERLPOLICY_API FUERLPolicyCommandChannel
+{
+	FName Name;
+	int32 Width = 0;
+};
+
+/**
+ * Pure, UWorld-free policy execution core:
+ * raw state + commands -> observation plan -> NNE -> action plan -> actuation targets.
+ *
+ * Keeps zero UWorld / AActor / USkeletalMeshComponent dependencies so host
+ * controllers and pure in-memory unit tests share the exact same stepping engine.
+ */
+struct UERLPOLICY_API FUERLPolicyCore
+{
+	struct FStateCopySpan
+	{
+		int32 SrcOffset = 0;
+		int32 DstOffset = 0;
+		int32 Width = 0;
+	};
+
+	FUERLPolicyCore() = default;
+	FUERLPolicyCore(FUERLPolicyCore&&) = default;
+	FUERLPolicyCore& operator=(FUERLPolicyCore&&) = default;
+	FUERLPolicyCore(const FUERLPolicyCore&) = delete;
+	FUERLPolicyCore& operator=(const FUERLPolicyCore&) = delete;
+
+	FUERLPolicyArtifact Artifact;
+	FUERLPlanRuntime ObservationRuntime;
+	FUERLPlanRuntime ActionRuntime;
+	FUERLPolicyNetwork Network;
+	TArray<FUERLFieldDescriptor> SelectedStateFields;
+	TArray<FUERLPolicyCommandChannel> RequiredCommandChannels;
+	TArray<float> BaselineTargets;
+	TArray<float> RawState;
+	TArray<float> Observation;
+	TArray<float> Action;
+	TArray<float> Targets;
+	TArray<float> PreviousAction;
+	TArray<FStateCopySpan> UnionStateCopyMap;
+	TArray<int32> ActuatorRemap;
+
+	/** Load a .uerlpol artifact directly from memory without touching UE worlds or actors. */
+	bool LoadArtifactFromBytes(TConstArrayView<uint8> ArtifactBytes, FString& OutError);
+
+	/** Compile network, observation plan, and action plan against AvailableStateFields and ActuatorCount. */
+	bool Compile(
+		const TArray<FUERLFieldDescriptor>& AvailableStateFields,
+		int32 ActuatorCount,
+		FString& OutError);
+
+	/**
+	 * Execute observation plan -> network inference -> action plan using current RawState.
+	 * Does not advance PreviousAction (call CommitActionHistory() once targets are accepted).
+	 */
+	bool Evaluate(
+		const FUERLPolicyCommands& Commands,
+		double ObservationDtSeconds,
+		double EpisodeElapsedSeconds,
+		bool bCaptureDiagnostics,
+		TMap<FName, TArray<float>>& OutStepCommands,
+		double& InOutInferenceMs,
+		FString& OutError);
+
+	/**
+	 * Pure in-memory one-shot step: validates & copies InRawState, runs Evaluate(),
+	 * and commits PreviousAction = Action on success.
+	 */
+	bool Step(
+		TConstArrayView<float> InRawState,
+		const FUERLPolicyCommands& Commands,
+		double ObservationDtSeconds,
+		double EpisodeElapsedSeconds,
+		FString& OutError);
+
+	/** Copy this core's selected state spans out of a union raw-state buffer (crossfade path). */
+	void CopyStateFromUnion(TConstArrayView<float> UnionRawState);
+
+	/** Commit the latest evaluated Action into PreviousAction for the next control step. */
+	void CommitActionHistory();
+
+	void ClearHistoryBuffers();
+	void Reset();
+};
 
 /**
  * Pure, UWorld-free smoothstep scalar ramp shared by UERLPolicyRuntimeHost
