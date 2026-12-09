@@ -52,7 +52,8 @@ jobs:
           version: "0.12.19"
           enable-cache: true
 
-      - name: Install dependencies
+      - name: Install dependencies (full mode only)
+        if: ${{ inputs.mode == 'full' }}
         shell: pwsh
         run: uv sync --locked --extra cpu --group dev
 
@@ -81,7 +82,7 @@ jobs:
             if ($explicitFilter) {
               $filterArg = $explicitFilter
             } else {
-              $plan = uv run --no-sync python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
+              $plan = uv run --no-project python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
               $filters = @($plan.ue_automation_filters)
               if ($filters.Count -eq 0) { $filters = @("UERL.Unit") }
               $filterArg = ($filters -join "+")
