@@ -9,6 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyCoreBlendRampTest::RunTest(const FString& Parameters)
 {
+	(void)Parameters;
 	FUERLScalarBlendRamp Ramp;
 	Ramp.BeginBlendIn(1.0f, 0.5f);
 	TestTrue(TEXT("Blend-in starts at 0"), FMath::IsNearlyZero(Ramp.Value()));
@@ -26,6 +27,44 @@ bool FUERLPolicyCoreBlendRampTest::RunTest(const FString& Parameters)
 
 	Ramp.SyncExternalProperty(0.25f, 0.0f, 2.0f);
 	TestTrue(TEXT("External property change snaps ramp"), FMath::IsNearlyEqual(Ramp.Value(), 0.25f, 1e-5f));
+
+	// Non-write-back caller: external property stays at target across frames during a blend.
+	FUERLScalarBlendRamp NonWriteBackRamp;
+	const float ExternalTarget = 1.0f;
+	NonWriteBackRamp.BeginBlendIn(ExternalTarget, 0.4f);
+	NonWriteBackRamp.SyncExternalProperty(ExternalTarget, 0.0f, 1.0f);
+	NonWriteBackRamp.Advance(0.2f);
+	TestTrue(TEXT("Non-write-back frame 1 reaches 0.5"), FMath::IsNearlyEqual(NonWriteBackRamp.Value(), 0.5f, 1e-4f));
+	TestTrue(TEXT("Non-write-back frame 1 still blending"), NonWriteBackRamp.IsBlending());
+
+	NonWriteBackRamp.SyncExternalProperty(ExternalTarget, 0.0f, 1.0f);
+	TestTrue(TEXT("Non-write-back frame 2 sync does not snap"), FMath::IsNearlyEqual(NonWriteBackRamp.Value(), 0.5f, 1e-4f));
+	NonWriteBackRamp.Advance(0.2f);
+	TestTrue(TEXT("Non-write-back frame 2 completes to 1.0"), FMath::IsNearlyEqual(NonWriteBackRamp.Value(), 1.0f, 1e-5f));
+	TestFalse(TEXT("Non-write-back frame 2 finishes blending"), NonWriteBackRamp.IsBlending());
+
+	// Write-back caller (mirrors UERLRobotMovementComponent / UERLPhysicalControlComponent):
+	// caller writes CurrentValue back to the external property each frame.
+	FUERLScalarBlendRamp WriteBackRamp;
+	float ComponentProperty = 1.0f;
+	WriteBackRamp.BeginBlendIn(ComponentProperty, 0.4f);
+	WriteBackRamp.SyncExternalProperty(ComponentProperty, 0.0f, 1.0f);
+	WriteBackRamp.Advance(0.2f);
+	ComponentProperty = WriteBackRamp.Value();
+	TestTrue(TEXT("Write-back frame 1 reaches 0.5"), FMath::IsNearlyEqual(ComponentProperty, 0.5f, 1e-4f));
+
+	WriteBackRamp.SyncExternalProperty(ComponentProperty, 0.0f, 1.0f);
+	TestTrue(TEXT("Write-back frame 2 sync preserves active blend"), WriteBackRamp.IsBlending());
+	WriteBackRamp.Advance(0.2f);
+	TestTrue(TEXT("Write-back frame 2 completes to 1.0"), FMath::IsNearlyEqual(WriteBackRamp.Value(), 1.0f, 1e-5f));
+
+	// Mid-ramp external edit by user still snaps cleanly.
+	FUERLScalarBlendRamp OverrideRamp;
+	OverrideRamp.BeginBlendIn(1.0f, 0.4f);
+	OverrideRamp.Advance(0.1f);
+	OverrideRamp.SyncExternalProperty(0.75f, 0.0f, 1.0f);
+	TestTrue(TEXT("Mid-ramp external edit snaps to 0.75"), FMath::IsNearlyEqual(OverrideRamp.Value(), 0.75f, 1e-5f));
+	TestFalse(TEXT("Mid-ramp external edit stops blending"), OverrideRamp.IsBlending());
 	return true;
 }
 
@@ -36,6 +75,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyCoreCommandTimeoutTest::RunTest(const FString& Parameters)
 {
+	(void)Parameters;
 	FUERLCommandTimeoutTracker Tracker;
 	Tracker.TouchChannel(TEXT("velocity"));
 
@@ -65,6 +105,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
 {
+	(void)Parameters;
 	FUERLControlStepAccumulator Acc;
 	Acc.SetBaseline(10, 0.10);
 
@@ -111,6 +152,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyCoreUnitAndFallTest::RunTest(const FString& Parameters)
 {
+	(void)Parameters;
 	TestTrue(TEXT("cm/s -> m/s"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(150.0f, TEXT("m/s")), 1.5f, 1e-5f));
 	TestTrue(TEXT("cm -> m"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(50.0f, TEXT("m")), 0.5f, 1e-5f));
 	TestTrue(TEXT("deg/s -> rad/s"), FMath::IsNearlyEqual(ConvertUERLValueUEToSI(180.0f, TEXT("rad/s")), PI, 1e-5f));
@@ -137,6 +179,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
 {
+	(void)Parameters;
 	FString Error;
 	const TArray<float> FiniteVals = { 0.0f, -1.5f, 2.25f };
 	TestTrue(TEXT("Finite values pass validation"), ValidateUERLFiniteValues(FiniteVals, TEXT("targets"), Error));

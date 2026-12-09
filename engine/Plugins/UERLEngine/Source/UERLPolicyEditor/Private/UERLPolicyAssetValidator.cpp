@@ -82,18 +82,9 @@ EDataValidationResult UUERLPolicyAssetValidator::ValidateLoadedAsset_Implementat
 		return EDataValidationResult::NotValidated;
 	}
 
-	FString DeployError;
-	if (!PolicyAsset->ValidateForDeployment(DeployError))
-	{
-		AssetFails(
-			InAsset,
-			FText::FromString(FString::Printf(
-				TEXT("UERLPolicyAsset '%s' failed deployment validation: %s"),
-				*PolicyAsset->GetPathName(),
-				*DeployError)));
-		return EDataValidationResult::Invalid;
-	}
-
+	// Deployment contract validation (ValidateForDeployment) is already performed by
+	// UUERLPolicyAsset::IsDataValid during DataValidation; avoid emitting duplicate errors
+	// and focus this editor validator on PhysicsAsset sanity checks.
 	if (const USkeletalMesh* TargetMesh = PolicyAsset->TargetMesh.Get())
 	{
 		if (const UPhysicsAsset* PhysicsAsset = TargetMesh->GetPhysicsAsset())

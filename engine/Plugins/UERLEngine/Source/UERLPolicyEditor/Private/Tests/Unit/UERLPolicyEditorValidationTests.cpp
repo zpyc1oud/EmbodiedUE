@@ -1,4 +1,6 @@
 #include "UERLPolicyEditorTestHelpers.h"
+#include "PhysicsEngine/PhysicsConstraintTemplate.h"
+#include "UERLPolicyAssetValidator.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -932,6 +934,84 @@ bool FUERLPhysicsDiffPreviewTest::RunTest(const FString& Parameters)
 	}
 
 	AddInfo(TEXT("[VERIFY] BuildRecommendedDeployPhysicsDiff previews project-wide INI changes without mutating UPhysicsSettings"));
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyAssetValidatorPhysicsSanityTest,
+	"UERL.Unit.Policy.Editor.AssetValidatorPhysicsSanity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLPolicyEditorTest;
+	(void)Parameters;
+
+	UUERLPolicyAssetValidator* Validator = NewObject<UUERLPolicyAssetValidator>(GetTransientPackageAsObject());
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackageAsObject());
+	UPhysicsAsset* PhysAsset = NewObject<UPhysicsAsset>(GetTransientPackageAsObject());
+	Mesh->SetPhysicsAsset(PhysAsset);
+
+	UUERLPolicyAsset* PolicyAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
+	PolicyAsset->TargetMesh = Mesh;
+
+	// 1. Empty SkeletalBodySetups must fail with Invalid (not silently Valid).
+	{
+		FDataValidationContext Ctx;
+		const EDataValidationResult Result =
+			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		TestEqual(TEXT("Empty PhysicsAsset returns Invalid"), Result, EDataValidationResult::Invalid);
+	}
+
+	// 2. Simulated body with zero collision shapes warns while remaining Valid.
+	USkeletalBodySetup* RootBody = NewObject<USkeletalBodySetup>(PhysAsset);
+	RootBody->BoneName = TEXT("root");
+	RootBody->PhysicsType = PhysType_Simulated;
+	PhysAsset->SkeletalBodySetups.Add(RootBody);
+	PhysAsset->UpdateBodySetupIndexMap();
+	{
+		FDataValidationContext Ctx;
+		const EDataValidationResult Result =
+			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		TestEqual(TEXT("Zero-shape body stays Valid"), Result, EDataValidationResult::Valid);
+		TestTrue(TEXT("Zero-shape body emits warning"), Ctx.GetNumWarnings() >= 1);
+	}
+
+	// 3. Adjacent constraint with self-collision enabled emits a warning.
+	RootBody->AggGeom.SphereElems.Add(FKSphereElem(10.0f));
+	USkeletalBodySetup* ChildBody = NewObject<USkeletalBodySetup>(PhysAsset);
+	ChildBody->BoneName = TEXT("link_1");
+	ChildBody->PhysicsType = PhysType_Simulated;
+	ChildBody->AggGeom.SphereElems.Add(FKSphereElem(10.0f));
+	PhysAsset->SkeletalBodySetups.Add(ChildBody);
+	PhysAsset->UpdateBodySetupIndexMap();
+	PhysAsset->EnableCollision(0, 1);
+
+	UPhysicsConstraintTemplate* Constraint = NewObject<UPhysicsConstraintTemplate>(PhysAsset);
+	Constraint->DefaultInstance.JointName = TEXT("joint_1");
+	Constraint->DefaultInstance.ConstraintBone1 = TEXT("root");
+	Constraint->DefaultInstance.ConstraintBone2 = TEXT("link_1");
+	PhysAsset->ConstraintSetup.Add(Constraint);
+
+	{
+		FDataValidationContext Ctx;
+		const EDataValidationResult Result =
+			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		TestEqual(TEXT("Adjacent self-collision stays Valid"), Result, EDataValidationResult::Valid);
+		TestTrue(TEXT("Adjacent self-collision emits warning"), Ctx.GetNumWarnings() >= 1);
+	}
+
+	// 4. Disabling adjacent self-collision clears warnings.
+	PhysAsset->DisableCollision(0, 1);
+	{
+		FDataValidationContext Ctx;
+		const EDataValidationResult Result =
+			Validator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
+		TestEqual(TEXT("Clean PhysicsAsset returns Valid"), Result, EDataValidationResult::Valid);
+		TestEqual(TEXT("Clean PhysicsAsset emits zero warnings"), Ctx.GetNumWarnings(), 0);
+	}
+
 	return true;
 }
 

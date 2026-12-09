@@ -12,9 +12,9 @@ class UWorld;
  * Backend-agnostic RL physics semantics interface (Isaac-Lab-style separation
  * between physics semantics and concrete Chaos solver implementation).
  *
- * Upper-layer observation/command/policy code depends only on this interface
- * and SI-unit snapshots, keeping Chaos::, FPhysicsCommand, and FBodyInstance
- * confined inside UERLRobot/Private/Chaos/.
+ * Upper-layer observation/command/policy code depends only on this UWorld-free
+ * interface and SI-unit snapshots, keeping Chaos::, FPhysicsCommand, and
+ * FBodyInstance confined inside UERLRobot/Private/Chaos/.
  */
 class UERLROBOT_API IUERLPhysicsBackend
 {
@@ -24,18 +24,15 @@ public:
 	virtual FName BackendName() const = 0;
 
 	virtual bool ReadWorldSnapshot(
-		const UWorld& World,
 		const AActor* Owner,
 		FUERLPhysicsSnapshot& OutSnapshot,
 		FString& OutError) const = 0;
 
 	virtual bool ReadSolverClock(
-		const UWorld& World,
 		FUERLSolverClockSnapshot& OutClock,
 		FString& OutError) const = 0;
 
 	virtual bool MeasureGroundClearanceMeters(
-		UWorld& World,
 		const FVector& Location,
 		const FVector& Up,
 		double& OutMeters,
@@ -44,5 +41,5 @@ public:
 		ECollisionChannel TraceChannel = ECC_WorldStatic) const = 0;
 };
 
-/** Create the default UE 5.8 Chaos physics backend implementation. */
-UERLROBOT_API TUniquePtr<IUERLPhysicsBackend> CreateUERLChaosPhysicsBackend();
+/** Create the default UE 5.8 Chaos physics backend bound to a specific UWorld. */
+UERLROBOT_API TUniquePtr<IUERLPhysicsBackend> CreateUERLChaosPhysicsBackend(UWorld* World);

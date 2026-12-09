@@ -1,34 +1,53 @@
 #include "UERLPhysicsBackend.h"
 
+#include "Engine/World.h"
+#include "UObject/WeakObjectPtr.h"
+
 namespace
 {
 	class FUERLChaosPhysicsBackend final : public IUERLPhysicsBackend
 	{
 	public:
+		explicit FUERLChaosPhysicsBackend(UWorld* InWorld)
+			: BoundWorld(InWorld)
+		{
+		}
+
 		FName BackendName() const override
 		{
 			return TEXT("Chaos");
 		}
 
 		bool ReadWorldSnapshot(
-			const UWorld& World,
 			const AActor* Owner,
 			FUERLPhysicsSnapshot& OutSnapshot,
 			FString& OutError) const override
 		{
-			return ReadUERLPhysicsSnapshot(World, Owner, OutSnapshot, OutError);
+			const UWorld* World = BoundWorld.Get();
+			if (!World)
+			{
+				OutSnapshot = FUERLPhysicsSnapshot();
+				OutError = TEXT("Chaos physics backend has no valid UWorld");
+				return false;
+			}
+			return ReadUERLPhysicsSnapshot(*World, Owner, OutSnapshot, OutError);
 		}
 
 		bool ReadSolverClock(
-			const UWorld& World,
 			FUERLSolverClockSnapshot& OutClock,
 			FString& OutError) const override
 		{
-			return ReadUERLSolverClock(World, OutClock, OutError);
+			const UWorld* World = BoundWorld.Get();
+			if (!World)
+			{
+				OutClock = FUERLSolverClockSnapshot();
+				OutError = TEXT("Chaos physics backend has no valid UWorld");
+				return false;
+			}
+			return ReadUERLSolverClock(*World, OutClock, OutError);
 		}
 
 		bool MeasureGroundClearanceMeters(
-			UWorld& World,
 			const FVector& Location,
 			const FVector& Up,
 			double& OutMeters,
@@ -36,8 +55,15 @@ namespace
 			const AActor* IgnoreActor,
 			ECollisionChannel TraceChannel) const override
 		{
+			UWorld* World = BoundWorld.Get();
+			if (!World)
+			{
+				OutMeters = 0.0;
+				OutError = TEXT("Chaos physics backend has no valid UWorld");
+				return false;
+			}
 			return MeasureUERLWorldStaticClearanceMeters(
-				World,
+				*World,
 				Location,
 				Up,
 				OutMeters,
@@ -45,10 +71,13 @@ namespace
 				IgnoreActor,
 				TraceChannel);
 		}
+
+	private:
+		TWeakObjectPtr<UWorld> BoundWorld;
 	};
 }
 
-TUniquePtr<IUERLPhysicsBackend> CreateUERLChaosPhysicsBackend()
+TUniquePtr<IUERLPhysicsBackend> CreateUERLChaosPhysicsBackend(UWorld* World)
 {
-	return MakeUnique<FUERLChaosPhysicsBackend>();
+	return MakeUnique<FUERLChaosPhysicsBackend>(World);
 }

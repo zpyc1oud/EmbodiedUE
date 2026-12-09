@@ -202,15 +202,47 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 		return;
 	}
 
-	for (const UCharacterMovementComponent* CharMove : CharacterMovementTemplates)
+	// Only UUERLRobotMovementComponent unconditionally conflicts with UCharacterMovementComponent.
+	// UUERLPhysicalControlComponent is allowed on ACharacter when driving an independent child
+	// mechanism and is checked with mesh-level precision by EvaluatePhysicalControlComponentHost.
+	if (!MovementTemplates.IsEmpty())
 	{
-		MessageLog.Warning(
-			TEXT("CharacterMovementComponent '@@' conflicts with UERL Chaos locomotion. Use APawn / AUERLRobotPawn without CharacterMovementComponent."),
-			CharMove);
+		for (const UCharacterMovementComponent* CharMove : CharacterMovementTemplates)
+		{
+			MessageLog.Warning(
+				TEXT("CharacterMovementComponent '@@' conflicts with UERL Chaos locomotion. Use APawn / AUERLRobotPawn without CharacterMovementComponent."),
+				CharMove);
+		}
+	}
+
+	// Collect target SkeletalMesh assets referenced by assigned policies so decorative/non-actuated
+	// SkeletalMeshComponents (e.g., capes, weapons, attachments) do not trigger collision warnings.
+	TSet<const USkeletalMesh*> ControlledMeshAssets;
+	for (const UUERLRobotMovementComponent* MoveComp : MovementTemplates)
+	{
+		if (MoveComp->DefaultBehavior && MoveComp->DefaultBehavior->TargetMesh)
+		{
+			ControlledMeshAssets.Add(MoveComp->DefaultBehavior->TargetMesh.Get());
+		}
+	}
+	for (const UUERLPhysicalControlComponent* CtrlComp : ControlTemplates)
+	{
+		if (CtrlComp->PolicyAsset && CtrlComp->PolicyAsset->TargetMesh)
+		{
+			ControlledMeshAssets.Add(CtrlComp->PolicyAsset->TargetMesh.Get());
+		}
 	}
 
 	for (const USkeletalMeshComponent* SkelMesh : SkeletalMeshTemplates)
 	{
+		const USkeletalMesh* MeshAsset = SkelMesh->GetSkeletalMeshAsset();
+		const bool bIsControlledMesh = !ControlledMeshAssets.IsEmpty()
+			? (MeshAsset != nullptr && ControlledMeshAssets.Contains(MeshAsset))
+			: (SkeletalMeshTemplates.Num() == 1);
+		if (!bIsControlledMesh)
+		{
+			continue;
+		}
 		const ECollisionEnabled::Type CollisionMode = SkelMesh->GetCollisionEnabled();
 		if (CollisionMode == ECollisionEnabled::NoCollision || CollisionMode == ECollisionEnabled::QueryOnly)
 		{

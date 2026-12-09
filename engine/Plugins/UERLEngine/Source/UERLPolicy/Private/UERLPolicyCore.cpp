@@ -51,10 +51,13 @@ void FUERLScalarBlendRamp::SetTarget(float InTargetValue, float DurationSeconds,
 void FUERLScalarBlendRamp::SyncExternalProperty(float PropertyValue, float MinValue, float MaxValue)
 {
 	const float Clamped = FMath::Clamp(PropertyValue, MinValue, MaxValue);
-	if (Clamped != LastSyncedProperty)
+	// Ignore unchanged external property values (non-write-back callers) as well as
+	// values written back from CurrentValue by component-property sync callers.
+	if (Clamped == LastSyncedProperty || Clamped == CurrentValue)
 	{
-		Reset(Clamped);
+		return;
 	}
+	Reset(Clamped);
 }
 
 void FUERLScalarBlendRamp::Advance(float DeltaSeconds)
@@ -72,7 +75,6 @@ void FUERLScalarBlendRamp::Advance(float DeltaSeconds)
 		BlendDuration = 0.0f;
 		BlendElapsed = 0.0f;
 	}
-	LastSyncedProperty = CurrentValue;
 }
 
 void FUERLCommandTimeoutTracker::Reset()

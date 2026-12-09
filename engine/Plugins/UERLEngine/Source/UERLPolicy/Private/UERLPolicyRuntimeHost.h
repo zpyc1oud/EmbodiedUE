@@ -142,9 +142,10 @@ private:
 	void AdvanceBlendRamps(float DeltaSeconds, const FUERLPolicyRuntimeSettings& Settings);
 	void SyncStrengthScaleToController();
 	void RefreshRuntimeState();
-	const IUERLPhysicsBackend& GetPhysicsBackend();
+	const IUERLPhysicsBackend& GetPhysicsBackend(UWorld& World);
 
 	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
+	TWeakObjectPtr<UWorld> BackendWorld;
 	FUERLPolicyController Controller;
 	FUERLPolicyRuntimeCallbacks Callbacks;
 	TWeakObjectPtr<UUERLPolicyAsset> ActiveAsset;

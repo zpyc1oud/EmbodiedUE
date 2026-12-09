@@ -70,7 +70,7 @@ namespace
 class FUERLSkeletalMeshRobotRuntime::FImpl
 {
 public:
-	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend = CreateUERLChaosPhysicsBackend();
+	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
 	TUniquePtr<IUERLRobot> Robot;
 	TWeakObjectPtr<UWorld> World;
 	TWeakObjectPtr<USkeletalMeshComponent> ClaimedMesh;
@@ -324,6 +324,7 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 		if (!Impl->Inputs->Bind({InputBinding}, OutError)) { Reset(); return false; }
 	}
 	Impl->World = &World;
+	Impl->PhysicsBackend = CreateUERLChaosPhysicsBackend(&World);
 	Impl->ClaimedMesh = Config.ClaimedMesh;
 	Impl->GroundQueryIgnoreActor = Config.GroundQueryIgnoreActor;
 	Impl->AssetPath = Config.AssetPath;
@@ -397,7 +398,13 @@ bool FUERLSkeletalMeshRobotRuntime::ReadCompletedSolverClock(
 		OutError.Reset();
 		return true;
 	}
-	return Impl->PhysicsBackend->ReadSolverClock(*Impl->World.Get(), OutClock, OutError);
+	if (!Impl->PhysicsBackend.IsValid())
+	{
+		OutClock = FUERLSolverClockSnapshot();
+		OutError = TEXT("in-game SkeletalMesh robot has no active physics backend");
+		return false;
+	}
+	return Impl->PhysicsBackend->ReadSolverClock(OutClock, OutError);
 }
 
 void FUERLSkeletalMeshRobotRuntime::ClearContactState()
@@ -815,6 +822,7 @@ void FUERLSkeletalMeshRobotRuntime::Reset()
 	if (Impl)
 	{
 		Impl->Robot.Reset();
+		Impl->PhysicsBackend.Reset();
 		Impl->World.Reset();
 		Impl->ClaimedMesh.Reset();
 		Impl->AssetPath.Reset();
