@@ -2,16 +2,39 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Generic, Literal, TypeVar
 
 import yaml
 
 from ...errors import ConfigError
-from .configspec import MISSING, configspec, spec_field
+from .configspec import MISSING, configspec, from_mapping, spec_field, to_dict
+from .models import DirectTaskConfig, RslRlRunnerConfig, WorkerConfig, validate_decimation_int32_range
+from .robot import RobotConfig, RobotSpec, RobotTopology, merge_robot_spec
 from .terrain_spec import parse_terrain_config
 from .yaml_loader import load_unique_yaml
+
+TaskConfigT = TypeVar("TaskConfigT", bound=DirectTaskConfig)
+RewardCfgT = TypeVar("RewardCfgT")
+
+
+@dataclass(frozen=True, slots=True)
+class TaskTrainingConfig(Generic[TaskConfigT]):
+    """Hold resolved Robot semantics, task config, worker config, and runner partitions."""
+
+    robot_asset_path: str
+    robot_config_path: Path
+    robot_config: RobotConfig
+    task: TaskConfigT
+    worker: WorkerConfig
+    runner: RslRlRunnerConfig
+
+    def resolve_robot_spec(self, topology: Mapping[str, object]) -> RobotSpec:
+        """Bind the configured Robot semantics to one UE topology response."""
+
+        return merge_robot_spec(self.robot_config, RobotTopology.from_response(topology))
 
 
 @configspec
@@ -113,11 +136,19 @@ class RslRlRunnerCfg:
     parameters: RslRlRunnerParametersCfg = MISSING
 
 
+@configspec
+class TrainingDocumentHeaderCfg:
+    """Shared top-level training YAML envelope outside the task-specific section."""
+
+    robot: RobotRefCfg = MISSING
+    worker: SharedWorldWorkerCfg = MISSING
+    runner: RslRlRunnerCfg = MISSING
+
+
 def validate_obs_group_names(groups: RslRlObsGroupsCfg) -> None:
     """Reject blank observation group names that configspec cannot yet constrain."""
 
-    for group_name in ("actor", "critic"):
-        values = getattr(groups, group_name)
+    for group_name, values in (("actor", groups.actor), ("critic", groups.critic)):
         for index, item in enumerate(values):
             if not item:
                 raise ConfigError(
@@ -125,6 +156,19 @@ def validate_obs_group_names(groups: RslRlObsGroupsCfg) -> None:
                     code="CONFIG_OUT_OF_RANGE",
                     path=f"runner.parameters.obs_groups.{group_name}[{index}]",
                 )
+
+
+def read_training_yaml_text(path: Path, *, label: str) -> str:
+    """Read a training YAML file or raise ``CONFIG_NOT_FOUND``."""
+
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise ConfigError(
+            f"{label} not found at {path}",
+            code="CONFIG_NOT_FOUND",
+            path=str(path),
+        ) from exc
 
 
 def load_yaml_mapping(text: str, *, source: str, label: str) -> dict[str, object]:
@@ -147,17 +191,122 @@ def load_yaml_mapping(text: str, *, source: str, label: str) -> dict[str, object
     return dict(document)
 
 
+def _require_section_mapping(value: object, *, path: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ConfigError(f"expected a mapping for {path!r}", code="CONFIG_NOT_MAPPING", path=path)
+    return value
+
+
+def parse_training_document(
+    document: Mapping[str, object],
+    *,
+    parse_task: Callable[[object], TaskConfigT],
+) -> tuple[TrainingDocumentHeaderCfg, TaskConfigT]:
+    """Validate the four standard top-level training YAML keys and parse each partition."""
+
+    allowed_keys = {"robot", "task", "worker", "runner"}
+    for key in document:
+        if key not in allowed_keys:
+            raise ConfigError(
+                f"unknown configuration key {key!r}",
+                code="CONFIG_UNKNOWN_KEY",
+                path=key,
+            )
+    for required_key in ("robot", "task", "worker", "runner"):
+        if required_key not in document:
+            raise ConfigError(
+                f"missing required configuration key {required_key!r}",
+                code="CONFIG_MISSING_FIELD",
+                path=required_key,
+            )
+    robot = from_mapping(RobotRefCfg, _require_section_mapping(document["robot"], path="robot"), path="robot")
+    task = parse_task(document["task"])
+    worker = from_mapping(
+        SharedWorldWorkerCfg, _require_section_mapping(document["worker"], path="worker"), path="worker"
+    )
+    runner = from_mapping(RslRlRunnerCfg, _require_section_mapping(document["runner"], path="runner"), path="runner")
+    return TrainingDocumentHeaderCfg(robot=robot, worker=worker, runner=runner), task
+
+
+def parse_task_with_reward_section(
+    raw_task: object,
+    *,
+    task_cls: type[TaskConfigT],
+    reward_cls: type[RewardCfgT],
+    reward_field_map: Mapping[str, str],
+    runtime_defaults: Mapping[str, object],
+    non_null_fields: tuple[str, ...] = (),
+) -> TaskConfigT:
+    """Parse a YAML ``task`` mapping with a nested ``reward`` block directly into ``task_cls``."""
+
+    if not isinstance(raw_task, Mapping):
+        raise ConfigError("expected a mapping for 'task'", code="CONFIG_NOT_MAPPING", path="task")
+    forbidden = set(runtime_defaults) | set(reward_field_map.values())
+    for key in raw_task:
+        if key in forbidden:
+            raise ConfigError(f"unknown configuration key {key!r}", code="CONFIG_UNKNOWN_KEY", path=f"task.{key}")
+    if "reward" not in raw_task:
+        raise ConfigError(
+            "missing required configuration key 'reward'", code="CONFIG_MISSING_FIELD", path="task.reward"
+        )
+    reward_cfg = from_mapping(reward_cls, raw_task["reward"], path="task.reward")
+    reward_dict = to_dict(reward_cfg)
+    for field_name in non_null_fields:
+        if field_name in raw_task and raw_task[field_name] is None:
+            raise ConfigError(
+                f"expected a number for 'task.{field_name}'",
+                code="CONFIG_TYPE_MISMATCH",
+                path=f"task.{field_name}",
+            )
+    merged: dict[str, Any] = {key: value for key, value in raw_task.items() if key != "reward"}
+    for yaml_key, target_field in reward_field_map.items():
+        merged[target_field] = reward_dict[yaml_key]
+    merged.update(runtime_defaults)
+    return from_mapping(task_cls, merged, path="task", require_all=True)
+
+
+def build_worker_and_runner(
+    *,
+    header: TrainingDocumentHeaderCfg,
+    environment_id: str,
+    robot_id: str,
+    robot_config: RobotConfig,
+    environment_config: Mapping[str, object],
+    terrain_config: Mapping[str, object] | None = None,
+    terrain_config_path: Path | None = None,
+) -> tuple[WorkerConfig, RslRlRunnerConfig]:
+    """Validate shared runner/worker invariants and construct runtime config partitions."""
+
+    validate_obs_group_names(header.runner.parameters.obs_groups)
+    validate_decimation_int32_range(header.worker.decimation)
+    worker = WorkerConfig(
+        slot_count=header.worker.slot_count,
+        physics_dt=header.worker.physics_dt,
+        decimation=header.worker.decimation,
+        environment_id=environment_id,
+        robot_id=robot_id,
+        environment_config=dict(environment_config),
+        robot_asset_path=header.robot.asset_path,
+        robot_config_path=Path(header.robot.asset),
+        robot_semantics=robot_config,
+        robot_config={},
+        run_seed=header.worker.run_seed,
+        terrain_config={} if terrain_config is None else dict(terrain_config),
+        terrain_config_path=terrain_config_path,
+    )
+    runner = RslRlRunnerConfig(
+        rollout_length=header.runner.rollout_length,
+        max_iterations=header.runner.max_iterations,
+        device=header.runner.device,
+        parameters=to_dict(header.runner.parameters),
+    )
+    return worker, runner
+
+
 def load_terrain_yaml(path: Path, *, label: str) -> dict[str, object]:
     """Load and validate a Python-owned terrain profile YAML file."""
 
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise ConfigError(
-            f"{label} not found at {path}",
-            code="CONFIG_NOT_FOUND",
-            path=str(path),
-        ) from exc
+    text = read_training_yaml_text(path, label=label)
     document = load_yaml_mapping(text, source=str(path), label=label)
     return parse_terrain_config(document)
 
@@ -169,7 +318,13 @@ __all__ = [
     "RslRlRunnerParametersCfg",
     "SharedWorldLayoutCfg",
     "SharedWorldWorkerCfg",
+    "TaskTrainingConfig",
+    "TrainingDocumentHeaderCfg",
+    "build_worker_and_runner",
     "load_terrain_yaml",
     "load_yaml_mapping",
+    "parse_task_with_reward_section",
+    "parse_training_document",
+    "read_training_yaml_text",
     "validate_obs_group_names",
 ]

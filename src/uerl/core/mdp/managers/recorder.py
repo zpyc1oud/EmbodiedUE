@@ -135,11 +135,12 @@ class RecorderManager(ManagerBase, Generic[TPre, TPost, TEnd]):
         for term in self._terms.values():
             term.record_step_end(data)
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
         """Reset all registered recorder terms."""
 
         for term in self._terms.values():
             term.reset(mask)
+        return {}
 
     def close(self) -> None:
         """Close all registered recorder terms."""

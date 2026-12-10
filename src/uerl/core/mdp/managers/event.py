@@ -223,7 +223,7 @@ class EventManager(ManagerBase):
         else:
             self._interval_countdowns.pop(term_name, None)
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
         """Restart interval timers for Slots entering a new episode (all Slots when ``mask`` is None)."""
 
         effective_mask = (
@@ -232,6 +232,7 @@ class EventManager(ManagerBase):
             else mask.to(device=self._device, dtype=torch.bool).reshape(-1)
         )
         self._resample_intervals(effective_mask)
+        return {}
 
     def apply(
         self,

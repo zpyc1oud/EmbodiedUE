@@ -6,7 +6,7 @@ from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import torch
 
@@ -249,17 +249,18 @@ class CommandManager(ManagerBase):
         self,
         mask: torch.Tensor | None = None,
         post_reset_state: Mapping[str, torch.Tensor] | None = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         """Reset any stateful command terms when ``mask`` is provided."""
 
         if mask is None:
-            return
+            return {}
         for term in self._terms.values():
             if isinstance(term, CommandTerm):
                 term.reset(mask, post_reset_state)
                 continue
             if post_reset_state is not None and isinstance(term, ResettableCommandSource):
                 term.reset(mask, post_reset_state)
+        return {}
 
 
 __all__ = [

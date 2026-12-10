@@ -15,7 +15,7 @@ from uerl.core.mdp.prepare import prepare_term_params
 from uerl.core.mdp.terms import DoneTermCfg, TerminationCfg
 from uerl.errors import ConfigError
 
-from .base import ManagerBase
+from .base import ManagerBase, ResettableTerm
 
 
 class TerminationManager(ManagerBase):
@@ -182,41 +182,36 @@ class TerminationManager(ManagerBase):
                 self._term_dones[name] = val.clone()
         return result
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def _reset_stateful_terms(self, mask: torch.Tensor | None) -> dict[str, Any]:
+        extras: dict[str, Any] = {}
+        for func in self._funcs:
+            if isinstance(func, ResettableTerm):
+                res = func.reset(mask)
+                if isinstance(res, dict):
+                    extras.update(res)
+        return extras
+
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
         """Clear cached termination flags and reset stateful termination terms."""
 
         if mask is None:
-            if self._terminated_buf is not None:
-                self._terminated_buf.zero_()
-            if self._truncated_buf is not None:
-                self._truncated_buf.zero_()
-            for val in self._term_dones.values():
-                val.zero_()
+            for buf in (self._terminated_buf, self._truncated_buf, *self._term_dones.values()):
+                if buf is not None:
+                    buf.zero_()
             full_mask = (
                 torch.ones_like(self._terminated_buf, dtype=torch.bool) if self._terminated_buf is not None else None
             )
-            for func in self._funcs:
-                reset_fn = getattr(func, "reset", None)
-                if callable(reset_fn):
-                    reset_fn(full_mask)
-            return
+            return self._reset_stateful_terms(full_mask)
         if mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",
                 code="CONFIG_OUT_OF_RANGE",
                 path="mask",
             )
-        if self._terminated_buf is not None and self._terminated_buf.shape == mask.shape:
-            self._terminated_buf[mask] = False
-        if self._truncated_buf is not None and self._truncated_buf.shape == mask.shape:
-            self._truncated_buf[mask] = False
-        for val in self._term_dones.values():
-            if val.shape == mask.shape:
-                val[mask] = False
-        for func in self._funcs:
-            reset_fn = getattr(func, "reset", None)
-            if callable(reset_fn):
-                reset_fn(mask)
+        for buf in (self._terminated_buf, self._truncated_buf, *self._term_dones.values()):
+            if buf is not None and buf.shape == mask.shape:
+                buf[mask] = False
+        return self._reset_stateful_terms(mask)
 
 
 __all__ = ["TerminationManager"]

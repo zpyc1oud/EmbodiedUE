@@ -5,9 +5,22 @@ from __future__ import annotations
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any
+from dataclasses import asdict, is_dataclass
+from typing import Any, Protocol, runtime_checkable
 
 import torch
+
+
+@runtime_checkable
+class _HasTermCfg(Protocol):
+    cfg: Any
+
+
+@runtime_checkable
+class ResettableTerm(Protocol):
+    """Protocol for stateful manager terms that expose a ``reset`` method."""
+
+    def reset(self, *args: Any, **kwargs: Any) -> Any: ...
 
 
 class ManagerTermBase(ABC):
@@ -15,13 +28,22 @@ class ManagerTermBase(ABC):
 
     Matches Isaac Lab's ``ManagerTermBase`` contract: stateless terms remain
     plain callables, while stateful terms inherit from ``ManagerTermBase`` and
-    implement ``__call__`` (and optionally ``reset``).
+    implement ``__call__`` (and optionally ``reset`` / ``serialize``).
     """
 
-    def reset(self, *args: Any, **kwargs: Any) -> None:
-        """Reset per-environment term state."""
+    def reset(self, *args: Any, **kwargs: Any) -> dict[str, Any] | None:
+        """Reset per-environment term state and optionally return logging extras."""
 
         del args, kwargs
+        return None
+
+    def serialize(self) -> dict[str, Any]:
+        """Serialize term configuration for checkpointing and inspection."""
+
+        term_cfg = self.cfg if isinstance(self, _HasTermCfg) else None
+        if term_cfg is not None and is_dataclass(term_cfg) and not isinstance(term_cfg, type):
+            return {"cfg": asdict(term_cfg)}
+        return {"cfg": term_cfg}
 
     @abstractmethod
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
@@ -37,8 +59,8 @@ class ManagerBase(ABC):
         """Return active term names (flat list or grouped mapping)."""
 
     @abstractmethod
-    def reset(self, mask: torch.Tensor | None = None) -> None:
-        """Reset per-environment manager state for rows selected by ``mask`` (or all when None)."""
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
+        """Reset per-environment manager state and return episode-end logging extras."""
 
     def find_terms(self, name_keys: str | Sequence[str]) -> list[str]:
         """Find active terms whose names match one or more regular expressions."""
@@ -60,4 +82,4 @@ class ManagerBase(ABC):
         return f"{type(self).__name__}(terms={self.active_terms})"
 
 
-__all__ = ["ManagerBase", "ManagerTermBase"]
+__all__ = ["ManagerBase", "ManagerTermBase", "ResettableTerm"]

@@ -7,6 +7,7 @@ same ``ObservationPlan`` instance (policy-only, strictly noise-free).
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 import torch
 
@@ -164,10 +165,11 @@ class ObservationManager(ManagerBase):
         )
         return self._apply_noise(groups)
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
         """No-op: observation history was cancelled (ticket 10); kept for API stability."""
 
         del mask
+        return {}
 
     def _apply_noise(self, groups: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         generator = self._noise_generator

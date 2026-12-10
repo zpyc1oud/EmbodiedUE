@@ -7,7 +7,7 @@ import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -157,14 +157,15 @@ class CurriculumManager(ManagerBase):
         self,
         mask: torch.Tensor | None = None,
         post_reset_state: Mapping[str, torch.Tensor] | None = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         """Notify all terms after selected Slots enter post-reset state."""
 
         if mask is None:
-            return
+            return {}
         state = {} if post_reset_state is None else post_reset_state
         for term in self._terms.values():
             term.reset(mask, state)
+        return {}
 
     def state_dict(self) -> dict[str, dict[str, object]]:
         """Return all named term states for checkpointing."""
