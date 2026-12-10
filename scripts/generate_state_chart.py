@@ -12,7 +12,7 @@ for _p in (REPO_ROOT, REPO_ROOT / "src"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from uerl.core.codec.protocol_types import BridgeState  # noqa: E402
+from uerl.core.codec.protocol_types import BridgeState
 
 
 @dataclass(frozen=True, slots=True)

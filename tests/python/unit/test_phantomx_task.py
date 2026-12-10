@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec
+from tests.python.builders import build_phantomx_robot_spec, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.assets.robots.phantomx import PHANTOMX_CFG
 from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
@@ -142,16 +142,13 @@ def _context(
     previous_state: dict[str, torch.Tensor] | None = None,
 ) -> StepContext:
     num_envs = next(iter(state.values())).shape[0]
-    return StepContext(
+    return build_step_context(
+        rows=num_envs,
+        action_dim=18,
         raw_state=state if previous_state is None else previous_state,
-        previous_policy_actions=torch.zeros(num_envs, 18),
-        policy_actions=torch.zeros(num_envs, 18),
-        physical_command=PhysicalCommandBatch(
-            {ROBOT_ACTUATOR_TARGET_FIELD: torch.zeros(num_envs, 18)}
-        ),
+        physical_command=PhysicalCommandBatch({ROBOT_ACTUATOR_TARGET_FIELD: torch.zeros(num_envs, 18)}),
         transition_state=state,
-        state_valid=torch.ones(num_envs, dtype=torch.bool),
-        slot_fault_code=torch.zeros(num_envs, dtype=torch.int64),
+        fault_dtype=torch.int64,
         episode_steps=torch.full((num_envs,), steps, dtype=torch.int64),
         episode_elapsed_s=torch.full((num_envs,), steps * 0.02, dtype=torch.float64),
         transition_dt=0.02,

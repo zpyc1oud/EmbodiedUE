@@ -13,10 +13,10 @@ import torch
 _INSTALLED_TARGET = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(_INSTALLED_TARGET))
 
-import uerl  # noqa: E402
-from uerl import UERLDirectEnv  # noqa: E402
-from uerl.assets.robots.cartpole import CARTPOLE_CFG  # noqa: E402
-from uerl.core.config import (  # noqa: E402
+import uerl
+from uerl import UERLDirectEnv
+from uerl.assets.robots.cartpole import CARTPOLE_CFG
+from uerl.core.config import (
     ConstraintFrame,
     JointTopology,
     ObsType,
@@ -24,7 +24,7 @@ from uerl.core.config import (  # noqa: E402
     RobotTopology,
     merge_robot_spec,
 )
-from uerl.core.direct import (  # noqa: E402
+from uerl.core.direct import (
     InitialState,
     PhysicalCommandBatch,
     PostResetState,
@@ -34,11 +34,11 @@ from uerl.core.direct import (  # noqa: E402
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.direct.capabilities import CapabilityStatus  # noqa: E402
-from uerl.core.direct.robot_observation import ObservationShapeTable  # noqa: E402
-from uerl.core.direct.task import DirectTask  # noqa: E402
-from uerl.core.mdp.lib.events import EventEffect  # noqa: E402
-from uerl.tasks.registry import create_default_registry  # noqa: E402
+from uerl.core.direct.capabilities import CapabilityStatus
+from uerl.core.direct.robot_observation import ObservationShapeTable
+from uerl.core.direct.task import DirectTask
+from uerl.core.mdp.lib.events import EventEffect
+from uerl.tasks.registry import create_default_registry
 
 _STATE_FIELDS = (
     "robot.joint.pole.joint_position",

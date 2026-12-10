@@ -200,10 +200,14 @@ def build_step_context(
     *,
     rows: int | None = None,
     action_dim: int = 1,
+    raw_state: Mapping[str, torch.Tensor] | None = None,
     episode_steps: torch.Tensor | None = None,
+    episode_elapsed_s: torch.Tensor | None = None,
     transition_state: Mapping[str, torch.Tensor] | None = None,
     policy_actions: torch.Tensor | None = None,
     previous_policy_actions: torch.Tensor | None = None,
+    physical_command: PhysicalCommandBatch | None = None,
+    fault_dtype: torch.dtype = torch.uint16,
     transition_dt: float | None = None,
 ) -> StepContext:
     """Build a valid default StepContext with optional field overrides."""
@@ -211,18 +215,19 @@ def build_step_context(
         rows = int(episode_steps.shape[0]) if episode_steps is not None else 2
     steps = episode_steps if episode_steps is not None else torch.zeros(rows, dtype=torch.long)
     return StepContext(
-        raw_state={},
+        raw_state=dict(raw_state) if raw_state is not None else {},
         previous_policy_actions=(
             previous_policy_actions
             if previous_policy_actions is not None
             else torch.zeros(rows, action_dim)
         ),
         policy_actions=policy_actions if policy_actions is not None else torch.zeros(rows, action_dim),
-        physical_command=PhysicalCommandBatch({}),
+        physical_command=physical_command if physical_command is not None else PhysicalCommandBatch({}),
         transition_state=dict(transition_state) if transition_state is not None else {},
         state_valid=torch.ones(rows, dtype=torch.bool),
-        slot_fault_code=torch.zeros(rows, dtype=torch.uint16),
+        slot_fault_code=torch.zeros(rows, dtype=fault_dtype),
         episode_steps=steps,
+        episode_elapsed_s=episode_elapsed_s,
         transition_dt=transition_dt,
     )
 

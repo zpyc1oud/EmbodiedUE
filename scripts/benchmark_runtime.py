@@ -15,16 +15,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import torch  # noqa: E402
-import yaml  # noqa: E402
+import torch
+import yaml
 
-from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter  # noqa: E402
-from uerl.cli.flags import add_host_flags, resolve_host_flags  # noqa: E402
-from uerl.core.config.manifest import capture_git_identity  # noqa: E402
-from uerl.core.direct.profiling import StageProfiler  # noqa: E402
-from uerl.runtime.session import WorkerProcessController  # noqa: E402
-from uerl.tasks.registry import create_default_registry  # noqa: E402
-from uerl.training import build_launch_overrides, build_run_config  # noqa: E402
+from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl.cli.flags import add_host_flags, resolve_host_flags
+from uerl.core.config.manifest import capture_git_identity
+from uerl.core.direct.profiling import StageProfiler
+from uerl.runtime.session import WorkerProcessController
+from uerl.tasks.registry import create_default_registry
+from uerl.training import build_launch_overrides, build_run_config
 
 
 def summarize(

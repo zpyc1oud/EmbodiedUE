@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.check_arch_boundaries import ALL_RULES, _python_registered_operators  # noqa: E402
+from scripts.check_arch_boundaries import ALL_RULES, _python_registered_operators
 
 DEFAULT_OUTPUT = REPO_ROOT / "docs/feature-map.yaml"
 
