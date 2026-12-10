@@ -144,20 +144,38 @@ def _measure_cpp_complexity(repo_root: Path) -> dict[str, int]:
     return dict(sorted(measured.items()))
 
 
+def _sorted_source_files(
+    repo_root: Path, target_dir: str, suffixes: tuple[str, ...], exclude_dir: str | None = None
+) -> list[str]:
+    """Return deterministic, lexicographically sorted relative file paths for lizard."""
+
+    root = repo_root / target_dir
+    if not root.is_dir():
+        return []
+    files: list[str] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix not in suffixes:
+            continue
+        if exclude_dir is not None and exclude_dir in path.parts:
+            continue
+        files.append(path.relative_to(repo_root).as_posix())
+    return files
+
+
 def _measure_duplicates(
     repo_root: Path,
     lang: str,
     target_dir: str,
-    excludes: tuple[str, ...] = (),
+    *,
+    suffixes: tuple[str, ...],
+    exclude_dir: str | None = None,
 ) -> tuple[dict[str, int], float]:
     """Return ({rel_path: duplicate_block_occurrences}, total_duplicate_rate_pct)."""
 
-    if not (repo_root / target_dir).is_dir():
+    files = _sorted_source_files(repo_root, target_dir, suffixes, exclude_dir=exclude_dir)
+    if not files:
         return {}, 0.0
-    cmd = [*_lizard_cmd(), "-l", lang]
-    for pattern in excludes:
-        cmd.extend(["-x", pattern])
-    cmd.extend(["-Eduplicate", target_dir])
+    cmd = [*_lizard_cmd(), "-l", lang, "-Eduplicate", *files]
     res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
 
     counts: Counter[str] = Counter()
@@ -227,12 +245,14 @@ def collect_measurements(repo_root: Path, lang: str) -> dict[str, Any]:
     if lang in ("all", "python"):
         data["py_complexity"] = _measure_py_complexity(repo_root)
         data["py_reflection"] = _measure_py_reflection(repo_root)
-        py_blocks, py_rate = _measure_duplicates(repo_root, "python", "src/uerl")
+        py_blocks, py_rate = _measure_duplicates(repo_root, "python", "src/uerl", suffixes=(".py",))
         dup_blocks.update(py_blocks)
         dup_rates["python"] = py_rate
     if lang in ("all", "cpp"):
         data["cpp_complexity"] = _measure_cpp_complexity(repo_root)
-        cpp_blocks, cpp_rate = _measure_duplicates(repo_root, "cpp", "engine/Plugins", excludes=("*/Tests/*",))
+        cpp_blocks, cpp_rate = _measure_duplicates(
+            repo_root, "cpp", "engine/Plugins", suffixes=(".h", ".hpp", ".cpp", ".cc"), exclude_dir="Tests"
+        )
         dup_blocks.update(cpp_blocks)
         dup_rates["cpp"] = cpp_rate
     data["duplicate_blocks"] = dict(sorted(dup_blocks.items()))
