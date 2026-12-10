@@ -7,6 +7,7 @@ from typing import Literal
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import RobotSpec
 from uerl.core.mdp.plan import ActionPlan, PlanOp
+from uerl.core.mdp.prepare import validate_scale_param
 from uerl.core.mdp.terms import ActionCfg, ActionTermCfg
 from uerl.errors import ConfigError
 
@@ -113,15 +114,7 @@ def _scale_param(
     *,
     path: str,
 ) -> float | tuple[float, ...]:
-    if isinstance(scale, tuple):
-        if len(scale) != width:
-            raise ConfigError(
-                f"scale length {len(scale)} != joint count {width}",
-                code="CONFIG_OUT_OF_RANGE",
-                path=path,
-            )
-        return scale
-    return float(scale)
+    return validate_scale_param(scale, width, path=path, width_label="joint count")
 
 
 def _actuator_index(spec: RobotSpec, joint_index: int) -> int:

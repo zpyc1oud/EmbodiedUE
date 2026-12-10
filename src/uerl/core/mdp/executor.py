@@ -541,22 +541,3 @@ def _execute_compiled_ops(
             )
         slots.append(value)
     return slots
-
-
-def _execute_ops(
-    ops: Sequence[PlanOp],
-    specs: Sequence[OperatorSpec],
-    inputs: PlanInputs,
-) -> dict[str, torch.Tensor]:
-    """Shared op evaluation loop for observation and action plans."""
-
-    compiled = _compile_ops(ops, specs)
-    slot_values = _execute_compiled_ops(
-        compiled,
-        inputs.raw_state,
-        inputs.commands,
-        inputs.previous_action,
-        inputs.policy_action,
-        inputs.control_frame_dt,
-    )
-    return {op.output: slot_values[idx] for idx, op in enumerate(ops)}
