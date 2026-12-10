@@ -181,9 +181,7 @@ def test_direct_cartpole_generator_writes_yaml_package_with_known_capability_bou
     assert "def compute_terminations(" in generated
     assert "UERLDirectEnv" not in generated
     assert "Manager-generated" in tests.read_text(encoding="utf-8")
-    assert load_unique_yaml((package_dir / "reward.yaml").read_text(encoding="utf-8")) == {
-        "pole_position_weight": -2.0
-    }
+    assert load_unique_yaml((package_dir / "reward.yaml").read_text(encoding="utf-8")) == {"pole_position_weight": -2.0}
     compile(generated, str(package), "exec")
 
 

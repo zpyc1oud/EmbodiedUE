@@ -163,17 +163,15 @@ class UERLDirectEnv:
         self._owns_fresh_batches = bool(getattr(typed_session, "owns_fresh_batches", False))
         self._debug_control_step = 0
         worker_config = None if resolved_config is None else resolved_config.worker
-        self._physics_dt = float(
-            _DEFAULT_PHYSICS_DT if worker_config is None else worker_config.physics_dt
-        )
+        self._physics_dt = float(_DEFAULT_PHYSICS_DT if worker_config is None else worker_config.physics_dt)
         configured_decimation = (1, 1) if worker_config is None else worker_config.decimation
         self._decimation_range = (
             int(configured_decimation[0]),
             int(configured_decimation[1]),
         )
-        stream_seed = (
-            (0 if worker_config is None else int(worker_config.run_seed)) ^ _DECIMATION_STREAM_SALT
-        ) & ((1 << 63) - 1)
+        stream_seed = ((0 if worker_config is None else int(worker_config.run_seed)) ^ _DECIMATION_STREAM_SALT) & (
+            (1 << 63) - 1
+        )
         self._decimation_generator = torch.Generator(device="cpu")
         self._decimation_generator.manual_seed(stream_seed)
         self._action_interval_dt = torch.full(
@@ -195,9 +193,7 @@ class UERLDirectEnv:
         if event_manager is not None:
             event_manager.bind_bridge(self._event_bridge)
             task.bind_event_manager(event_manager)
-        manager_levels = (
-            None if curriculum_manager is None else curriculum_manager.terrain_levels()
-        )
+        manager_levels = None if curriculum_manager is None else curriculum_manager.terrain_levels()
         if initial_terrain_level is not None:
             if not self._terrain_enabled:
                 raise SessionError("initial terrain level requires a terrain configuration")
@@ -402,10 +398,12 @@ class UERLDirectEnv:
             transition = self._move_state(transition)
             state_move_s = perf_counter() - move_start
             if self._profiler is not None:
-                self._profiler.record_step_details({
-                    **self.session.last_step_timing,
-                    "client_state_move": state_move_s,
-                })
+                self._profiler.record_step_details(
+                    {
+                        **self.session.last_step_timing,
+                        "client_state_move": state_move_s,
+                    }
+                )
         self.episode_length_buf += 1
         self.episode_solver_steps += step_decimation
         episode_elapsed_s = self.episode_solver_steps.to(dtype=torch.float64) * self._physics_dt
@@ -447,36 +445,38 @@ class UERLDirectEnv:
 
         self._episode_return += rewards
         if debug is not None:
-            debug.record("environment_transition", self._debug_control_step, {
-                "slot_ids": torch.arange(self.num_envs),
-                "valid_slot_ids": valid_ids,
-                "slot_fault_reward": self.task.slot_fault_reward,
-                "physics_dt": self._physics_dt,
-                "step_decimation": step_decimation,
-                "transition_dt": transition_dt,
-                "physical_commands": physical_command.values,
-                "scored_command_velocity": command_velocity,
-                "previous_task_state": previous_task_state.values,
-                "reward_input_state": scored_state.values,
-                "raw_state": transition.values,
-                "state_valid": transition.state_valid,
-                "fault_code": transition.slot_fault_code,
-                "episode_index": transition.episode_index,
-                "episode_steps": self.episode_length_buf,
-                "episode_solver_steps": self.episode_solver_steps,
-                "weighted_reward_terms_compact": self.task.debug_reward_terms(),
-                "rewards": rewards,
-                "terminated": terminated,
-                "truncated": truncated,
-            })
+            debug.record(
+                "environment_transition",
+                self._debug_control_step,
+                {
+                    "slot_ids": torch.arange(self.num_envs),
+                    "valid_slot_ids": valid_ids,
+                    "slot_fault_reward": self.task.slot_fault_reward,
+                    "physics_dt": self._physics_dt,
+                    "step_decimation": step_decimation,
+                    "transition_dt": transition_dt,
+                    "physical_commands": physical_command.values,
+                    "scored_command_velocity": command_velocity,
+                    "previous_task_state": previous_task_state.values,
+                    "reward_input_state": scored_state.values,
+                    "raw_state": transition.values,
+                    "state_valid": transition.state_valid,
+                    "fault_code": transition.slot_fault_code,
+                    "episode_index": transition.episode_index,
+                    "episode_steps": self.episode_length_buf,
+                    "episode_solver_steps": self.episode_solver_steps,
+                    "weighted_reward_terms_compact": self.task.debug_reward_terms(),
+                    "rewards": rewards,
+                    "terminated": terminated,
+                    "truncated": truncated,
+                },
+            )
 
         # Terminal observation backfill stays on the env (ticket 29): invalid /
         # faulted rows are Slot-lifecycle fallbacks, not observation semantics.
         # Copy the previous valid observation so terminal_obs stays finite without
         # feeding Worker fault payloads into Task mathematics.
-        next_action_interval_dt = torch.full(
-            (self.num_envs,), transition_dt, dtype=torch.float32, device=self.device
-        )
+        next_action_interval_dt = torch.full((self.num_envs,), transition_dt, dtype=torch.float32, device=self.device)
         if self._include_terminal_info:
             with self._stage("terminal_obs"):
                 terminal_raw_state = _clone_mapping(transition.values)
@@ -519,25 +519,19 @@ class UERLDirectEnv:
             )
         )
         metrics = {**metrics, **curriculum_metrics}
-        manager_levels = (
-            None if self.curriculum_manager is None else self.curriculum_manager.terrain_levels()
-        )
+        manager_levels = None if self.curriculum_manager is None else self.curriculum_manager.terrain_levels()
         if manager_levels is not None:
             self._terrain_levels = manager_levels.to(device=self.device, dtype=torch.uint16)
-        post_reset, next_values, next_state_valid, next_fault_code, next_episode_index = (
-            self._apply_step_resets(
-                transition=transition,
-                reset_mask=reset_mask,
-                any_reset=any_reset,
-                transition_dt=transition_dt,
-                next_policy_actions=next_policy_actions,
-                next_action_interval_dt=next_action_interval_dt,
-            )
+        post_reset, next_values, next_state_valid, next_fault_code, next_episode_index = self._apply_step_resets(
+            transition=transition,
+            reset_mask=reset_mask,
+            any_reset=any_reset,
+            transition_dt=transition_dt,
+            next_policy_actions=next_policy_actions,
+            next_action_interval_dt=next_action_interval_dt,
         )
 
-        self.task.refresh_command(
-            next_values, dt=None if any_reset else transition_dt
-        )
+        self.task.refresh_command(next_values, dt=None if any_reset else transition_dt)
         if self.event_manager is not None:
             self.event_manager.apply("interval", dt=transition_dt)
             self._flush_event_effects()
@@ -573,9 +567,7 @@ class UERLDirectEnv:
                     for name, value in valid_terminations.reason.items()
                 }
                 if all_valid
-                else _expand_mapping(
-                    valid_terminations.reason, valid_ids, self.num_envs, self.device
-                )
+                else _expand_mapping(valid_terminations.reason, valid_ids, self.num_envs, self.device)
             )
         if self._profiler is not None:
             metrics = {**metrics, **self._profiler.commit_step()}
@@ -621,7 +613,6 @@ class UERLDirectEnv:
             observations=observations,
         )
         return observations, rewards, terminated, truncated, info
-
 
     def _validate_step_actions(self, policy_actions: torch.Tensor) -> torch.Tensor:
         """Validate action batch shape and finiteness before mutating step state."""
@@ -714,12 +705,8 @@ class UERLDirectEnv:
                     valid_ids,
                 )
                 valid_terminations = self.task.compute_terminations(valid_context)
-                terminated[valid_ids] = valid_terminations.terminated.to(
-                    device=self.device, dtype=torch.bool
-                )
-                truncated[valid_ids] = valid_terminations.truncated.to(
-                    device=self.device, dtype=torch.bool
-                )
+                terminated[valid_ids] = valid_terminations.terminated.to(device=self.device, dtype=torch.bool)
+                truncated[valid_ids] = valid_terminations.truncated.to(device=self.device, dtype=torch.bool)
                 valid_rewards = self.task.compute_rewards(valid_context, valid_terminations)
                 rewards[valid_ids] = valid_rewards.to(device=self.device, dtype=torch.float32)
                 metrics = _expand_mapping(
@@ -772,12 +759,8 @@ class UERLDirectEnv:
         for name, value in next_values.items():
             value[reset_mask] = post_reset_state.values[name][reset_mask]
         next_state_valid[reset_mask] = post_reset_state.state_valid[reset_mask]
-        next_fault_code = _merge_metadata_rows(
-            next_fault_code, post_reset_state.slot_fault_code, reset_mask
-        )
-        next_episode_index = _merge_metadata_rows(
-            next_episode_index, post_reset_state.episode_index, reset_mask
-        )
+        next_fault_code = _merge_metadata_rows(next_fault_code, post_reset_state.slot_fault_code, reset_mask)
+        next_episode_index = _merge_metadata_rows(next_episode_index, post_reset_state.episode_index, reset_mask)
         # Consume the completed window before reset installs new command timers.
         # Use merged valid state so faulted rows do not reach command math.
         self.task.refresh_command(next_values, dt=transition_dt)

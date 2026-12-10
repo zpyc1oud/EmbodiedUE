@@ -116,9 +116,7 @@ class _LifecycleTask(DirectTask):
 
         del state_valid, episode_elapsed_s
         self.observed_previous_actions.append(previous_policy_actions.clone())
-        self.observation_control_frame_dts.append(
-            None if control_frame_dt is None else control_frame_dt.clone()
-        )
+        self.observation_control_frame_dts.append(None if control_frame_dt is None else control_frame_dt.clone())
         return {"policy": raw_state["state.value"].clone()}
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
@@ -225,9 +223,7 @@ class _FakeDirectSession:
         del reset_values
         self._record("reset")
         self.reset_masks.append(reset_mask.clone())
-        self.reset_terrain_levels.append(
-            terrain_levels.clone() if terrain_levels is not None else None
-        )
+        self.reset_terrain_levels.append(terrain_levels.clone() if terrain_levels is not None else None)
         if len(self.reset_masks) == 1:
             if self.initial_post_reset is not None:
                 return self.initial_post_reset
@@ -491,9 +487,7 @@ def test_terrain_curriculum_does_not_promote_timeout_without_displacement() -> N
         session,
         _LifecycleTask(max_episode_steps=1),
         resolved_config=_terrain_resolved_config(0, num_levels=3),
-        curriculum_manager=_terrain_curriculum_manager(
-            num_levels=3, num_envs=2, terrain_size_x=10.0
-        ),
+        curriculum_manager=_terrain_curriculum_manager(num_levels=3, num_envs=2, terrain_size_x=10.0),
     )
 
     _observations, _rewards, _terminated, truncated, info = env.step(torch.zeros(2, 1))
@@ -537,8 +531,11 @@ def test_ac_py_unit_env_003_resampled_command_scores_only_the_next_action() -> N
             return context.transition_state["velocity"][:, 0].clone()
 
         def build_observations(
-            self, raw_state: Mapping[str, torch.Tensor], state_valid: torch.Tensor,
-            previous_policy_actions: torch.Tensor, control_frame_dt: torch.Tensor | None = None,
+            self,
+            raw_state: Mapping[str, torch.Tensor],
+            state_valid: torch.Tensor,
+            previous_policy_actions: torch.Tensor,
+            control_frame_dt: torch.Tensor | None = None,
             episode_elapsed_s: torch.Tensor | None = None,
         ) -> Mapping[str, torch.Tensor]:
             del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
@@ -560,11 +557,11 @@ def test_ac_py_unit_env_003_resampled_command_scores_only_the_next_action() -> N
     assert torch.equal(curriculum.steps[0].command_velocity, torch.tensor([[0.25, 0.0], [0.25, 0.0]]))
 
 
-
 @pytest.mark.parametrize("reset_reason", ["timeout", "termination", "fault"])
 @pytest.mark.parametrize("control_dt", [0.02, 0.035])
 def test_reset_command_clock_excludes_the_previous_episode_window(
-    reset_reason: str, control_dt: float,
+    reset_reason: str,
+    control_dt: float,
 ) -> None:
     """A new command gets its full interval; other Slots consume the completed dt."""
 
@@ -601,8 +598,11 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
             return context.transition_state["velocity"][:, 0].clone()
 
         def build_observations(
-            self, raw_state: Mapping[str, torch.Tensor], state_valid: torch.Tensor,
-            previous_policy_actions: torch.Tensor, control_frame_dt: torch.Tensor | None = None,
+            self,
+            raw_state: Mapping[str, torch.Tensor],
+            state_valid: torch.Tensor,
+            previous_policy_actions: torch.Tensor,
+            control_frame_dt: torch.Tensor | None = None,
             episode_elapsed_s: torch.Tensor | None = None,
         ) -> Mapping[str, torch.Tensor]:
             del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
@@ -617,7 +617,9 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
     session = _FakeDirectSession(transition, _post_reset([0.1, 0.1]))
     task = CommandTask()
     env = UERLDirectEnv(
-        session, task, resolved_config=_resolved_config(0, physics_dt=control_dt),
+        session,
+        task,
+        resolved_config=_resolved_config(0, physics_dt=control_dt),
     )
     source = cast(TimedCommand, task.command_source)
     assert source.remaining.tolist() == [1.0, 1.0]
@@ -635,6 +637,7 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
     env.step(torch.zeros(2, 1))
     assert source.remaining.tolist() == pytest.approx([1.0 - control_dt, 1.0 - 2 * control_dt])
     env.close()
+
 
 def test_ac_py_unit_env_004_restoring_terrain_curriculum_starts_on_saved_levels() -> None:
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.2]))
@@ -1255,17 +1258,29 @@ def test_ac_py_unit_env_007_interval_event_reaches_session_after_sparse_reset() 
     from uerl.core.mdp.terms import EventCfg, EventTermCfg
 
     spec = RobotSpec(
-        actuators=(), observations=(), reset=(), body_names=("root",),
+        actuators=(),
+        observations=(),
+        reset=(),
+        body_names=("root",),
         topology=RobotTopology(("root",), ("simulated",), 0, False, ()),
     )
     generator = torch.Generator(device="cpu")
     generator.manual_seed(13)
     events = EventManager(
-        EventCfg(terms={"push": EventTermCfg(
-            func=push_root, mode="interval", interval_range_s=(0.001, 0.001),
-            params={"velocity_range_mps": (0.25, 0.25)},
-        )}),
-        spec, batch_size=2, device="cpu", generator=generator,
+        EventCfg(
+            terms={
+                "push": EventTermCfg(
+                    func=push_root,
+                    mode="interval",
+                    interval_range_s=(0.001, 0.001),
+                    params={"velocity_range_mps": (0.25, 0.25)},
+                )
+            }
+        ),
+        spec,
+        batch_size=2,
+        device="cpu",
+        generator=generator,
     )
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2]))
     env = UERLDirectEnv(session, _LifecycleTask(), event_manager=events)
@@ -1348,18 +1363,17 @@ def test_all_slot_debug_preserves_sparse_reset_and_terminal_state(tmp_path: Any)
     env = UERLDirectEnv(session, _LifecycleTask(), training_debug=recorder)
     observations, rewards, terminated, truncated, _ = env.step(torch.tensor([[0.7], [0.8]]))
     recorder.close(complete=True)
-    rows = {r["kind"]: decode(r["values"]) for r in yaml.safe_load_all(recorder.path.read_text())
-            if "values" in r}
+    rows = {r["kind"]: decode(r["values"]) for r in yaml.safe_load_all(recorder.path.read_text()) if "values" in r}
     transition = rows["environment_transition"]
     output = rows["environment_output"]
     assert transition["slot_ids"].tolist() == [0, 1]
     assert transition["raw_state"]["state.value"].flatten().tolist() == pytest.approx([1.5, 0.2])
-    assert transition["rewards"].tolist() == [-2., 1.]
+    assert transition["rewards"].tolist() == [-2.0, 1.0]
     assert output["reset_mask"].tolist() == [True, False]
     assert output["raw_state"]["state.value"].flatten().tolist() == pytest.approx([0.1, 0.2])
-    assert output["previous_policy_actions"].flatten().tolist() == pytest.approx([0., 0.8])
+    assert output["previous_policy_actions"].flatten().tolist() == pytest.approx([0.0, 0.8])
     torch.testing.assert_close(observations["policy"], torch.tensor([[0.1], [0.2]]))
-    torch.testing.assert_close(rewards, torch.tensor([-2., 1.]))
+    torch.testing.assert_close(rewards, torch.tensor([-2.0, 1.0]))
     assert terminated.tolist() == [True, False]
     assert truncated.tolist() == [False, False]
 
@@ -1379,17 +1393,30 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
     path = tmp_path / "full.yaml"
     recorder = TrainingDebugRecorder(path, max_steps=3, metadata={})
     transition_state = _state([1.5, 0.2], valid=[not faulted, True], faults=[9 if faulted else 0, 0])
-    env = UERLDirectEnv(_FakeDirectSession(transition_state, _post_reset([0.1, 0.3])),
-                       _LifecycleTask(), training_debug=recorder)
+    env = UERLDirectEnv(
+        _FakeDirectSession(transition_state, _post_reset([0.1, 0.3])), _LifecycleTask(), training_debug=recorder
+    )
     wrapper = UERLVecEnvWrapper(env)
     obs = wrapper.get_observations()
     groups = {"actor": ["policy"], "critic": ["policy"]}
-    actor = MLPModel(obs, groups, "actor", 1, hidden_dims=[4], obs_normalization=True,
-                     distribution_cfg={"class_name": "rsl_rl.modules.distribution:GaussianDistribution",
-                                       "init_std": 0.3})
+    actor = MLPModel(
+        obs,
+        groups,
+        "actor",
+        1,
+        hidden_dims=[4],
+        obs_normalization=True,
+        distribution_cfg={"class_name": "rsl_rl.modules.distribution:GaussianDistribution", "init_std": 0.3},
+    )
     critic = MLPModel(obs, groups, "critic", 1, hidden_dims=[4], obs_normalization=True)
-    alg = DebugTimeAwarePPO(actor, critic, RolloutStorage("rl", 2, 3, obs, [1], "cpu"),
-                            reference_dt_s=0.02, num_learning_epochs=1, num_mini_batches=1)
+    alg = DebugTimeAwarePPO(
+        actor,
+        critic,
+        RolloutStorage("rl", 2, 3, obs, [1], "cpu"),
+        reference_dt_s=0.02,
+        num_learning_epochs=1,
+        num_mini_batches=1,
+    )
     alg.configure_debug(recorder)
     with torch.inference_mode():
         for _ in range(3):
@@ -1399,8 +1426,13 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
         alg.compute_returns(obs)
     alg.update()
     recorder.close(complete=True)
-    assert audit_training_trace(path) == {"control_steps": 3, "rollouts": 1, "updates": 1,
-                                           "action_plan_checks": 0, "reward_decomposition_checks": 0}
+    assert audit_training_trace(path) == {
+        "control_steps": 3,
+        "rollouts": 1,
+        "updates": 1,
+        "action_plan_checks": 0,
+        "reward_decomposition_checks": 0,
+    }
     records = list(yaml.safe_load_all(path.read_text()))
     transition = next(r for r in records if r["kind"] == "ppo_transition")
     transition["values"]["stored_actions"]["data"].reverse()

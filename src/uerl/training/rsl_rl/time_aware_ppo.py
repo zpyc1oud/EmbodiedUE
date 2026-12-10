@@ -68,9 +68,7 @@ class TimeAwarePPO(FastPPO):
             storage.returns[step] = advantage + storage.values[step]
         storage.advantages = storage.returns - storage.values
         if not self.normalize_advantage_per_mini_batch:
-            storage.advantages = (storage.advantages - storage.advantages.mean()) / (
-                storage.advantages.std() + 1e-8
-            )
+            storage.advantages = (storage.advantages - storage.advantages.mean()) / (storage.advantages.std() + 1e-8)
 
     def update(self) -> dict[str, float]:
         """Release time factors together with RSL-RL's rollout storage."""

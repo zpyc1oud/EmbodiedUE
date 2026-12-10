@@ -36,8 +36,7 @@ _ASSET_NAME = re.compile(r"[^A-Za-z0-9_]+")
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Install UERLEngine into a UE project, diagnose host readiness, "
-            "or opt-in to physics/target changes."
+            "Install UERLEngine into a UE project, diagnose host readiness, or opt-in to physics/target changes."
         )
     )
     parser.add_argument("--project", required=True, type=Path, help="Target project directory or .uproject.")

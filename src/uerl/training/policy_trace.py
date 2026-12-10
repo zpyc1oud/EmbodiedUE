@@ -17,6 +17,7 @@ from ..core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 _TRACE_SCHEMA_VERSION = 1
 _ONNX_SHA1_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 
+
 def _as_dict(value: object, label: str = "mapping") -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"Expected dict for {label}, got {type(value).__name__}")
@@ -57,7 +58,6 @@ def _as_str_tuple(value: object, label: str = "string sequence") -> tuple[str, .
     return tuple(str(item) for item in value)
 
 
-
 class TaskPolicyTraceRecorder:
     """Collect one-Slot DirectEnv rows and write a project YAML trace on finish."""
 
@@ -72,8 +72,8 @@ class TaskPolicyTraceRecorder:
         self.path = Path(path)
         if self.path.exists():
             raise FileExistsError(f"trace already exists: {self.path}")
-        self.source = _as_dict(_yaml_value(source), 'source')
-        self.clock = _as_dict(_yaml_value(clock), 'clock')
+        self.source = _as_dict(_yaml_value(source), "source")
+        self.clock = _as_dict(_yaml_value(clock), "clock")
         self.actor_observation_groups = tuple(actor_observation_groups)
         self.deployment_state_fields: tuple[str, ...] = ()
         self.records: list[dict[str, object]] = []
@@ -84,17 +84,13 @@ class TaskPolicyTraceRecorder:
 
         if self._finished:
             raise RuntimeError("cannot record a step after the trace is finished")
-        record = _as_dict(_yaml_value(step), 'step')
+        record = _as_dict(_yaml_value(step), "step")
         input_row = _as_dict(record["input"], "record.input")
         groups = _as_named_float_seqs(input_row["observation_groups"], "observation_groups")
         absent = [name for name in self.actor_observation_groups if name not in groups]
         if absent:
             raise ValueError(f"Task trace is missing actor observation groups: {absent}")
-        input_row["observation"] = [
-            float(value)
-            for group in self.actor_observation_groups
-            for value in groups[group]
-        ]
+        input_row["observation"] = [float(value) for group in self.actor_observation_groups for value in groups[group]]
         record["kind"] = "step"
         record["sequence"] = len(self.records) + 1
         self.records.append(record)
@@ -151,20 +147,14 @@ def compare_policy_traces(task_path: Path, ue_path: Path) -> dict[str, object]:
 
     task = _read_trace(task_path, expected_side="task")
     ue = _read_trace(ue_path, expected_side="ue")
-    global_reasons = (
-        _identity_mismatches(task, ue)
-        + _clock_mismatches(task, ue)
-        + _layout_mismatches(task, ue)
-    )
+    global_reasons = _identity_mismatches(task, ue) + _clock_mismatches(task, ue) + _layout_mismatches(task, ue)
     deployment_state_fields = _required_state_fields(task)
     task_rows = _index_records(task, "step")
     ue_rows = _index_records(ue, "frame")
     ue_events = _index_events(ue)
     keys = sorted(set(task_rows) | set(ue_rows) | set(ue_events))
     ue_faulted = ue.get("status") == "faulted" or any(
-        event.get("event") == "policy_fault"
-        for events in ue_events.values()
-        for event in events
+        event.get("event") == "policy_fault" for events in ue_events.values() for event in events
     )
     task_faulted = any(_task_row_events(row) for row in task_rows.values())
     pairs: list[dict[str, object]] = []
@@ -178,9 +168,7 @@ def compare_policy_traces(task_path: Path, ue_path: Path) -> dict[str, object]:
         if ue_row is None:
             reasons.append("UE row is missing for this episode/policy-step")
         if task_row is not None and ue_row is not None:
-            reasons.extend(
-                _row_alignment_mismatches(task_row, ue_row, deployment_state_fields)
-            )
+            reasons.extend(_row_alignment_mismatches(task_row, ue_row, deployment_state_fields))
         if any(event.get("event") == "policy_fault" for event in frame_events):
             reasons.append("UE policy fault occurred before this policy decision frame")
         task_events = [] if task_row is None else _task_row_events(task_row)
@@ -195,15 +183,9 @@ def compare_policy_traces(task_path: Path, ue_path: Path) -> dict[str, object]:
         }
         if task_row is not None:
             task_input_value = task_row.get("input")
-            task_state_value = (
-                task_input_value.get("raw_state")
-                if isinstance(task_input_value, Mapping)
-                else None
-            )
+            task_state_value = task_input_value.get("raw_state") if isinstance(task_input_value, Mapping) else None
             task_fields = set(task_state_value) if isinstance(task_state_value, Mapping) else set()
-            pair["task_diagnostic_only_state_fields"] = sorted(
-                task_fields - set(deployment_state_fields)
-            )
+            pair["task_diagnostic_only_state_fields"] = sorted(task_fields - set(deployment_state_fields))
         if not reasons and task_row is not None and ue_row is not None:
             pair["actual_time_s"] = {
                 "task_episode": _nested(task_row, "clocks", "input_episode_elapsed_s"),
@@ -211,17 +193,11 @@ def compare_policy_traces(task_path: Path, ue_path: Path) -> dict[str, object]:
                 "ue_solver": _nested(ue_row, "clocks", "solver_time_s"),
             }
             pair["metrics"] = _row_metrics(task_row, ue_row, deployment_state_fields)
-            pair["successor"] = _successor_comparison(
-                task_row, ue_rows, deployment_state_fields
-            )
+            pair["successor"] = _successor_comparison(task_row, ue_rows, deployment_state_fields)
         pairs.append(pair)
 
     comparable_count = sum(bool(pair["comparable"]) for pair in pairs)
-    faulted_sources = [
-        source
-        for source, faulted in (("task", task_faulted), ("ue", ue_faulted))
-        if faulted
-    ]
+    faulted_sources = [source for source, faulted in (("task", task_faulted), ("ue", ue_faulted)) if faulted]
     if faulted_sources:
         status = "faulted"
     elif comparable_count == 0:
@@ -250,7 +226,7 @@ def _read_trace(path: Path, *, expected_side: str) -> dict[str, Any]:
         raise ValueError(f"could not read {expected_side} trace {path}: {exc}") from exc
     if not isinstance(loaded, Mapping):
         raise ValueError(f"{expected_side} trace root must be a mapping")
-    trace = _as_dict(loaded, 'trace')
+    trace = _as_dict(loaded, "trace")
     if trace.get("schema_version") != _TRACE_SCHEMA_VERSION:
         raise ValueError(f"unsupported trace schema in {path}: {trace.get('schema_version')!r}")
     source = trace.get("source")
@@ -289,10 +265,7 @@ def _identity_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list
     task_fingerprint = task_source.get("policy_onnx_sha1")
     ue_fingerprint = ue_source.get("policy_onnx_sha1")
     if task_fingerprint is None or ue_fingerprint is None:
-        reasons.append(
-            "policy ONNX fingerprint is missing "
-            f"(Task={task_fingerprint!r}, UE={ue_fingerprint!r})"
-        )
+        reasons.append(f"policy ONNX fingerprint is missing (Task={task_fingerprint!r}, UE={ue_fingerprint!r})")
     elif (
         not isinstance(task_fingerprint, str)
         or not isinstance(ue_fingerprint, str)
@@ -301,10 +274,7 @@ def _identity_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list
     ):
         reasons.append("policy ONNX fingerprint is malformed")
     elif task_fingerprint != ue_fingerprint:
-        reasons.append(
-            f"policy ONNX fingerprint differs "
-            f"(Task={task_fingerprint!r}, UE={ue_fingerprint!r})"
-        )
+        reasons.append(f"policy ONNX fingerprint differs (Task={task_fingerprint!r}, UE={ue_fingerprint!r})")
     return reasons
 
 
@@ -323,9 +293,7 @@ def _clock_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[st
     if not isinstance(task_decimation, Sequence) or len(task_decimation) != 2:
         reasons.append(f"Task decimation range is missing or invalid ({task_decimation!r})")
     elif None in ue_decimation or list(task_decimation) != list(ue_decimation):
-        reasons.append(
-            f"decimation range differs (Task={list(task_decimation)!r}, UE={list(ue_decimation)!r})"
-        )
+        reasons.append(f"decimation range differs (Task={list(task_decimation)!r}, UE={list(ue_decimation)!r})")
     return reasons
 
 
@@ -347,7 +315,7 @@ def _layout_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[s
         reasons.append("Task deployment state field requirements are missing or invalid")
         required_fields: tuple[str, ...] = ()
     else:
-        required_fields = _as_str_tuple(required_value, 'required_fields')
+        required_fields = _as_str_tuple(required_value, "required_fields")
         if len(set(required_fields)) != len(required_fields):
             reasons.append("Task deployment state field requirements contain duplicates")
 
@@ -360,14 +328,12 @@ def _layout_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[s
             reasons.append(f"deployment-required raw state field {name!r} is missing from UE layout")
         elif task_width is not None and task_width != ue_width:
             reasons.append(
-                f"deployment-required raw state field {name!r} width differs "
-                f"(Task={task_width}, UE={ue_width})"
+                f"deployment-required raw state field {name!r} width differs (Task={task_width}, UE={ue_width})"
             )
     unexpected_ue_fields = sorted(set(ue_state_fields) - set(required_fields))
     if unexpected_ue_fields:
         reasons.append(
-            "UE raw state fields do not match the deployment plan; "
-            f"unexpected fields={unexpected_ue_fields}"
+            f"UE raw state fields do not match the deployment plan; unexpected fields={unexpected_ue_fields}"
         )
     for task_field, ue_field, label in (
         ("actor_observation_width", "observation_width", "observation"),
@@ -384,9 +350,7 @@ def _layout_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[s
     return reasons
 
 
-def _layout_state_fields(
-    layout: Mapping[str, Any], side: str, reasons: list[str]
-) -> dict[str, int]:
+def _layout_state_fields(layout: Mapping[str, Any], side: str, reasons: list[str]) -> dict[str, int]:
     raw_fields = layout.get("raw_state_fields")
     if not isinstance(raw_fields, Sequence) or isinstance(raw_fields, str | bytes):
         reasons.append(f"{side} raw state field layout is missing or invalid")
@@ -424,11 +388,7 @@ def _index_records(trace: Mapping[str, Any], kind: str) -> dict[tuple[int, int],
 
 
 def _records_of_kind(trace: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
-    return [
-        record
-        for record in _as_mapping_seq(trace["records"], "trace.records")
-        if record.get("kind") == kind
-    ]
+    return [record for record in _as_mapping_seq(trace["records"], "trace.records") if record.get("kind") == kind]
 
 
 def _index_events(trace: Mapping[str, Any]) -> dict[tuple[int, int], list[Mapping[str, Any]]]:
@@ -504,9 +464,7 @@ def _command_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[
             continue
         ue_commands[channel] = item.get("values", ())
     if set(task_commands) != set(ue_commands):
-        reasons.append(
-            f"command channels differ (Task={sorted(task_commands)}, UE={sorted(ue_commands)})"
-        )
+        reasons.append(f"command channels differ (Task={sorted(task_commands)}, UE={sorted(ue_commands)})")
     for channel in sorted(set(task_commands) & set(ue_commands)):
         left, left_error = _numeric_values(task_commands[channel], f"Task command {channel!r}")
         right, right_error = _numeric_values(ue_commands[channel], f"UE command {channel!r}")
@@ -517,26 +475,19 @@ def _command_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[
             reasons.append(right_error)
             continue
         assert left is not None and right is not None
-        if len(left) != len(right) or not all(
-            _same_float32(a, b) for a, b in zip(left, right, strict=False)
-        ):
+        if len(left) != len(right) or not all(_same_float32(a, b) for a, b in zip(left, right, strict=False)):
             reasons.append(f"command {channel!r} differs (Task={left!r}, UE={right!r})")
     return reasons
 
 
-def _row_metrics(
-    task: Mapping[str, Any], ue: Mapping[str, Any], required_fields: Sequence[str]
-) -> dict[str, object]:
+def _row_metrics(task: Mapping[str, Any], ue: Mapping[str, Any], required_fields: Sequence[str]) -> dict[str, object]:
     task_input = _as_mapping(task["input"])
     ue_input = _as_mapping(ue["input"])
     task_action = _as_mapping(task["action"])
     ue_action = _as_mapping(ue["action"])
     task_state = _as_named_float_seqs(task_input["raw_state"])
     ue_state = _unpack_ue_state(ue_input)
-    state_metrics = {
-        name: _difference(task_state[name], ue_state[name])
-        for name in required_fields
-    }
+    state_metrics = {name: _difference(task_state[name], ue_state[name]) for name in required_fields}
     task_physical = _as_named_float_seqs(task_action["physical_commands"])
     return {
         "input_raw_state": state_metrics,
@@ -613,15 +564,11 @@ def _successor_comparison(
             state_reasons.append(ue_error)
         if task_values is not None and ue_values is not None and len(task_values) != len(ue_values):
             state_reasons.append(
-                f"successor raw state field {name!r} width differs "
-                f"(Task={len(task_values)}, UE={len(ue_values)})"
+                f"successor raw state field {name!r} width differs (Task={len(task_values)}, UE={len(ue_values)})"
             )
     if state_reasons:
         return {"status": "not_comparable", "reasons": state_reasons}
-    metrics = {
-        name: _difference(task_state[name], ue_state[name])
-        for name in required_fields
-    }
+    metrics = {name: _difference(task_state[name], ue_state[name]) for name in required_fields}
     return {
         "status": "comparable",
         "actual_time_s": {
@@ -664,9 +611,7 @@ def _unpack_ue_state(ue_input: Mapping[str, Any]) -> dict[str, Sequence[float]]:
     return unpacked
 
 
-def _row_shape_mismatches(
-    task: Mapping[str, Any], ue: Mapping[str, Any], required_fields: Sequence[str]
-) -> list[str]:
+def _row_shape_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any], required_fields: Sequence[str]) -> list[str]:
     task_input = _as_mapping(task["input"])
     ue_input = _as_mapping(ue["input"])
     task_action = _as_mapping(task["action"])
@@ -687,12 +632,8 @@ def _row_shape_mismatches(
             reasons.append(f"deployment-required raw state field {name!r} is missing from UE input")
         if name not in task_state or name not in ue_state:
             continue
-        task_state_values, task_error = _numeric_values(
-            task_state[name], f"Task raw state {name!r}"
-        )
-        ue_state_values, ue_error = _numeric_values(
-            ue_state[name], f"UE raw state {name!r}"
-        )
+        task_state_values, task_error = _numeric_values(task_state[name], f"Task raw state {name!r}")
+        ue_state_values, ue_error = _numeric_values(ue_state[name], f"UE raw state {name!r}")
         if task_error:
             reasons.append(task_error)
         if ue_error:
@@ -724,10 +665,7 @@ def _row_shape_mismatches(
         if task_numbers is None or ue_numbers is None:
             continue
         if len(task_numbers) != len(ue_numbers):
-            reasons.append(
-                f"{label} width differs "
-                f"(Task={len(task_numbers)}, UE={len(ue_numbers)})"
-            )
+            reasons.append(f"{label} width differs (Task={len(task_numbers)}, UE={len(ue_numbers)})")
     return reasons
 
 
@@ -742,7 +680,7 @@ def _required_state_fields(trace: Mapping[str, Any]) -> tuple[str, ...]:
         or any(not isinstance(name, str) for name in required)
     ):
         return ()
-    return _as_str_tuple(required, 'required_fields')
+    return _as_str_tuple(required, "required_fields")
 
 
 def _numeric_values(value: object, label: str) -> tuple[list[float] | None, str | None]:
@@ -793,17 +731,19 @@ def _task_field_layout(
     input_row = _as_mapping(first["input"])
     action = _as_mapping(first["action"])
     physical_commands = _as_named_float_seqs(action["physical_commands"])
-    layout.update({
-        "raw_state_fields": _named_widths(_as_named_float_seqs(input_row["raw_state"], "raw_state")),
-        "observation_groups": _named_widths(
-            _as_named_float_seqs(input_row["observation_groups"], "observation_groups")
-        ),
-        "actor_observation_width": len(_as_float_seq(input_row["observation"], "observation")),
-        "actor_observation_groups": list(actor_observation_groups),
-        "previous_action_width": len(_as_float_seq(input_row["previous_action"], "previous_action")),
-        "action_width": len(_as_float_seq(action["policy_action"], "policy_action")),
-        "actuator_target_width": len(physical_commands[ROBOT_ACTUATOR_TARGET_FIELD]),
-    })
+    layout.update(
+        {
+            "raw_state_fields": _named_widths(_as_named_float_seqs(input_row["raw_state"], "raw_state")),
+            "observation_groups": _named_widths(
+                _as_named_float_seqs(input_row["observation_groups"], "observation_groups")
+            ),
+            "actor_observation_width": len(_as_float_seq(input_row["observation"], "observation")),
+            "actor_observation_groups": list(actor_observation_groups),
+            "previous_action_width": len(_as_float_seq(input_row["previous_action"], "previous_action")),
+            "action_width": len(_as_float_seq(action["policy_action"], "policy_action")),
+            "actuator_target_width": len(physical_commands[ROBOT_ACTUATOR_TARGET_FIELD]),
+        }
+    )
     return layout
 
 

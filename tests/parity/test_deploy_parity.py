@@ -49,8 +49,7 @@ def test_ac_parity_deploy_003_multistep_exceeds_history() -> None:
         payload = json.loads(path.read_text(encoding="utf-8"))
         longest = max(longest, len(payload.get("steps", [])))
     assert longest >= _MIN_STEPS, (
-        f"longest deploy sequence has {longest} steps; need >= {_MIN_STEPS} "
-        "to exercise previous_action advance"
+        f"longest deploy sequence has {longest} steps; need >= {_MIN_STEPS} to exercise previous_action advance"
     )
 
 
@@ -92,11 +91,9 @@ def test_ac_parity_deploy_001_002_004_python_onnx_matches_expected(case_path: Pa
         )
         for i, (got, want) in enumerate(zip(action, expected_action, strict=True)):
             assert np.isclose(got, want, atol=tolerance, rtol=tolerance), (
-                f"{case_path.name} step {index} action[{i}]: |{got} - {want}| > "
-                f"atol/rtol {tolerance}"
+                f"{case_path.name} step {index} action[{i}]: |{got} - {want}| > atol/rtol {tolerance}"
             )
         for i, (got, want) in enumerate(zip(targets, expected_targets, strict=True)):
             assert np.isclose(got, want, atol=tolerance, rtol=tolerance), (
-                f"{case_path.name} step {index} targets[{i}]: |{got} - {want}| > "
-                f"atol/rtol {tolerance}"
+                f"{case_path.name} step {index} targets[{i}]: |{got} - {want}| > atol/rtol {tolerance}"
             )

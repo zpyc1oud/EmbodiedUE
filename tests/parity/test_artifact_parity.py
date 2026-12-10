@@ -44,9 +44,9 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert artifact.robot_id == expected["robot_id"]
     assert [op.op for op in artifact.observation_plan.ops] == expected["observation"]["ops"]
     assert [op.width for op in artifact.observation_plan.ops] == expected["observation"]["widths"]
-    assert {
-        name: list(members) for name, members in artifact.observation_plan.groups.items()
-    } == expected["observation"]["groups"]
+    assert {name: list(members) for name, members in artifact.observation_plan.groups.items()} == expected[
+        "observation"
+    ]["groups"]
     assert dict(artifact.observation_plan.group_widths) == expected["observation"]["group_widths"]
     assert [op.op for op in artifact.action_plan.ops] == expected["action"]["ops"]
     assert [op.width for op in artifact.action_plan.ops] == expected["action"]["widths"]
@@ -83,7 +83,8 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
 
 
 def test_legacy_policynet_generator_preserves_source_timing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The legacy model inherits 5ms decimation1..7; synthetic models retain 1/60."""
     from tests.parity.cases.policynet import generate_fixtures
@@ -93,7 +94,9 @@ def test_legacy_policynet_generator_preserves_source_timing(
         generate_fixtures.generate_phantomx_fixture()
     artifact = PolicyArtifact.read(tmp_path / "phantomx_115.uerlpol")
     assert artifact.timing.to_json() == {
-        "physics_dt": 0.005, "decimation_min": 1, "decimation_max": 7,
+        "physics_dt": 0.005,
+        "decimation_min": 1,
+        "decimation_max": 7,
     }
     assert artifact.observation_plan.group_widths["policy"] == 115
     assert artifact.action_plan.policy_width == 18

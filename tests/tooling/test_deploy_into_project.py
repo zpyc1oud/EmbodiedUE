@@ -183,9 +183,7 @@ def test_preflight_accepts_matching_async_physics_and_prebuilt_game_binaries(tmp
 
     _write(
         game / "Config" / "DefaultEngine.ini",
-        "[/Script/Engine.PhysicsSettings]\n"
-        "bTickPhysicsAsync=True\n"
-        "AsyncFixedTimeStepSize=0.005\n",
+        "[/Script/Engine.PhysicsSettings]\nbTickPhysicsAsync=True\nAsyncFixedTimeStepSize=0.005\n",
     )
     _write(
         game / "Plugins" / "UERLEngine" / "Binaries" / "Win64" / "UnrealGame-UERLInterface.dll",
@@ -288,7 +286,12 @@ def test_preflight_rejects_invalid_physics_step_and_explicit_apply_repairs_it(tm
     [(0.002, 7, 0.005, 0.002, 7), (0.005, 8, 0.005, 0.005, 8), (0.005, 7, 0.002, 0.002, 18)],
 )
 def test_preflight_and_opt_in_apply_honor_artifact_timing(
-    tmp_path: Path, physics_dt: float, decimation: int, host_dt: float, correct_dt: float, correct_steps: int,
+    tmp_path: Path,
+    physics_dt: float,
+    decimation: int,
+    host_dt: float,
+    correct_dt: float,
+    correct_steps: int,
 ) -> None:
     from dataclasses import replace
 

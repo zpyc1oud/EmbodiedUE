@@ -15,9 +15,7 @@ from ._validation import _reject_unknown_keys, _require_mapping
 _METADATA_KEYS: Final[frozenset[str]] = frozenset({"run_hash", "git_identity"})
 _GIT_IDENTITY_KEYS: Final[frozenset[str]] = frozenset({"commit", "ref", "dirty"})
 _ROBOT_RUNTIME_KEYS: Final[frozenset[str]] = frozenset({"actuators"})
-_ACTUATOR_KEYS: Final[frozenset[str]] = frozenset(
-    {"joint", "stiffness", "damping", "effort_limit", "default_position"}
-)
+_ACTUATOR_KEYS: Final[frozenset[str]] = frozenset({"joint", "stiffness", "damping", "effort_limit", "default_position"})
 _TIMING_KEYS: Final[frozenset[str]] = frozenset({"physics_dt", "decimation_min", "decimation_max"})
 _DECIMATION_INT32_MAX: Final[int] = 2**31 - 1
 
@@ -327,4 +325,3 @@ class ArtifactMetadata:
                 path="metadata.git_identity",
             )
         return cls(run_hash=mapping["run_hash"], git_identity=mapping["git_identity"])
-

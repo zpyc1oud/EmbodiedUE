@@ -137,8 +137,7 @@ class PolicyArtifact:
             )
         if self.format_version != ARTIFACT_FORMAT_VERSION:
             raise ConfigError(
-                f"unsupported format_version {self.format_version}; "
-                f"expected {ARTIFACT_FORMAT_VERSION}",
+                f"unsupported format_version {self.format_version}; expected {ARTIFACT_FORMAT_VERSION}",
                 code="ARTIFACT_VERSION_MISMATCH",
                 path="format_version",
             )
@@ -183,9 +182,7 @@ class PolicyArtifact:
         payload = self._json_payload()
         json_bytes = canonical_json(payload).encode("utf-8")
         body = bytearray()
-        body.extend(
-            _HEADER.pack(ARTIFACT_MAGIC, self.format_version, len(json_bytes))
-        )
+        body.extend(_HEADER.pack(ARTIFACT_MAGIC, self.format_version, len(json_bytes)))
         body.extend(json_bytes)
         body.extend(_ONNX_LEN.pack(len(self.onnx)))
         body.extend(self.onnx)
@@ -235,8 +232,7 @@ class PolicyArtifact:
             )
         if format_version != ARTIFACT_FORMAT_VERSION:
             raise ConfigError(
-                f"unsupported format_version {format_version}; "
-                f"expected {ARTIFACT_FORMAT_VERSION}",
+                f"unsupported format_version {format_version}; expected {ARTIFACT_FORMAT_VERSION}",
                 code="ARTIFACT_VERSION_MISMATCH",
                 path="format_version",
             )
@@ -327,22 +323,14 @@ class PolicyArtifact:
         observation_plan = ObservationPlan.from_json(
             _require_mapping(mapping["observation_plan"], path="observation_plan")
         )
-        action_plan = ActionPlan.from_json(
-            _require_mapping(mapping["action_plan"], path="action_plan")
-        )
-        robot_runtime = RobotRuntime.from_json(
-            _require_mapping(mapping["robot_runtime"], path="robot_runtime")
-        )
+        action_plan = ActionPlan.from_json(_require_mapping(mapping["action_plan"], path="action_plan"))
+        robot_runtime = RobotRuntime.from_json(_require_mapping(mapping["robot_runtime"], path="robot_runtime"))
         control_interface = ControlInterface.from_json(
             _require_mapping(mapping["control_interface"], path="control_interface"),
             path="control_interface",
         )
-        timing = ArtifactTiming.from_json(
-            _require_mapping(mapping["timing"], path="timing")
-        )
-        metadata = ArtifactMetadata.from_json(
-            _require_mapping(mapping["metadata"], path="metadata")
-        )
+        timing = ArtifactTiming.from_json(_require_mapping(mapping["timing"], path="timing"))
+        metadata = ArtifactMetadata.from_json(_require_mapping(mapping["metadata"], path="metadata"))
         onnx_bytes = data[onnx_start:onnx_end]
         _parse_onnx_model(onnx_bytes)
 
@@ -382,8 +370,7 @@ class PolicyArtifact:
             )
         if output_width != self.action_plan.policy_width:
             raise ConfigError(
-                f"ONNX output dim {output_width} != action_plan.policy_width "
-                f"{self.action_plan.policy_width}",
+                f"ONNX output dim {output_width} != action_plan.policy_width {self.action_plan.policy_width}",
                 code="ARTIFACT_ACTION_WIDTH_MISMATCH",
                 path="action_plan.policy_width",
             )
@@ -426,4 +413,3 @@ class PolicyArtifact:
             "metadata": to_jsonable(self.metadata.to_json()),
             "input_contract": input_contract(self.input_requirements),
         }
-

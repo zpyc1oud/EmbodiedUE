@@ -125,7 +125,11 @@ def _robot_runtime(*, actuator_count: int) -> RobotRuntime:
 
 
 def _write_artifact(
-    path: Path, *, obs: int, act: int, onnx_bytes: bytes,
+    path: Path,
+    *,
+    obs: int,
+    act: int,
+    onnx_bytes: bytes,
     timing: ArtifactTiming = _SYNTHETIC_TIMING,
 ) -> None:
     artifact = PolicyArtifact(
@@ -305,7 +309,10 @@ def generate_phantomx_fixture() -> None:
         raise RuntimeError(f"PhantomX torch/ONNX reference max abs err {max_err} > 2e-5")
     source_timing = PolicyArtifact.read(_PHANTOMX_POLICY.with_suffix(".uerlpol")).timing
     _write_artifact(
-        _OUT / "phantomx_115.uerlpol", obs=115, act=18, onnx_bytes=onnx_p,
+        _OUT / "phantomx_115.uerlpol",
+        obs=115,
+        act=18,
+        onnx_bytes=onnx_p,
         timing=source_timing,
     )
     (_OUT / "phantomx_115.expected.json").write_text(
@@ -327,27 +334,21 @@ def main() -> None:
     _OUT.mkdir(parents=True, exist_ok=True)
 
     # AC_001 / AC_002 — two differently shaped MLPs (identity-ish normalizer).
-    model_2x64, onnx_2x64 = _seeded_mlp(
-        in_width=8, out_width=4, hidden=64, n_layers=2, seed=201
-    )
+    model_2x64, onnx_2x64 = _seeded_mlp(in_width=8, out_width=4, hidden=64, n_layers=2, seed=201)
     _write_artifact(_OUT / "mlp_2x64.uerlpol", obs=8, act=4, onnx_bytes=onnx_2x64)
     with torch.no_grad():
         out_2 = model_2x64(torch.zeros(1, 8)).numpy().reshape(-1).tolist()
     (_OUT / "mlp_2x64.expected.json").write_text(
-        json.dumps({"input": [0.0] * 8, "expected": out_2, "tolerance": 2.0e-5}, indent=2)
-        + "\n",
+        json.dumps({"input": [0.0] * 8, "expected": out_2, "tolerance": 2.0e-5}, indent=2) + "\n",
         encoding="utf-8",
     )
 
-    model_5x256, onnx_5x256 = _seeded_mlp(
-        in_width=16, out_width=6, hidden=256, n_layers=5, seed=505
-    )
+    model_5x256, onnx_5x256 = _seeded_mlp(in_width=16, out_width=6, hidden=256, n_layers=5, seed=505)
     _write_artifact(_OUT / "mlp_5x256.uerlpol", obs=16, act=6, onnx_bytes=onnx_5x256)
     with torch.no_grad():
         out_5 = model_5x256(torch.zeros(1, 16)).numpy().reshape(-1).tolist()
     (_OUT / "mlp_5x256.expected.json").write_text(
-        json.dumps({"input": [0.0] * 16, "expected": out_5, "tolerance": 2.0e-5}, indent=2)
-        + "\n",
+        json.dumps({"input": [0.0] * 16, "expected": out_5, "tolerance": 2.0e-5}, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -371,16 +372,10 @@ def main() -> None:
         expected = model_norm(torch.tensor(obs).unsqueeze(0)).numpy().reshape(-1).tolist()
         # Reference that would match a double-normalized C++ path (must differ).
         double = ((obs - mean) / (std + _NORM_EPS) - mean) / (std + _NORM_EPS)
-        double_out = (
-            model_norm.net(torch.tensor(double, dtype=torch.float32).unsqueeze(0))
-            .numpy()
-            .reshape(-1)
-        )
+        double_out = model_norm.net(torch.tensor(double, dtype=torch.float32).unsqueeze(0)).numpy().reshape(-1)
         if np.max(np.abs(double_out - np.asarray(expected, dtype=np.float32))) < 1e-3:
             raise RuntimeError("AC_003 fixture would not catch double-normalization")
-    _write_artifact(
-        _OUT / "mlp_norm_nontrivial.uerlpol", obs=in_w, act=out_w, onnx_bytes=onnx_norm
-    )
+    _write_artifact(_OUT / "mlp_norm_nontrivial.uerlpol", obs=in_w, act=out_w, onnx_bytes=onnx_norm)
     (_OUT / "mlp_norm_nontrivial.expected.json").write_text(
         json.dumps(
             {

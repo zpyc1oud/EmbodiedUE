@@ -67,9 +67,7 @@ def test_manifest_identity_excludes_only_local_run_directory(tmp_path: Path) -> 
     first_payload = load_unique_yaml((first_directory / "manifest.yaml").read_text(encoding="utf-8"))
     assert isinstance(first_payload, dict)
     assert first_payload["resolved_config"]["worker"]["robot_config_path"] == "cartpole"
-    assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == (
-        "phantomx/terrain_continuous.yaml"
-    )
+    assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == ("phantomx/terrain_continuous.yaml")
     assert first_payload["git_identity"] == {
         "commit": "a" * 40,
         "ref": "feature/test",
@@ -113,7 +111,9 @@ def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize("enclosing_checkout", [False, True], ids=["outside-checkout", "inside-unrelated-checkout"])
 def test_installed_framework_records_package_identity_without_using_enclosing_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enclosing_checkout: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enclosing_checkout: bool,
 ) -> None:
     root = Path(__file__).resolve().parents[3] if enclosing_checkout else tmp_path
     monkeypatch.setattr(manifest_module, "_SOURCE_REPOSITORY_ROOT", root)

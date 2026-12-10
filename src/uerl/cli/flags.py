@@ -56,7 +56,6 @@ def apply_common_flags(
     return merged
 
 
-
 def add_host_flags(parser: argparse.ArgumentParser) -> None:
     """Add machine profile flags shared across host checks and runtime commands."""
     parser.add_argument("--host-profile", type=Path, help="TOML profile; else UERL_HOST_PROFILE or ~/.uerl/host.toml.")
@@ -71,6 +70,7 @@ def resolve_host_flags(args: argparse.Namespace) -> HostProfile:
         ue_executable=args.ue_executable,
         project=args.project,
     )
+
 
 __all__ = [
     "EXPORT_FLAGS",

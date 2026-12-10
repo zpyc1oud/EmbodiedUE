@@ -56,7 +56,11 @@ if TYPE_CHECKING:
 def __getattr__(name: str) -> Any:
     """Load the learning runtime only for callers that request its entry points."""
     if name in {
-        "TrainingResult", "build_rsl_rl_train_config", "parse_config_options", "run_evaluation", "run_training",
+        "TrainingResult",
+        "build_rsl_rl_train_config",
+        "parse_config_options",
+        "run_evaluation",
+        "run_training",
     }:
         from . import runner
 

@@ -178,11 +178,13 @@ class SocketBridgeSession:
             self._state = BridgeState.FAILED
             raise SessionError("SocketBridge connection failed") from exc
         payload = {
-            "supported_protocols": [{
-                "major": self._protocol_range[0],
-                "min_minor": self._protocol_range[1],
-                "max_minor": self._protocol_range[2],
-            }],
+            "supported_protocols": [
+                {
+                    "major": self._protocol_range[0],
+                    "min_minor": self._protocol_range[1],
+                    "max_minor": self._protocol_range[2],
+                }
+            ],
             "client_name": self._client_name,
             "client_version": self._client_version,
         }
@@ -355,9 +357,11 @@ class SocketBridgeSession:
             worker_config
         ):
             raise self._protocol_failure("Initialize description worker config hash mismatch", code="DTO_INVALID")
-        if not isinstance(response["available_state_schema"], list) or not isinstance(
-            response["available_action_schema"], list
-        ) or not isinstance(response["topology"], dict):
+        if (
+            not isinstance(response["available_state_schema"], list)
+            or not isinstance(response["available_action_schema"], list)
+            or not isinstance(response["topology"], dict)
+        ):
             raise self._protocol_failure("Initialize description schema types are invalid", code="DTO_INVALID")
         try:
             RobotTopology.from_response(cast(Mapping[str, object], response["topology"]))
@@ -415,9 +419,7 @@ class SocketBridgeSession:
             or not isinstance(worker_config["decimation"], list)
             or len(worker_config["decimation"]) != 2
             or any(
-                type(value) is not int
-                or value < DECIMATION_INT32_MIN
-                or value > DECIMATION_INT32_MAX
+                type(value) is not int or value < DECIMATION_INT32_MIN or value > DECIMATION_INT32_MAX
                 for value in worker_config["decimation"]
             )
             or worker_config["decimation"][0] > worker_config["decimation"][1]
@@ -425,9 +427,8 @@ class SocketBridgeSession:
             or not worker_config["world_map"].startswith("/")
         ):
             raise self._protocol_failure("effective_worker_config has invalid values", code="DTO_INVALID")
-        if (
-            not isinstance(response["available_state_schema"], list)
-            or not isinstance(response["available_action_schema"], list)
+        if not isinstance(response["available_state_schema"], list) or not isinstance(
+            response["available_action_schema"], list
         ):
             raise self._protocol_failure("Initialize schemas must be arrays", code="DTO_INVALID")
         self._validate_topology(response["topology"])

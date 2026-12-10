@@ -21,8 +21,8 @@ from ..evaluation import TaskEvaluator
 class TaskFactory(Protocol):
     """Build a Task and optionally bind its reflected RobotSpec."""
 
-    def __call__(self, config: DirectTaskConfig, *, robot_spec: RobotSpec | None = None) -> DirectTask:
-        ...
+    def __call__(self, config: DirectTaskConfig, *, robot_spec: RobotSpec | None = None) -> DirectTask: ...
+
 
 WorkerConfigFactory: TypeAlias = Callable[[], WorkerConfig]
 TaskConfigFactory: TypeAlias = Callable[[], DirectTaskConfig]

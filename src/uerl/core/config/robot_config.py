@@ -310,10 +310,15 @@ def _parse_reset(raw: object) -> ResetConfig:
                 code="INVALID_ROBOT_CONFIG",
                 path=f"{path}.distribution",
             )
-        expected_width = 1 if target_type in {
-            ResetTargetType.JOINT_POSITION,
-            ResetTargetType.JOINT_VELOCITY,
-        } else None
+        expected_width = (
+            1
+            if target_type
+            in {
+                ResetTargetType.JOINT_POSITION,
+                ResetTargetType.JOINT_VELOCITY,
+            }
+            else None
+        )
         lower_values = _reset_values(
             inner["lower"],
             path=f"{path}.distribution.lower",

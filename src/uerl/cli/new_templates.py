@@ -120,7 +120,7 @@ def build_robot_files(root: Path, slug: str, asset_path: str) -> dict[Path, str]
         '''
     )
     readme = dedent(
-        f'''\
+        f"""\
         # Robot scaffold: `{slug}`
 
         UE asset path: `{asset_path}`
@@ -136,7 +136,7 @@ def build_robot_files(root: Path, slug: str, asset_path: str) -> dict[Path, str]
 
         The declaration is a starting point for review.
         Make sure that its topology matches the Skeletal Mesh before use.
-        '''
+        """
     )
     return {
         root / "src" / "uerl" / "assets" / "robots" / f"{slug}.py": declaration,
@@ -276,7 +276,7 @@ def build_task_files(
         '''
     )
     yaml = dedent(
-        f'''\
+        f"""\
         # Draft training contract for `{task_id}`.
         # TODO: make the typed loader for this Task consume this document.
         robot:
@@ -299,10 +299,10 @@ def build_task_files(
           rollout_length: 16
           max_iterations: 1
           device: cpu
-        '''
+        """
     )
     readme = dedent(
-        f'''\
+        f"""\
         # Task scaffold: `{slug}`
 
         - Task ID: `{task_id}`
@@ -323,7 +323,7 @@ def build_task_files(
         5. Add focused unit tests, then run `uerl check task {task_id}`.
 
         The generator does not edit either registry or overwrite existing files.
-        '''
+        """
     )
     return {
         root / "src" / "uerl" / "tasks" / slug / "__init__.py": package,
@@ -407,7 +407,7 @@ def build_external_cartpole_files(root: Path, slug: str, task_id: str) -> dict[P
         '''
     )
     readme = dedent(
-        f'''\
+        f"""\
         # {class_name}: external CartPole Task
 
         This package registers `{task_id}` through the `uerl.tasks` entry-point group.
@@ -451,7 +451,7 @@ def build_external_cartpole_files(root: Path, slug: str, task_id: str) -> dict[P
         After a source change, reinstall a non-editable package.
         The generated `tests/test_registration.py` covers registration, Task construction, and the reward-only change.
         Run `python -m pytest tests` in the prepared framework environment.
-        '''
+        """
     )
     tests = dedent(
         f'''\
@@ -669,7 +669,7 @@ def build_direct_cartpole_files(root: Path, slug: str, task_id: str) -> dict[Pat
         '''
     ).replace("__TASK_ID__", task_id)
     readme = dedent(
-        f'''\
+        f"""\
         # Direct CartPole package
 
         This installable package registers `{task_id}` with the `uerl.tasks`
@@ -708,10 +708,11 @@ def build_direct_cartpole_files(root: Path, slug: str, task_id: str) -> dict[Pat
         reward weight is loaded from `src/{slug}/reward.yaml` for each fresh Task
         configuration. Editing this YAML does not change the built-in CartPole
         configuration.
-        '''
+        """
     )
-    tests = dedent(
-        '''\
+    tests = (
+        dedent(
+            """\
         from __MODULE__ import TASK_ID, create_registration
 
         from uerl.core.direct.capabilities import CapabilityStatus
@@ -731,8 +732,11 @@ def build_direct_cartpole_files(root: Path, slug: str, task_id: str) -> dict[Pat
             assert task.capabilities.export.reason is not None
             assert "Manager-generated" in task.capabilities.export.reason
             assert TASK_ID == registration.task_id
-        '''
-    ).replace("__MODULE__", slug).replace("__TASK_ID__", task_id)
+        """
+        )
+        .replace("__MODULE__", slug)
+        .replace("__TASK_ID__", task_id)
+    )
     return {
         root / "pyproject.toml": metadata,
         root / "README.md": readme,

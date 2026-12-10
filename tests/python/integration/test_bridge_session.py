@@ -96,16 +96,19 @@ class _FakeTransport:
 def _response(message: int, sequence: int, payload: bytes, *, flags: int = RESPONSE, layout_id: int = 0) -> bytes:
     """Build one scripted response frame."""
 
-    return FrameHeader(
-        PROTOCOL[0],
-        PROTOCOL[1],
-        message,
-        flags,
-        len(payload),
-        sequence,
-        SESSION_ID,
-        layout_id,
-    ).pack() + payload
+    return (
+        FrameHeader(
+            PROTOCOL[0],
+            PROTOCOL[1],
+            message,
+            flags,
+            len(payload),
+            sequence,
+            SESSION_ID,
+            layout_id,
+        ).pack()
+        + payload
+    )
 
 
 def _layout(kind: str) -> dict[str, Any]:
@@ -133,9 +136,9 @@ def _layout(kind: str) -> dict[str, Any]:
     return descriptor
 
 
-_LAYOUTS = {kind: _layout(kind) for kind in (
-    "initial_state", "step_action", "step_result", "reset_request", "reset_result"
-)}
+_LAYOUTS = {
+    kind: _layout(kind) for kind in ("initial_state", "step_action", "step_result", "reset_request", "reset_result")
+}
 
 
 def _scripted_handshake(*, include_event: bool = False) -> bytes:
@@ -455,7 +458,6 @@ def test_out_of_range_joint_body_index_fails_initialize() -> None:
         session.describe({"state_requirements": [], "action_schema": []})
 
     assert raised.value.code == "DTO_INVALID"
-
 
 
 def test_startup_connect_allows_os_handshake_until_shared_deadline(

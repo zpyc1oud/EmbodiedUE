@@ -31,17 +31,45 @@ def test_boss_arena_native_automation(tmp_path: Path) -> None:
 
     output_root = Path(os.environ.get("UERL_TEST_OUTPUT_DIR", str(tmp_path)))
     run = TestRun(output_root, ["BossArenaEditor build", "BossArena Automation"], 1200)
-    assert run.run(0, [
-        str(build), "BossArenaEditor", "Win64", "Development", f"-Project={project}",
-        "-WaitMutex", "-MaxParallelActions=2", "-DisableAdaptiveUnity", "-NoUBA",
-    ]) == 0
+    assert (
+        run.run(
+            0,
+            [
+                str(build),
+                "BossArenaEditor",
+                "Win64",
+                "Development",
+                f"-Project={project}",
+                "-WaitMutex",
+                "-MaxParallelActions=2",
+                "-DisableAdaptiveUnity",
+                "-NoUBA",
+            ],
+        )
+        == 0
+    )
 
     log = run.directory / "BossArena.ue.log"
     run.set_stage_progress(1, total=1, log_path=log, kind="automation")
-    assert run.run(1, [
-        str(executable), str(project), "/Engine/Maps/Entry",
-        f"-ExecCmds=Automation RunTests {BOSS_CASE};Quit", f"-abslog={log}",
-        "-DisablePlugins=PythonScriptPlugin", "-unattended", "-nullrhi", "-nosound", "-NoSplash",
-        "-notraceserver", "-trace=none", "-traceautostart=false",
-    ]) == 0
+    assert (
+        run.run(
+            1,
+            [
+                str(executable),
+                str(project),
+                "/Engine/Maps/Entry",
+                f"-ExecCmds=Automation RunTests {BOSS_CASE};Quit",
+                f"-abslog={log}",
+                "-DisablePlugins=PythonScriptPlugin",
+                "-unattended",
+                "-nullrhi",
+                "-nosound",
+                "-NoSplash",
+                "-notraceserver",
+                "-trace=none",
+                "-traceautostart=false",
+            ],
+        )
+        == 0
+    )
     assert run.check_automation(1, log, 1, required_names=(BOSS_CASE,)) == 0

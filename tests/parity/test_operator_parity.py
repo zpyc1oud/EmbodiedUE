@@ -72,16 +72,12 @@ def _raw_state_from_layout(
         assert isinstance(width, int) and width > 0
         chunk = raw[offset : offset + width]
         if len(chunk) != width:
-            raise AssertionError(
-                f"raw_state too short for field {name!r}: need {width} from offset {offset}"
-            )
+            raise AssertionError(f"raw_state too short for field {name!r}: need {width} from offset {offset}")
         mapping[name] = torch.tensor([chunk], dtype=torch.float32)
         offset += width
     if offset != len(raw):
         raise AssertionError(f"raw_state length {len(raw)} != layout width {offset}")
     return mapping
-
-
 
 
 @pytest.mark.parametrize("case_path", _operator_case_files(), ids=lambda path: f"{path.parent.name}/{path.stem}")
@@ -100,9 +96,7 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
 
     has_expected = "expected" in payload
     has_error = "expected_error" in payload
-    assert has_expected ^ has_error, (
-        f"{case_path.name} must have exactly one of 'expected' / 'expected_error'"
-    )
+    assert has_expected ^ has_error, f"{case_path.name} must have exactly one of 'expected' / 'expected_error'"
 
     plan = ObservationPlan.from_json(payload["plan"])
     raw_state = _raw_state_from_layout(payload["state_layout"], payload["raw_state"])
@@ -118,24 +112,18 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
 
     control_frame_dt = None
     if "control_frame_dt" in payload and payload["control_frame_dt"] is not None:
-        control_frame_dt = torch.as_tensor(
-            payload["control_frame_dt"], dtype=torch.float32
-        ).reshape(-1, 1)
+        control_frame_dt = torch.as_tensor(payload["control_frame_dt"], dtype=torch.float32).reshape(-1, 1)
 
     episode_elapsed_s = None
     if "episode_elapsed_s" in payload and payload["episode_elapsed_s"] is not None:
-        episode_elapsed_s = torch.as_tensor(
-            payload["episode_elapsed_s"], dtype=torch.float64
-        ).reshape(-1, 1)
+        episode_elapsed_s = torch.as_tensor(payload["episode_elapsed_s"], dtype=torch.float64).reshape(-1, 1)
 
     if has_error:
         error_spec = payload["expected_error"]
         assert isinstance(error_spec, dict), f"{case_path.name} expected_error must be an object"
         phase = error_spec.get("phase")
         contains = error_spec.get("contains")
-        assert phase in {"compile", "execute"}, (
-            f"{case_path.name} expected_error.phase must be 'compile' or 'execute'"
-        )
+        assert phase in {"compile", "execute"}, f"{case_path.name} expected_error.phase must be 'compile' or 'execute'"
         assert isinstance(contains, str) and contains, (
             f"{case_path.name} expected_error.contains must be a non-empty string"
         )
@@ -182,10 +170,6 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
     # Assert — policy group vs reviewed expected (not vs C++)
     assert "policy" in groups, f"{case_path.name}: plan must declare a 'policy' group"
     actual = groups["policy"].detach().cpu().reshape(-1).tolist()
-    assert len(actual) == len(expected), (
-        f"{case_path.name}: width {len(actual)} != expected {len(expected)}"
-    )
+    assert len(actual) == len(expected), f"{case_path.name}: width {len(actual)} != expected {len(expected)}"
     for index, (got, want) in enumerate(zip(actual, expected, strict=True)):
-        assert abs(got - want) <= tolerance, (
-            f"{case_path.name}[{index}]: |{got} - {want}| > {tolerance}"
-        )
+        assert abs(got - want) <= tolerance, f"{case_path.name}[{index}]: |{got} - {want}| > {tolerance}"

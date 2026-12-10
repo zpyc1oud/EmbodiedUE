@@ -146,9 +146,7 @@ def test_resolve_accepts_valid_terrain_configuration() -> None:
             },
         ],
     }
-    result = RunConfigResolver(_Registry()).resolve(
-        "example", {"worker.terrain_config": json.dumps(terrain)}
-    )
+    result = RunConfigResolver(_Registry()).resolve("example", {"worker.terrain_config": json.dumps(terrain)})
     resolved_terrain = cast(dict[str, object], result.worker.terrain_config)
     assert resolved_terrain["num_levels"] == terrain["num_levels"]
     resolved_tiers = cast(list[dict[str, object]], resolved_terrain["tiers"])

@@ -125,9 +125,7 @@ def build_phantomx_robot_spec(
 ) -> RobotSpec:
     """Build a merged PhantomX RobotSpec using the canonical 6-leg topology."""
     training = (
-        load_phantomx_training_config(training_path)
-        if training_path is not None
-        else load_phantomx_training_config()
+        load_phantomx_training_config(training_path) if training_path is not None else load_phantomx_training_config()
     )
     body_names = ["base_link", *PHANTOMX_JOINTS]
     joints = [
@@ -137,11 +135,7 @@ def build_phantomx_robot_spec(
             child_body_index=index + 1,
             lower_limit=-joint_limit,
             upper_limit=joint_limit,
-            parent_x=(
-                parent_x
-                if parent_x is not None
-                else (float(index - index % 3) if offset_legs else 0.0)
-            ),
+            parent_x=(parent_x if parent_x is not None else (float(index - index % 3) if offset_legs else 0.0)),
         )
         for index, joint in enumerate(PHANTOMX_JOINTS)
     ]
@@ -225,9 +219,7 @@ def build_step_context(
     return StepContext(
         raw_state=dict(raw_state) if raw_state is not None else {},
         previous_policy_actions=(
-            previous_policy_actions
-            if previous_policy_actions is not None
-            else torch.zeros(rows, action_dim)
+            previous_policy_actions if previous_policy_actions is not None else torch.zeros(rows, action_dim)
         ),
         policy_actions=policy_actions if policy_actions is not None else torch.zeros(rows, action_dim),
         physical_command=physical_command if physical_command is not None else PhysicalCommandBatch({}),
@@ -393,11 +385,7 @@ def build_phantomx_state(
         else joint_position
     )
     jv = torch.zeros(num_envs, len(spec.actuators)) if joint_velocity is None else joint_velocity
-    body_pose = (
-        torch.tensor([[0.0, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]]).repeat(num_envs, 1)
-        if pose is None
-        else pose
-    )
+    body_pose = torch.tensor([[0.0, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]]).repeat(num_envs, 1) if pose is None else pose
     lin_vel = torch.zeros(num_envs, 3) if linear_velocity is None else linear_velocity
     ang_vel = torch.zeros(num_envs, 3) if angular_velocity is None else angular_velocity
     clearance = (
@@ -440,9 +428,7 @@ def build_phantomx_state(
     values[PHANTOMX_COMMAND_FIELDS[0]] = (
         torch.tensor([[0.5, 0.0]]).repeat(num_envs, 1) if initial_command is None else initial_command
     )
-    values[PHANTOMX_COMMAND_FIELDS[1]] = (
-        torch.zeros(num_envs, 1) if heading_command is None else heading_command
-    )
+    values[PHANTOMX_COMMAND_FIELDS[1]] = torch.zeros(num_envs, 1) if heading_command is None else heading_command
     values[PHANTOMX_COMMAND_FIELDS[2]] = (
         values[PHANTOMX_COMMAND_FIELDS[0]].clone() if post_turn_command is None else post_turn_command
     )

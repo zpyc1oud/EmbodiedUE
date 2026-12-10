@@ -179,8 +179,9 @@ def test_trace_pairing_reports_clock_and_command_mismatch_with_actual_values(tmp
     ue_path = tmp_path / "ue.yaml"
     _write_task_trace(task_path, _task_row(episode_step=2, phase="post_window_input", time_s=0.02))
     ue_path.write_text(
-        yaml.safe_dump(_ue_trace(episode_step=2, phase="post_window_input", time_s=0.02, command=0.5,
-                                 observation_dt_s=0.015)),
+        yaml.safe_dump(
+            _ue_trace(episode_step=2, phase="post_window_input", time_s=0.02, command=0.5, observation_dt_s=0.015)
+        ),
         encoding="utf-8",
     )
 
@@ -231,8 +232,7 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     task_row = _task_row(episode_step=0, phase="post_window_input", time_s=0.0)
     task_input = cast(dict[str, Any], task_row["input"])
     task_state = {
-        str(field["name"]): [float(index + 1)] * prod(field["shape"])
-        for index, field in enumerate(schema_fields)
+        str(field["name"]): [float(index + 1)] * prod(field["shape"]) for index, field in enumerate(schema_fields)
     }
     # Task-only fields remain in the trace for inspection and do not gate a
     # deployment pair. They are intentionally non-finite to prove they are not
@@ -275,9 +275,7 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     ue_layout = cast(dict[str, Any], ue["field_layout"])
     ue_layout.update(
         {
-            "raw_state_fields": [
-                {"name": name, "width": field_shapes[name]} for name in deployment_fields
-            ],
+            "raw_state_fields": [{"name": name, "width": field_shapes[name]} for name in deployment_fields],
             "observation_width": 109,
             "previous_action_width": 18,
             "action_width": 18,
@@ -288,25 +286,15 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     ue_input = cast(dict[str, Any], ue_frame["input"])
     ue_input.update(
         {
-            "raw_state_fields": [
-                {"name": name, "width": field_shapes[name]} for name in deployment_fields
-            ],
-            "raw_state": [
-                value
-                for name in deployment_fields
-                for value in task_state[name]
-            ],
+            "raw_state_fields": [{"name": name, "width": field_shapes[name]} for name in deployment_fields],
+            "raw_state": [value for name in deployment_fields for value in task_state[name]],
             "observation": [0.0] * 109,
             "previous_action": [0.0] * 18,
         }
     )
-    cast(dict[str, Any], ue_frame["action"]).update(
-        {"policy_action": [0.0] * 18, "actuator_targets": [0.0] * 18}
-    )
+    cast(dict[str, Any], ue_frame["action"]).update({"policy_action": [0.0] * 18, "actuator_targets": [0.0] * 18})
     next_frame = deepcopy(ue_frame)
-    next_frame.update(
-        {"sequence": 2, "episode_step": 1, "phase": "post_window_input"}
-    )
+    next_frame.update({"sequence": 2, "episode_step": 1, "phase": "post_window_input"})
     next_clocks = cast(dict[str, Any], next_frame["clocks"])
     next_clocks.update({"episode_elapsed_s": 0.01, "physics_elapsed_s": 0.01})
     cast(list[dict[str, Any]], ue["records"]).append(next_frame)
@@ -325,14 +313,8 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     assert task_only_fields <= set(task_payload["records"][0]["input"]["raw_state"])
 
     first_required = deployment_fields[0]
-    ue_input["raw_state_fields"] = [
-        item for item in ue_input["raw_state_fields"] if item["name"] != first_required
-    ]
-    ue_input["raw_state"] = [
-        value
-        for name in deployment_fields[1:]
-        for value in task_state[name]
-    ]
+    ue_input["raw_state_fields"] = [item for item in ue_input["raw_state_fields"] if item["name"] != first_required]
+    ue_input["raw_state"] = [value for name in deployment_fields[1:] for value in task_state[name]]
     ue_layout["raw_state_fields"] = list(ue_input["raw_state_fields"])
     ue_path.write_text(yaml.safe_dump(ue, allow_unicode=True), encoding="utf-8")
     missing = compare_policy_traces(task_path, ue_path)
@@ -340,19 +322,13 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     assert missing_pair["comparable"] is False
     assert any(first_required in reason and "missing" in reason for reason in missing_pair["reasons"])
 
-    ue_fields = [
-        {"name": name, "width": field_shapes[name]} for name in deployment_fields
-    ]
+    ue_fields = [{"name": name, "width": field_shapes[name]} for name in deployment_fields]
     ue_layout["raw_state_fields"] = ue_fields
     for frame in cast(list[dict[str, Any]], ue["records"]):
         frame_input = cast(dict[str, Any], frame["input"])
         frame_input["raw_state_fields"] = ue_fields
-        frame_input["raw_state"] = [
-            value for name in deployment_fields for value in task_state[name]
-        ]
-    task_payload["records"][0]["input"]["raw_state"][first_required] = [
-        float("nan")
-    ] * field_shapes[first_required]
+        frame_input["raw_state"] = [value for name in deployment_fields for value in task_state[name]]
+    task_payload["records"][0]["input"]["raw_state"][first_required] = [float("nan")] * field_shapes[first_required]
     task_path.write_text(yaml.safe_dump(task_payload, allow_unicode=True), encoding="utf-8")
     ue_path.write_text(yaml.safe_dump(ue, allow_unicode=True), encoding="utf-8")
     non_finite = compare_policy_traces(task_path, ue_path)
@@ -548,7 +524,8 @@ def test_trace_recorder_does_not_overwrite_existing_evidence(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("episode_step", [5, 9, 10, 15, 18, 20, 23, 27, 30, 1000])
 def test_clock_pairing_accepts_accumulated_float32_solver_dt(
-    tmp_path: Path, episode_step: int,
+    tmp_path: Path,
+    episode_step: int,
 ) -> None:
     # Chaos accumulates its binary32 solver dt in a double clock. At these
     # boundaries, casting the elapsed total to binary32 differs from Task time.
@@ -556,16 +533,23 @@ def test_clock_pairing_accepts_accumulated_float32_solver_dt(
     task_path = tmp_path / "task.yaml"
     ue_path = tmp_path / "ue.yaml"
     task_row = _task_row(
-        episode_step=episode_step, phase="post_window_input", time_s=episode_step * 0.02,
+        episode_step=episode_step,
+        phase="post_window_input",
+        time_s=episode_step * 0.02,
     )
-    cast(dict[str, Any], task_row["clocks"]).update({
-        "step_decimation": 4, "input_observation_dt_s": 0.02,
-        "transition_dt_s": 0.02,
-        "transition_episode_elapsed_s": (episode_step + 1) * 0.02,
-    })
+    cast(dict[str, Any], task_row["clocks"]).update(
+        {
+            "step_decimation": 4,
+            "input_observation_dt_s": 0.02,
+            "transition_dt_s": 0.02,
+            "transition_episode_elapsed_s": (episode_step + 1) * 0.02,
+        }
+    )
     _write_task_trace(task_path, task_row)
     ue = _ue_trace(
-        episode_step=episode_step, phase="post_window_input", time_s=episode_step * 4 * solver_dt,
+        episode_step=episode_step,
+        phase="post_window_input",
+        time_s=episode_step * 4 * solver_dt,
         observation_dt_s=4 * solver_dt,
     )
     frames = cast(list[dict[str, Any]], ue["records"])
@@ -591,7 +575,8 @@ def test_clock_pairing_accepts_accumulated_float32_solver_dt(
 
 
 def test_python_only_task_trace_rejects_before_worker_launch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from types import SimpleNamespace
 

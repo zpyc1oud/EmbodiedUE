@@ -56,12 +56,12 @@ def melee_windup_rear_up(
     front_contact = _cache.concat_fields(ctx.transition_state, front_feet.body_field_names, "contact").to(
         dtype=torch.float32
     )
-    front_force = _cache.concat_fields(
-        ctx.transition_state, front_feet.body_field_names, "contact_force"
-    ).to(dtype=torch.float32)
-    support_contact = _cache.concat_fields(
-        ctx.transition_state, support_feet.body_field_names, "contact"
-    ).to(dtype=torch.float32)
+    front_force = _cache.concat_fields(ctx.transition_state, front_feet.body_field_names, "contact_force").to(
+        dtype=torch.float32
+    )
+    support_contact = _cache.concat_fields(ctx.transition_state, support_feet.body_field_names, "contact").to(
+        dtype=torch.float32
+    )
     thigh_pos = _cache.concat_fields(ctx.transition_state, front_thighs.joint_field_names, "joint_position")
 
     front_air = 1.0 - front_contact.mean(dim=1)
@@ -70,9 +70,7 @@ def melee_windup_rear_up(
     thigh_lift = (thigh_pos - 0.15).abs().mean(dim=1).clamp(max=0.85) / 0.85
     clearance_gate = torch.exp(-((clearance - target_clearance_m) / 0.60).square())
     score = (
-        (0.50 * front_air + 0.30 * front_unload + 0.20 * thigh_lift)
-        * (0.35 + 0.65 * support_stance)
-        * clearance_gate
+        (0.50 * front_air + 0.30 * front_unload + 0.20 * thigh_lift) * (0.35 + 0.65 * support_stance) * clearance_gate
     )
 
     phase = _cycle_phase(ctx, clearance, cycle_s=cycle_s)
@@ -94,12 +92,12 @@ def melee_slam_impact(
     front_contact = _cache.concat_fields(ctx.transition_state, front_feet.body_field_names, "contact").to(
         dtype=torch.float32
     )
-    front_force = _cache.concat_fields(
-        ctx.transition_state, front_feet.body_field_names, "contact_force"
-    ).to(dtype=torch.float32)
-    support_contact = _cache.concat_fields(
-        ctx.transition_state, support_feet.body_field_names, "contact"
-    ).to(dtype=torch.float32)
+    front_force = _cache.concat_fields(ctx.transition_state, front_feet.body_field_names, "contact_force").to(
+        dtype=torch.float32
+    )
+    support_contact = _cache.concat_fields(ctx.transition_state, support_feet.body_field_names, "contact").to(
+        dtype=torch.float32
+    )
 
     front_hit = front_contact.mean(dim=1)
     impact = (front_force.sum(dim=1) / float(slam_force_scale_n)).clamp(max=1.0)

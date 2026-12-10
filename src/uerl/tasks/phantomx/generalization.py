@@ -285,20 +285,10 @@ class GeneralizationEvaluator(TaskEvaluator):
             completed_episodes=summary.completed_episodes,
             survival_seconds=survival_sum / survival_count if survival_count else 0.0,
             pursuit_success_rate=(
-                self._pursuit_successes / self._completed_episodes
-                if self._completed_episodes
-                else 0.0
+                self._pursuit_successes / self._completed_episodes if self._completed_episodes else 0.0
             ),
-            mean_root_height=(
-                self._root_height_sum / self._root_height_samples
-                if self._root_height_samples
-                else 0.0
-            ),
-            contact_violation_rate=(
-                self._contact_violations / self._contact_samples
-                if self._contact_samples
-                else 0.0
-            ),
+            mean_root_height=(self._root_height_sum / self._root_height_samples if self._root_height_samples else 0.0),
+            contact_violation_rate=(self._contact_violations / self._contact_samples if self._contact_samples else 0.0),
         )
 
 
@@ -313,11 +303,7 @@ def _metric(metrics: Mapping[str, object], name: str) -> torch.Tensor:
 
 def _body_field_name(robot_spec: RobotSpec, observation_type: ObsType, target: str) -> str:
     for observation in robot_spec.observations:
-        if (
-            observation.type is observation_type
-            and observation.target_kind == "body"
-            and observation.target == target
-        ):
+        if observation.type is observation_type and observation.target_kind == "body" and observation.target == target:
             return f"robot.body.{target}.{observation_type.value}"
     raise ConfigError(
         f"Robot observation {observation_type.value!r} for body {target!r} is missing",

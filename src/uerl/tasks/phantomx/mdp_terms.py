@@ -95,9 +95,7 @@ def collect_phantomx_metrics(
         "phantomx/lateral_velocity": velocity[:, 1],
         "phantomx/command_vx": command[:, 0],
         "phantomx/command_speed": command_speed,
-        "phantomx/linear_velocity_error": torch.linalg.vector_norm(
-            velocity[:, :2] - command[:, :2], dim=1
-        ),
+        "phantomx/linear_velocity_error": torch.linalg.vector_norm(velocity[:, :2] - command[:, :2], dim=1),
         "phantomx/yaw_rate": angular_velocity[:, 2],
         "phantomx/yaw_rate_error": (angular_velocity[:, 2] - command[:, 2]).abs(),
         "phantomx/body_height": body_height,
@@ -116,9 +114,7 @@ def collect_phantomx_metrics(
             (joint_position - defaults).abs().amax(dim=1),
             torch.zeros_like(displacement),
         ),
-        "phantomx/action_clip_fraction": mdp_metrics.action_clip_fraction(
-            ctx.policy_actions, clip=config.action_clip
-        ),
+        "phantomx/action_clip_fraction": mdp_metrics.action_clip_fraction(ctx.policy_actions, clip=config.action_clip),
         "phantomx/torque_clip_fraction": torque_clip.float().mean(dim=1),
         "phantomx/torque_over_limit": torch.relu(requested_effort.abs() - effort_limit).mean(dim=1),
         "phantomx/action_rate": mdp_metrics.action_rate(ctx),
@@ -206,9 +202,7 @@ class _PhantomXSpecAssets:
         self._defaults_cache[key] = tensor
         return tensor
 
-    def actuator_tensors(
-        self, reference: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def actuator_tensors(self, reference: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         key = (reference.device, reference.dtype)
         cached = self._actuator_cache.get(key)
         if cached is not None:

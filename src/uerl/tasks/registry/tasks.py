@@ -66,9 +66,7 @@ class TaskRegistry:
                 code="INVALID_FACTORY",
                 task_id=registration.task_id,
             )
-        if registration.event_manager_factory is not None and not callable(
-            registration.event_manager_factory
-        ):
+        if registration.event_manager_factory is not None and not callable(registration.event_manager_factory):
             raise RegistryError(
                 "event_manager_factory must be callable",
                 code="INVALID_FACTORY",
@@ -87,9 +85,7 @@ class TaskRegistry:
         existing = self._registrations.get(registration.task_id)
         if existing is not None:
             code = (
-                "DUPLICATE_TASK_ID"
-                if existing.task_version == registration.task_version
-                else "TASK_VERSION_CONFLICT"
+                "DUPLICATE_TASK_ID" if existing.task_version == registration.task_version else "TASK_VERSION_CONFLICT"
             )
             raise RegistryError(
                 "Task ID is already registered",

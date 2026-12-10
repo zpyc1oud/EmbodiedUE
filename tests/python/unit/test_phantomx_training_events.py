@@ -133,4 +133,3 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
     bound = direct_env_type.call_args.kwargs["event_manager_factory"]
     bound(Mock())
     assert seen["batch"] == (config.worker.slot_count, "cpu", config.worker.run_seed)
-

@@ -171,9 +171,7 @@ class PlayerVelocityController:
     def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:
         del raw_state
         held = poll_held_keys() if self._held is None else self._held
-        row = velocity_from_held_keys(
-            held, speed_mps=self.speed_mps, max_yaw_rate=self.max_yaw_rate
-        )
+        row = velocity_from_held_keys(held, speed_mps=self.speed_mps, max_yaw_rate=self.max_yaw_rate)
         self._velocity = row.reshape(1, 3).expand(self.batch_size, 3).clone()
 
     def reset(self, reset_mask: torch.Tensor, post_reset_state: Mapping[str, torch.Tensor]) -> None:

@@ -254,9 +254,7 @@ class PhantomXVelocityCommandSource:
             initial_speed = generator.uniform(ranges.initial_speed_min, ranges.initial_speed_max)
             post_turn_speed = generator.uniform(ranges.post_turn_speed_min, ranges.post_turn_speed_max)
             heading_delta = generator.uniform(ranges.heading_delta_min, ranges.heading_delta_max)
-            self._initial_linear[slot_id] = torch.tensor(
-                (initial_speed, 0.0), dtype=torch.float32, device=self.device
-            )
+            self._initial_linear[slot_id] = torch.tensor((initial_speed, 0.0), dtype=torch.float32, device=self.device)
             self._post_turn_linear[slot_id] = torch.tensor(
                 (post_turn_speed, 0.0), dtype=torch.float32, device=self.device
             )
@@ -264,21 +262,16 @@ class PhantomXVelocityCommandSource:
                 torch.sin(current_heading[slot_id] + heading_delta),
                 torch.cos(current_heading[slot_id] + heading_delta),
             )
-            self._time_left[slot_id] = generator.uniform(
-                ranges.resampling_time_min_s, ranges.resampling_time_max_s
-            )
+            self._time_left[slot_id] = generator.uniform(ranges.resampling_time_min_s, ranges.resampling_time_max_s)
             mixture = generator.random()
             self._standing[slot_id] = mixture < ranges.standing_probability
             self._turn_in_place[slot_id] = (
-                ranges.standing_probability <= mixture
-                < ranges.standing_probability + ranges.turn_in_place_probability
+                ranges.standing_probability <= mixture < ranges.standing_probability + ranges.turn_in_place_probability
             )
             if not ranges.heading_command:
                 self._sampled_yaw[slot_id] = generator.uniform(ranges.yaw_rate_min, ranges.yaw_rate_max)
             if uniform_velocity:
-                self._initial_linear[slot_id, 1] = generator.uniform(
-                    ranges.lateral_speed_min, ranges.lateral_speed_max
-                )
+                self._initial_linear[slot_id, 1] = generator.uniform(ranges.lateral_speed_min, ranges.lateral_speed_max)
                 self._post_turn_linear[slot_id] = self._initial_linear[slot_id]
                 # This mode samples an absolute world heading, as UniformVelocityCommand does.
                 self._target_heading[slot_id, 0] = heading_delta
@@ -287,13 +280,9 @@ class PhantomXVelocityCommandSource:
         if not self._ranges().heading_command:
             # Direct yaw commands are available from the first episode and stay
             # fixed for the sampled physical interval, independent of body pose.
-            speed = torch.where(
-                self._standing | self._turn_in_place, 0.0, self._initial_linear[:, 0]
-            )
+            speed = torch.where(self._standing | self._turn_in_place, 0.0, self._initial_linear[:, 0])
             yaw = torch.where(self._standing, 0.0, self._sampled_yaw)
-            lateral = torch.where(
-                self._standing | self._turn_in_place, 0.0, self._initial_linear[:, 1]
-            )
+            lateral = torch.where(self._standing | self._turn_in_place, 0.0, self._initial_linear[:, 1])
             return torch.stack((speed, lateral, yaw), dim=1)
         current_heading = _quat_heading(pose[:, 3:7])
         target = self._target_heading.reshape(-1)
@@ -331,9 +320,7 @@ class PhantomXVelocityCommandSource:
     def _publish_sampled(self, pose: torch.Tensor) -> Mapping[str, torch.Tensor]:
         current_heading = _quat_heading(pose[:, 3:7]).unsqueeze(1)
         heading = torch.where(self._turn_enabled.unsqueeze(1), self._target_heading, current_heading)
-        post_turn = torch.where(
-            self._turn_enabled.unsqueeze(1), self._post_turn_linear, self._initial_linear
-        )
+        post_turn = torch.where(self._turn_enabled.unsqueeze(1), self._post_turn_linear, self._initial_linear)
         self._published_heading = heading
         self._published_post_turn = post_turn
         return {
@@ -342,17 +329,11 @@ class PhantomXVelocityCommandSource:
             PHANTOMX_COMMAND_FIELDS[2]: post_turn,
         }
 
-    def _latches_from_caller(
-        self, raw_state: Mapping[str, torch.Tensor], batch: int
-    ) -> Mapping[str, torch.Tensor]:
+    def _latches_from_caller(self, raw_state: Mapping[str, torch.Tensor], batch: int) -> Mapping[str, torch.Tensor]:
         latches = (
             self._latch_source.current()
             if self._latch_source is not None
-            else {
-                name: raw_state[name]
-                for name in PHANTOMX_COMMAND_FIELDS
-                if name in raw_state
-            }
+            else {name: raw_state[name] for name in PHANTOMX_COMMAND_FIELDS if name in raw_state}
         )
         missing = [name for name in PHANTOMX_COMMAND_FIELDS if name not in latches]
         if missing:
@@ -398,9 +379,7 @@ class PhantomXPursuitCommandSource:
     _velocity: torch.Tensor = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._velocity = torch.zeros(
-            (self.batch_size, 3), dtype=torch.float32, device=self.device
-        )
+        self._velocity = torch.zeros((self.batch_size, 3), dtype=torch.float32, device=self.device)
 
     def channels(self) -> Mapping[str, int]:
         return {"velocity": 3}
@@ -446,9 +425,7 @@ class PhantomXPursuitCommandSource:
             ),
             torch.zeros_like(distance),
         )
-        self._velocity = torch.stack(
-            (forward_speed, torch.zeros_like(forward_speed), yaw_rate), dim=1
-        )
+        self._velocity = torch.stack((forward_speed, torch.zeros_like(forward_speed), yaw_rate), dim=1)
 
     def current(self) -> Mapping[str, torch.Tensor]:
         return {"velocity": self._velocity}

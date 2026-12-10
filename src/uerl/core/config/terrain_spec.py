@@ -10,9 +10,7 @@ from uerl.errors import ConfigError
 
 from .configspec import MISSING, configspec, from_mapping, spec_field, to_dict
 
-_PERLIN_KEYS = frozenset(
-    {"perlin_scale", "perlin_octaves", "perlin_persistence", "perlin_lacunarity"}
-)
+_PERLIN_KEYS = frozenset({"perlin_scale", "perlin_octaves", "perlin_persistence", "perlin_lacunarity"})
 
 
 @configspec
@@ -205,7 +203,6 @@ def _validate_boxes_params(params: Mapping[str, Any], path: str) -> None:
         _validate_perlin_params(params, path)
 
 
-
 def _finite_vector(value: object, length: int) -> tuple[float, ...] | None:
     if not isinstance(value, (list, tuple)) or len(value) != length:
         return None
@@ -221,6 +218,7 @@ def _finite_vector(value: object, length: int) -> tuple[float, ...] | None:
             return None
         out.append(num)
     return tuple(out)
+
 
 __all__ = [
     "TerrainBoxesGridParamsCfg",

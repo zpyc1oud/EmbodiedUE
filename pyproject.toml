@@ -96,6 +96,10 @@ where = ["src"]
 line-length = 120
 target-version = "py311"
 
+[tool.ruff.format]
+# Byte-identical golden output verified against `uerl new` in test_cli_new.py.
+exclude = ["examples/external-direct-cartpole/**"]
+
 [tool.ruff.lint]
 select = [
     "E", "F", "I", "UP", "B", "ARG",

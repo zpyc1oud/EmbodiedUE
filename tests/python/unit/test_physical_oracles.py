@@ -1,4 +1,5 @@
 """Literal trajectories prove that physical acceptance rejects named faults."""
+
 from __future__ import annotations
 
 import math
@@ -24,8 +25,9 @@ def test_same_force_oracle_rejects_input_and_routing_faults(fault: str) -> None:
 
 
 def test_position_and_velocity_literals_accept_constant_acceleration() -> None:
-    result = joint_consistency([0, 0.1, 0.2, 0.3], [0, 0.01, 0.04, 0.09],
-                               [0, 0.2, 0.4, 0.6], physics_dt=0.1, absolute_budget=1e-9)
+    result = joint_consistency(
+        [0, 0.1, 0.2, 0.3], [0, 0.01, 0.04, 0.09], [0, 0.2, 0.4, 0.6], physics_dt=0.1, absolute_budget=1e-9
+    )
     assert result.displacement == pytest.approx(0.09)
     assert result.integrated_velocity == pytest.approx(0.09)
     assert result.passed
@@ -33,8 +35,9 @@ def test_position_and_velocity_literals_accept_constant_acceleration() -> None:
 
 @pytest.mark.parametrize("velocity", [[0.2, 0.4, 0.6, 0.8], [0, -0.2, -0.4, -0.6], [0, 20, 40, 60]])
 def test_same_joint_oracle_rejects_one_step_lag_sign_and_unit_errors(velocity: list[float]) -> None:
-    result = joint_consistency([0, 0.1, 0.2, 0.3], [0, 0.01, 0.04, 0.09],
-                               velocity, physics_dt=0.1, absolute_budget=1e-9)
+    result = joint_consistency(
+        [0, 0.1, 0.2, 0.3], [0, 0.01, 0.04, 0.09], velocity, physics_dt=0.1, absolute_budget=1e-9
+    )
     assert not result.passed
 
 
@@ -46,8 +49,7 @@ def test_stationary_position_with_persistent_velocity_is_not_consistent() -> Non
 
 
 def test_joint_angle_wrap_is_not_a_two_pi_jump() -> None:
-    result = joint_consistency([0, 0.1, 0.2], [math.pi - 0.1, math.pi, -math.pi + 0.1],
-                               [1, 1, 1], physics_dt=0.1)
+    result = joint_consistency([0, 0.1, 0.2], [math.pi - 0.1, math.pi, -math.pi + 0.1], [1, 1, 1], physics_dt=0.1)
     assert result.displacement == pytest.approx(0.2)
     assert result.passed
 
@@ -83,8 +85,7 @@ def test_incomplete_or_nonfinite_force_trace_fails(measured: list[list[float]]) 
 
 
 def test_unmarked_position_jump_fails_the_same_consistency_oracle() -> None:
-    result = joint_consistency([0, 0.005, 0.01, 0.015], [0.0, 0.0, 0.05, 0.05],
-                               [0.0] * 4, physics_dt=0.005)
+    result = joint_consistency([0, 0.005, 0.01, 0.015], [0.0, 0.0, 0.05, 0.05], [0.0] * 4, physics_dt=0.005)
     assert not result.passed
 
 

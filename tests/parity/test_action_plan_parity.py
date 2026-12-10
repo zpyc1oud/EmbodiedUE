@@ -36,8 +36,6 @@ def test_action_plan_parity_corpus_is_present() -> None:
     assert _action_case_files(), f"no action-plan parity cases under {_CASES_DIR}"
 
 
-
-
 @pytest.mark.parametrize("case_path", _action_case_files(), ids=lambda path: path.stem)
 def test_ac_parity_action_python_matches_expected(case_path: Path) -> None:
     """AC_PARITY_ACTION_*: ActionPlanExecutor matches reviewed expected, or expected_error."""
@@ -52,9 +50,7 @@ def test_ac_parity_action_python_matches_expected(case_path: Path) -> None:
 
     has_expected = "expected" in payload
     has_error = "expected_error" in payload
-    assert has_expected ^ has_error, (
-        f"{case_path.name} must have exactly one of 'expected' / 'expected_error'"
-    )
+    assert has_expected ^ has_error, f"{case_path.name} must have exactly one of 'expected' / 'expected_error'"
 
     plan = ActionPlan.from_json(payload["plan"])
     command_channels = _command_channels_from_layout(payload.get("command_layout"))
@@ -65,9 +61,7 @@ def test_ac_parity_action_python_matches_expected(case_path: Path) -> None:
         assert isinstance(error_spec, dict), f"{case_path.name} expected_error must be an object"
         phase = error_spec.get("phase")
         contains = error_spec.get("contains")
-        assert phase in {"compile", "execute"}, (
-            f"{case_path.name} expected_error.phase must be 'compile' or 'execute'"
-        )
+        assert phase in {"compile", "execute"}, f"{case_path.name} expected_error.phase must be 'compile' or 'execute'"
         assert isinstance(contains, str) and contains, (
             f"{case_path.name} expected_error.contains must be a non-empty string"
         )
@@ -96,10 +90,6 @@ def test_ac_parity_action_python_matches_expected(case_path: Path) -> None:
     assert len(plan.command_fields) == 1, f"{case_path.name}: corpus expects one command field"
     field = plan.command_fields[0]
     actual = commands[field].detach().cpu().reshape(-1).tolist()
-    assert len(actual) == len(expected), (
-        f"{case_path.name}: width {len(actual)} != expected {len(expected)}"
-    )
+    assert len(actual) == len(expected), f"{case_path.name}: width {len(actual)} != expected {len(expected)}"
     for index, (got, want) in enumerate(zip(actual, expected, strict=True)):
-        assert abs(got - want) <= tolerance, (
-            f"{case_path.name}[{index}]: |{got} - {want}| > {tolerance}"
-        )
+        assert abs(got - want) <= tolerance, f"{case_path.name}[{index}]: |{got} - {want}| > {tolerance}"

@@ -113,8 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.skip_boundary_check and not _check_plugin_boundaries(repo_root):
         print(
-            "Plugin boundary check failed "
-            "(UE_PLUGIN_SPLIT/UE_BUILD_CLOSURE/CPP_ROBOT_HARDCODE/PLUGIN_GAME_REF).",
+            "Plugin boundary check failed (UE_PLUGIN_SPLIT/UE_BUILD_CLOSURE/CPP_ROBOT_HARDCODE/PLUGIN_GAME_REF).",
             file=sys.stderr,
         )
         return 1

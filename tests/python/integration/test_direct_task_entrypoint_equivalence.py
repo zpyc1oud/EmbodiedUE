@@ -128,9 +128,7 @@ class _ScriptedCartPoleSession:
         self.robot_spec = _robot_spec()
         self.observation_shapes = CARTPOLE_SHAPES
         self.descriptor = {
-            "available_state_schema": list(
-                robot_observation_schema(self.robot_spec, self.observation_shapes)
-            ),
+            "available_state_schema": list(robot_observation_schema(self.robot_spec, self.observation_shapes)),
             "available_action_schema": list(robot_actuator_action_schema(self.robot_spec)),
         }
         self.initial_state = _make_batch(
@@ -264,6 +262,7 @@ def _make_batch(
 def _run_scripted_trajectory(task: DirectTask, *, scalar_fields: bool = False) -> _Trajectory:
     session = _ScriptedCartPoleSession()
     if scalar_fields:
+
         def flatten(batch: _StateBatchT) -> _StateBatchT:
             return replace(batch, values={name: value.reshape(-1) for name, value in batch.values.items()})
 
@@ -280,9 +279,7 @@ def _run_scripted_trajectory(task: DirectTask, *, scalar_fields: bool = False) -
         results = []
         for action in actions:
             observations, rewards, terminated, truncated, info = env.step(action)
-            results.append(
-                _StepResult(dict(observations), rewards, terminated, truncated, info)
-            )
+            results.append(_StepResult(dict(observations), rewards, terminated, truncated, info))
         return _Trajectory(initial, tuple(results), session)
     finally:
         env.close()
@@ -307,9 +304,7 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
         ]
     )
     first, second = result.steps
-    torch.testing.assert_close(
-        result.initial_observations["policy"], torch.zeros(_SLOT_COUNT, 4)
-    )
+    torch.testing.assert_close(result.initial_observations["policy"], torch.zeros(_SLOT_COUNT, 4))
     torch.testing.assert_close(first.rewards, first_rewards, atol=1.0e-6, rtol=0.0)
     assert torch.equal(first.terminated, torch.tensor([False, True, False, True]))
     assert torch.equal(first.truncated, torch.tensor([False, False, False, False]))
@@ -355,21 +350,11 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
         rtol=0.0,
     )
     assert torch.equal(second.info["episode_index"], torch.ones(_SLOT_COUNT, dtype=torch.uint64))
-    assert torch.equal(
-        result.session.reset_masks[0], torch.ones(_SLOT_COUNT, dtype=torch.bool)
-    )
-    assert torch.equal(
-        result.session.reset_masks[1], torch.tensor([False, True, False, True])
-    )
-    assert torch.equal(
-        result.session.reset_masks[2], torch.tensor([True, False, True, False])
-    )
-    torch.testing.assert_close(
-        result.session.step_commands[0], torch.tensor([[25.0], [100.0], [-50.0], [100.0]])
-    )
-    torch.testing.assert_close(
-        result.session.step_commands[1], torch.tensor([[10.0], [-20.0], [30.0], [40.0]])
-    )
+    assert torch.equal(result.session.reset_masks[0], torch.ones(_SLOT_COUNT, dtype=torch.bool))
+    assert torch.equal(result.session.reset_masks[1], torch.tensor([False, True, False, True]))
+    assert torch.equal(result.session.reset_masks[2], torch.tensor([True, False, True, False]))
+    torch.testing.assert_close(result.session.step_commands[0], torch.tensor([[25.0], [100.0], [-50.0], [100.0]]))
+    torch.testing.assert_close(result.session.step_commands[1], torch.tensor([[10.0], [-20.0], [30.0], [40.0]]))
     assert result.session.close_calls == 1
 
 
@@ -409,9 +394,7 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
         ]
     )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
-    registry = create_default_registry(
-        external_tasks=(EXTERNAL_ENTRY_POINT, EXTERNAL_MANAGER_ENTRY_POINT)
-    )
+    registry = create_default_registry(external_tasks=(EXTERNAL_ENTRY_POINT, EXTERNAL_MANAGER_ENTRY_POINT))
 
     external_config = registry.create_task_config(EXTERNAL_TASK_ID)
     manager_defaults = cast(
@@ -444,10 +427,9 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
     _assert_reviewed_behavior(baseline_result, edited_reward=False)
     assert external_result.steps[0].rewards[0].item() == pytest.approx(0.975)
     assert baseline_result.steps[0].rewards[0].item() == pytest.approx(0.985)
-    assert (
-        external_result.steps[0].rewards[0].item()
-        - baseline_result.steps[0].rewards[0].item()
-    ) == pytest.approx(-0.01)
+    assert (external_result.steps[0].rewards[0].item() - baseline_result.steps[0].rewards[0].item()) == pytest.approx(
+        -0.01
+    )
 
 
 def test_external_direct_task_handles_worker_scalar_fields_and_sparse_reset() -> None:

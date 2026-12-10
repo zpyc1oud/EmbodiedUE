@@ -207,15 +207,12 @@ def main(argv: list[str] | None = None) -> int:
                 worker_args = decode_worker_args(launch_overrides["session.worker_args"])
                 if explicit_port is not None:
                     worker_args = [
-                        f"-uerlport={explicit_port}" if item.startswith("-uerlport=") else item
-                        for item in worker_args
+                        f"-uerlport={explicit_port}" if item.startswith("-uerlport=") else item for item in worker_args
                     ]
                 if recorder is not None:
                     worker_args.extend(recorder.worker_arguments())
                 launch_overrides["session.worker_args"] = encode_worker_args(worker_args)
-        resolved = run_config_source.resolve(
-            {**launch_overrides, **direct_overrides, "session.map_path": map_name}
-        )
+        resolved = run_config_source.resolve({**launch_overrides, **direct_overrides, "session.map_path": map_name})
         config = resolved.config
         config_source = resolved.source_path or "task defaults"
         print(f"[RUN] config={config_source}")

@@ -122,10 +122,14 @@ def test_command_groups_preserve_low_speed_direction_and_missing_coverage(tmp_pa
     assert groups["backward"]["samples"] == 1
     assert groups["backward"]["linear_velocity_rmse_m_s"] == pytest.approx(0.000005**0.5)
     assert groups["standing"] == {
-        "samples": 0, "measured_seconds": 0.0,
-        "linear_velocity_rmse_m_s": None, "yaw_rate_rmse_rad_s": None,
-        "mean_planar_speed_m_s": None, "mean_absolute_yaw_rate_rad_s": None,
-        "terminated_at_command": 0, "timeout_only_at_command": 0,
+        "samples": 0,
+        "measured_seconds": 0.0,
+        "linear_velocity_rmse_m_s": None,
+        "yaw_rate_rmse_rad_s": None,
+        "mean_planar_speed_m_s": None,
+        "mean_absolute_yaw_rate_rad_s": None,
+        "terminated_at_command": 0,
+        "timeout_only_at_command": 0,
     }
 
 

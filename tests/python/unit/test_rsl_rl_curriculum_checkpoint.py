@@ -69,9 +69,7 @@ def test_fixed_terrain_level_resume_restores_command_stage_without_terrain_term(
         )
 
     trained_command = command_term()
-    trained_command.load_state_dict(
-        {"stage": 1, "straight_history": [True] * 128, "turn_history": [False]}
-    )
+    trained_command.load_state_dict({"stage": 1, "straight_history": [True] * 128, "turn_history": [False]})
     adaptive = CurriculumManager(
         {
             "command": trained_command,

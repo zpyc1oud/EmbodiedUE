@@ -27,9 +27,7 @@ from uerl.host import HostProfile
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _REAL_POPEN = subprocess.Popen
 
-_AUTOMATION_DONE_RE = re.compile(
-    r"Test Completed\. Result=\{([^}]+)\} Name=\{([^}]*)\} Path=\{([^}]+)\}"
-)
+_AUTOMATION_DONE_RE = re.compile(r"Test Completed\. Result=\{([^}]+)\} Name=\{([^}]*)\} Path=\{([^}]+)\}")
 _PYTEST_COLLECTED_RE = re.compile(r"collected\s+(\d+)\s+items?(?:\s*/\s*\d+\s+deselected\s*/\s*(\d+)\s+selected)?")
 _PYTEST_VERBOSE_CASE_RE = re.compile(r"(?m)^(tests/\S+::\S+)")
 _PYTEST_VERBOSE_OUTCOME_RE = re.compile(
@@ -124,11 +122,7 @@ def capture_git_provenance(repo_root: Path = REPO_ROOT) -> GitProvenance:
     branch_rc, branch_out = _run_git("branch", "--show-current")
     branch = branch_out.strip() if branch_rc == 0 and branch_out.strip() else "HEAD"
     status_rc, status_out = _run_git("status", "--porcelain=v1")
-    dirty_files = [
-        line[3:].strip()
-        for line in status_out.splitlines()
-        if status_rc == 0 and len(line) >= 4
-    ]
+    dirty_files = [line[3:].strip() for line in status_out.splitlines() if status_rc == 0 and len(line) >= 4]
     return GitProvenance(
         commit=commit_out.strip(),
         branch=branch,
@@ -216,11 +210,7 @@ def parse_progress_from_text(
         done = len(matches)
         passed = sum(1 for result, _, _ in matches if result == "Success")
         failed = done - passed
-        percent = (
-            min(100, int((done * 100) / configured_total))
-            if configured_total and configured_total > 0
-            else None
-        )
+        percent = min(100, int((done * 100) / configured_total)) if configured_total and configured_total > 0 else None
         last_case = _short_case_name(matches[-1][2]) if matches else ""
         return ProgressSnapshot(
             done=done,
@@ -249,9 +239,7 @@ def parse_progress_from_text(
             done = len(verbose_outcomes)
             pct_str = next((pct for _, pct in reversed(verbose_outcomes) if pct), "")
             percent = (
-                min(100, int((done * 100) / total))
-                if total and total > 0
-                else (int(pct_str) if pct_str else None)
+                min(100, int((done * 100) / total)) if total and total > 0 else (int(pct_str) if pct_str else None)
             )
             return ProgressSnapshot(
                 done=done,
@@ -281,9 +269,7 @@ def parse_progress_from_text(
                     pct_str = pct
             done = passed + failed + skipped
             percent = (
-                min(100, int((done * 100) / total))
-                if total and total > 0
-                else (int(pct_str) if pct_str else None)
+                min(100, int((done * 100) / total)) if total and total > 0 else (int(pct_str) if pct_str else None)
             )
             return ProgressSnapshot(
                 done=done,
@@ -523,9 +509,7 @@ class TestRun:
             self.host = selected_host(args)
             missing = [path for path in (self.host.ue_executable, self.host.project) if not path.is_file()]
             if missing:
-                raise ConfigError(
-                    "UE test prerequisites are missing: " + ", ".join(str(path) for path in missing)
-                )
+                raise ConfigError("UE test prerequisites are missing: " + ", ".join(str(path) for path in missing))
         except (ConfigError, OSError) as exc:
             self.stages[stage_index].status = "blocked"
             self.stages[stage_index].detail = str(exc)
@@ -536,11 +520,7 @@ class TestRun:
         return True
 
     def _build_environment(self) -> dict[str, str]:
-        environment = (
-            os.environ.copy()
-            if self.host is None
-            else host_environment(self.host, self.directory)
-        )
+        environment = os.environ.copy() if self.host is None else host_environment(self.host, self.directory)
         source_paths = [str(REPO_ROOT / "src"), str(REPO_ROOT)]
         if environment.get("PYTHONPATH"):
             source_paths.append(environment["PYTHONPATH"])
@@ -640,9 +620,7 @@ class TestRun:
             stage.status = "failed"
             stage.detail = str(exc)
         finally:
-            if process is not None and (
-                process.poll() is None or stage.status in {"timed_out", "interrupted"}
-            ):
+            if process is not None and (process.poll() is None or stage.status in {"timed_out", "interrupted"}):
                 try:
                     stop_owned_process(process)
                 except (OSError, subprocess.SubprocessError) as exc:
@@ -652,8 +630,7 @@ class TestRun:
             self.save()
             renderer.finish()
         print(
-            f"{stage.name}: {stage.status} ({stage.duration_s:.1f}s)"
-            + (f" — {stage.detail}" if stage.detail else ""),
+            f"{stage.name}: {stage.status} ({stage.duration_s:.1f}s)" + (f" — {stage.detail}" if stage.detail else ""),
             flush=True,
         )
         return status
@@ -774,9 +751,7 @@ class TestRun:
             finally:
                 with active_lock:
                     active_processes.pop(index, None)
-                if process is not None and (
-                    process.poll() is None or stage.status in {"timed_out", "interrupted"}
-                ):
+                if process is not None and (process.poll() is None or stage.status in {"timed_out", "interrupted"}):
                     try:
                         stop_owned_process(process)
                     except (OSError, subprocess.SubprocessError) as exc:

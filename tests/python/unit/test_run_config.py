@@ -91,7 +91,8 @@ def test_strict_restore_identifies_task_from_run_and_keeps_its_semantics(tmp_pat
 
 @pytest.mark.parametrize("explicit_map", [None, "/Game/Maps/Override"])
 def test_saved_map_is_restored_without_reusing_training_endpoint(
-    tmp_path: Path, explicit_map: str | None,
+    tmp_path: Path,
+    explicit_map: str | None,
 ) -> None:
     config = build_run_config(CARTPOLE_TASK_ID)
     payload = to_jsonable(config)
@@ -112,7 +113,9 @@ def test_saved_map_is_restored_without_reusing_training_endpoint(
 
 @pytest.mark.parametrize("missing_reward", [False, True])
 def test_saved_fields_survive_changed_defaults_but_missing_fields_use_current_template(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_reward: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    missing_reward: bool,
 ) -> None:
     from dataclasses import replace
 
@@ -357,16 +360,19 @@ def test_manifest_yaml_is_a_recovery_source_for_run_identity(tmp_path: Path) -> 
 def test_uniform_phantomx_command_overrides_survive_saved_run(tmp_path: Path) -> None:
     from uerl.tasks.phantomx.config import PHANTOMX_TASK_ID, PhantomXCommandSampling, PhantomXTaskConfig
 
-    config = build_run_config(PHANTOMX_TASK_ID, overrides={
-        "task.command.sampling": "uniform_velocity",
-        "task.command.initial_speed_min": "-1.0",
-        "task.command.initial_speed_max": "1.0",
-        "task.command.lateral_speed_min": "-1.0",
-        "task.command.lateral_speed_max": "1.0",
-        "task.command.standing_probability": "0.02",
-        "task.command.resampling_time_min_s": "10.0",
-        "task.command.resampling_time_max_s": "10.0",
-    })
+    config = build_run_config(
+        PHANTOMX_TASK_ID,
+        overrides={
+            "task.command.sampling": "uniform_velocity",
+            "task.command.initial_speed_min": "-1.0",
+            "task.command.initial_speed_max": "1.0",
+            "task.command.lateral_speed_min": "-1.0",
+            "task.command.lateral_speed_max": "1.0",
+            "task.command.standing_probability": "0.02",
+            "task.command.resampling_time_min_s": "10.0",
+            "task.command.resampling_time_max_s": "10.0",
+        },
+    )
     run = _write_run(tmp_path, to_jsonable(config))
     restored = resolve_run_config(PHANTOMX_TASK_ID, run, {}).config
     assert restored.task == config.task

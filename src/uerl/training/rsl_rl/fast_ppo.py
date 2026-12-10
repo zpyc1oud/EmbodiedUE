@@ -50,9 +50,7 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
             and optimizer.lower() == "adam"
             and isinstance(self.optimizer, torch.optim.Adam)
         ):
-            self._lr_tensor = torch.tensor(
-                float(self.learning_rate), dtype=torch.float32, device=self.device
-            )
+            self._lr_tensor = torch.tensor(float(self.learning_rate), dtype=torch.float32, device=self.device)
             self.optimizer = torch.optim.Adam(
                 self._actor_params + self._critic_params,
                 lr=self._lr_tensor,
@@ -93,12 +91,8 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         st = self.storage
         assert isinstance(self.actor, MLPModel) and isinstance(self.critic, MLPModel)
         with torch.no_grad():
-            obs_a = torch.cat(
-                [st.observations[group].flatten(0, 1) for group in self.actor.obs_groups], dim=-1
-            )
-            obs_c = torch.cat(
-                [st.observations[group].flatten(0, 1) for group in self.critic.obs_groups], dim=-1
-            )
+            obs_a = torch.cat([st.observations[group].flatten(0, 1) for group in self.actor.obs_groups], dim=-1)
+            obs_c = torch.cat([st.observations[group].flatten(0, 1) for group in self.critic.obs_groups], dim=-1)
             obs_a = self.actor.obs_normalizer(obs_a)
             obs_c = self.critic.obs_normalizer(obs_c)
         actions = st.actions.flatten(0, 1)
@@ -215,8 +209,7 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         s_ad = torch.empty((mini_batch_size,), dtype=torch.float32, device=device)
         s_olp = torch.empty((mini_batch_size,), dtype=torch.float32, device=device)
         s_old_params = tuple(
-            torch.empty((mini_batch_size, shape[-1]), dtype=torch.float32, device=device)
-            for shape in dist_param_shapes
+            torch.empty((mini_batch_size, shape[-1]), dtype=torch.float32, device=device) for shape in dist_param_shapes
         )
         s_tv = torch.zeros((), dtype=torch.float32, device=device)
         s_ts = torch.zeros((), dtype=torch.float32, device=device)
@@ -231,9 +224,7 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         saved_opt_state: dict[Any, dict[str, Any]] = {}
         for param in existing_opt_keys:
             pstate = opt_state_map[param]
-            saved_opt_state[param] = {
-                k: (v.clone() if isinstance(v, torch.Tensor) else v) for k, v in pstate.items()
-            }
+            saved_opt_state[param] = {k: (v.clone() if isinstance(v, torch.Tensor) else v) for k, v in pstate.items()}
 
         def _mb_step() -> None:
             vl, sl, el = self._compute_and_step_minibatch(
@@ -331,13 +322,9 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         batch_size = int(self.storage.num_envs * self.storage.num_transitions_per_env)
         num_mini_batches = int(self.num_mini_batches)
         mini_batch_size = batch_size // num_mini_batches
-        indices = torch.randperm(
-            num_mini_batches * mini_batch_size, requires_grad=False, device=self.device
-        )
+        indices = torch.randperm(num_mini_batches * mini_batch_size, requires_grad=False, device=self.device)
 
-        obs_a, obs_c, actions, values, returns, advantages, old_log_prob, old_dist_params = (
-            self._flatten_storage()
-        )
+        obs_a, obs_c, actions, values, returns, advantages, old_log_prob, old_dist_params = self._flatten_storage()
         oa_p = obs_a[indices]
         oc_p = obs_c[indices]
         ac_p = actions[indices]

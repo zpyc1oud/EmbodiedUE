@@ -13,7 +13,7 @@ from scripts.test_runner_support import TestRun
 def test_static_only_commands_mirror_ci_gates() -> None:
     stages = run_all_tests.static_only_commands("python")
     names = [name for name, _ in stages]
-    assert names == ["Arch Boundaries", "Docs", "Ruff", "Mypy", "Python"]
+    assert names == ["Arch Boundaries", "Docs", "Ruff", "Ruff format", "Mypy", "Python"]
     assert stages[0][1] == ["python", "scripts/check_arch_boundaries.py", "--strict"]
     assert stages[1][1] == ["python", "scripts/check_docs.py"]
 

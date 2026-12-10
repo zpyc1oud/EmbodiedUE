@@ -35,9 +35,7 @@ def _extract_cli_commands(cli_main: Path) -> list[str]:
             and isinstance(node.value, (ast.Tuple, ast.List))
         ):
             return [
-                elt.value
-                for elt in node.value.elts
-                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                elt.value for elt in node.value.elts if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
             ]
     return []
 
@@ -58,11 +56,7 @@ def _extract_dev_routes(dev_py: Path) -> dict[str, list[str]]:
                     and isinstance(key_node.value, str)
                     and isinstance(val_node, ast.Dict)
                 ):
-                    subs = [
-                        k.value
-                        for k in val_node.keys
-                        if isinstance(k, ast.Constant) and isinstance(k.value, str)
-                    ]
+                    subs = [k.value for k in val_node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
                     routes[key_node.value] = subs
     return routes
 
@@ -75,9 +69,7 @@ def _extract_ue_plugins(repo_root: Path) -> dict[str, dict[str, Any]]:
         plugins[name] = {
             "descriptor": uplugin.relative_to(repo_root).as_posix(),
             "modules": sorted(str(m["Name"]) for m in data.get("Modules", [])),
-            "plugin_deps": sorted(
-                str(p["Name"]) for p in data.get("Plugins", []) if bool(p.get("Enabled", False))
-            ),
+            "plugin_deps": sorted(str(p["Name"]) for p in data.get("Plugins", []) if bool(p.get("Enabled", False))),
         }
     return plugins
 

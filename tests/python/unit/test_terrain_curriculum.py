@@ -287,9 +287,7 @@ def test_terrain_level_term_checkpoint_round_trip() -> None:
     assert torch.equal(restored.progress(), torch.tensor([6.0, 6.0]))
     assert torch.equal(restored.commanded_distances(), term.commanded_distances())
 
-    restored.update(
-        _transition(_pose_at(7.0, num_envs=2), [[1.0, 0.0], [1.0, 0.0]], transition_dt=1.0)
-    )
+    restored.update(_transition(_pose_at(7.0, num_envs=2), [[1.0, 0.0], [1.0, 0.0]], transition_dt=1.0))
     assert torch.equal(restored.progress(), torch.tensor([7.0, 7.0]))
 
 
@@ -298,13 +296,15 @@ def test_ac_py_unit_terrain_008_rejects_prior_checkpoint_without_progress_state(
 
     term = TerrainLevelTerm(num_levels=2, num_envs=1, terrain_size_x=10.0)
     with pytest.raises(ValueError, match="checkpoint fields are invalid"):
-        term.load_state_dict({
-            "levels": [0],
-            "origins": [[0.0, 0.0]],
-            "elapsed": [0.0],
-            "commanded_distance": [0.0],
-            "rollover_rng_state": term.state_dict()["rollover_rng_state"],
-        })
+        term.load_state_dict(
+            {
+                "levels": [0],
+                "origins": [[0.0, 0.0]],
+                "elapsed": [0.0],
+                "commanded_distance": [0.0],
+                "rollover_rng_state": term.state_dict()["rollover_rng_state"],
+            }
+        )
 
 
 def test_terrain_log_keys_match_pre_migration_names() -> None:
@@ -315,9 +315,7 @@ def test_terrain_log_keys_match_pre_migration_names() -> None:
         num_envs=1,
         terrain_size_x=10.0,
     )
-    metrics = CurriculumManager({"terrain": term}).update(
-        _transition(_pose_at(0.0), [[0.0, 0.0]], transition_dt=1.0)
-    )
+    metrics = CurriculumManager({"terrain": term}).update(_transition(_pose_at(0.0), [[0.0, 0.0]], transition_dt=1.0))
     assert set(metrics) == {
         "Curriculum/terrain/next_level",
         "Curriculum/terrain/completed_episode_level",

@@ -154,8 +154,7 @@ class _ScriptedSession:
 
 def _state_batch(batch_type: type[_StateBatchT], values: tuple[float, float, float, float]) -> _StateBatchT:
     named_values = {
-        name: torch.tensor([value], dtype=torch.float32)
-        for name, value in zip(_STATE_FIELDS, values, strict=True)
+        name: torch.tensor([value], dtype=torch.float32) for name, value in zip(_STATE_FIELDS, values, strict=True)
     }
     return batch_type(
         named_values,
@@ -183,9 +182,7 @@ def _verify_installed_task(task_id: str) -> None:
     try:
         torch.testing.assert_close(env.get_observations()["policy"], torch.zeros((1, 4)))
         observations, rewards, terminated, truncated, info = env.step(torch.tensor([[0.25]]))
-        torch.testing.assert_close(
-            observations["policy"], torch.tensor([[0.1, 0.2, 0.3, 0.4]]), atol=1e-6, rtol=0.0
-        )
+        torch.testing.assert_close(observations["policy"], torch.tensor([[0.1, 0.2, 0.3, 0.4]]), atol=1e-6, rtol=0.0)
         torch.testing.assert_close(rewards, torch.tensor([0.975]), atol=1e-6, rtol=0.0)
         assert terminated.tolist() == [False]
         assert truncated.tolist() == [False]

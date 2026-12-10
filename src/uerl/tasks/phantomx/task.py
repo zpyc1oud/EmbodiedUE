@@ -51,9 +51,7 @@ class PhantomXTask(DirectTask):
         observation_shapes: ObservationShapeTable | None = None,
         extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
-        params = PhantomXTaskConfig.from_direct(
-            PhantomXTaskConfig() if params is None else params
-        )
+        params = PhantomXTaskConfig.from_direct(PhantomXTaskConfig() if params is None else params)
         if control_dt is None:
             # Fallback for direct callers that omit dt: the bootstrap contract
             # starts observations at DtMin (spec section 3).

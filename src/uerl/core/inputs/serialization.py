@@ -31,8 +31,16 @@ def parse_input_contract(value: object) -> tuple[ResolvedInput, ...]:
     for row in rows:
         if not isinstance(row, Mapping) or set(row) != {"spec", "fields"} or not isinstance(row["spec"], Mapping):
             raise fail("input requirement must contain spec and fields")
-        if set(row["spec"]) != {"name", "provider_id", "provider_version", "parameters", "attachment",
-                                "scene_bindings", "sampling", "missing_data"}:
+        if set(row["spec"]) != {
+            "name",
+            "provider_id",
+            "provider_version",
+            "parameters",
+            "attachment",
+            "scene_bindings",
+            "sampling",
+            "missing_data",
+        }:
             raise fail("persisted input specification must be complete")
         spec = InputSpec.from_mapping(row["spec"])
         if spec.name in names:
@@ -43,7 +51,14 @@ def parse_input_contract(value: object) -> tuple[ResolvedInput, ...]:
         descriptors = []
         for field in row["fields"]:
             if not isinstance(field, Mapping) or set(field) != {
-                "name", "shape", "dtype", "unit", "frame", "semantic", "source"}:
+                "name",
+                "shape",
+                "dtype",
+                "unit",
+                "frame",
+                "semantic",
+                "source",
+            }:
                 raise fail("invalid input field descriptor")
             descriptor = InputField(**dict(field))
             if descriptor.name.casefold() in fields:

@@ -161,9 +161,7 @@ def test_cartpole_robot_observation_values_follow_declared_order() -> None:
         "robot.joint.cart.joint_velocity": torch.zeros(2, 1),
     }
 
-    observations = task.build_observations(
-        raw_state, torch.ones(2, dtype=torch.bool), torch.zeros(2, 1)
-    )
+    observations = task.build_observations(raw_state, torch.ones(2, dtype=torch.bool), torch.zeros(2, 1))
 
     torch.testing.assert_close(observations["policy"], torch.tensor([[1.0, 3.0, 0.0, 0.0], [2.0, 4.0, 0.0, 0.0]]))
 

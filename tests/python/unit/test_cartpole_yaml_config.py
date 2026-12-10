@@ -238,9 +238,7 @@ def test_cartpole_yaml_rejects_uint64_overflow_seed() -> None:
 def test_cartpole_yaml_rejects_non_integer_shared_world_columns() -> None:
     """Shared-world columns must be an integer Slot-grid count."""
 
-    document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "columns: 8", "columns: 8.5"
-    )
+    document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace("columns: 8", "columns: 8.5")
 
     with pytest.raises(ConfigError) as raised:
         parse_cartpole_training_config(document, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))

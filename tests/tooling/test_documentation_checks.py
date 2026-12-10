@@ -1,4 +1,5 @@
 """Check actual documentation and prove that broken links and CLI examples fail."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -48,7 +49,7 @@ def test_duplicate_unicode_and_formatted_headings() -> None:
 def test_reference_links_and_encoded_paths(tmp_path: Path) -> None:
     (tmp_path / "a file.md").write_text("# Target\n")
     source = tmp_path / "README.md"
-    source.write_text('[good][target]\n[broken][absent]\n[target]: a%20file.md#target\n')
+    source.write_text("[good][target]\n[broken][absent]\n[target]: a%20file.md#target\n")
     errors, _ = check_document(tmp_path, source)
     assert errors == ["line 2: undefined link reference [absent]"]
 
@@ -74,24 +75,30 @@ def test_multiline_shell_commands_keep_start_line() -> None:
     assert documented_commands(document.blocks) == [(3, ["play", "--run", "$runDir", "--steps", "10"])]
 
 
-@pytest.mark.parametrize("arguments", [
-    ["unknown"],
-    ["play", "--run", "saved", "--stepz", "10"],
-    ["train", "--num-envs", "2"],  # Missing required Task identifier.
-    ["play", "--run", "saved", "--presentation", "not-a-mode"],
-    ["play", "--run", "saved", "--steps", "ten"],
-])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["unknown"],
+        ["play", "--run", "saved", "--stepz", "10"],
+        ["train", "--num-envs", "2"],  # Missing required Task identifier.
+        ["play", "--run", "saved", "--presentation", "not-a-mode"],
+        ["play", "--run", "saved", "--steps", "ten"],
+    ],
+)
 def test_bad_cli_examples_are_rejected(arguments: list[str]) -> None:
     assert check_command(arguments) is not None
 
 
-@pytest.mark.parametrize("arguments", [
-    ["train", "--task", "UERL-CartPole-Direct-v0", "--num-envs", "2"],
-    ["play", "--run", "$runDir", "--terrain-level", "$_"],
-    ["config", "--task", "<TaskID>", "--runner.max_iterations", "100"],
-    ["check", "host", "--project", "E:/host/host.uproject"],
-    ["new", "external-cartpole", "example", "--output-dir", "../example"],
-])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["train", "--task", "UERL-CartPole-Direct-v0", "--num-envs", "2"],
+        ["play", "--run", "$runDir", "--terrain-level", "$_"],
+        ["config", "--task", "<TaskID>", "--runner.max_iterations", "100"],
+        ["check", "host", "--project", "E:/host/host.uproject"],
+        ["new", "external-cartpole", "example", "--output-dir", "../example"],
+    ],
+)
 def test_supported_cli_examples_are_parsed(arguments: list[str]) -> None:
     assert check_command(arguments) is None
 
@@ -129,7 +136,7 @@ def test_unfinished_cli_continuation_is_rejected(tmp_path: Path) -> None:
 def test_angle_destination_parentheses_and_explicit_anchor(tmp_path: Path) -> None:
     (tmp_path / "a file (1).md").write_text('<a id="named"></a>\n')
     source = tmp_path / "README.md"
-    source.write_text('[valid](<a file (1).md#named>)\n')
+    source.write_text("[valid](<a file (1).md#named>)\n")
     assert check_document(tmp_path, source) == ([], 0)
 
 
@@ -170,11 +177,7 @@ def test_embodied_native_skills_are_discovered_and_validated(tmp_path: Path) -> 
     )
     assert check_document(tmp_path, good) == ([], 1)
 
-    repo_skills = {
-        p.parent.name
-        for p in project_documents(REPO_ROOT)
-        if p.parent.name.startswith("embodied-")
-    }
+    repo_skills = {p.parent.name for p in project_documents(REPO_ROOT) if p.parent.name.startswith("embodied-")}
     assert repo_skills == {
         "embodied-operator-admission",
         "embodied-ue-validation",

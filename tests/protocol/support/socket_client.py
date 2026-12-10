@@ -17,7 +17,6 @@ class SocketBridgeError(RuntimeError):
     """Raise when the test client receives an unexpected Bridge response."""
 
 
-
 class SocketBridgeClient:
     """Drive the production U4 SocketBridge from black-box integration tests.
 
@@ -55,9 +54,7 @@ class SocketBridgeClient:
         )
         configured_decimation = self.worker_config.get("decimation", [1, 1])
         self.step_decimation = (
-            configured_decimation[0]
-            if isinstance(configured_decimation, list)
-            else configured_decimation
+            configured_decimation[0] if isinstance(configured_decimation, list) else configured_decimation
         )
         schema = protocol.generic_cartpole_schema()
         self.action_schema = action_schema if action_schema is not None else schema["action_schema"]

@@ -76,9 +76,7 @@ def _cartpole_topology(
     return RobotTopology(
         body_names=("base", "cart", "pole"),
         body_motion_types=(
-            ("kinematic", "simulated", "simulated")
-            if fixed_base
-            else ("simulated", "simulated", "simulated")
+            ("kinematic", "simulated", "simulated") if fixed_base else ("simulated", "simulated", "simulated")
         ),
         root_body_index=0,
         fixed_base=fixed_base,
@@ -255,10 +253,7 @@ def test_reset_sampling_is_reproducible_and_slot_scoped() -> None:
     assert first == second
     assert first != changed_episode
     assert len(first["joint_position:pole"]) == 2
-    assert all(
-        isinstance(value, float) and -0.05 <= value <= 0.05
-        for value in first["joint_position:pole"]
-    )
+    assert all(isinstance(value, float) and -0.05 <= value <= 0.05 for value in first["joint_position:pole"])
 
 
 def test_ac_py_unit_generic_008_joint_reset_offsets_use_actuator_reference() -> None:
@@ -278,9 +273,7 @@ def test_ac_py_unit_generic_008_joint_reset_offsets_use_actuator_reference() -> 
         upper: 0.1
         stream_id: reset.cart
 """
-    document = _VALID_YAML.replace("default_pos: 0.0", "default_pos: 0.75").replace(
-        reset_block, referenced_block
-    )
+    document = _VALID_YAML.replace("default_pos: 0.0", "default_pos: 0.75").replace(reset_block, referenced_block)
     config = parse_robot_config(document)
     spec = merge_robot_spec(config, _cartpole_topology(cart_limit=1.0))
 

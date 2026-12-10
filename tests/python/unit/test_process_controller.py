@@ -69,12 +69,14 @@ def test_launch_owns_and_reclaims_its_popen_handle() -> None:
     )
 
     assert handle.ownership is WorkerOwnership.PROCESS
-    assert calls == [[
-        "Worker.exe",
-        "--port",
-        "1234",
-        "-uerlperformancepath=C:/run/worker_stage_latency.jsonl",
-    ]]
+    assert calls == [
+        [
+            "Worker.exe",
+            "--port",
+            "1234",
+            "-uerlperformancepath=C:/run/worker_stage_latency.jsonl",
+        ]
+    ]
     controller.close("test")
     assert process.terminated
     assert process.waited

@@ -44,16 +44,19 @@ def test_play_run_selector_resolves_model_before_evaluation(
 
     monkeypatch.setattr(training, "run_evaluation", fake_evaluation)
 
-    assert play.main(
-        [
-            "--run",
-            str(run_directory),
-            "--steps",
-            "3",
-            "--session.mode",
-            "attach",
-        ]
-    ) == 0
+    assert (
+        play.main(
+            [
+                "--run",
+                str(run_directory),
+                "--steps",
+                "3",
+                "--session.mode",
+                "attach",
+            ]
+        )
+        == 0
+    )
 
     assert captured[0][1] == checkpoint
     assert captured[0][2] == 3

@@ -1,4 +1,5 @@
 """The test runners use product host profiles and explicit path precedence."""
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,8 @@ def test_worker_runner_uses_custom_engine_root(variable: str, tmp_path: Path, mo
 
 
 def test_profile_beats_root_fallback_and_resolves_relative_paths(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("UERL_HOST_PROFILE", str(profile_file(tmp_path)))
     monkeypatch.setenv("UE_ROOT", str(tmp_path / "ignored"))
@@ -51,7 +53,8 @@ def test_profile_beats_root_fallback_and_resolves_relative_paths(
 def test_explicit_paths_beat_profile_and_pass_to_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     host = resolve_test_host(
         profile_path=profile_file(tmp_path),
-        ue_executable=tmp_path / "selected.exe", project=tmp_path / "selected.uproject",
+        ue_executable=tmp_path / "selected.exe",
+        project=tmp_path / "selected.uproject",
     )
     for key, value in host_environment(host, tmp_path / "reports").items():
         monkeypatch.setenv(key, value)
@@ -116,7 +119,10 @@ class _LaunchBoundaryReached(Exception):
     ],
 )
 def test_e2e_session_launch_uses_selected_host(
-    module: str, case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    case: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.e2e.support import worker_runner
     from uerl import ResolvedRunConfig, UERLSession
@@ -136,6 +142,7 @@ def test_e2e_session_launch_uses_selected_host(
 
     monkeypatch.setattr(UERLSession, "open", capture)
     callback = cast(Callable[..., None], settings[case])
+
     def _invoke() -> None:
         if case == "test_phantomx_default_pose_settles_without_spurious_reset":
             callback(tmp_path, terrain_level=0)
@@ -175,7 +182,9 @@ def test_e2e_training_child_uses_selected_host(tmp_path: Path, monkeypatch: pyte
 
 @pytest.mark.parametrize("stage", ["variant_train", "walk_train"])
 def test_e2e_variant_children_use_selected_host(
-    stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.e2e.support import worker_runner
 
@@ -193,6 +202,7 @@ def test_e2e_variant_children_use_selected_host(
     for callback in settings.values():
         if callable(callback) and getattr(callback, "__module__", None) == "<run_path>":
             monkeypatch.setitem(callback.__globals__, "run_owned_command", capture)
+
     def _invoke_stage() -> None:
         if stage == "variant_train":
             callback = cast(Callable[..., None], settings["test_phantomx_composed_variant_trains_one_iteration"])

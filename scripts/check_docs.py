@@ -45,8 +45,10 @@ def split_markdown(text: str) -> Markdown:
         elif fence:
             prose.append("")
             if (
-                marker and marker.group(1)[0] == fence[0]
-                and len(marker.group(1)) >= len(fence) and not marker.group(2).strip()
+                marker
+                and marker.group(1)[0] == fence[0]
+                and len(marker.group(1)) >= len(fence)
+                and not marker.group(2).strip()
             ):
                 blocks.append((start, language, lines))
                 fence = ""

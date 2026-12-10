@@ -157,14 +157,12 @@ def test_phantomx_continuous_terrain_is_scaled_to_the_robot() -> None:
     ] * len(tiers)
     assert all(float(cast(float, tier["platform_width"])) > 0.0 for tier in tiers)
     assert all(
-        float(cast(Sequence[float], params["noise_range"])[0]) < 0.0
+        float(cast(Sequence[float], params["noise_range"])[0])
+        < 0.0
         < float(cast(Sequence[float], params["noise_range"])[1])
         for params in tier_params
     )
-    assert all(
-        0.0 < float(cast(float, params["downsampled_scale"])) <= 1.0
-        for params in tier_params
-    )
+    assert all(0.0 < float(cast(float, params["downsampled_scale"])) <= 1.0 for params in tier_params)
 
 
 def test_phantomx_discrete_terrain_uses_shared_atlas_and_random_grid() -> None:

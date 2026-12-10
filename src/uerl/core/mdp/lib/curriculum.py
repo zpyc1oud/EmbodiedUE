@@ -447,9 +447,7 @@ def _finite_values(value: object, length: int, *, non_negative: bool) -> list[fl
     if not isinstance(value, list) or len(value) != length:
         return None
     if any(
-        not isinstance(item, (int, float))
-        or not math.isfinite(float(item))
-        or (non_negative and float(item) < 0.0)
+        not isinstance(item, (int, float)) or not math.isfinite(float(item)) or (non_negative and float(item) < 0.0)
         for item in value
     ):
         return None

@@ -82,12 +82,8 @@ def build_phantomx_observation_plan(observation_shapes: ObservationShapeTable) -
     for joint in PHANTOMX_JOINTS:
         pos = f"jp_{joint}"
         vel = f"jv_{joint}"
-        ops.append(
-            PlanOp("select", (), pos, joint_position_width, {"field": f"robot.joint.{joint}.joint_position"})
-        )
-        ops.append(
-            PlanOp("select", (), vel, joint_velocity_width, {"field": f"robot.joint.{joint}.joint_velocity"})
-        )
+        ops.append(PlanOp("select", (), pos, joint_position_width, {"field": f"robot.joint.{joint}.joint_position"}))
+        ops.append(PlanOp("select", (), vel, joint_velocity_width, {"field": f"robot.joint.{joint}.joint_velocity"}))
         joint_pos_slots.append(pos)
         joint_vel_slots.append(vel)
     joint_pos_total_width = joint_position_width * len(joint_pos_slots)
@@ -128,11 +124,7 @@ def build_phantomx_observation_plan(observation_shapes: ObservationShapeTable) -
         state_requirements=state_requirements,
         ops=tuple(ops),
         groups={"policy": _POLICY_GROUP},
-        group_widths={
-            "policy": sum(
-                next(op.width for op in ops if op.output == member) for member in _POLICY_GROUP
-            )
-        },
+        group_widths={"policy": sum(next(op.width for op in ops if op.output == member) for member in _POLICY_GROUP)},
         plan_version=PLAN_VERSION,
     )
 

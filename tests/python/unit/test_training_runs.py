@@ -109,7 +109,7 @@ def test_record_command_writes_one_replayable_line(tmp_path: Path) -> None:
     command_path = record_command(tmp_path / "run", ["uerl", "train", "--task", "task", "--run-name", "walk"])
 
     assert command_path == tmp_path / "run" / "command.txt"
-    assert command_path.read_text(encoding="utf-8") == 'uerl train --task task --run-name walk\n'
+    assert command_path.read_text(encoding="utf-8") == "uerl train --task task --run-name walk\n"
 
 
 def test_training_does_not_load_existing_output_without_explicit_resume(

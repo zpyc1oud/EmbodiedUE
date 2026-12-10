@@ -314,8 +314,7 @@ def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path)
     assert [r.config.worker.slot_count for r in ordered_raw] == [3, 3, 2, 2]
     assert [r.config.session.port for r in ordered_raw] == [50000, 50001, 50002, 50003]
     assert all(
-        f"-uerlport={50000 + r.config.worker.run_seed - 100}" in r.config.session.worker_args
-        for r in ordered_raw
+        f"-uerlport={50000 + r.config.worker.run_seed - 100}" in r.config.session.worker_args for r in ordered_raw
     )
     assert [r.config.logging.run_directory.name for r in ordered_raw] == [
         "worker_0",
@@ -440,19 +439,21 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
         )
 
     monkeypatch.setattr(training, "run_training", fake_run)
-    rc = train_cli.main([
-        "--task",
-        "UERL-PhantomX-Walk-v0",
-        "--num-envs",
-        "16",
-        "--num-workers",
-        "4",
-        "--run-dir",
-        str(tmp_path / "cli-run"),
-        "--ue-executable",
-        str(tmp_path / "UERLHost.exe"),
-        "--project",
-        str(tmp_path / "UERLHost.uproject"),
-    ])
+    rc = train_cli.main(
+        [
+            "--task",
+            "UERL-PhantomX-Walk-v0",
+            "--num-envs",
+            "16",
+            "--num-workers",
+            "4",
+            "--run-dir",
+            str(tmp_path / "cli-run"),
+            "--ue-executable",
+            str(tmp_path / "UERLHost.exe"),
+            "--project",
+            str(tmp_path / "UERLHost.uproject"),
+        ]
+    )
     assert rc == 0
     assert captured[0]["num_workers"] == 4

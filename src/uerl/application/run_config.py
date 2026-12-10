@@ -139,23 +139,27 @@ def load_run_config_source(
     sidecar_sources: list[RunConfigSource] = []
     if sidecar_path is not None:
         payload = _read_sidecar(sidecar_path)
-        sidecar_sources.append(_source_from_payload(
-            payload,
-            task_id,
-            strict=strict,
-            path=str(sidecar_path),
-            registry=registry,
-        ))
+        sidecar_sources.append(
+            _source_from_payload(
+                payload,
+                task_id,
+                strict=strict,
+                path=str(sidecar_path),
+                registry=registry,
+            )
+        )
     if manifest_path is not None:
         manifest_payload = _read_manifest_config(manifest_path)
         if manifest_payload is not None:
-            sidecar_sources.append(_source_from_payload(
-                manifest_payload,
-                task_id,
-                strict=strict,
-                path=str(manifest_path),
-                registry=registry,
-            ))
+            sidecar_sources.append(
+                _source_from_payload(
+                    manifest_payload,
+                    task_id,
+                    strict=strict,
+                    path=str(manifest_path),
+                    registry=registry,
+                )
+            )
     all_sources = ([embedded_source] if embedded_source is not None else []) + sidecar_sources
     if not all_sources:
         raise ConfigError(
@@ -216,8 +220,7 @@ def _read_sidecar(path: Path) -> dict[str, object]:
         payload = resolved_config_from_yaml(text, path=str(path))
     except ConfigError as exc:
         raise ConfigError(
-            f"{exc}; current Run metadata requires schema version 1, and missing historical settings "
-            "are not inferred",
+            f"{exc}; current Run metadata requires schema version 1, and missing historical settings are not inferred",
             code=exc.code,
             path=exc.path or str(path),
         ) from exc

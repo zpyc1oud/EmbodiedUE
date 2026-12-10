@@ -35,12 +35,8 @@ PLAN_VERSION: Final[int] = 1
 
 ParamValue = float | int | bool | str | tuple[float, ...] | tuple[int, ...]
 
-_OBS_KEYS: Final[frozenset[str]] = frozenset(
-    {"plan_version", "state_requirements", "ops", "groups", "group_widths"}
-)
-_ACTION_KEYS: Final[frozenset[str]] = frozenset(
-    {"plan_version", "ops", "command_fields", "policy_width"}
-)
+_OBS_KEYS: Final[frozenset[str]] = frozenset({"plan_version", "state_requirements", "ops", "groups", "group_widths"})
+_ACTION_KEYS: Final[frozenset[str]] = frozenset({"plan_version", "ops", "command_fields", "policy_width"})
 _OP_KEYS: Final[frozenset[str]] = frozenset({"op", "inputs", "output", "width", "params"})
 
 
@@ -321,8 +317,7 @@ def _parse_ops(raw: Any, *, path: str) -> tuple[PlanOp, ...]:
         params_raw = mapping.get("params", {})
         params_map = _require_mapping(params_raw, path=f"{op_path}.params")
         params = {
-            str(key): _param_from_json(value, path=f"{op_path}.params.{key}")
-            for key, value in params_map.items()
+            str(key): _param_from_json(value, path=f"{op_path}.params.{key}") for key, value in params_map.items()
         }
         ops.append(
             PlanOp(

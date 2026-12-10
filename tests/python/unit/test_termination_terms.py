@@ -38,9 +38,7 @@ def test_named_terms_merge_multiple_terms_in_the_same_lifecycle_mask() -> None:
                 "failure_a", False, lambda current: torch.ones_like(current.episode_steps, dtype=torch.bool)
             ),
             TerminationTerm("failure_b", False, lambda current: current.episode_steps.eq(1)),
-            TerminationTerm(
-                "timeout", True, lambda current: torch.ones_like(current.episode_steps, dtype=torch.bool)
-            ),
+            TerminationTerm("timeout", True, lambda current: torch.ones_like(current.episode_steps, dtype=torch.bool)),
         ),
         context,
     )

@@ -32,53 +32,42 @@ class _WorkerAdapter(Protocol):
     num_slots: int
 
     @property
-    def descriptor(self) -> Mapping[str, Any]:
-        ...
+    def descriptor(self) -> Mapping[str, Any]: ...
 
     @property
-    def last_step_timing(self) -> Mapping[str, float]:
-        ...
+    def last_step_timing(self) -> Mapping[str, float]: ...
 
     @property
-    def last_reset_timing(self) -> Mapping[str, float]:
-        ...
+    def last_reset_timing(self) -> Mapping[str, float]: ...
 
     @property
-    def last_initialize_result(self) -> InitializeResult | None:
-        ...
+    def last_initialize_result(self) -> InitializeResult | None: ...
 
     def describe_topology(
         self,
         schema: SessionSchema,
-    ) -> tuple[InitializeDescription, RobotSpec, ObservationShapeTable]:
-        ...
+    ) -> tuple[InitializeDescription, RobotSpec, ObservationShapeTable]: ...
 
     def commit_initialize(
         self,
         bound_schema: SessionSchema,
         robot_spec: RobotSpec | None = None,
-    ) -> InitialState:
-        ...
+    ) -> InitialState: ...
 
-    def acknowledge_ready(self) -> None:
-        ...
+    def acknowledge_ready(self) -> None: ...
 
-    def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
-        ...
+    def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState: ...
 
     def reset(
         self,
         reset_mask: torch.Tensor,
         terrain_levels: torch.Tensor | None = None,
         reset_values: torch.Tensor | None = None,
-    ) -> PostResetState:
-        ...
+    ) -> PostResetState: ...
 
-    def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
-        ...
+    def apply_event(self, effect: EventEffect) -> Mapping[str, Any]: ...
 
-    def close(self, reason: str = "session_close") -> None:
-        ...
+    def close(self, reason: str = "session_close") -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,8 +389,7 @@ class MultiWorkerDirectSession:
 
         if len(active) == len(self._workers):
             merged_values = {
-                name: torch.cat([res.values[name] for res in sub_results], dim=0)
-                for name in sub_results[0].values
+                name: torch.cat([res.values[name] for res in sub_results], dim=0) for name in sub_results[0].values
             }
             fault_code = torch.cat([res.slot_fault_code for res in sub_results], dim=0)
             episode_index = torch.cat([res.episode_index for res in sub_results], dim=0)

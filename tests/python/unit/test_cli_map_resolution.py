@@ -22,9 +22,7 @@ def test_train_map_flag_overrides_dotted_map_in_attach_mode(
 ) -> None:
     captured: list[ResolvedRunConfig] = []
 
-    def run_training(
-        config: ResolvedRunConfig, *, terrain_level: int | None = None
-    ) -> SimpleNamespace:
+    def run_training(config: ResolvedRunConfig, *, terrain_level: int | None = None) -> SimpleNamespace:
         assert terrain_level is None
         captured.append(config)
         return SimpleNamespace(
@@ -75,11 +73,11 @@ def test_play_map_flag_sets_expected_map_in_attach_mode(
             task_id=config.task_id,
             checkpoint=checkpoint,
             steps=steps,
-                completed_episodes=0,
-                mean_forward_velocity=0.0,
-                mean_speed_error=0.0,
-                survival_rate=0.0,
-                fall_rate=0.0,
+            completed_episodes=0,
+            mean_forward_velocity=0.0,
+            mean_speed_error=0.0,
+            survival_rate=0.0,
+            fall_rate=0.0,
             base_contact_rate=0.0,
             mean_episode_length=0.0,
             mean_command_vx=0.0,

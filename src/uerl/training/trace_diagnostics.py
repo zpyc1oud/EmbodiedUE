@@ -102,9 +102,17 @@ def diagnose_task_trace(
     previous_key: tuple[int, int] | None = None
     episodes: dict[int, list[float]] = {}
     forces: dict[str, list[float]] = {}
-    groups = {name: _CommandGroup() for name in (
-        "standing", "forward", "backward", "lateral", "moving_turn", "yaw_only",
-    )}
+    groups = {
+        name: _CommandGroup()
+        for name in (
+            "standing",
+            "forward",
+            "backward",
+            "lateral",
+            "moving_turn",
+            "yaw_only",
+        )
+    }
     prefix = f"robot.body.{body}."
     for index, value in enumerate(records):
         row = _mapping(value, f"records[{index}]")

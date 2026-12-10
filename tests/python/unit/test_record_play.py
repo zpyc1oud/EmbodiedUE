@@ -302,9 +302,7 @@ def test_custom_controller_publishes_its_velocity_into_the_policy_observation(mo
     task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
     state = _state(task, initial_command=torch.tensor([[0.9, 0.9]]))
 
-    command = task.build_observations(state, torch.ones(1, dtype=torch.bool), torch.zeros(1, 18))[
-        "policy"
-    ][:, 9:12]
+    command = task.build_observations(state, torch.ones(1, dtype=torch.bool), torch.zeros(1, 18))["policy"][:, 9:12]
 
     assert torch.allclose(command, expected)
 
@@ -313,6 +311,7 @@ def test_custom_controller_width_mismatch_fails_at_assembly(monkeypatch: pytest.
     from uerl.tasks import controllers
 
     monkeypatch.setattr(controllers, "_FACTORIES", dict(controllers._FACTORIES))
+
     class _Narrow:
         def channels(self) -> dict[str, int]:
             return {"velocity": 2}

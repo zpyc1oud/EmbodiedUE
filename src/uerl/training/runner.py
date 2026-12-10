@@ -76,8 +76,6 @@ class TrainingResult:
     iterations: int
 
 
-
-
 def run_training(
     config: ResolvedRunConfig,
     *,
@@ -139,11 +137,7 @@ def run_training(
     resume_checkpoint = config.runner.checkpoint
     if resume_checkpoint is not None and not resume_checkpoint.is_file():
         raise FileNotFoundError(resume_checkpoint)
-    if (
-        resume_checkpoint is not None
-        and resume_checkpoint.is_file()
-        and config.task.reference_dt_s is not None
-    ):
+    if resume_checkpoint is not None and resume_checkpoint.is_file() and config.task.reference_dt_s is not None:
         checkpoint_info = torch.load(resume_checkpoint, map_location="cpu", weights_only=False).get("infos")
         if (
             not isinstance(checkpoint_info, Mapping)
@@ -154,12 +148,9 @@ def run_training(
                 "start a new Run for pre-change checkpoints"
             )
     checkpoint_path = config.logging.run_directory / "model_final.pt"
-    if freeze_observation_normalization and (
-        resume_checkpoint is None or not resume_checkpoint.is_file()
-    ):
+    if freeze_observation_normalization and (resume_checkpoint is None or not resume_checkpoint.is_file()):
         raise FileNotFoundError(
-            "freeze_observation_normalization requires an existing checkpoint: "
-            f"{resume_checkpoint or checkpoint_path}"
+            f"freeze_observation_normalization requires an existing checkpoint: {resume_checkpoint or checkpoint_path}"
         )
     curriculum_manager = registry.create_curriculum(
         config.task_id,
@@ -194,10 +185,13 @@ def run_training(
             debug_recorder = TrainingDebugRecorder(
                 debug_trace_path,
                 max_steps=min(debug_rollouts, config.runner.max_iterations) * config.runner.rollout_length,
-                metadata={"task_id": config.task_id, "num_slots": config.worker.slot_count,
-                          "resolved_config_yaml": resolved_config_to_yaml(config),
-                          "rsl_rl_train_config": train_config,
-                          "step_unit": "policy control window; no intermediate solver substeps"},
+                metadata={
+                    "task_id": config.task_id,
+                    "num_slots": config.worker.slot_count,
+                    "resolved_config_yaml": resolved_config_to_yaml(config),
+                    "rsl_rl_train_config": train_config,
+                    "step_unit": "policy control window; no intermediate solver substeps",
+                },
             )
         stage_profiler = StageProfiler(
             rollout_length=config.runner.rollout_length,
@@ -243,8 +237,10 @@ def run_training(
         if debug_recorder is not None:
             runner.alg.configure_debug(debug_recorder)
             try:
-                plans: dict[str, object] = {"observations": task.observation_plan.to_json(),
-                                           "actions": task.action_plan.to_json()}
+                plans: dict[str, object] = {
+                    "observations": task.observation_plan.to_json(),
+                    "actions": task.action_plan.to_json(),
+                }
             except RuntimeError:
                 plans = {"observations": None, "actions": None}
             plans["schema"] = task.schema.as_request()
@@ -307,6 +303,7 @@ def run_evaluation(
     """
 
     import torch
+
     if steps < 1:
         raise ValueError("steps must be positive")
     if fixed_velocity is not None and play_controller != "fixed":
@@ -333,9 +330,7 @@ def run_evaluation(
                 "map_package": config.session.map_path,
                 "seed": config.worker.run_seed,
                 "controller": play_controller,
-                "observation_normalization": bool(
-                    config.runner.parameters.get("obs_normalization", False)
-                ),
+                "observation_normalization": bool(config.runner.parameters.get("obs_normalization", False)),
             },
             clock={
                 "physics_dt_s": config.worker.physics_dt,
@@ -402,9 +397,7 @@ def run_evaluation(
         capabilities.require("evaluate")
         print(f"[CAPABILITY] {capabilities.format()}")
         if trace_recorder is not None:
-            trace_recorder.set_deployment_state_fields(
-                tuple(task.observation_plan.state_requirements)
-            )
+            trace_recorder.set_deployment_state_fields(tuple(task.observation_plan.state_requirements))
         vec_env = UERLVecEnvWrapper(direct_env, cfg=config)
         runner_device = resolve_runner_device(config.runner.device)
         runner = UERLOnPolicyRunner(
@@ -422,9 +415,7 @@ def run_evaluation(
                 restore_curriculum=False,
             )
         if trace_recorder is not None:
-            trace_recorder.set_policy_fingerprint(
-                _export_policy_onnx_sha1(task=task, runner=runner, config=config)
-            )
+            trace_recorder.set_policy_fingerprint(_export_policy_onnx_sha1(task=task, runner=runner, config=config))
         policy = runner.get_inference_policy(device=runner_device)
         observations = vec_env.get_observations().to(runner_device)
 

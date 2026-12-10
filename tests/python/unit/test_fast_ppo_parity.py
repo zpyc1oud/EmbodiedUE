@@ -84,16 +84,12 @@ def _devices() -> list[str]:
 @pytest.mark.parametrize("device", _devices())
 @pytest.mark.parametrize("alg_kind", ["ppo", "time_aware"])
 @pytest.mark.parametrize("schedule", ["adaptive", "fixed"])
-def test_fast_ppo_and_time_aware_ppo_update_parity(
-    device: str, alg_kind: str, schedule: str
-) -> None:
+def test_fast_ppo_and_time_aware_ppo_update_parity(device: str, alg_kind: str, schedule: str) -> None:
     """FastPPO (including CUDA Graph replay) matches upstream PPO losses and weights."""
 
     num_envs, num_steps = 16, 8
     torch.manual_seed(17)
-    ref_actor, ref_critic, ref_storage, _ = _build_models_and_storage(
-        device, num_envs=num_envs, num_steps=num_steps
-    )
+    ref_actor, ref_critic, ref_storage, _ = _build_models_and_storage(device, num_envs=num_envs, num_steps=num_steps)
     fast_actor = copy.deepcopy(ref_actor)
     fast_critic = copy.deepcopy(ref_critic)
     fast_storage = RolloutStorage(

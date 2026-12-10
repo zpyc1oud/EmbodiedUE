@@ -399,12 +399,8 @@ def test_shared_step_context_cache_preserves_phantomx_rewards_terminations_and_m
     assert task._rewards is not None
     base_ent = task._rewards._terms[0].params["entity"]
     pose = mdp_metrics.body_pose(ctx_shared.transition_state, base_ent)
-    expected_lin_b = quat_rotate_inverse(
-        pose[:, 3:7], curr_state["robot.body.base_link.body_linear_velocity"]
-    )
-    expected_ang_b = quat_rotate_inverse(
-        pose[:, 3:7], curr_state["robot.body.base_link.body_angular_velocity"]
-    )
+    expected_lin_b = quat_rotate_inverse(pose[:, 3:7], curr_state["robot.body.base_link.body_linear_velocity"])
+    expected_ang_b = quat_rotate_inverse(pose[:, 3:7], curr_state["robot.body.base_link.body_angular_velocity"])
     torch.testing.assert_close(mdp_metrics.body_lin_vel_b(ctx_shared, entity=base_ent), expected_lin_b)
     torch.testing.assert_close(mdp_metrics.body_ang_vel_b(ctx_shared, entity=base_ent), expected_ang_b)
     assert torch.equal(term_shared.terminated, term_ref.terminated)

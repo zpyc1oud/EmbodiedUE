@@ -54,9 +54,10 @@ def _config(run_directory: Path) -> ResolvedRunConfig:
 def test_parse_config_options_uses_direct_path_value_syntax() -> None:
     """Keep raw values intact while accepting repeated dotted options."""
 
-    assert parse_config_options(
-        ["--worker.slot_count", "32", "--runner.max_iterations", "150"]
-    ) == {"worker.slot_count": "32", "runner.max_iterations": "150"}
+    assert parse_config_options(["--worker.slot_count", "32", "--runner.max_iterations", "150"]) == {
+        "worker.slot_count": "32",
+        "runner.max_iterations": "150",
+    }
     print("[VERIFY] VC-002: direct_path=PASS raw_values=PASS")
 
 
@@ -243,12 +244,8 @@ def _patch_training_stack(
 
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(
-        runner_module, "UERLSessionAdapter", adapter_factory or (lambda *_args, **_kwargs: Mock())
-    )
-    monkeypatch.setattr(
-        runner_module, "UERLDirectEnv", direct_env_factory or Mock(return_value=Mock())
-    )
+    monkeypatch.setattr(runner_module, "UERLSessionAdapter", adapter_factory or (lambda *_args, **_kwargs: Mock()))
+    monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_factory or Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", runner_cls)
 
@@ -260,7 +257,6 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
 ) -> None:
     """Drive the generic lifecycle with seams and verify one iteration source."""
 
-
     raw_session = Mock()
     task = Mock()
     registry = Mock()
@@ -270,12 +266,8 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     calls: dict[str, object] = {"order": []}
     order = cast(list[str], calls["order"])
     capabilities = Mock()
-    capabilities.format.return_value = (
-        "train=supported evaluate=supported export=supported"
-    )
-    capabilities.require.side_effect = lambda operation, **_kwargs: order.append(
-        f"capability:{operation}"
-    )
+    capabilities.format.return_value = "train=supported evaluate=supported export=supported"
+    capabilities.require.side_effect = lambda operation, **_kwargs: order.append(f"capability:{operation}")
     task.capabilities = capabilities
     checkpoint = tmp_path / "run" / "custom.pt"
     checkpoint.parent.mkdir(parents=True)
@@ -367,7 +359,6 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
 ) -> None:
     """Keep UE/Task tensors on CPU while the RSL-RL runner targets CUDA."""
 
-
     config = _config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, device="cuda:0", checkpoint=None))
     raw_session = Mock()
@@ -419,7 +410,6 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     tmp_path: Path,
 ) -> None:
     """Disable automatic terrain promotion when a fixed level is requested."""
-
 
     config = _config(tmp_path / "run")
     config = replace(
@@ -502,9 +492,7 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
     direct_env = Mock()
     vec_env = Mock()
     vec_env.device = "cpu"
-    vec_env.get_observations.return_value = TensorDict(
-        {"policy": torch.zeros(2, 66)}, batch_size=[2]
-    )
+    vec_env.get_observations.return_value = TensorDict({"policy": torch.zeros(2, 66)}, batch_size=[2])
     vec_env.step.side_effect = [
         (
             TensorDict({"policy": torch.ones(2, 66)}, batch_size=[2]),
@@ -773,7 +761,9 @@ def test_default_host_map_does_not_require_optional_fab_content() -> None:
 
 @pytest.mark.parametrize("failure", ["existing_file", "custom_actor", "custom_algorithm", "zero_rollouts"])
 def test_training_debug_rejects_invalid_capture_before_worker_launch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
 ) -> None:
     import uerl.training.runner as module
 
@@ -797,7 +787,8 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
 
 
 def test_training_debug_marks_setup_failure_incomplete_and_closes_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import yaml
 

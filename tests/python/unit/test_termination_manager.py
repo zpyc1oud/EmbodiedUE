@@ -128,9 +128,7 @@ def test_ac_py_unit_donemgr_004_duplicate_name_still_enforced() -> None:
 
     spec = _tiny_spec()
     manager = TerminationManager(
-        TerminationCfg(
-            terms={"timeout": DoneTermCfg(func=term_lib.time_out, time_out=True, params={"max_steps": 1})}
-        ),
+        TerminationCfg(terms={"timeout": DoneTermCfg(func=term_lib.time_out, time_out=True, params={"max_steps": 1})}),
         spec,
     )
     # Dict configs cannot express duplicate keys; inject through the manager wrap.
@@ -230,9 +228,7 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
     height_low = term_lib.root_height_below(
         _context(
             steps=torch.zeros(1, dtype=torch.long),
-            transition_state={
-                "robot.body.base.body_pose": torch.tensor([[0.0, 0.0, 0.049, 0.0, 0.0, 0.0, 1.0]])
-            },
+            transition_state={"robot.body.base.body_pose": torch.tensor([[0.0, 0.0, 0.049, 0.0, 0.0, 0.0, 1.0]])},
         ),
         entity=body,
         minimum_m=0.05,

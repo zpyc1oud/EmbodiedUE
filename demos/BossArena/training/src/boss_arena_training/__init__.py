@@ -271,9 +271,7 @@ def _build_pursuit_direct_cfg(
     )
     return replace(
         base_cfg,
-        observations=build_boss10x_observation_cfg(
-            robot_spec, gait_frequency_hz=params.gait_frequency_hz
-        ),
+        observations=build_boss10x_observation_cfg(robot_spec, gait_frequency_hz=params.gait_frequency_hz),
         rewards=replace(base_cfg.rewards, terms=terms),
     )
 
@@ -287,9 +285,7 @@ def _build_melee_direct_cfg(
     base_cfg = build_phantomx_walk_cfg(params, robot_spec, control_dt=control_dt)
     base = RobotEntityCfg(body_names="base_link")
     front_feet = RobotEntityCfg(body_names=("tibia_rf", "tibia_lf"), preserve_order=True)
-    support_feet = RobotEntityCfg(
-        body_names=("tibia_rm", "tibia_rr", "tibia_lm", "tibia_lr"), preserve_order=True
-    )
+    support_feet = RobotEntityCfg(body_names=("tibia_rm", "tibia_rr", "tibia_lm", "tibia_lr"), preserve_order=True)
     all_feet = RobotEntityCfg(body_names=PHANTOMX_FEET, preserve_order=True)
     front_thighs = RobotEntityCfg(joint_names=("thigh_rf", "thigh_lf"), preserve_order=True)
 
@@ -346,9 +342,7 @@ def _build_melee_direct_cfg(
     }
     return replace(
         base_cfg,
-        observations=build_boss10x_observation_cfg(
-            robot_spec, gait_frequency_hz=params.gait_frequency_hz
-        ),
+        observations=build_boss10x_observation_cfg(robot_spec, gait_frequency_hz=params.gait_frequency_hz),
         rewards=replace(base_cfg.rewards, terms=terms),
     )
 
@@ -410,9 +404,7 @@ def _build_pounce_direct_cfg(
     }
     return replace(
         base_cfg,
-        observations=build_boss10x_observation_cfg(
-            robot_spec, gait_frequency_hz=params.gait_frequency_hz
-        ),
+        observations=build_boss10x_observation_cfg(robot_spec, gait_frequency_hz=params.gait_frequency_hz),
         rewards=replace(base_cfg.rewards, terms=terms),
     )
 
@@ -543,9 +535,7 @@ def _make_registration(
         task_factory=_make_task_factory(cfg_builder),
         worker_config_factory=lambda: create_boss10x_worker_config(slot_count=64),
         task_config_factory=task_config_factory,
-        runner_config_factory=lambda: _create_runner_config(
-            run_name, max_iterations=max_iterations
-        ),
+        runner_config_factory=lambda: _create_runner_config(run_name, max_iterations=max_iterations),
         session_config=SessionConfig(map_path=BOSS10X_MAP_PATH),
         logging_config=LoggingConfig(),
         curriculum_factory=_create_boss10x_curriculum_manager,

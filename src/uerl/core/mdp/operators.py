@@ -244,8 +244,7 @@ def check_joint_pos_rel(op: PlanOp, input_widths: Sequence[int], *, path: str) -
     assert isinstance(default, tuple)
     if len(default) != input_widths[0]:
         raise ConfigError(
-            f"joint_pos_rel default has {len(default)} entries "
-            f"but its input is {input_widths[0]} wide",
+            f"joint_pos_rel default has {len(default)} entries but its input is {input_widths[0]} wide",
             code="OP_PARAM",
             path=f"{path}.params.default",
         )
@@ -322,9 +321,7 @@ def check_phase_clock(op: PlanOp, *, path: str) -> None:
         )
 
 
-def _fixed_width_2(
-    _widths: Sequence[int], _params: Mapping[str, ParamValue]
-) -> int:
+def _fixed_width_2(_widths: Sequence[int], _params: Mapping[str, ParamValue]) -> int:
     return 2
 
 
@@ -350,9 +347,7 @@ def check_slice(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
         )
 
 
-def _slice_output_width(
-    _widths: Sequence[int], params: Mapping[str, ParamValue]
-) -> int:
+def _slice_output_width(_widths: Sequence[int], params: Mapping[str, ParamValue]) -> int:
     width = params["width"]
     assert _is_numeric_scalar(width)
     return int(width)
