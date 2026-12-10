@@ -5,7 +5,7 @@ from __future__ import annotations
 import yaml
 
 
-class StrictYamlLoader(yaml.SafeLoader):  # type: ignore[misc]  # PyYAML SafeLoader has no stubs
+class StrictYamlLoader(yaml.SafeLoader):
     """Reject duplicate or unhashable mapping keys at the YAML boundary."""
 
 

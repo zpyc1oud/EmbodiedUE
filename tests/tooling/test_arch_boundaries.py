@@ -228,18 +228,29 @@ def test_py_escape_hatch_budget_rejects_noqa_unexplained_ignores_and_cast_growth
     assert any("requires an inline reason comment" in msg for msg in messages)
     assert sum("Inline '# noqa' / '# ruff: noqa' suppression is forbidden" in msg for msg in messages) == 3
     assert any("5 cast() calls (budget: 4)" in msg for msg in messages)
-    assert any("2 '# type: ignore' comments (budget: 1)" in msg for msg in messages)
+    assert any("2 '# type: ignore' comments (budget: 0)" in msg for msg in messages)
 
 
-def test_py_escape_hatch_budget_allows_single_justified_type_ignore(tmp_path: Path) -> None:
-    sample = tmp_path / "src/uerl/untyped_adapter.py"
-    sample.parent.mkdir(parents=True)
-    sample.write_text(
-        "class Adapter(ThirdPartyBase):  # type: ignore[misc]  # untyped third-party base\n"
+def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_adapter(tmp_path: Path) -> None:
+    new_file = tmp_path / "src/uerl/new_module.py"
+    new_file.parent.mkdir(parents=True)
+    new_file.write_text(
+        "class NewAdapter(Base):  # type: ignore[misc]  # justified reason\n"
         "    pass\n",
         encoding="utf-8",
     )
+    blocked = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
+    assert not blocked.ok
+    assert any("1 '# type: ignore' comments (budget: 0)" in v.message for v in blocked.violations)
+    new_file.unlink()
 
+    allowlisted = tmp_path / "src/uerl/training/rsl_rl/vecenv.py"
+    allowlisted.parent.mkdir(parents=True)
+    allowlisted.write_text(
+        "class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
     assert report.ok, report.violations
 

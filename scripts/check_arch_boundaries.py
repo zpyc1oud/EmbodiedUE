@@ -173,13 +173,17 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
     r"\b(?:BlueprintCallable|BlueprintPure|BlueprintAssignable|EditAnywhere|VisibleAnywhere)\b"
 )
 _DEFAULT_MAX_CAST_PER_FILE = 4
-_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 1
-_MAX_TOTAL_TYPE_IGNORE_SRC_SCRIPTS = 6
+_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 0
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
     "src/uerl/core/config/configspec.py": (6, 0),
     "src/uerl/runtime/session/direct.py": (10, 0),
     "src/uerl/tasks/phantomx/registration.py": (11, 0),
+    # Untyped third-party rsl_rl base classes (PPO, VecEnv, OnPolicyRunner).
     "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
+    "src/uerl/training/rsl_rl/fast_ppo.py": (4, 1),
+    "src/uerl/training/rsl_rl/offline_vecenv.py": (4, 1),
+    "src/uerl/training/rsl_rl/runner.py": (4, 1),
+    "src/uerl/training/rsl_rl/vecenv.py": (4, 1),
 }
 
 
@@ -764,7 +768,6 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
 
 def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
-    total_type_ignores = 0
     for base in ("src", "scripts"):
         root_dir = repo_root / base
         if not root_dir.is_dir():
@@ -814,43 +817,32 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
             max_cast, max_ti = _LEGACY_ESCAPE_HATCH_CAPS.get(
                 rel, (_DEFAULT_MAX_CAST_PER_FILE, _DEFAULT_MAX_TYPE_IGNORE_PER_FILE)
             )
-            cast_count = len(_PY_CAST_CALL_RE.findall(content))
-            if cast_count > max_cast:
-                violations.append(
-                    BoundaryViolation(
-                        RULE_PY_ESCAPE_HATCH_BUDGET,
-                        "error",
-                        rel,
-                        None,
-                        f"File has {cast_count} cast() calls (budget: {max_cast}).",
-                        "Replace typing.cast() with typed decoders, TypeGuard, or narrow helper functions.",
+            for pattern, cap, label, remediation in (
+                (
+                    _PY_CAST_CALL_RE,
+                    max_cast,
+                    "cast() calls",
+                    "Replace typing.cast() with typed decoders, TypeGuard, or narrow helper functions.",
+                ),
+                (
+                    _PY_TYPE_IGNORE_RE,
+                    max_ti,
+                    "'# type: ignore' comments",
+                    "Resolve type errors in data structures instead of adding '# type: ignore' escape hatches.",
+                ),
+            ):
+                count = len(pattern.findall(content))
+                if count > cap:
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_ESCAPE_HATCH_BUDGET,
+                            "error",
+                            rel,
+                            None,
+                            f"File has {count} {label} (budget: {cap}).",
+                            remediation,
+                        )
                     )
-                )
-            ti_count = len(_PY_TYPE_IGNORE_RE.findall(content))
-            total_type_ignores += ti_count
-            if ti_count > max_ti:
-                violations.append(
-                    BoundaryViolation(
-                        RULE_PY_ESCAPE_HATCH_BUDGET,
-                        "error",
-                        rel,
-                        None,
-                        f"File has {ti_count} '# type: ignore' comments (budget: {max_ti}).",
-                        "Resolve type errors in data structures instead of adding '# type: ignore' escape hatches.",
-                    )
-                )
-    if total_type_ignores > _MAX_TOTAL_TYPE_IGNORE_SRC_SCRIPTS:
-        violations.append(
-            BoundaryViolation(
-                RULE_PY_ESCAPE_HATCH_BUDGET,
-                "error",
-                "src/",
-                None,
-                f"Total '# type: ignore' count across src/ and scripts/ is {total_type_ignores} "
-                f"(ceiling: {_MAX_TOTAL_TYPE_IGNORE_SRC_SCRIPTS}).",
-                "Do not add new '# type: ignore' suppressions; fix the underlying type contract instead.",
-            )
-        )
     return violations
 
 
