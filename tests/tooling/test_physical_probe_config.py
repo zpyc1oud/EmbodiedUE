@@ -26,7 +26,8 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
     if generated:
         assert config.worker.terrain_config["num_levels"] == 1
         assert config.worker.terrain_config["physics_collision"] is True
-        assert config.worker.terrain_config["tiers"][0]["primitive"] == "plane"  # type: ignore[index]
+        tiers = config.worker.terrain_config["tiers"]
+        assert isinstance(tiers, Sequence) and isinstance(tiers[0], Mapping) and tiers[0]["primitive"] == "plane"
         terrain = config.worker.terrain_config
         environment = cast(Mapping[str, float], config.worker.environment_config)
         columns = int(environment["environment.columns"])

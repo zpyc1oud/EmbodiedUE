@@ -76,7 +76,9 @@ def test_cli_strict_and_allow_blocked_exit_codes(tmp_path: Path) -> None:
     assert main(["--summary", str(summary_path), "--strict", "--allow-blocked", "--output", str(output_path)]) == 0
     assert "**Blocked**" in output_path.read_text(encoding="utf-8")
 
-    payload["git"]["dirty"] = True  # type: ignore[index]
+    git_section = payload["git"]
+    assert isinstance(git_section, dict)
+    git_section["dirty"] = True
     summary_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
     assert main(["--summary", str(summary_path), "--strict", "--allow-blocked"]) == 1
 

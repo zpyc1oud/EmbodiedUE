@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import torch
 
+from tests.parity.helpers import command_channels_from_layout as _command_channels_from_layout
 from uerl.core.mdp.executor import ActionPlanExecutor
 from uerl.core.mdp.plan import ActionPlan
 from uerl.errors import ConfigError
@@ -35,17 +36,6 @@ def test_action_plan_parity_corpus_is_present() -> None:
     assert _action_case_files(), f"no action-plan parity cases under {_CASES_DIR}"
 
 
-def _command_channels_from_layout(layout: list[dict[str, object]] | None) -> dict[str, int] | None:
-    if layout is None:
-        return None
-    channels: dict[str, int] = {}
-    for entry in layout:
-        name = entry["name"]
-        width = entry["width"]
-        assert isinstance(name, str)
-        assert isinstance(width, int) and width > 0
-        channels[name] = width
-    return channels
 
 
 @pytest.mark.parametrize("case_path", _action_case_files(), ids=lambda path: path.stem)

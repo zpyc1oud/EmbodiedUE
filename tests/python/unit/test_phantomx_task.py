@@ -10,13 +10,12 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec, build_step_context
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.assets.robots.phantomx import PHANTOMX_CFG
 from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
 from uerl.core.direct.capabilities import CapabilityStatus
 from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
-from uerl.core.direct.robot_observation import robot_observation_schema
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
 from uerl.core.mdp.plan import ObservationPlan
@@ -68,70 +67,24 @@ def _state(
     pursuit_target: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     assert task.robot_spec is not None
-    spec = task.robot_spec
-    joint_position = (
-        torch.tensor([actuator.default_pos for actuator in spec.actuators]).repeat(num_envs, 1)
-        if joint_position is None
-        else joint_position
+    return build_phantomx_state(
+        task.robot_spec,
+        SHAPES,
+        num_envs=num_envs,
+        joint_position=joint_position,
+        joint_velocity=joint_velocity,
+        pose=pose,
+        linear_velocity=linear_velocity,
+        angular_velocity=angular_velocity,
+        ground_clearance=ground_clearance,
+        terrain_height=terrain_height,
+        contact=contact,
+        contact_force=contact_force,
+        initial_command=initial_command,
+        heading_command=heading_command,
+        post_turn_command=post_turn_command,
+        pursuit_target=pursuit_target,
     )
-    joint_velocity = torch.zeros(num_envs, 18) if joint_velocity is None else joint_velocity
-    pose = (
-        torch.tensor([[0.0, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]]).repeat(num_envs, 1)
-        if pose is None
-        else pose
-    )
-    linear_velocity = torch.zeros(num_envs, 3) if linear_velocity is None else linear_velocity
-    angular_velocity = torch.zeros(num_envs, 3) if angular_velocity is None else angular_velocity
-    ground_clearance = torch.full((num_envs,), 0.18) if ground_clearance is None else ground_clearance
-    terrain_height = torch.zeros(num_envs, *TERRAIN_SHAPE) if terrain_height is None else terrain_height
-    contact = torch.zeros(num_envs, 6) if contact is None else contact
-    contact_force = torch.zeros(num_envs, 7) if contact_force is None else contact_force
-    values: dict[str, torch.Tensor] = {}
-    position_column = 0
-    velocity_column = 0
-    contact_column = 0
-    contact_force_column = 0
-    for descriptor in robot_observation_schema(spec, SHAPES):
-        name = cast(str, descriptor["name"])
-        semantic = descriptor["semantic"]
-        if semantic == "joint_position":
-            values[name] = joint_position[:, position_column]
-            position_column += 1
-        elif semantic == "joint_velocity":
-            values[name] = joint_velocity[:, velocity_column]
-            velocity_column += 1
-        elif semantic == "body_pose":
-            values[name] = pose
-        elif semantic == "body_linear_velocity":
-            values[name] = linear_velocity
-        elif semantic == "body_angular_velocity":
-            values[name] = angular_velocity
-        elif semantic == "ground_clearance":
-            values[name] = ground_clearance
-        elif semantic == "terrain_height":
-            values[name] = terrain_height
-        elif semantic == "contact":
-            values[name] = contact[:, contact_column]
-            contact_column += 1
-        elif semantic == "contact_force":
-            values[name] = contact_force[:, contact_force_column]
-            contact_force_column += 1
-    values[PHANTOMX_COMMAND_FIELDS[0]] = (
-        torch.tensor([[0.5, 0.0]]).repeat(num_envs, 1)
-        if initial_command is None
-        else initial_command
-    )
-    values[PHANTOMX_COMMAND_FIELDS[1]] = (
-        torch.zeros(num_envs, 1) if heading_command is None else heading_command
-    )
-    values[PHANTOMX_COMMAND_FIELDS[2]] = (
-        values[PHANTOMX_COMMAND_FIELDS[0]].clone()
-        if post_turn_command is None
-        else post_turn_command
-    )
-    if pursuit_target is not None:
-        values[PHANTOMX_PURSUIT_TARGET_FIELD] = pursuit_target
-    return values
 
 
 def _context(

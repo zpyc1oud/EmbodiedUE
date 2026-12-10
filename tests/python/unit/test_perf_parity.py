@@ -396,8 +396,9 @@ def test_shared_step_context_cache_preserves_phantomx_rewards_terminations_and_m
     met_ref = task.collect_metrics(ctx_m, term_ref)
 
     # Also cross-check direct mathematical definitions for body_lin_vel_b, body_ang_vel_b, projected_gravity
-    pose = mdp_metrics.body_pose(ctx_shared.transition_state, task._rewards._terms[0].params["entity"])  # type: ignore[union-attr]
-    base_ent = task._rewards._terms[0].params["entity"]  # type: ignore[union-attr]
+    assert task._rewards is not None
+    base_ent = task._rewards._terms[0].params["entity"]
+    pose = mdp_metrics.body_pose(ctx_shared.transition_state, base_ent)
     expected_lin_b = quat_rotate_inverse(
         pose[:, 3:7], curr_state["robot.body.base_link.body_linear_velocity"]
     )

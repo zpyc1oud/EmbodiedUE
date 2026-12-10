@@ -11,10 +11,9 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec, build_step_context
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
-from uerl.core.direct.robot_observation import robot_observation_schema
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
 from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
 from uerl.tasks.phantomx.config import (
@@ -64,40 +63,16 @@ class _LatchSource:
 
 
 def _state(spec: RobotSpec, *, num_envs: int = 1) -> dict[str, torch.Tensor]:
-    from uerl.tasks.phantomx.config import PHANTOMX_FEET
-
-    joint_position = torch.tensor([a.default_pos for a in spec.actuators]).repeat(num_envs, 1)
-    pose = torch.tensor([[0.4, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]]).repeat(num_envs, 1)
-    state: dict[str, torch.Tensor] = {}
-    for item in robot_observation_schema(spec, SHAPES):
-        name = cast(str, item["name"])
-        semantic = cast(str, item["semantic"])
-        if semantic == "joint_position":
-            continue
-        if semantic == "joint_velocity":
-            continue
-        if semantic == "body_pose":
-            state[name] = pose
-        elif semantic == "body_linear_velocity":
-            state[name] = torch.tensor([[0.35, 0.0, 0.0]]).repeat(num_envs, 1)
-        elif semantic == "body_angular_velocity":
-            state[name] = torch.zeros(num_envs, 3)
-        elif semantic == "ground_clearance":
-            state[name] = torch.full((num_envs, 1), 0.18)
-        elif semantic == "terrain_height":
-            state[name] = torch.zeros(num_envs, *TERRAIN_SHAPE)
-        elif semantic == "contact":
-            state[name] = torch.zeros(num_envs, 1)
-        elif semantic == "contact_force":
-            state[name] = torch.zeros(num_envs, 1)
-    for index, actuator in enumerate(spec.actuators):
-        state[f"robot.joint.{actuator.joint}.joint_position"] = joint_position[:, index : index + 1]
-        state[f"robot.joint.{actuator.joint}.joint_velocity"] = torch.zeros(num_envs, 1)
-    del PHANTOMX_FEET
-    state[PHANTOMX_COMMAND_FIELDS[0]] = torch.tensor([[0.4, 0.0]]).repeat(num_envs, 1)
-    state[PHANTOMX_COMMAND_FIELDS[1]] = torch.zeros(num_envs, 1)
-    state[PHANTOMX_COMMAND_FIELDS[2]] = torch.tensor([[0.5, 0.0]]).repeat(num_envs, 1)
-    return state
+    return build_phantomx_state(
+        spec,
+        SHAPES,
+        num_envs=num_envs,
+        pose=torch.tensor([[0.4, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]]).repeat(num_envs, 1),
+        linear_velocity=torch.tensor([[0.35, 0.0, 0.0]]).repeat(num_envs, 1),
+        initial_command=torch.tensor([[0.4, 0.0]]).repeat(num_envs, 1),
+        post_turn_command=torch.tensor([[0.5, 0.0]]).repeat(num_envs, 1),
+        keep_scalar_dims=True,
+    )
 
 
 def _context(task: PhantomXTask, state: dict[str, torch.Tensor]) -> StepContext:
