@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from .core.config import ResolvedRunConfig, RobotConfig, SessionConfig, load_robot_config
     from .core.direct import DirectTask, DirectTaskCfg, ManagerBasedTask, UERLDirectEnv
     from .errors import ConfigError, ProtocolError, RegistryError, SessionError, UERLError
-    from .runtime.session import UERLSession, UERLSessionAdapter
+    from .runtime.session import UERLSession, UEWorkerSession
 
 _EXPORT_MODULES = {
     "ConfigError": ".errors",
@@ -23,7 +23,7 @@ _EXPORT_MODULES = {
     "UERLDirectEnv": ".core.direct",
     "UERLError": ".errors",
     "UERLSession": ".runtime.session",
-    "UERLSessionAdapter": ".runtime.session",
+    "UEWorkerSession": ".runtime.session",
     "load_robot_config": ".core.config",
 }
 
@@ -41,7 +41,7 @@ __all__ = [
     "UERLDirectEnv",
     "UERLError",
     "UERLSession",
-    "UERLSessionAdapter",
+    "UEWorkerSession",
     "load_robot_config",
 ]
 

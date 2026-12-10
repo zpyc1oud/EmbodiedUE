@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from uerl import SessionError, UERLSessionAdapter
+from uerl import SessionError, UEWorkerSession
 from uerl.core.codec import FrameHeader, InitializeDescription, InitializeResult
 from uerl.core.config.robot import RobotSpec, RobotTopology
 from uerl.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
@@ -213,7 +213,7 @@ class _RawSession:
         self.events.append("close")
 
 
-def _initialize(adapter: UERLSessionAdapter) -> InitialState:
+def _initialize(adapter: UEWorkerSession) -> InitialState:
     """Drive the formal Describe→RobotSpec bind→Commit test lifecycle."""
 
     return adapter.initialize_with_robot_spec(_schema(), lambda _robot_spec, _shapes: _schema())
@@ -223,7 +223,7 @@ def test_adapter_encodes_commands_and_decodes_state_batches() -> None:
     """Map the named fields while keeping system vectors typed and separate."""
 
     raw = _RawSession()
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     initial = _initialize(adapter)
     adapter.acknowledge_ready()
 
@@ -251,7 +251,7 @@ def test_adapter_requires_and_encodes_variable_step_decimation() -> None:
 
     raw = _RawSession()
     raw.config.worker.decimation = (1, 7)
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     _initialize(adapter)
     with pytest.raises(SessionError, match="step_decimation"):
         adapter.step(PhysicalCommandBatch({"cmd.force": torch.tensor([7.0, 8.0])}))
@@ -264,7 +264,7 @@ def test_adapter_packs_sparse_reset_and_updates_episode_index() -> None:
     """Reset masks use the wire bitset and the returned episode index."""
 
     raw = _RawSession()
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     _initialize(adapter)
     post_reset = adapter.reset(torch.tensor([True, False]))
 
@@ -309,7 +309,7 @@ def test_adapter_encodes_terrain_levels_at_the_negotiated_offset() -> None:
             )
 
     raw = TerrainSession()
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     _initialize(adapter)
     adapter.reset(
         torch.tensor([True, False]),
@@ -340,7 +340,7 @@ def test_adapter_rejects_missing_required_system_segment() -> None:
             return InitializeResult(response, result.initial_header, result.initial_payload)
 
     with pytest.raises(SessionError, match=r"system\.slot_fault_code"):
-        _initialize(UERLSessionAdapter(MissingFaultSession()))
+        _initialize(UEWorkerSession(MissingFaultSession()))
 
 
 def test_adapter_rejects_reset_result_mask_mismatch() -> None:
@@ -357,7 +357,7 @@ def test_adapter_rejects_reset_result_mask_mismatch() -> None:
             return object(), bytes(result)
 
     raw = MismatchedResetSession()
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     _initialize(adapter)
     with pytest.raises(SessionError, match="mask"):
         adapter.reset(torch.tensor([True, False]))
@@ -380,7 +380,7 @@ def test_adapter_rejects_unused_reset_mask_bits() -> None:
             return object(), bytes(result)
 
     raw = InvalidResetSession()
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     _initialize(adapter)
     with pytest.raises(SessionError, match="unused"):
         adapter.reset(torch.tensor([True, False]))
@@ -392,7 +392,7 @@ def test_adapter_rejects_wrong_reset_mask_shape_before_worker_mutation(mask: tor
     """A mask must address the negotiated Slot vector before sending any Reset."""
 
     raw = _RawSession()
-    adapter = UERLSessionAdapter(raw)
+    adapter = UEWorkerSession(raw)
     _initialize(adapter)
 
     with pytest.raises(SessionError):

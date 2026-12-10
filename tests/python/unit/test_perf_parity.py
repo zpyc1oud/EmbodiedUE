@@ -13,7 +13,7 @@ import torch
 
 from tests.python.builders import build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv, UERLSessionAdapter
+from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv, UEWorkerSession
 from uerl.core.codec import (
     BatchCodec,
     BridgeProtocolError,
@@ -126,7 +126,7 @@ class _FreshOwnershipTask(DirectTask):
 
 
 class _FreshSessionFake:
-    """Fake session mirroring UERLSessionAdapter's fresh-buffer contract."""
+    """Fake session mirroring UEWorkerSession's fresh-buffer contract."""
 
     owns_fresh_batches = True
     num_slots = 4
@@ -595,7 +595,7 @@ def test_batch_codec_fast_validation_and_session_adapter_isolation() -> None:
         def close(self, _reason: str = "session_close") -> None:
             return None
 
-    adapter = UERLSessionAdapter(_Raw())
+    adapter = UEWorkerSession(_Raw())
     adapter.initialize_with_robot_spec(schema, lambda _s, _t: schema)
     adapter.acknowledge_ready()
     s1 = adapter.step(PhysicalCommandBatch({"cmd.u": torch.tensor([0.5, -0.5])}))

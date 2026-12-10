@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
-from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.config.robot import ObservationConfig, ObsType
 from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.core.direct import StepContext, TerminationResult
@@ -158,7 +158,7 @@ def test_ac_ue_generic_013_cartpole_completes_real_ue_lifecycle(tmp_path: Path, 
     raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
     task = _SparseResetCartPoleTask(config.task, declared_inputs)
     env = UERLDirectEnv(
-        UERLSessionAdapter(raw_session),
+        UEWorkerSession(raw_session),
         task,
         resolved_config=config,
     )

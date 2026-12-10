@@ -21,18 +21,20 @@ from ...core.direct.robot_observation import ObservationShapeTable
 from ...core.direct.types import InitialState, PhysicalCommandBatch, PostResetState, SessionSchema, TransitionState
 from ...core.mdp.lib.events import EventEffect
 from ...errors import ConfigError, ProtocolError, SessionError
-from .direct import UERLSessionAdapter, _RawSession
-from .process import WorkerProcessController
-from .worker import UERLSession, _build_manifest
+from .direct import UEWorkerSession
+from .worker import _build_manifest
 
 
 class _WorkerAdapter(Protocol):
-    """Subset of UERLSessionAdapter required by MultiWorkerDirectSession."""
+    """Subset of UEWorkerSession required by MultiWorkerDirectSession."""
 
     num_slots: int
 
     @property
     def descriptor(self) -> Mapping[str, Any]: ...
+
+    @property
+    def input_requirements(self) -> object: ...
 
     @property
     def last_step_timing(self) -> Mapping[str, float]: ...
@@ -76,7 +78,6 @@ class _WorkerSlice:
     start: int
     end: int
     config: ResolvedRunConfig
-    raw_session: _RawSession
     adapter: _WorkerAdapter
 
 
@@ -172,8 +173,7 @@ class MultiWorkerDirectSession:
         *,
         num_workers: int,
         device: str | torch.device = "cpu",
-        session_factory: Callable[[ResolvedRunConfig], _RawSession] | None = None,
-        adapter_factory: Callable[[_RawSession, str | torch.device], _WorkerAdapter] | None = None,
+        worker_factory: Callable[[ResolvedRunConfig, str | torch.device], _WorkerAdapter] | None = None,
         port_allocator: Callable[[int], list[int]] | None = None,
     ) -> MultiWorkerDirectSession:
         """Launch ``num_workers`` parallel UE Worker sessions on contiguous slot slices."""
@@ -195,10 +195,7 @@ class MultiWorkerDirectSession:
         if len(ports) != num_workers or len(set(ports)) != num_workers:
             raise ConfigError("multi-worker port allocator returned duplicate or incomplete ports")
 
-        make_session = session_factory or (
-            lambda cfg: UERLSession.open(cfg, process_controller=WorkerProcessController())
-        )
-        make_adapter = adapter_factory or (lambda sess, dev: UERLSessionAdapter(sess, device=dev))
+        make_worker = worker_factory or (lambda cfg, dev: UEWorkerSession.open(cfg, device=dev))
 
         sub_configs: list[ResolvedRunConfig] = []
         base_dir = Path(config.logging.run_directory)
@@ -222,15 +219,14 @@ class MultiWorkerDirectSession:
             )
 
         executor = ThreadPoolExecutor(max_workers=num_workers, thread_name_prefix="uerl-worker")
-        opened: list[_RawSession | None] = [None] * num_workers
+        opened: list[_WorkerAdapter | None] = [None] * num_workers
 
         def _open_one(idx: int) -> _WorkerSlice:
             sub_cfg = sub_configs[idx]
-            raw = make_session(sub_cfg)
-            opened[idx] = raw
-            adapter = make_adapter(raw, device)
+            adapter = make_worker(sub_cfg, device)
+            opened[idx] = adapter
             start, end = ranges[idx]
-            return _WorkerSlice(idx, start, end, sub_cfg, raw, adapter)
+            return _WorkerSlice(idx, start, end, sub_cfg, adapter)
 
         futures: list[Future[_WorkerSlice]] = [executor.submit(_open_one, i) for i in range(num_workers)]
         wait(futures)
@@ -267,7 +263,7 @@ class MultiWorkerDirectSession:
     def input_requirements(self) -> object:
         """Return the effective input contract negotiated on worker 0."""
 
-        return getattr(self._workers[0].raw_session, "input_requirements", ())
+        return self._workers[0].adapter.input_requirements
 
     @property
     def last_step_timing(self) -> Mapping[str, float]:

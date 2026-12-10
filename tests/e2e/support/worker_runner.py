@@ -17,7 +17,7 @@ from typing import Any, TextIO, cast
 import torch
 
 from tests.e2e.support.host import resolve_test_host, worker_log_path
-from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.config import PresentationMode
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
@@ -266,7 +266,7 @@ def run_session(
                     proc = controller.handle.process
                 print(f"[FLOW] launching UE worker port={port}, product Session/DirectEnv")
                 task = create_cartpole_task(config.task)
-                adapter = UERLSessionAdapter(raw_session)
+                adapter = UEWorkerSession(raw_session)
                 env = UERLDirectEnv(
                     adapter,
                     task,
@@ -432,7 +432,7 @@ def run_pie_attach() -> bool:
             try:
                 raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
                 env = UERLDirectEnv(
-                    UERLSessionAdapter(raw_session),
+                    UEWorkerSession(raw_session),
                     create_cartpole_task(config.task),
                     resolved_config=config,
                 )

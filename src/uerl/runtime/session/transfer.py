@@ -1,4 +1,4 @@
-"""Wire layout validation and compiled transfer plans for UERLSessionAdapter."""
+"""Wire layout validation and compiled transfer plans for UEWorkerSession."""
 
 from __future__ import annotations
 

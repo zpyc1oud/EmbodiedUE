@@ -148,8 +148,7 @@ def test_training_does_not_load_existing_output_without_explicit_resume(
             Path(path).write_bytes(b"new output")
 
     monkeypatch.setattr("uerl.training.runner.create_default_registry", lambda: registry)
-    monkeypatch.setattr("uerl.training.runner.UERLSession.open", Mock(return_value=raw_session))
-    monkeypatch.setattr("uerl.training.runner.UERLSessionAdapter", lambda *_args, **_kwargs: Mock())
+    monkeypatch.setattr("uerl.training.runner.UEWorkerSession.open", Mock(return_value=raw_session))
     monkeypatch.setattr("uerl.training.runner.UERLDirectEnv", Mock())
     monkeypatch.setattr("uerl.training.runner.UERLVecEnvWrapper", Mock(return_value=vec_env))
     monkeypatch.setattr("uerl.training.runner.UERLOnPolicyRunner", _Runner)

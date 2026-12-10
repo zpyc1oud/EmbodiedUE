@@ -1,6 +1,6 @@
 """Expose Worker process lifecycle primitives."""
 
-from .direct import UERLSessionAdapter
+from .direct import UEWorkerSession
 from .multi_worker import MultiWorkerDirectSession
 from .process import ProcessHandle, WorkerOwnership, WorkerProcessController
 from .worker import SessionInitialization, SessionState, UERLSession
@@ -13,5 +13,5 @@ __all__ = [
     "UERLSession",
     "WorkerOwnership",
     "WorkerProcessController",
-    "UERLSessionAdapter",
+    "UEWorkerSession",
 ]

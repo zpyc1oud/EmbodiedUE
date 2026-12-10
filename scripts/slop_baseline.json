@@ -33,7 +33,7 @@
     "src/uerl/training/policy_trace_compare.py::_successor_comparison": 16,
     "src/uerl/training/rsl_rl/fast_ppo.py::_ensure_cuda_graph": 16,
     "src/uerl/training/runner.py::run_evaluation": 22,
-    "src/uerl/training/runner.py::run_training": 25,
+    "src/uerl/training/runner.py::run_training": 24,
     "src/uerl/training/trace_diagnostics.py::diagnose_task_trace": 23
   },
   "cpp_complexity": {
@@ -117,16 +117,15 @@
     "engine/Plugins/UERLTraining/Source/UERLTransport/Private/UERLTransportAdapter.cpp": 2,
     "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLTerrainGenerator.cpp": 4,
     "src/uerl/cli/new.py": 2,
-    "src/uerl/core/codec/__init__.py": 2,
-    "src/uerl/core/codec/session.py": 4,
-    "src/uerl/core/config/__init__.py": 4,
+    "src/uerl/core/codec/session.py": 1,
+    "src/uerl/core/config/__init__.py": 1,
     "src/uerl/core/mdp/lib/_cache.py": 5,
     "src/uerl/core/mdp/lib/commands.py": 12,
     "src/uerl/core/mdp/lib/events.py": 2,
     "src/uerl/core/mdp/lib/observations.py": 4,
     "src/uerl/policy/_validation.py": 2,
-    "src/uerl/tasks/phantomx/__init__.py": 4,
-    "src/uerl/tasks/phantomx/registration.py": 11,
+    "src/uerl/tasks/phantomx/__init__.py": 2,
+    "src/uerl/tasks/phantomx/registration.py": 8,
     "src/uerl/tasks/phantomx/task.py": 2,
     "src/uerl/training/policy_trace_compare.py": 2
   },
@@ -142,12 +141,9 @@
     "src/uerl/core/config/resolver.py": 1,
     "src/uerl/core/inputs/contracts.py": 1,
     "src/uerl/core/mdp/lib/events.py": 1,
-    "src/uerl/runtime/session/direct.py": 1,
-    "src/uerl/runtime/session/multi_worker.py": 1,
     "src/uerl/tasks/controllers.py": 1,
     "src/uerl/training/rsl_rl/debug_ppo.py": 2,
     "src/uerl/training/rsl_rl/fast_ppo.py": 2,
-    "src/uerl/training/rsl_rl/runner.py": 2,
-    "src/uerl/training/runner.py": 4
+    "src/uerl/training/rsl_rl/runner.py": 2
   }
 }

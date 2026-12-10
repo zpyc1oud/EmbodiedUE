@@ -8,7 +8,7 @@ from typing import Any, cast
 import pytest
 import torch
 
-from uerl import UERLSessionAdapter
+from uerl import UEWorkerSession
 from uerl.core.config.robot import RobotSpec, RobotTopology
 from uerl.core.mdp.lib.events import (
     EventEffect,
@@ -120,7 +120,7 @@ class _RawEventSession:
     """Expose only the raw event surface needed by the typed adapter test."""
 
     def __init__(self) -> None:
-        self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=4, terrain_config={}))
+        self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=4, decimation=(1, 1), terrain_config={}))
         self.requests: list[dict[str, Any]] = []
 
     def event(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -132,7 +132,7 @@ def test_event_effect_is_forwarded_as_selected_slot_session_request() -> None:
     """The typed adapter sends only selected rows to the raw Session boundary."""
 
     raw = _RawEventSession()
-    adapter = UERLSessionAdapter(cast(Any, raw))
+    adapter = UEWorkerSession(cast(Any, raw))
     adapter.apply_event(
         EventEffect(
             "root_push",

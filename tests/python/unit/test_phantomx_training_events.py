@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -116,8 +116,7 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
 
     direct_env_type = Mock(return_value=direct_env)
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", Mock(return_value=Mock()))
-    monkeypatch.setattr(runner_module, "UERLSessionAdapter", lambda *_args, **_kwargs: Mock())
+    monkeypatch.setattr(runner_module.UEWorkerSession, "open", Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_type)
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
