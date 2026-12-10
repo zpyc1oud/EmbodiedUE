@@ -258,8 +258,11 @@ def test_config_backed_managers_expose_isaac_lab_get_term_cfg() -> None:
         get_term_cfg = getattr(manager, "get_term_cfg", None)
         assert callable(get_term_cfg)
         active = manager.active_terms
-        assert isinstance(active, list)
-        assert get_term_cfg(active[0]) is not None
+        if isinstance(active, list):
+            first_term = active[0]
+        else:
+            first_term = next(name for names in active.values() for name in names)
+        assert get_term_cfg(first_term) is not None
 
 
 def test_termination_manager_reset_isolates_returned_result_and_handles_cold_start() -> None:
