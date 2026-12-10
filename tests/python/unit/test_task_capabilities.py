@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
-from uerl import ConfigError, DirectTask
+from uerl import ConfigError, DirectTask, ManagerBasedTask
 from uerl.core.config import DirectTaskConfig
 from uerl.core.direct import PhysicalCommandBatch
 from uerl.core.direct.capabilities import CapabilityStatus
@@ -54,7 +54,7 @@ class _PythonTask(DirectTask):
         return TerminationResult(mask, mask)
 
 
-class _ManagerTaskWithPythonObservation(DirectTask):
+class _ManagerTaskWithPythonObservation(ManagerBasedTask):
     """Wrap a compiled observation path so equivalence cannot be inferred."""
 
     def __init__(self) -> None:

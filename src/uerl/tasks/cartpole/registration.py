@@ -5,8 +5,8 @@ from __future__ import annotations
 from ...core.config import LoggingConfig, RslRlRunnerConfig, SessionConfig, WorkerConfig
 from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
+from ...core.direct.manager_task import ManagerBasedTask
 from ...core.direct.robot_observation import ObservationShapeTable
-from ...core.direct.task import DirectTask
 from ..registry.models import TaskRegistration
 from ..registry.tasks import TaskRegistry
 from .composed import build_cartpole_composed_cfg
@@ -44,12 +44,12 @@ def create_cartpole_task(
     *,
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
-) -> DirectTask:
+) -> ManagerBasedTask:
     """Create one Cart-Pole DirectTask from resolved Config and optional RobotSpec."""
 
     params = CartPoleTaskConfig.from_direct(config)
     training = load_cartpole_training_config()
-    return DirectTask(
+    return ManagerBasedTask(
         robot_spec=robot_spec,
         observation_shapes=observation_shapes,
         control_dt=CARTPOLE_CONTROL_DT,

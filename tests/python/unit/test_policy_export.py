@@ -28,6 +28,7 @@ from tests.python.builders import (
 from tests.python.builders import (
     build_tiny_mlp_onnx,
 )
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import InputField, InputSpec, ResolvedInput
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
@@ -259,7 +260,7 @@ def test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild(tmp_path: P
         members=("cart_vel", "cart_pos", "pole_vel", "pole_pos"),
         terms={**policy.terms, "pole_pos": replace(policy.terms["pole_pos"], scale=2.0, clip=(-1.0, 1.0))},
     )
-    task = DirectTask(
+    task = ManagerBasedTask(
         replace(cfg, observations=ObservationCfg(groups={"policy": policy})),
         robot_spec=spec,
         batch_size=2,
@@ -815,7 +816,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
 
     spec = _robot_spec()
     cfg = replace(build_cartpole_composed_cfg(CartPoleTaskConfig(), spec), control_interface=None)
-    task = DirectTask(cfg, robot_spec=spec, observation_shapes=CARTPOLE_SHAPES)
+    task = ManagerBasedTask(cfg, robot_spec=spec, observation_shapes=CARTPOLE_SHAPES)
 
     with pytest.raises(ConfigError) as prop_err:
         _ = task.control_interface

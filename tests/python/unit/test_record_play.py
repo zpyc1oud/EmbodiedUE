@@ -229,7 +229,7 @@ def test_train_and_export_do_not_accept_a_play_controller() -> None:
 def test_cartpole_rejects_player_control_before_a_session() -> None:
     task = create_cartpole_task(create_cartpole_task_config())
 
-    assert task._command_source.channels() == {}
+    assert task.command_channels() == {}
     with pytest.raises(ConfigError, match="velocity command channel"):
         create_play_controller("player", task, 1)
 
