@@ -17,14 +17,27 @@ REPO = Path(__file__).resolve().parents[2]
 def test_root_and_group_help_succeed(capsys: pytest.CaptureFixture[str]) -> None:
     assert dev.main(["--help"]) == 0
     out = capsys.readouterr().out
-    for group in ("check", "test", "evidence", "build", "bench"):
+    for group in ("check", "gen", "test", "evidence", "build", "bench", "fix"):
         assert group in out
+    for group in ("check", "gen", "test", "evidence", "build", "bench"):
         assert dev.main([group, "--help"]) == 0
+    assert dev.main(["fix", "--help"]) == 0
 
 
-def test_unknown_group_and_subcommand_return_exit_2() -> None:
+def test_unknown_group_and_subcommand_return_exit_2_with_typo_hints(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     assert dev.main(["nonexistent"]) == 2
+    assert "Unknown dev command group" in capsys.readouterr().err
+
+    assert dev.main(["chek"]) == 2
+    assert "Did you mean 'check'?" in capsys.readouterr().err
+
     assert dev.main(["check", "nonexistent"]) == 2
+    assert "Unknown 'check' subcommand" in capsys.readouterr().err
+
+    assert dev.main(["check", "protocl"]) == 2
+    assert "Did you mean 'protocol'?" in capsys.readouterr().err
 
 
 def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -36,17 +49,51 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(dev, "_dispatch", fake_dispatch)
     assert dev.main(["check", "boundaries", "--strict", "--json"]) == 0
+    assert dev.main(["check", "protocol"]) == 0
+    assert dev.main(["check", "policy-zoo"]) == 0
+    assert dev.main(["gen", "protocol"]) == 0
     assert dev.main(["test", "e2e", "--suite", "worker"]) == 0
     assert dev.main(["check", "static", "--no-progress"]) == 0
     assert dev.main(["evidence", "render", "--summary", "summary.yaml"]) == 0
     assert dev.main(["evidence", "contact-sheet", "walk.mp4"]) == 0
     assert captured == [
         ("scripts.check_arch_boundaries", ["--strict", "--json"]),
+        ("scripts.generate_protocol", ["--check"]),
+        ("scripts.validate_policy_zoo", []),
+        ("scripts.generate_protocol", []),
         ("scripts.run_e2e", ["--suite", "worker"]),
         ("scripts.run_all_tests", ["--static-only", "--no-progress"]),
         ("scripts.generate_pr_evidence", ["--summary", "summary.yaml"]),
         ("scripts.make_contact_sheet", ["walk.mp4"]),
     ]
+
+
+def test_fix_runs_format_lint_codegen_and_optional_tighten(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ran: list[tuple[str, list[str]]] = []
+
+    def fake_step(label: str, cmd: list[str]) -> int:
+        ran.append((label, cmd))
+        return 0
+
+    monkeypatch.setattr(dev, "_run_fix_step", fake_step)
+
+    assert dev.main(["fix"]) == 0
+    assert [label for label, _ in ran] == ["ruff format", "ruff check --fix", "protocol codegen"]
+
+    ran.clear()
+    assert dev.main(["fix", "--tighten"]) == 0
+    assert [label for label, _ in ran] == [
+        "ruff format",
+        "ruff check --fix",
+        "protocol codegen",
+        "tighten slop baseline",
+    ]
+
+    assert dev.main(["fix", "--bogus"]) == 2
+    assert "Unknown fix argument(s): --bogus" in capsys.readouterr().err
 
 
 def test_dev_cli_starts_without_importing_torch() -> None:

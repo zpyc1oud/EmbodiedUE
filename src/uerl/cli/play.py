@@ -45,55 +45,60 @@ def _write_record_evidence(
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run a trained UE-RL policy deterministically.")
-    parser.add_argument(
+    parser = argparse.ArgumentParser(
+        description="Run a trained UE-RL policy deterministically.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  uerl play --task cartpole --run latest\n"
+            "  uerl play --checkpoint runs/cartpole/model_final.pt --steps 300 --presentation none\n"
+            "  uerl play --task go2_flat --run latest --record walk.mp4 --record-seconds 10"
+        ),
+    )
+
+    target_group = parser.add_argument_group("Target & evaluation")
+    target_group.add_argument(
         "--task",
         help="Optional with a Run snapshot; required for 'latest' and must match the saved Task ID.",
     )
-    add_common_flags(parser, PLAY_FLAGS)
-    parser.add_argument(
+    target_group.add_argument(
         "--checkpoint",
         type=Path,
         help="RSL-RL checkpoint; its saved Run config may be embedded or found in an ancestor Run.",
     )
-    parser.add_argument(
+    target_group.add_argument(
         "--run",
         help=(
             "Run directory or 'latest'. Uses model_final.pt, else the highest rsl_rl/model_<iteration>.pt, "
             "and saved Run config for Task identity and trained settings. 'latest' requires --task."
         ),
     )
-    parser.add_argument("--steps", type=int, default=500, help="Fixed evaluation horizon.")
-    parser.add_argument(
+    add_common_flags(target_group, PLAY_FLAGS)
+    target_group.add_argument("--steps", type=int, default=500, help="Fixed evaluation horizon.")
+    target_group.add_argument(
         "--terrain-level",
         type=int,
         help="Fix the procedural terrain level for playback; omit to use the task curriculum.",
     )
-    add_host_flags(parser)
-    parser.add_argument(
+
+    host_group = parser.add_argument_group("UE host & display")
+    add_host_flags(host_group)
+    host_group.add_argument(
         "--map",
         dest="map_name",
         help="UE World long package name; defaults to the recorded Run map, then the registered Task map.",
     )
-    parser.add_argument(
+    host_group.add_argument(
         "--presentation",
         choices=("none", "viewport", "gameplay"),
         default="viewport",
         help="Use gameplay to preserve the map's playable Pawn; viewport installs the UERL observer.",
     )
-    parser.add_argument("--res-x", type=int, default=1280)
-    parser.add_argument("--res-y", type=int, default=720)
-    parser.add_argument(
-        "--record",
-        type=Path,
-        help="Encode frames captured from the UE renderer into this MP4 path.",
-    )
-    parser.add_argument(
-        "--trace",
-        type=Path,
-        help="Write paired Task/UE step evidence as YAML; requires Task export plans.",
-    )
-    parser.add_argument(
+    host_group.add_argument("--res-x", type=int, default=1280, help="Viewport width in pixels (default: 1280).")
+    host_group.add_argument("--res-y", type=int, default=720, help="Viewport height in pixels (default: 720).")
+
+    control_group = parser.add_argument_group("Controller & recording")
+    control_group.add_argument(
         "--controller",
         default="task",
         help=(
@@ -101,12 +106,22 @@ def _parser() -> argparse.ArgumentParser:
             "'fixed' publishes the explicit --fixed-velocity on every step and reset."
         ),
     )
-    parser.add_argument(
+    control_group.add_argument(
         "--fixed-velocity",
         help="Three comma-separated values for the fixed velocity controller, for example 0.45,0,0.",
     )
-    parser.add_argument("--record-seconds", type=float, default=20.0, help="Maximum recorded duration.")
-    parser.add_argument("--record-fps", type=int, default=30, help="Encoded video frame rate.")
+    control_group.add_argument(
+        "--record",
+        type=Path,
+        help="Encode frames captured from the UE renderer into this MP4 path.",
+    )
+    control_group.add_argument("--record-seconds", type=float, default=20.0, help="Maximum recorded duration.")
+    control_group.add_argument("--record-fps", type=int, default=30, help="Encoded video frame rate.")
+    control_group.add_argument(
+        "--trace",
+        type=Path,
+        help="Write paired Task/UE step evidence as YAML; requires Task export plans.",
+    )
     return parser
 
 
