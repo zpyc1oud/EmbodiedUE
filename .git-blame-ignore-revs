@@ -1,0 +1,5 @@
+# Ignore mechanical formatting-only commits in `git blame` (supported natively by GitHub
+# and locally via `git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
+# style(python): enforce ruff format across Python sources and CI (#187)
+6d9fc008dcc0ead4879286212496507ab2b01348
