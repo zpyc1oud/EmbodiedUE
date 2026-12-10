@@ -31,6 +31,8 @@ from .types import PhysicalCommandBatch, SessionSchema, StepContext, Termination
 if TYPE_CHECKING:
     from uerl.core.mdp.managers.event import EventManager
 
+    from .curriculum import CurriculumStep
+
 
 @dataclass(frozen=True, slots=True)
 class DirectTaskCfg:
@@ -107,9 +109,9 @@ class DirectTask:
 
     @property
     def num_actions(self) -> int:
-        """Return the policy action width consumed by this Task."""
+        """Return the default policy action width for this command schema."""
 
-        return self.config.num_actions
+        return len(self.action_schema)
 
     @property
     def schema(self) -> SessionSchema:
@@ -228,43 +230,57 @@ class DirectTask:
 
         del context
         return {
-            f"Episode_Termination/{name}": value.to(dtype=torch.float32) for name, value in terminations.reason.items()
+            f"Episode_Termination/{name}": value.to(dtype=torch.float32)
+            for name, value in terminations.reason.items()
+            if isinstance(value, torch.Tensor) and value.shape == terminations.terminated.shape
         }
 
-    def bind_curriculum_manager(self, manager: CurriculumManager | None) -> None:
-        """Bind the environment's CurriculumManager and wire command latches."""
+    def bind_curriculum_manager(self, manager: CurriculumManager) -> None:
+        """Attach the optional curriculum manager for ``on_step`` / ``on_reset``."""
 
         self._curriculum_manager = manager
-        self.bind_curriculum_commands(manager)
+        self._commands.bind_curriculum_manager(manager)
 
-    def bind_curriculum_commands(self, manager: CurriculumManager | None) -> None:
-        """Attach curriculum latch channels to command sources that consume them."""
+    def bind_curriculum_commands(self, source: CommandSource) -> None:
+        """Wire caller-supplied latch tensors into a command item that accepts them."""
 
-        del manager
+        self._commands.bind_curriculum(source)
 
     def use_command_source(self, source: CommandSource) -> None:
-        """Replace the active CommandSource (must match declared channels)."""
+        """Replace the command publisher before the observation plan is assembled."""
 
         self._commands = CommandManager(source)
-        self.bind_curriculum_commands(self._curriculum_manager)
 
-    def align_batch(self, batch_size: int, device: str | torch.device) -> None:
-        """Align task-owned stateful buffers to the live Session batch and device."""
+    def align_batch(self, batch_size: int) -> None:
+        """Match task-owned batch buffers to the Session Slot count before assembly."""
 
+        if batch_size <= 0:
+            raise ConfigError(
+                f"batch_size must be positive, got {batch_size}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="batch_size",
+            )
         self._batch_size = int(batch_size)
-        self._device = device
 
-    def refresh_command(self, state: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
-        """Update task-owned commands for the current state and return them."""
+    def refresh_command(
+        self,
+        raw_state: Mapping[str, torch.Tensor],
+        *,
+        dt: float | None = None,
+    ) -> None:
+        """Refresh the published command. ``dt`` advances a source that resamples."""
 
-        del state
-        return self._commands.current()
+        self._commands.refresh(raw_state, dt=dt)
 
     def published_velocity(self) -> torch.Tensor | None:
-        """Return the velocity command tensor latched for curriculum scoring."""
+        """Return the ``velocity`` channel when this task publishes one."""
 
-        return None
+        velocity = self._commands.current().get("velocity")
+        if not isinstance(velocity, torch.Tensor):
+            return None
+        return velocity
 
+    @property
     def command_source(self) -> CommandSource:
         """Return the Task's current CommandSource."""
 
@@ -331,20 +347,34 @@ class DirectTask:
         )
 
     def context_with_command(self, context: StepContext) -> StepContext:
-        """Attach the current command mapping to ``context`` without mutating it."""
+        """Attach the published velocity so reward terms read one channel."""
 
-        return replace(context, command=self._commands.current())
+        if "velocity" in context.transition_state:
+            return context
+        self.refresh_command(context.transition_state)
+        velocity = self.published_velocity()
+        if velocity is None:
+            return context
+        updated = replace(
+            context,
+            transition_state={**dict(context.transition_state), "velocity": velocity},
+        )
+        if context._cache:
+            updated._cache.update(context._cache)
+        return updated
 
     def bind_event_manager(self, manager: EventManager | None) -> None:
         """Attach the environment's EventManager (if any) for step-time hooks."""
 
         self._event_manager = manager
 
-    def on_step(self, step_result: Mapping[str, object]) -> Mapping[str, torch.Tensor | float]:
-        """Run optional per-step bookkeeping after rewards and resets."""
+    def on_step(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
+        """Advance task-owned managers after one transition (curriculum, etc.)."""
 
-        del step_result
-        return {}
+        manager = self._curriculum_manager
+        if manager is None:
+            return {}
+        return manager.update(step)
 
     def capture_reward_terms(self, enabled: bool) -> None:
         """Toggle per-term reward value capture for step diagnostics."""

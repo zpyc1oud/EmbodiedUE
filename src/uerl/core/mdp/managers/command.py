@@ -129,6 +129,31 @@ class CommandManager(ManagerBase):
                 bound = True
         return bound
 
+    def bind_curriculum_manager(self, manager: object) -> None:
+        """Attach a CurriculumManager to any command term that accepts one."""
+
+        for term in self._terms.values():
+            bind = getattr(term, "bind_curriculum_manager", None)
+            if callable(bind):
+                bind(manager)
+
+    def refresh(
+        self,
+        raw_state: Mapping[str, torch.Tensor],
+        *,
+        dt: float | None = None,
+    ) -> None:
+        """Advance and refresh all stateful command terms for the current state."""
+
+        for term in self._terms.values():
+            if dt is not None:
+                note_dt = getattr(term, "note_control_dt", None)
+                if callable(note_dt):
+                    note_dt(dt)
+            update = getattr(term, "update", None)
+            if callable(update):
+                update(raw_state)
+
     def reset(
         self,
         mask: torch.Tensor | None = None,

@@ -105,7 +105,7 @@ class PhantomXTask(ManagerBasedTask):
         """Rebuild the command publisher when the Session Slot count differs."""
 
         super().align_batch(batch_size)
-        source = self.command_source()
+        source = self.command_source
         if isinstance(source, PhantomXVelocityCommandSource):
             if source.batch_size == batch_size:
                 return

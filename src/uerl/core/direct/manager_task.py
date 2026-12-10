@@ -74,6 +74,21 @@ class ManagerBasedTask(DirectTask):
         if robot_spec is not None:
             self.load_managers(robot_spec, observation_shapes)
 
+    @property
+    def num_actions(self) -> int:
+        """Return the policy action width from the assembled ActionManager."""
+
+        if self._actions is not None:
+            return self._actions.policy_width
+        return super().num_actions
+
+    def use_command_source(self, source: CommandSource) -> None:
+        """Replace the command publisher before the observation plan is assembled."""
+
+        if self._observations is not None:
+            raise RuntimeError("command source is fixed once the task is assembled")
+        super().use_command_source(source)
+
     def _on_robot_spec_bound(
         self,
         robot_spec: RobotSpec,
