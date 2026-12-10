@@ -19,6 +19,7 @@ dev_cli:
   routes:
     check:
     - boundaries
+    - slop
     - docs
     - static
     - feature-map

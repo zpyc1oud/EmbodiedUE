@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from tests.python.builders import build_step_context, build_tiny_robot_spec
-from tests.python.unit.robot_shape_fixtures import scalar_robot_observation_shapes
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.direct.types import StepContext, TerminationResult
 from uerl.core.mdp.lib import terminations as term_lib
@@ -132,7 +132,7 @@ def _make_action_manager() -> ManagerBase:
         ActionCfg(
             terms={
                 "joint_pos": ActionTermCfg(
-                    entity=RobotEntityCfg(joint_names="j0"),
+                    entity=RobotEntityCfg(joint_names="hip"),
                     scale=1.0,
                 )
             }
@@ -148,9 +148,9 @@ def _make_observation_manager() -> ManagerBase:
             groups={
                 "policy": ObsGroupCfg(
                     terms={
-                        "j0": ObsTermCfg(
+                        "hip": ObsTermCfg(
                             op="select",
-                            params={"field": "robot.joint.j0.joint_position"},
+                            params={"field": "robot.joint.hip.joint_position"},
                         )
                     }
                 )
@@ -158,7 +158,7 @@ def _make_observation_manager() -> ManagerBase:
         ),
         spec,
         policy_width=1,
-        observation_shapes=scalar_robot_observation_shapes(),
+        observation_shapes=generic_robot_observation_shapes(),
     )
 
 
