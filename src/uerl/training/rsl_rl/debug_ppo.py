@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import torch
 from rsl_rl.algorithms import PPO
@@ -16,16 +16,25 @@ class _DebugMixin:
     debug_recorder: TrainingDebugRecorder | None = None
     _debug_step: int = 0
 
+    @property
+    def _model(self) -> Any:
+        return self
+
+    @property
+    def _base(self) -> Any:
+        return super()
+
     def configure_debug(self, recorder: TrainingDebugRecorder) -> None:
         self.debug_recorder = recorder
         self._debug_step = 0
 
     def act(self, obs: TensorDict) -> torch.Tensor:
-        model = cast(Any, self)
+        model = self._model
         recorder = self.debug_recorder
         step = self._debug_step
         if recorder is None or not recorder.captures(step):
-            return cast(torch.Tensor, cast(Any, super()).act(obs))
+            actions: torch.Tensor = self._base.act(obs)
+            return actions
         if step % model.storage.num_transitions_per_env == 0:
             snapshot = recorder.snapshot(f"step-{step}-before", model.save())
             recorder.record(
@@ -55,7 +64,7 @@ class _DebugMixin:
             model.critic.mlp.register_forward_pre_hook(capture("critic")),
         ]
         try:
-            actions = cast(torch.Tensor, cast(Any, super()).act(obs))
+            actions = self._base.act(obs)
         finally:
             for hook in hooks:
                 hook.remove()
@@ -89,9 +98,9 @@ class _DebugMixin:
         dones: torch.Tensor,
         extras: dict[str, Any],
     ) -> None:
-        cast(Any, super()).process_env_step(obs, rewards, dones, extras)
+        self._base.process_env_step(obs, rewards, dones, extras)
         recorder = self.debug_recorder
-        model = cast(Any, self)
+        model = self._model
         if recorder is not None and recorder.captures(self._debug_step):
             index = model.storage.step - 1
             recorder.record(
@@ -115,11 +124,11 @@ class _DebugMixin:
         self._debug_step += 1
 
     def compute_returns(self, obs: TensorDict) -> None:
-        model = cast(Any, self)
+        model = self._model
         recorder = self.debug_recorder
         step = self._debug_step - 1
         if recorder is None or not recorder.captures(step):
-            cast(Any, super()).compute_returns(obs)
+            self._base.compute_returns(obs)
             return
         bootstrap: dict[str, torch.Tensor] = {}
 
@@ -129,7 +138,7 @@ class _DebugMixin:
 
         hook = model.critic.register_forward_hook(capture)
         try:
-            cast(Any, super()).compute_returns(obs)
+            self._base.compute_returns(obs)
         finally:
             hook.remove()
         storage = model.storage
@@ -153,11 +162,12 @@ class _DebugMixin:
         )
 
     def update(self) -> dict[str, float]:
-        model = cast(Any, self)
+        model = self._model
         recorder = self.debug_recorder
         step = self._debug_step - 1
         if recorder is None or not recorder.captures(step):
-            return cast(dict[str, float], cast(Any, super()).update())
+            losses: dict[str, float] = self._base.update()
+            return losses
         updates = 0
 
         def before_optimizer(optimizer: Any, args: Any, kwargs: Any) -> None:
@@ -186,7 +196,7 @@ class _DebugMixin:
 
         hook = model.optimizer.register_step_pre_hook(before_optimizer)
         try:
-            losses = cast(dict[str, float], cast(Any, super()).update())
+            losses = self._base.update()
         finally:
             hook.remove()
         snapshot = recorder.snapshot(f"step-{step}-after", model.save())

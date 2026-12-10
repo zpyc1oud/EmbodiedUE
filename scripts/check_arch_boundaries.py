@@ -175,11 +175,8 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
 _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 0
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
-    "src/uerl/core/config/configspec.py": (6, 0),
-    "src/uerl/runtime/session/direct.py": (10, 0),
-    "src/uerl/tasks/phantomx/registration.py": (11, 0),
     # Untyped third-party rsl_rl base classes (PPO, VecEnv, OnPolicyRunner).
-    "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
+    "src/uerl/training/rsl_rl/debug_ppo.py": (4, 1),
     "src/uerl/training/rsl_rl/fast_ppo.py": (4, 1),
     "src/uerl/training/rsl_rl/offline_vecenv.py": (4, 1),
     "src/uerl/training/rsl_rl/runner.py": (4, 1),

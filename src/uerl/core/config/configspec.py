@@ -133,6 +133,14 @@ def configspec(cls: type[T]) -> type[T]:
     return decorated
 
 
+def _spec_fields(obj: Any) -> tuple[Any, ...]:
+    return fields(obj)
+
+
+def _replace_spec_instance(instance: Any, coerced: dict[str, Any]) -> Any:
+    return dc_replace(instance, **coerced)
+
+
 def from_mapping(spec: type[T], payload: Mapping[str, Any], *, path: str = "") -> T:
     """Strictly construct a ``@configspec`` instance from a mapping.
 
@@ -152,7 +160,7 @@ def from_mapping(spec: type[T], payload: Mapping[str, Any], *, path: str = "") -
     if not _is_configspec_type(spec):
         raise TypeError(f"{spec!r} is not a @configspec class")
     mapping = _require_mapping(payload, path)
-    spec_fields = fields(cast(Any, spec))
+    spec_fields = _spec_fields(spec)
     field_by_name = {item.name: item for item in spec_fields}
     for key in mapping:
         if key not in field_by_name or key.startswith("_"):
@@ -211,7 +219,7 @@ def to_dict(instance: Any) -> dict[str, Any]:
         raise TypeError(f"{type(instance)!r} is not a @configspec instance")
     return {
         item.name: _to_jsonable_value(getattr(instance, item.name))
-        for item in fields(cast(Any, instance))
+        for item in _spec_fields(instance)
         if not item.name.startswith("_")
     }
 
@@ -226,7 +234,7 @@ def replace(instance: T, **overrides: Any) -> T:
 
     if not _is_configspec_instance(instance):
         raise TypeError(f"{type(instance)!r} is not a @configspec instance")
-    field_by_name = {item.name: item for item in fields(cast(Any, instance))}
+    field_by_name = {item.name: item for item in _spec_fields(instance)}
     hints = _type_hints_of(type(instance))
     coerced: dict[str, Any] = {}
     for key, value in overrides.items():
@@ -238,7 +246,7 @@ def replace(instance: T, **overrides: Any) -> T:
             )
         annotation = hints.get(key, field_by_name[key].type)
         coerced[key] = _parse_field_value(field_by_name[key], annotation, value, key)
-    return cast(T, dc_replace(cast(Any, instance), **coerced))
+    return cast(T, _replace_spec_instance(instance, coerced))
 
 
 def _type_hints_of(spec: type[Any]) -> dict[str, Any]:
@@ -422,7 +430,7 @@ def _coerce_string_key_mapping(value: Any, path: str) -> dict[str, Any]:
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
-    return dict(cast(Mapping[str, Any], value))
+    return dict(value)
 
 
 def _coerce_float(value: Any, path: str) -> float:

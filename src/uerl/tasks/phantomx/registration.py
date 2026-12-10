@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from math import ceil, hypot
 from pathlib import Path
-from typing import cast
 
 import torch
 
@@ -114,6 +113,30 @@ def create_phantomx_discrete_terrain_worker_config(*, isolated: bool = False) ->
     )
 
 
+def _as_float(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"expected numeric value, got {type(value).__name__}")
+    return float(value)
+
+
+def _as_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"expected int value, got {type(value).__name__}")
+    return value
+
+
+def _as_float_pair(value: object) -> tuple[float, float]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)) or len(value) != 2:
+        raise TypeError("expected a 2-element numeric sequence")
+    return (_as_float(value[0]), _as_float(value[1]))
+
+
+def _as_mapping(value: object) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"expected mapping, got {type(value).__name__}")
+    return value
+
+
 def _create_phantomx_terrain_worker_config(
     terrain_config: Mapping[str, object],
     terrain_config_path: str,
@@ -125,9 +148,9 @@ def _create_phantomx_terrain_worker_config(
     """Build the selected atlas route for one terrain source."""
 
     base_worker_config = create_phantomx_worker_config()
-    cell_size = cast(Sequence[float], terrain_config["cell_size"])
-    border_width = float(cast(float, terrain_config["border_width"]))
-    num_levels = int(cast(int, terrain_config["num_levels"]))
+    cell_size = _as_float_pair(terrain_config["cell_size"])
+    border_width = _as_float(terrain_config["border_width"])
+    num_levels = _as_int(terrain_config["num_levels"])
     terrain_span_x = float(cell_size[0]) + 2.0 * border_width
     terrain_span_y = float(cell_size[1]) + 2.0 * border_width
     slot_count = 64
@@ -169,12 +192,8 @@ def _create_phantomx_terrain_worker_config(
     if not isolated:
         environment_config.update(
             {
-                "environment.trace_start_z_m": cast(
-                    float, base_worker_config.environment_config["environment.trace_start_z_m"]
-                ),
-                "environment.trace_depth_m": cast(
-                    float, base_worker_config.environment_config["environment.trace_depth_m"]
-                ),
+                "environment.trace_start_z_m": base_worker_config.environment_config["environment.trace_start_z_m"],
+                "environment.trace_depth_m": base_worker_config.environment_config["environment.trace_depth_m"],
             }
         )
 
@@ -210,21 +229,23 @@ def _expand_phantomx_terrain_patch(
     duration = training.task.max_episode_duration_s
     assert duration is not None
     max_travel = max_speed * duration
-    tiers = cast(Sequence[Mapping[str, object]], terrain_config["tiers"])
-    primitive = cast(str, tiers[0]["primitive"])
+    raw_tiers = terrain_config["tiers"]
+    if not isinstance(raw_tiers, Sequence) or isinstance(raw_tiers, (str, bytes)) or not raw_tiers:
+        raise TypeError("terrain_config.tiers must be a non-empty sequence")
+    tiers = [_as_mapping(tier) for tier in raw_tiers]
+    primitive = tiers[0]["primitive"]
+    if not isinstance(primitive, str):
+        raise TypeError("terrain tier primitive must be a string")
     raster_key = "grid_width" if primitive == "boxes" else "horizontal_scale"
-    raster_width = max(
-        float(cast(float, cast(Mapping[str, object], tier["params"])[raster_key]))
-        for tier in tiers
-    )
+    raster_width = max(_as_float(_as_mapping(tier["params"])[raster_key]) for tier in tiers)
     required_half_span = max_travel + PHANTOMX_TERRAIN_SCAN_REACH_M + raster_width
     required_patch_span = (
         2.0 * required_half_span
         if shared_spawn_span is None
         else shared_spawn_span + 2.0 * required_half_span
     )
-    border_width = float(cast(float, terrain_config["border_width"]))
-    base_cell_size = cast(Sequence[float], terrain_config["cell_size"])
+    border_width = _as_float(terrain_config["border_width"])
+    base_cell_size = _as_float_pair(terrain_config["cell_size"])
     cell_size = [max(float(base_cell_size[Axis]), ceil(required_patch_span - 2.0 * border_width)) for Axis in range(2)]
     return {**terrain_config, "cell_size": cell_size}
 
