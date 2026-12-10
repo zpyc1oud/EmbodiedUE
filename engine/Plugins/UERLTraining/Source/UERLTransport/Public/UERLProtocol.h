@@ -1,41 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UERLProtocolGenerated.h"
 
 /** Define the versioned frame envelope shared by the Python client and UE Worker. */
 namespace UERLProtocol
 {
-	/** Define protocol constants and payload limits for the SocketBridge frame boundary. */
-	constexpr uint32 Magic = 0x5545524C;
-	constexpr uint16 Major = 2;
-	constexpr uint16 Minor = 0;
-	constexpr int32 FrameHeaderSize = 48;
-	constexpr uint32 MaxControlPayloadBytes = 1024 * 1024;
-	constexpr uint32 MaxDataPayloadBytes = 64 * 1024 * 1024;
-
-	/** Identify the payload semantics carried by a frame. */
-	enum class EMessage : uint16
-	{
-		Hello = 0x0001,
-		Initialize = 0x0002,
-		InitialState = 0x0003,
-		Ready = 0x0004,
-		Shutdown = 0x0005,
-		Error = 0x00FF,
-		Step = 0x0101,
-		Reset = 0x0102,
-		Event = 0x0103,
-	};
-
-	/** Identify the direction and transaction flags carried by a frame. */
-	enum EFlags : uint16
-	{
-		Request = 0x0001,
-		Response = 0x0002,
-		Error = 0x0004,
-		MoreFrames = 0x0008,
-	};
-
 	/**
 	 * Represent the fixed 48-byte frame header.
 	 *

@@ -18,6 +18,7 @@ from .frames import (
     HELLO,
     INITIAL_STATE,
     INITIALIZE,
+    MAX_CONTROL_PAYLOAD_BYTES,
     MAX_DATA_PAYLOAD_BYTES,
     MORE_FRAMES,
     PROTOCOL,
@@ -29,7 +30,7 @@ from .frames import (
     STEP,
     FrameHeader,
 )
-from .json import MAX_CONTROL_PAYLOAD_BYTES, canonical_json, strict_loads
+from .json import canonical_json, strict_loads
 from .protocol_types import (
     BridgeState as BridgeState,
 )

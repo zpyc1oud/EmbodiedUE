@@ -5,6 +5,7 @@
 #include "UERLBatchStaging.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLInputContract.h"
+#include "UERLProtocolGenerated.h"
 
 /** Provide a mutable per-Slot fault-code view over one Worker staging batch. */
 struct FUERLFaultBatchView
@@ -83,21 +84,6 @@ enum class EUERLBridgeRequestType : uint8
 	Event,
 	Shutdown,
 };
-
-/** Define stable Worker error categories returned through the Bridge seam. */
-namespace UERLBridgeError
-{
-	constexpr int32 Ok = 0;
-	constexpr int32 VersionMismatch = 1;
-	constexpr int32 ConfigRejected = 2;
-	constexpr int32 TransportFailure = 3;
-	constexpr int32 ProtocolViolation = 4;
-	constexpr int32 PhysicsInvalid = 5;
-	constexpr int32 WorkerFatal = 6;
-	constexpr int32 NotReady = 7;
-	constexpr int32 AlreadyInflight = 8;
-	constexpr int32 ShuttingDown = 9;
-}
 
 /** Carry exclusive Step timings across the Transport/Worker seam. */
 struct FUERLStepTiming

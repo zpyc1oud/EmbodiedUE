@@ -59,6 +59,9 @@ jobs:
       - name: Run architecture boundary checks
         run: uv run --no-sync python scripts/check_arch_boundaries.py --strict
 
+      - name: Verify generated protocol artifacts
+        run: uv run --no-sync python scripts/generate_protocol.py --check
+
       - name: Run anti-slop quality gates
         run: uv run --no-sync python scripts/check_slop.py
 
