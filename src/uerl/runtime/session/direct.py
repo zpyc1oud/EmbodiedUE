@@ -86,7 +86,7 @@ class _RawSession(Protocol):
         ...
 
 
-_NUMPY_DTYPES = {
+_NUMPY_DTYPES: dict[str, np.dtype[Any]] = {
     "float32": np.dtype("<f4"),
     "int32": np.dtype("<i4"),
     "uint8": np.dtype("u1"),
@@ -226,7 +226,7 @@ class UERLSessionAdapter:
         response = result.response
         self._layouts = {
             descriptor["layout_kind"]: _trusted_layout(descriptor)
-            for descriptor in cast(list[dict[str, Any]], response["layouts"])
+            for descriptor in response["layouts"]
         }
         self._validate_layout_contract()
         self._compile_transfer_plans(schema)
@@ -518,7 +518,8 @@ class UERLSessionAdapter:
     def _validate_layout_contract(self) -> None:
         """Check Task-required segments against negotiated layouts once."""
 
-        schema = cast(SessionSchema, self._schema)
+        schema = self._schema
+        assert schema is not None
         state_segments = {
             str(descriptor["name"]): (str(descriptor["dtype"]), _descriptor_shape(descriptor, self.num_slots))
             for descriptor in schema.state_requirements
@@ -612,10 +613,12 @@ class UERLSessionAdapter:
             if levels.numel() != self.num_slots:
                 raise SessionError("terrain levels must contain one value per Slot")
             if self._terrain_enabled:
-                num_levels = cast(int, self._terrain_config["num_levels"])
+                raw_num_levels = self._terrain_config["num_levels"]
+                assert isinstance(raw_num_levels, int)
+                num_levels = raw_num_levels
                 if bool(torch.any(levels < 0)) or bool(torch.any(levels >= num_levels)):
                     raise SessionError("terrain levels are outside the configured range")
-            raw = np.asarray(levels.tolist(), dtype=cast(Any, _NUMPY_DTYPES["uint16"])).tobytes(order="C")
+            raw = np.asarray(levels.tolist(), dtype=_NUMPY_DTYPES["uint16"]).tobytes(order="C")
             payload[terrain_segment.offset : terrain_segment.offset + terrain_segment.byte_length] = raw
         reset_segment = next((item for item in layout.segments if item.name == "robot.reset.values"), None)
         if reset_segment is not None:
@@ -624,7 +627,7 @@ class UERLSessionAdapter:
             values = reset_values.detach().to(device="cpu", dtype=torch.float32).reshape(-1)
             if values.numel() != math.prod(reset_segment.shape) or not bool(torch.isfinite(values).all()):
                 raise SessionError("Robot reset values do not match the negotiated layout")
-            raw_values = np.asarray(values.numpy(), dtype=cast(Any, _NUMPY_DTYPES["float32"])).tobytes(order="C")
+            raw_values = np.asarray(values.numpy(), dtype=_NUMPY_DTYPES["float32"]).tobytes(order="C")
             payload[reset_segment.offset : reset_segment.offset + reset_segment.byte_length] = raw_values
         elif reset_values is not None:
             raise SessionError("Robot reset values were supplied without a negotiated segment")
@@ -667,11 +670,11 @@ def _trusted_layout(descriptor: Mapping[str, Any]) -> Layout:
         Segment(
             str(item["name"]),
             str(item["dtype"]),
-            tuple(cast(list[int], item["shape"])),
+            tuple(int(dim) for dim in item["shape"]),
             int(item["offset"]),
             int(item["byte_length"]),
         )
-        for item in cast(list[Mapping[str, Any]], descriptor["segments"])
+        for item in descriptor["segments"]
     )
     return Layout(
         kind=str(descriptor["layout_kind"]),
@@ -685,7 +688,7 @@ def _trusted_layout(descriptor: Mapping[str, Any]) -> Layout:
 def _descriptor_shape(descriptor: Mapping[str, Any], num_slots: int) -> tuple[int, ...]:
     """Return the negotiated wire shape for one Task descriptor."""
 
-    return (num_slots, *tuple(cast(list[int], descriptor["shape"])))
+    return (num_slots, *(int(dim) for dim in descriptor["shape"]))
 
 
 def _require_segment(layout: Layout, name: str, dtype: str, shape: tuple[int, ...]) -> Segment:
