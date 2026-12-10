@@ -34,9 +34,7 @@ UE_AUTOMATION_GROUPS: tuple[tuple[str, str], ...] = (
     ),
     (
         "robot, environment-pool, and terrain integration",
-        "UERL.Integration.Robot+"
-        "UERL.Integration.Worker.EnvironmentPool+"
-        "UERL.Integration.Worker.Terrain",
+        "UERL.Integration.Robot+UERL.Integration.Worker.EnvironmentPool+UERL.Integration.Worker.Terrain",
     ),
     (
         "quantitative physics response",
@@ -71,13 +69,7 @@ def selected_automation_cases() -> tuple[tuple[str, ...], ...]:
     if not names or len(set(names)) != len(names):
         raise ValueError("native Automation registrations are empty or duplicated")
     selected = tuple(
-        tuple(
-            sorted(
-                name
-                for name in names
-                if any(part in name for part in filters.split("+"))
-            )
-        )
+        tuple(sorted(name for name in names if any(part in name for part in filters.split("+"))))
         for _, filters in UE_AUTOMATION_GROUPS
     )
     for name in names:
@@ -138,14 +130,41 @@ def _resolve_jobs(args: argparse.Namespace) -> tuple[int, int, int]:
     )
 
 
-
 def static_only_commands(python_executable: str = sys.executable) -> list[tuple[str, list[str]]]:
     """Return the CI-equivalent static verification stages for ``--static-only``."""
 
     return [
         ("Arch Boundaries", [python_executable, "scripts/check_arch_boundaries.py", "--strict"]),
         ("Docs", [python_executable, "scripts/check_docs.py"]),
-        ("Ruff", [python_executable, "-m", "ruff", "check", "src", "scripts", "tests", "demos/BossArena/training"]),
+        (
+            "Ruff",
+            [
+                python_executable,
+                "-m",
+                "ruff",
+                "check",
+                "src",
+                "scripts",
+                "tests",
+                "demos/BossArena/training",
+                "examples",
+            ],
+        ),
+        (
+            "Ruff format",
+            [
+                python_executable,
+                "-m",
+                "ruff",
+                "format",
+                "--check",
+                "src",
+                "scripts",
+                "tests",
+                "demos/BossArena/training",
+                "examples",
+            ],
+        ),
         ("Mypy", [python_executable, "-m", "mypy", "src", "tests"]),
         ("Python", [python_executable, "-m", "pytest", "-q"]),
     ]
@@ -206,9 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     e2e_shards = plan_e2e_shards("all", e2e_jobs)
 
     py_names = (
-        ["Python"]
-        if len(py_shards) <= 1
-        else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
+        ["Python"] if len(py_shards) <= 1 else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
     )
     auto_names = [name for name, _ in UE_AUTOMATION_GROUPS]
     e2e_names = (

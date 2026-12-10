@@ -50,9 +50,7 @@ BOSS10X_TERRAIN_FIELD_NAME = BOSS10X_TERRAIN_SCAN_RESOLVED.fields[0].name
 BOSS10X_EXTRA_FIELD_WIDTHS: dict[str, int] = {
     BOSS10X_TERRAIN_FIELD_NAME: len(BOSS10X_RAY_OFFSETS_M),
 }
-BOSS10X_EXTRA_STATE_DESCRIPTORS = tuple(
-    field.to_mapping() for field in BOSS10X_TERRAIN_SCAN_RESOLVED.fields
-)
+BOSS10X_EXTRA_STATE_DESCRIPTORS = tuple(field.to_mapping() for field in BOSS10X_TERRAIN_SCAN_RESOLVED.fields)
 
 # Physically scaled from 1x PhantomX (S=10.0, M=1000x -> ~1562 kg) for 5.8 Chaos stability.
 PHANTOMX_BOSS10X_CFG = RobotAssetCfg(

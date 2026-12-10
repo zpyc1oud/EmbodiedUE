@@ -49,7 +49,4 @@ def test_manifest_identity_is_independent_of_output_directory(tmp_path: Path) ->
     second_hash = RunRecorder(second_dir).write_manifest_atomic(_manifest(second_dir))
 
     assert first_hash == second_hash
-    print(
-        "[VERIFY] VC-009: manifest_identity=EQUAL "
-        "output_directory=EXCLUDED"
-    )
+    print("[VERIFY] VC-009: manifest_identity=EQUAL output_directory=EXCLUDED")

@@ -8,15 +8,21 @@ from uerl.tasks.registry import create_default_registry
 
 
 def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
-    points = EntryPoints([
-        EntryPoint(name="cartpole", value="uerl.tasks.cartpole.registration:create_cartpole_registration",
-                   group="uerl.tasks"),
-        EntryPoint(name="unused", value="missing_package:factory", group="uerl.tasks"),
-    ])
+    points = EntryPoints(
+        [
+            EntryPoint(
+                name="cartpole",
+                value="uerl.tasks.cartpole.registration:create_cartpole_registration",
+                group="uerl.tasks",
+            ),
+            EntryPoint(name="unused", value="missing_package:factory", group="uerl.tasks"),
+        ]
+    )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
     assert len(create_default_registry(external_tasks=()).list()) == 4
     # Loading the real factory proves discovery reaches existing duplicate validation.
     from uerl.errors import RegistryError
+
     with pytest.raises(RegistryError, match=r"cartpole.*already registered") as error:
         create_default_registry(external_tasks=("cartpole",))
     assert error.value.code == "DUPLICATE_TASK_ID"
@@ -32,9 +38,13 @@ def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> 
     ],
 )
 def test_invalid_declarations_explain_the_source(
-    monkeypatch: pytest.MonkeyPatch, value: str, code: str, message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+    code: str,
+    message: str,
 ) -> None:
     from uerl.errors import RegistryError
+
     points = EntryPoints([EntryPoint(name="broken", value=value, group="uerl.tasks")])
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
     with pytest.raises(RegistryError, match=message) as error:
@@ -46,6 +56,7 @@ def test_invalid_declarations_explain_the_source(
 
 def test_missing_and_ambiguous_names_fail_before_import(monkeypatch: pytest.MonkeyPatch) -> None:
     from uerl.errors import RegistryError
+
     point = EntryPoint(name="ambiguous", value="missing:factory", group="uerl.tasks")
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: EntryPoints([point, point]))
     with pytest.raises(RegistryError) as error:
@@ -57,11 +68,14 @@ def test_missing_and_ambiguous_names_fail_before_import(monkeypatch: pytest.Monk
 
 
 def test_cli_reports_duplicate_without_recursive_suggestions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from uerl.cli.main import main
-    point = EntryPoint(name="duplicate", value="uerl.tasks.cartpole.registration:create_cartpole_registration",
-                       group="uerl.tasks")
+
+    point = EntryPoint(
+        name="duplicate", value="uerl.tasks.cartpole.registration:create_cartpole_registration", group="uerl.tasks"
+    )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: EntryPoints([point]))
     monkeypatch.setenv("UERL_TASK_PLUGINS", " duplicate ")
     assert main(["tasks"]) == 1

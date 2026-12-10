@@ -19,10 +19,7 @@ DECIMATION_INT32_MAX = 2**31 - 1
 
 def validate_decimation_int32_range(decimation: Sequence[int], *, path: str = "worker.decimation") -> None:
     """Reject decimation endpoints outside the positive int32 closed interval."""
-    if any(
-        type(value) is not int or not DECIMATION_INT32_MIN <= value <= DECIMATION_INT32_MAX
-        for value in decimation
-    ):
+    if any(type(value) is not int or not DECIMATION_INT32_MIN <= value <= DECIMATION_INT32_MAX for value in decimation):
         raise ConfigError(
             "worker.decimation endpoints must fit int32",
             code="CONFIG_OUT_OF_RANGE",
@@ -152,9 +149,11 @@ class WorkerConfig:
     inputs: tuple[InputSpec, ...] = ()
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "inputs", tuple(
-            item if isinstance(item, InputSpec) else InputSpec.from_mapping(item) for item in self.inputs
-        ))
+        object.__setattr__(
+            self,
+            "inputs",
+            tuple(item if isinstance(item, InputSpec) else InputSpec.from_mapping(item) for item in self.inputs),
+        )
         object.__setattr__(self, "environment_config", _freeze_value(self.environment_config))
         object.__setattr__(self, "robot_config", _freeze_value(self.robot_config))
         object.__setattr__(self, "robot_semantics", _freeze_value(self.robot_semantics))

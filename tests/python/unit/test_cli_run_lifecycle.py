@@ -53,7 +53,8 @@ def test_train_resume_resolves_source_and_writes_new_run_command(
 
     def fake_run(
         config: Any,
-        *, terrain_level: Any = None,
+        *,
+        terrain_level: Any = None,
         freeze_observation_normalization: bool = False,
     ) -> SimpleNamespace:
         captured.append(config)

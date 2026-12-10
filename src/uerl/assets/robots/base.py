@@ -44,9 +44,7 @@ class RobotInitStateCfg:
 
     def __post_init__(self) -> None:
         if self.root_height_m is not None and (
-            isinstance(self.root_height_m, bool)
-            or not math.isfinite(self.root_height_m)
-            or self.root_height_m <= 0.0
+            isinstance(self.root_height_m, bool) or not math.isfinite(self.root_height_m) or self.root_height_m <= 0.0
         ):
             raise ConfigError(
                 "root_height_m must be a positive finite number",
@@ -211,8 +209,7 @@ class ResetTargetCfg:
                 path=f"reset.{name}",
             )
         if not all(
-            isinstance(item, (int, float)) and not isinstance(item, bool) and math.isfinite(item)
-            for item in values
+            isinstance(item, (int, float)) and not isinstance(item, bool) and math.isfinite(item) for item in values
         ):
             raise ConfigError(
                 f"reset {name} must contain finite numbers",

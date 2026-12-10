@@ -82,10 +82,7 @@ class CurriculumManager:
         from uerl.core.mdp.terms import CurriculumCfg as _CurriculumCfg
 
         if isinstance(terms, _CurriculumCfg):
-            built = {
-                name: term_cfg.term_class(**dict(term_cfg.params))
-                for name, term_cfg in terms.terms.items()
-            }
+            built = {name: term_cfg.term_class(**dict(term_cfg.params)) for name, term_cfg in terms.terms.items()}
         else:
             built = dict(terms)
         if not built or any(not name for name in built):
@@ -238,9 +235,7 @@ class TerrainCurriculum:
 
         if not len(slot_ids) == len(progress) == len(commanded_distances):
             raise ValueError("terrain curriculum inputs must have equal lengths")
-        for slot_id, advanced, commanded_distance in zip(
-            slot_ids, progress, commanded_distances, strict=True
-        ):
+        for slot_id, advanced, commanded_distance in zip(slot_ids, progress, commanded_distances, strict=True):
             if not 0 <= slot_id < self.num_envs:
                 raise ValueError(f"invalid curriculum Slot {slot_id}")
             if not math.isfinite(advanced) or not math.isfinite(commanded_distance):

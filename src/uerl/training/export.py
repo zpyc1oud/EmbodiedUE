@@ -108,9 +108,7 @@ def export_policy(
     capabilities.require("export")
     observation_plan = task.observation_plan
     action_plan = task.action_plan
-    resolved_control_interface = (
-        task.control_interface if control_interface is None else control_interface
-    )
+    resolved_control_interface = task.control_interface if control_interface is None else control_interface
 
     return _export_policy_artifact(
         observation_plan=observation_plan,
@@ -154,8 +152,7 @@ def _export_policy_artifact(
         onnx_path = temporary_root / _DEFAULT_ONNX_FILENAME
         if not onnx_path.is_file():
             raise FileNotFoundError(
-                f"RSL-RL export_policy_to_onnx did not write {_DEFAULT_ONNX_FILENAME!r} "
-                f"under {temporary_root}"
+                f"RSL-RL export_policy_to_onnx did not write {_DEFAULT_ONNX_FILENAME!r} under {temporary_root}"
             )
         # RSL-RL may emit external weight files; the artifact stores one self-contained
         # ONNX byte string, so inline any external tensors before packaging.

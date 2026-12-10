@@ -49,9 +49,7 @@ def planar_command(
     if command_velocity is None:
         return torch.zeros((num_envs, 2), device=device, dtype=torch.float32)
     if command_velocity.ndim != 2 or command_velocity.shape[0] != num_envs or command_velocity.shape[1] < 2:
-        raise ValueError(
-            f"published velocity must have shape ({num_envs}, >=2), got {tuple(command_velocity.shape)}"
-        )
+        raise ValueError(f"published velocity must have shape ({num_envs}, >=2), got {tuple(command_velocity.shape)}")
     return command_velocity[:, :2].to(device=device, dtype=torch.float32).clone()
 
 

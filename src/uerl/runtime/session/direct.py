@@ -225,10 +225,7 @@ class UERLSessionAdapter:
 
         self._schema = schema
         response = result.response
-        self._layouts = {
-            descriptor["layout_kind"]: _trusted_layout(descriptor)
-            for descriptor in response["layouts"]
-        }
+        self._layouts = {descriptor["layout_kind"]: _trusted_layout(descriptor) for descriptor in response["layouts"]}
         self._validate_layout_contract()
         self._compile_transfer_plans(schema)
         values, state_valid, fault_code, episode_index = self._decode_state(
@@ -322,9 +319,7 @@ class UERLSessionAdapter:
             raise SessionError("event values must be a full-batch matrix")
         if not bool(torch.isfinite(values).all()):
             raise SessionError("event values must be finite")
-        expected_width = {"ground_friction": 2, "terrain_tier_params": 1, "root_push": 3}.get(
-            effect.kind
-        )
+        expected_width = {"ground_friction": 2, "terrain_tier_params": 1, "root_push": 3}.get(effect.kind)
         if expected_width is None or values.shape[1] != expected_width:
             raise SessionError(f"event {effect.kind!r} has an unsupported value shape")
         selected = torch.nonzero(mask, as_tuple=False).flatten()
@@ -372,9 +367,7 @@ class UERLSessionAdapter:
         layout = self._layouts["reset_request"]
         encoded_levels = self._terrain_levels if terrain_levels is None else terrain_levels
         encode_start = time.perf_counter()
-        encoded_reset_values = (
-            self._sample_reset_values(reset_mask) if reset_values is None else reset_values
-        )
+        encoded_reset_values = self._sample_reset_values(reset_mask) if reset_values is None else reset_values
         payload = self._encode_reset_request(layout, reset_mask, encoded_levels, encoded_reset_values)
         reset_encode_s = time.perf_counter() - encode_start
         _header, payload = self._session.reset(layout.layout_id, payload)
@@ -429,9 +422,7 @@ class UERLSessionAdapter:
         self._meta_decode_plans = {}
         for kind in ("initial_state", "step_result", "reset_result"):
             layout = self._layouts[kind]
-            self._state_decode_plans[kind] = tuple(
-                _field_plan(layout.segment(name)) for name in state_names
-            )
+            self._state_decode_plans[kind] = tuple(_field_plan(layout.segment(name)) for name in state_names)
             meta: dict[str, _FieldPlan] = {}
             for sys_name in (
                 "system.state_valid",

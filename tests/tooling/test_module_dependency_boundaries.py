@@ -20,17 +20,13 @@ POLICY_BUILD = PLUGIN_SOURCE / "UERLPolicy" / "UERLPolicy.Build.cs"
 POLICY_PACKAGE = REPO_ROOT / "src" / "uerl" / "policy"
 
 FORBIDDEN_MODULES = frozenset({"UERLWorker", "UERLTransport", "Sockets", "Networking"})
-TERRAIN_FORBIDDEN_MODULES = frozenset(
-    {"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking"}
-)
+TERRAIN_FORBIDDEN_MODULES = frozenset({"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking"})
 MODULE_DEP_RE = re.compile(
     r"(?:Public|Private)DependencyModuleNames\.Add(?:Range)?\((.*?)\)\s*;",
     re.DOTALL,
 )
 STRING_RE = re.compile(r'"([^"]+)"')
-SINGLE_ADD_RE = re.compile(
-    r'(?:Public|Private)DependencyModuleNames\.Add\(\s*"([^"]+)"\s*\)'
-)
+SINGLE_ADD_RE = re.compile(r'(?:Public|Private)DependencyModuleNames\.Add\(\s*"([^"]+)"\s*\)')
 
 
 def _module_build_path(
@@ -112,10 +108,7 @@ def test_uerl_provider_build_cs_exists() -> None:
 def test_uerl_provider_direct_deps_exclude_forbidden_modules() -> None:
     deps = _direct_dependencies(PROVIDER_BUILD)
     leaked = sorted(deps & FORBIDDEN_MODULES)
-    assert not leaked, (
-        "UERLProvider.Build.cs must not list "
-        f"{sorted(FORBIDDEN_MODULES)}; found {leaked}"
-    )
+    assert not leaked, f"UERLProvider.Build.cs must not list {sorted(FORBIDDEN_MODULES)}; found {leaked}"
 
 
 def test_uerl_provider_dependency_closure_excludes_forbidden_modules() -> None:
@@ -148,10 +141,7 @@ def test_uerl_terrain_build_cs_exists() -> None:
 def test_uerl_terrain_direct_deps_exclude_forbidden_modules() -> None:
     deps = _direct_dependencies(TERRAIN_BUILD)
     leaked = sorted(deps & TERRAIN_FORBIDDEN_MODULES)
-    assert not leaked, (
-        "UERLTerrain.Build.cs must not list "
-        f"{sorted(TERRAIN_FORBIDDEN_MODULES)}; found {leaked}"
-    )
+    assert not leaked, f"UERLTerrain.Build.cs must not list {sorted(TERRAIN_FORBIDDEN_MODULES)}; found {leaked}"
 
 
 def test_uerl_terrain_dependency_closure_excludes_forbidden_modules() -> None:
@@ -184,10 +174,7 @@ def test_uerl_policy_build_cs_exists() -> None:
 def test_uerl_policy_direct_deps_exclude_forbidden_modules() -> None:
     deps = _direct_dependencies(POLICY_BUILD)
     leaked = sorted(deps & FORBIDDEN_MODULES)
-    assert not leaked, (
-        "UERLPolicy.Build.cs must not list "
-        f"{sorted(FORBIDDEN_MODULES)}; found {leaked}"
-    )
+    assert not leaked, f"UERLPolicy.Build.cs must not list {sorted(FORBIDDEN_MODULES)}; found {leaked}"
 
 
 def test_uerl_policy_dependency_closure_excludes_forbidden_modules() -> None:

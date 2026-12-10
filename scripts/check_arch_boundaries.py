@@ -57,9 +57,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_CPP_POLICY_CORE_CONFINEMENT,
 )
 
-ENGINE_FORBIDDEN_PLUGINS = frozenset(
-    {"UERLTraining", "ProceduralMeshComponent", "AIModule", "StateTreeModule"}
-)
+ENGINE_FORBIDDEN_PLUGINS = frozenset({"UERLTraining", "ProceduralMeshComponent", "AIModule", "StateTreeModule"})
 ENGINE_FORBIDDEN_MODULES = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain"})
 RUNTIME_FORBIDDEN_DEPS = frozenset(
     {
@@ -72,21 +70,15 @@ RUNTIME_FORBIDDEN_DEPS = frozenset(
         "UERLRobotEditor",
     }
 )
-EDITOR_FORBIDDEN_DEPS = frozenset(
-    {"UERLWorker", "UERLTransport", "UERLTerrain", "Sockets", "Networking"}
-)
-TERRAIN_FORBIDDEN_DEPS = frozenset(
-    {"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking"}
-)
+EDITOR_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain", "Sockets", "Networking"})
+TERRAIN_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking"})
 
 _MODULE_DEP_RE = re.compile(
     r"(?:Public|Private)DependencyModuleNames\.Add(?:Range)?\((.*?)\)\s*;",
     re.DOTALL,
 )
 _STRING_RE = re.compile(r'"([^"]+)"')
-_SINGLE_ADD_RE = re.compile(
-    r'(?:Public|Private)DependencyModuleNames\.Add\(\s*"([^"]+)"\s*\)'
-)
+_SINGLE_ADD_RE = re.compile(r'(?:Public|Private)DependencyModuleNames\.Add\(\s*"([^"]+)"\s*\)')
 
 _CPP_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 _CPP_ROBOT_LITERAL_RE = re.compile(
@@ -144,15 +136,11 @@ _CPP_CHAOS_SURFACE_RE = re.compile(
     r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight)\b"
 )
 _CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
-_CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = (
-    "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",
-)
+_CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_ALLOWED_FILES = frozenset(
     {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
 )
-_CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = (
-    "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",
-)
+_CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
     {
         "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
@@ -287,10 +275,7 @@ def _check_plugin_split(repo_root: Path) -> list[BoundaryViolation]:
             )
         )
 
-    engine_plugins = {
-        str(item["Name"]): bool(item.get("Enabled", False))
-        for item in engine_data.get("Plugins", [])
-    }
+    engine_plugins = {str(item["Name"]): bool(item.get("Enabled", False)) for item in engine_data.get("Plugins", [])}
     leaked_plugins = sorted(set(engine_plugins) & ENGINE_FORBIDDEN_PLUGINS)
     if leaked_plugins:
         violations.append(
@@ -325,8 +310,7 @@ def _check_plugin_split(repo_root: Path) -> list[BoundaryViolation]:
                     "error",
                     _rel(repo_root, training_uplugin),
                     None,
-                    f"UERLTraining.uplugin modules {sorted(training_modules)} != "
-                    f"{sorted(ENGINE_FORBIDDEN_MODULES)}",
+                    f"UERLTraining.uplugin modules {sorted(training_modules)} != {sorted(ENGINE_FORBIDDEN_MODULES)}",
                     "Keep UERLTraining.uplugin scoped to UERLTerrain, UERLTransport, and UERLWorker.",
                 )
             )
@@ -389,9 +373,7 @@ def _check_cpp_robot_hardcode(repo_root: Path) -> list[BoundaryViolation]:
     if not engine_source.is_dir():
         return violations
 
-    cpp_files = sorted(
-        p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"}
-    )
+    cpp_files = sorted(p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"})
     for path in cpp_files:
         if _is_cpp_test_file(path):
             continue
@@ -511,10 +493,7 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
             continue
         for py_file in sorted(package_root.rglob("*.py")):
             for line_no, imported in _imported_modules(py_file):
-                if any(
-                    imported == prefix or imported.startswith(f"{prefix}.")
-                    for prefix in forbidden_prefixes
-                ):
+                if any(imported == prefix or imported.startswith(f"{prefix}.") for prefix in forbidden_prefixes):
                     violations.append(
                         BoundaryViolation(
                             RULE_PY_PACKAGE_DIRECTION,
@@ -557,7 +536,6 @@ def _check_stale_surface_ban(repo_root: Path) -> list[BoundaryViolation]:
                     )
                 )
     return violations
-
 
 
 def _python_registered_operators(operators_py: Path) -> set[str]:
@@ -717,9 +695,7 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
     if not engine_source.is_dir():
         return violations
 
-    cpp_files = sorted(
-        p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"}
-    )
+    cpp_files = sorted(p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"})
     for path in cpp_files:
         if _is_cpp_test_file(path):
             continue
@@ -760,7 +736,6 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
                         )
                     )
     return violations
-
 
 
 def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
@@ -843,7 +818,6 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
-
 def _check_cpp_header_hygiene(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
     plugins_root = repo_root / "engine/Plugins"
@@ -881,7 +855,6 @@ def _check_cpp_header_hygiene(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
-
 def _check_ue_blueprint_abi_hygiene(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
     engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
@@ -910,7 +883,6 @@ def _check_ue_blueprint_abi_hygiene(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
-
 def _check_cpp_nne_confinement(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
     engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
@@ -936,7 +908,6 @@ def _check_cpp_nne_confinement(repo_root: Path) -> list[BoundaryViolation]:
                     )
                 )
     return violations
-
 
 
 def _check_cpp_policy_core_confinement(repo_root: Path) -> list[BoundaryViolation]:
@@ -1022,10 +993,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{item.severity.upper()}] {item.rule_id} {loc}: {item.message}")
             print(f"  fix: {item.remediation}")
         status = "FAIL" if failed else "PASS"
-        print(
-            f"[{status}] Checked {len(report.rules_checked)} boundary rules; "
-            f"{len(report.violations)} violation(s)."
-        )
+        print(f"[{status}] Checked {len(report.rules_checked)} boundary rules; {len(report.violations)} violation(s).")
     return 1 if failed else 0
 
 

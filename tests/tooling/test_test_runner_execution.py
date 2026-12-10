@@ -1,4 +1,5 @@
 """Run small real subprocesses and independent Automation completion fixtures."""
+
 from __future__ import annotations
 
 import argparse
@@ -80,19 +81,25 @@ def test_interrupt_records_result_and_cleans_owned_process(tmp_path: Path, monke
     assert [stage.status for stage in run.stages] == ["interrupted", "not_run"]
 
 
-@pytest.mark.parametrize("content,expected", [
-    (None, 1),
-    ("Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n", 1),
-    ("**** TEST COMPLETE. EXIT CODE: 0 ****\n", 1),
-    ("Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n**** TEST COMPLETE. EXIT CODE: 0 ****\n", 0),
-])
+@pytest.mark.parametrize(
+    "content,expected",
+    [
+        (None, 1),
+        ("Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n", 1),
+        ("**** TEST COMPLETE. EXIT CODE: 0 ****\n", 1),
+        (
+            "Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n"
+            "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
+            0,
+        ),
+    ],
+)
 def test_automation_requires_current_log_and_completion(tmp_path: Path, content: str | None, expected: int) -> None:
     run = TestRun(tmp_path, ["UE"], 10)
     run.stages[0].status = "passed"
     # A successful old log in the parent directory must not be used.
     (tmp_path / "UERLHost.log").write_text(
-        "Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n"
-        "**** TEST COMPLETE. EXIT CODE: 0 ****",
+        "Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n**** TEST COMPLETE. EXIT CODE: 0 ****",
     )
     log = run.directory / "01.ue.log"
     if content is not None:
@@ -103,7 +110,14 @@ def test_automation_requires_current_log_and_completion(tmp_path: Path, content:
 
 def test_e2e_command_preserves_selection() -> None:
     assert run_e2e.pytest_command("session", "timeout") == [
-        sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e/test_session_lifecycle.py", "-k", "timeout",
+        sys.executable,
+        "-m",
+        "pytest",
+        "-v",
+        "-s",
+        "tests/e2e/test_session_lifecycle.py",
+        "-k",
+        "timeout",
     ]
 
 
@@ -154,7 +168,9 @@ def test_cleanup_failure_is_visible(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize("missing_declared_case", [False, True])
 def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_declared_case: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    missing_declared_case: bool,
 ) -> None:
     executable = tmp_path / "editor.exe"
     project = tmp_path / "host.uproject"
@@ -173,15 +189,22 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
             if missing_declared_case and index == 1:
                 names = tuple(name for name in names if name != "UERL.Integration.Policy.DeclaredInputs.GameContract")
             Path(log_argument.removeprefix("-abslog=")).write_text(
-                "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n"
-                        for name in names) + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
+                "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
+                + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
             )
         return 0
 
     monkeypatch.setattr(TestRun, "run", execute)
-    assert run_all_tests.main([
-        "--output-dir", str(tmp_path / "reports"), "--ue-executable", str(executable), "--project", str(project),
-    ]) == (1 if missing_declared_case else 0)
+    assert run_all_tests.main(
+        [
+            "--output-dir",
+            str(tmp_path / "reports"),
+            "--ue-executable",
+            str(executable),
+            "--project",
+            str(project),
+        ]
+    ) == (1 if missing_declared_case else 0)
     if missing_declared_case:
         assert len(commands) == 2
         return
@@ -222,7 +245,9 @@ def _linux_process_exited(state_file: Path) -> bool:
 
 @pytest.mark.parametrize("content,exited", [(None, True), ("12 (python) Z 1", True), ("12 (python) S 1", False)])
 def test_owned_process_exit_probe_accepts_reaping_but_rejects_a_live_child(
-    tmp_path: Path, content: str | None, exited: bool,
+    tmp_path: Path,
+    content: str | None,
+    exited: bool,
 ) -> None:
     state_file = tmp_path / "stat"
     if content is not None:
@@ -265,10 +290,13 @@ def test_report_write_failure_after_spawn_still_cleans_child(tmp_path: Path, mon
     cleanup.assert_called_once_with(process)
 
 
-@pytest.mark.parametrize("results", [
-    "Test Completed. Result={Fail} Name={failed} Path={UERL.Unit.failed}\n",
-    "Test Completed. Result={Success} Name={same} Path={UERL.Unit.same}\n" * 2,
-])
+@pytest.mark.parametrize(
+    "results",
+    [
+        "Test Completed. Result={Fail} Name={failed} Path={UERL.Unit.failed}\n",
+        "Test Completed. Result={Success} Name={same} Path={UERL.Unit.same}\n" * 2,
+    ],
+)
 def test_automation_rejects_failure_or_duplicate_even_with_exit_zero(tmp_path: Path, results: str) -> None:
     run = TestRun(tmp_path, ["UE"], 10)
     log = run.directory / "ue.log"
@@ -302,7 +330,8 @@ def test_raw_connect_uses_remaining_startup_budget(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.parametrize("primary_failure", [False, True])
 def test_worker_cleanup_attempts_all_resources_and_preserves_primary(
-    monkeypatch: pytest.MonkeyPatch, primary_failure: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    primary_failure: bool,
 ) -> None:
     from tests.e2e.support import worker_runner
 
@@ -316,6 +345,7 @@ def test_worker_cleanup_attempts_all_resources_and_preserves_primary(
     monkeypatch.setattr(worker_runner, "_stop_process", stopped)
     if primary_failure:
         primary = RuntimeError("original test failure")
+
         def _raise_with_cleanup() -> None:
             try:
                 raise primary
@@ -406,7 +436,9 @@ def test_physics_runner_requires_every_named_case(tmp_path: Path, fault: str) ->
     log = run.directory / "physics.log"
     log.write_text("".join(rows))
     assert run.check_automation(
-        0, log, len(run_all_tests.PHYSICS_RESPONSE_CASES),
+        0,
+        log,
+        len(run_all_tests.PHYSICS_RESPONSE_CASES),
         required_names=run_all_tests.PHYSICS_RESPONSE_CASES,
     ) == (0 if fault == "nominal" else 1)
 
@@ -469,8 +501,7 @@ def test_progress_parsers_and_formatter_handle_automation_and_pytest() -> None:
 def test_e2e_shard_planner_isolates_terrain_heavy_files_and_covers_all_files() -> None:
     assert run_e2e.plan_e2e_shards("all", 1) == [["tests/e2e"]]
     expected_files = sorted(
-        path.relative_to(run_e2e.REPO_ROOT).as_posix()
-        for path in (run_e2e.REPO_ROOT / "tests/e2e").glob("test_*.py")
+        path.relative_to(run_e2e.REPO_ROOT).as_posix() for path in (run_e2e.REPO_ROOT / "tests/e2e").glob("test_*.py")
     )
     shards_2 = run_e2e.plan_e2e_shards("all", 2)
     assert len(shards_2) == 2
@@ -510,7 +541,8 @@ def test_parallel_runner_aggregates_outcomes_and_enforces_timeout(tmp_path: Path
 
 
 def test_full_runner_fast_preset_uses_parallel_shards(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     executable = tmp_path / "editor.exe"
     project = tmp_path / "host.uproject"
@@ -537,10 +569,7 @@ def test_full_runner_fast_preset_uses_parallel_shards(
                 auto_idx = stage_index - (len(self.stages) - len(run_e2e.plan_e2e_shards("all", 2)) - 3)
                 names = groups[auto_idx]
                 Path(abslog).write_text(
-                    "".join(
-                        f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n"
-                        for name in names
-                    )
+                    "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
                     + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
                     encoding="utf-8",
                 )
@@ -548,20 +577,22 @@ def test_full_runner_fast_preset_uses_parallel_shards(
 
     monkeypatch.setattr(TestRun, "run_parallel", fake_parallel)
     assert (
-        run_all_tests.main([
-            "--python-jobs",
-            "4",
-            "--automation-jobs",
-            "3",
-            "--fast",
-            "--no-progress",
-            "--output-dir",
-            str(tmp_path / "fast-reports"),
-            "--ue-executable",
-            str(executable),
-            "--project",
-            str(project),
-        ])
+        run_all_tests.main(
+            [
+                "--python-jobs",
+                "4",
+                "--automation-jobs",
+                "3",
+                "--fast",
+                "--no-progress",
+                "--output-dir",
+                str(tmp_path / "fast-reports"),
+                "--ue-executable",
+                str(executable),
+                "--project",
+                str(project),
+            ]
+        )
         == 0
     )
     assert [batch[0] for batch in parallel_batches] == [4, 3, 2]
@@ -577,10 +608,7 @@ def test_full_runner_fast_preset_uses_parallel_shards(
         if abslog is not None:
             names = run_all_tests.selected_automation_cases()[index - 1]
             Path(abslog).write_text(
-                "".join(
-                    f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n"
-                    for name in names
-                )
+                "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
                 + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
                 encoding="utf-8",
             )
@@ -602,16 +630,18 @@ def test_full_runner_fast_preset_uses_parallel_shards(
     monkeypatch.setattr(TestRun, "run", fake_serial)
     monkeypatch.setattr(TestRun, "run_parallel", fake_fast_parallel)
     assert (
-        run_all_tests.main([
-            "--fast",
-            "--no-progress",
-            "--output-dir",
-            str(tmp_path / "fast-default-reports"),
-            "--ue-executable",
-            str(executable),
-            "--project",
-            str(project),
-        ])
+        run_all_tests.main(
+            [
+                "--fast",
+                "--no-progress",
+                "--output-dir",
+                str(tmp_path / "fast-default-reports"),
+                "--ue-executable",
+                str(executable),
+                "--project",
+                str(project),
+            ]
+        )
         == 0
     )
     assert serial_calls == [0, 1, 2, 3]

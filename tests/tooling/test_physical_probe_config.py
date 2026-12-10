@@ -1,4 +1,5 @@
 """Resolve real-process physical fixtures without launching an engine."""
+
 import struct
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -14,7 +15,11 @@ from uerl.core.codec.batch import Layout, Segment
 @pytest.mark.parametrize("decimation", [1, 4])
 @pytest.mark.parametrize("generated", [False, True])
 def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slots: int, decimation: int, generated: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    slots: int,
+    decimation: int,
+    generated: bool,
 ) -> None:
     # Configuration-only check: reserve no socket and launch no process.
     monkeypatch.setattr("uerl.training.configuration._free_port", lambda: 19001)
@@ -45,11 +50,17 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
 @pytest.mark.parametrize("valid,fault", [(1, 0), (0, 0), (1, 3)])
 def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault: int) -> None:
     # This tests the capture's acceptance logic, not layout negotiation or UE.
-    layout = Layout("step_result", 24, 0, "unused-by-capture", (
-        Segment("system.state_valid", "uint8", (2,), 0, 2),
-        Segment("system.slot_fault_code", "uint16", (2,), 8, 4),
-        Segment("robot.joint.test.joint_position", "float32", (2, 1), 16, 8),
-    ))
+    layout = Layout(
+        "step_result",
+        24,
+        0,
+        "unused-by-capture",
+        (
+            Segment("system.state_valid", "uint8", (2,), 0, 2),
+            Segment("system.slot_fault_code", "uint16", (2,), 8, 4),
+            Segment("robot.joint.test.joint_position", "float32", (2, 1), 16, 8),
+        ),
+    )
     payload = bytearray(24)
     struct.pack_into("<2B", payload, 0, 1, valid)
     struct.pack_into("<2H", payload, 8, 0, fault)
@@ -62,8 +73,9 @@ def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault
             _wire_state(bytes(payload), layout, names, 2)
 
 
-@pytest.mark.parametrize("fault", [None, "sequence", "frame", "native", "staged", "missing", "duplicate", "nan",
-                                   "phase", "reset_clock"])
+@pytest.mark.parametrize(
+    "fault", [None, "sequence", "frame", "native", "staged", "missing", "duplicate", "nan", "phase", "reset_clock"]
+)
 def test_native_exchange_oracle_rejects_corrupted_physical_capture(tmp_path: Path, fault: str | None) -> None:
     import csv
 
@@ -71,25 +83,31 @@ def test_native_exchange_oracle_rejects_corrupted_physical_capture(tmp_path: Pat
 
     from tests.e2e.test_phantomx_physical_response import JOINTS, _assert_native_exchange
 
-    names = [f"robot.joint.{joint}.{quantity}" for joint in JOINTS
-             for quantity in ("joint_position", "joint_velocity")]
+    names = [f"robot.joint.{joint}.{quantity}" for joint in JOINTS for quantity in ("joint_position", "joint_velocity")]
     widths = dict.fromkeys(names, 1)
-    widths.update({f"robot.body.{joint}.{quantity}": width for joint in JOINTS
-                   for quantity, width in (("body_pose", 7), ("body_linear_velocity", 3),
-                                           ("body_angular_velocity", 3))})
+    widths.update(
+        {
+            f"robot.body.{joint}.{quantity}": width
+            for joint in JOINTS
+            for quantity, width in (("body_pose", 7), ("body_linear_velocity", 3), ("body_angular_velocity", 3))
+        }
+    )
     rows = []
     exchanges = []
     for step, phase in enumerate(("reset", "step", "reset")):
         completed_steps = min(step, 1)
-        state = {name: np.asarray([[np.float32((i + 1) * 0.01 + c * 0.02 + step * 0.03)
-                                   for c in range(width)]]) for i, (name, width) in enumerate(widths.items())}
+        state = {
+            name: np.asarray([[np.float32((i + 1) * 0.01 + c * 0.02 + step * 0.03) for c in range(width)]])
+            for i, (name, width) in enumerate(widths.items())
+        }
         exchanges.append((10 + step, phase, state))
         for name, width in widths.items():
             for component in range(width):
                 value = float(state[name][0, component])
                 label = name if width == 1 else f"{name}[{component}]"
-                rows.append([10 + step, 100 + completed_steps, 0.5 + completed_steps * 0.005,
-                             0.005, phase, label, value, value])
+                rows.append(
+                    [10 + step, 100 + completed_steps, 0.5 + completed_steps * 0.005, 0.005, phase, label, value, value]
+                )
     if fault == "sequence":
         rows[0][0] = 9
     elif fault == "frame":

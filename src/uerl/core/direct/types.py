@@ -235,7 +235,6 @@ class SessionSchema:
         }
 
 
-
 class TrainingDebugSink(Protocol):
     """Consume observations without changing the environment or random state."""
 
@@ -246,6 +245,7 @@ class TrainingDebugSink(Protocol):
     def record(self, stage: str, step: int, values: Mapping[str, object]) -> None:
         """Synchronously copy and persist this event before its tensors can change."""
         ...
+
 
 __all__ = [
     "InitialState",

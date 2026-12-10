@@ -84,9 +84,7 @@ def test_command_curriculum_promotes_only_new_episodes_after_success_threshold()
         velocity_error_threshold=0.5,
     )
     commands = _commands()
-    term = PhantomXCommandCurriculum(
-        config, commands, num_envs=2, device="cpu", run_seed=7
-    )
+    term = PhantomXCommandCurriculum(config, commands, num_envs=2, device="cpu", run_seed=7)
     command = _walk(term, commands, num_envs=2, run_seed=7)
     reset_mask = torch.ones(2, dtype=torch.bool)
 
@@ -106,14 +104,10 @@ def test_command_curriculum_promotes_only_new_episodes_after_success_threshold()
 def test_command_curriculum_checkpoint_is_portable_to_another_slot_count() -> None:
     config = PhantomXCurriculumConfig(window_episodes=2, minimum_episodes=2, promotion_success_rate=1.0)
     commands = _commands()
-    source = PhantomXCommandCurriculum(
-        config, commands, num_envs=2, device="cpu", run_seed=7
-    )
+    source = PhantomXCommandCurriculum(config, commands, num_envs=2, device="cpu", run_seed=7)
     source.reset(torch.ones(2, dtype=torch.bool), _state())
     source.update(_completed_step(success=(True, True)))
-    restored = PhantomXCommandCurriculum(
-        config, commands, num_envs=1, device="cpu", run_seed=7
-    )
+    restored = PhantomXCommandCurriculum(config, commands, num_envs=1, device="cpu", run_seed=7)
 
     restored.load_state_dict(source.state_dict())
     command = _walk(restored, commands, num_envs=1, run_seed=7)
@@ -126,9 +120,7 @@ def test_command_curriculum_checkpoint_is_portable_to_another_slot_count() -> No
 def test_curriculum_checkpoint_does_not_restore_episode_commands() -> None:
     config = PhantomXCurriculumConfig()
     commands = PhantomXCommandConfig()
-    term = PhantomXCommandCurriculum(
-        config, commands, num_envs=1, device="cpu", run_seed=11
-    )
+    term = PhantomXCommandCurriculum(config, commands, num_envs=1, device="cpu", run_seed=11)
     command = _walk(term, commands, num_envs=1, run_seed=11)
     _sample(term, command, torch.ones(1, dtype=torch.bool), _state(1))
     live = {name: value.clone() for name, value in command.episode_latches().items()}
@@ -144,36 +136,26 @@ def test_curriculum_checkpoint_does_not_restore_episode_commands() -> None:
 def test_command_sampling_changes_only_at_episode_reset() -> None:
     config = PhantomXCurriculumConfig()
     commands = PhantomXCommandConfig()
-    term = PhantomXCommandCurriculum(
-        config, commands, num_envs=2, device="cpu", run_seed=19
-    )
+    term = PhantomXCommandCurriculum(config, commands, num_envs=2, device="cpu", run_seed=19)
     command = _walk(term, commands, num_envs=2, run_seed=19)
     reset_mask = torch.ones(2, dtype=torch.bool)
 
-    first = {
-        name: value.clone() for name, value in _sample(term, command, reset_mask, _state()).items()
-    }
+    first = {name: value.clone() for name, value in _sample(term, command, reset_mask, _state()).items()}
     published = command.current()["velocity"].clone()
     stale = _state()
     stale[PHANTOMX_COMMAND_FIELDS[0]] = torch.full((2, 2), 9.0)
     stale[PHANTOMX_COMMAND_FIELDS[1]] = torch.ones(2, 1)
     stale[PHANTOMX_COMMAND_FIELDS[2]] = torch.full((2, 2), 9.0)
     command.update(stale)
-    unchanged = {
-        name: value.clone() for name, value in command.episode_latches().items()
-    }
+    unchanged = {name: value.clone() for name, value in command.episode_latches().items()}
     assert torch.allclose(command.current()["velocity"], published)
     term.reset(torch.tensor([True, False]), _state())
     command.reset(torch.tensor([True, False]), _state())
     resampled = command.episode_latches()
 
     assert torch.equal(first[PHANTOMX_COMMAND_FIELDS[0]], unchanged[PHANTOMX_COMMAND_FIELDS[0]])
-    assert not torch.equal(
-        first[PHANTOMX_COMMAND_FIELDS[0]][0], resampled[PHANTOMX_COMMAND_FIELDS[0]][0]
-    )
-    assert torch.equal(
-        first[PHANTOMX_COMMAND_FIELDS[0]][1], resampled[PHANTOMX_COMMAND_FIELDS[0]][1]
-    )
+    assert not torch.equal(first[PHANTOMX_COMMAND_FIELDS[0]][0], resampled[PHANTOMX_COMMAND_FIELDS[0]][0])
+    assert torch.equal(first[PHANTOMX_COMMAND_FIELDS[0]][1], resampled[PHANTOMX_COMMAND_FIELDS[0]][1])
 
 
 def test_partial_first_reset_samples_only_selected_slot() -> None:
@@ -187,9 +169,7 @@ def test_partial_first_reset_samples_only_selected_slot() -> None:
         heading_delta_min=1.0,
         heading_delta_max=1.0,
     )
-    term = PhantomXCommandCurriculum(
-        PhantomXCurriculumConfig(), commands, num_envs=2, device="cpu", run_seed=7
-    )
+    term = PhantomXCommandCurriculum(PhantomXCurriculumConfig(), commands, num_envs=2, device="cpu", run_seed=7)
     command = _walk(term, commands, num_envs=2, run_seed=7)
     state = _state()
     state[PHANTOMX_COMMAND_FIELDS[0]] = torch.tensor([[0.4, 0.0], [0.9, 0.0]])
@@ -218,9 +198,7 @@ def test_command_curriculum_does_not_promote_when_timeout_overlaps_failure() -> 
         promotion_success_rate=1.0,
         velocity_error_threshold=0.5,
     )
-    term = PhantomXCommandCurriculum(
-        config, _commands(), num_envs=2, device="cpu", run_seed=7
-    )
+    term = PhantomXCommandCurriculum(config, _commands(), num_envs=2, device="cpu", run_seed=7)
     term.reset(torch.ones(2, dtype=torch.bool), _state())
 
     metrics = term.update(
@@ -286,9 +264,7 @@ def test_command_channel_matches_recorded_injection_sequence() -> None:
             PHANTOMX_COMMAND_FIELDS[2]: torch.tensor(posts, dtype=torch.float32),
         }
 
-    def assert_matches(
-        actual: Mapping[str, torch.Tensor], expected: Mapping[str, torch.Tensor]
-    ) -> None:
+    def assert_matches(actual: Mapping[str, torch.Tensor], expected: Mapping[str, torch.Tensor]) -> None:
         for name in PHANTOMX_COMMAND_FIELDS:
             assert torch.allclose(actual[name], expected[name], atol=1e-6, rtol=0.0), name
 
@@ -326,14 +302,22 @@ def test_promotion_weights_tracking_error_by_completed_physical_time() -> None:
     """A long poorly tracked interval must not be hidden by a short good one."""
     from dataclasses import replace
 
-    config = PhantomXCurriculumConfig(window_episodes=2, minimum_episodes=2,
-                                     promotion_success_rate=1.0, velocity_error_threshold=0.3)
+    config = PhantomXCurriculumConfig(
+        window_episodes=2, minimum_episodes=2, promotion_success_rate=1.0, velocity_error_threshold=0.3
+    )
     term = PhantomXCommandCurriculum(config, _commands(), num_envs=2, device="cpu", run_seed=0)
     base = _completed_step(success=(True, True))
-    term.update(replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.0, 0.4])},
-                        truncated=torch.zeros(2, dtype=torch.bool), transition_dt=0.005))
-    result = term.update(replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.4, 0.0])},
-                                 transition_dt=0.035))
+    term.update(
+        replace(
+            base,
+            metrics={"phantomx/linear_velocity_error": torch.tensor([0.0, 0.4])},
+            truncated=torch.zeros(2, dtype=torch.bool),
+            transition_dt=0.005,
+        )
+    )
+    result = term.update(
+        replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.4, 0.0])}, transition_dt=0.035)
+    )
     # Errors are .35 and .05 m/s. Only one episode qualifies; no promotion.
     assert result["stage"] == 0.0
     assert result["success_rate"] == 0.5
@@ -342,15 +326,23 @@ def test_promotion_weights_tracking_error_by_completed_physical_time() -> None:
 def test_time_weighted_curriculum_sparse_reset_preserves_other_episode() -> None:
     from dataclasses import replace
 
-    config = PhantomXCurriculumConfig(window_episodes=4, minimum_episodes=4,
-                                     promotion_success_rate=1.0, velocity_error_threshold=0.3)
+    config = PhantomXCurriculumConfig(
+        window_episodes=4, minimum_episodes=4, promotion_success_rate=1.0, velocity_error_threshold=0.3
+    )
     term = PhantomXCommandCurriculum(config, _commands(), num_envs=2, device="cpu", run_seed=0)
     base = _completed_step(success=(True, True))
-    term.update(replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.4, 0.4])},
-                        truncated=torch.tensor([True, False]), transition_dt=0.035))
+    term.update(
+        replace(
+            base,
+            metrics={"phantomx/linear_velocity_error": torch.tensor([0.4, 0.4])},
+            truncated=torch.tensor([True, False]),
+            transition_dt=0.035,
+        )
+    )
     term.reset(torch.tensor([True, False]), _state())
-    term.update(replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.0, 0.0])},
-                        transition_dt=0.005))
+    term.update(
+        replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.0, 0.0])}, transition_dt=0.005)
+    )
     assert term.state_dict()["straight_history"] == [False, True, False]
 
 
@@ -359,7 +351,6 @@ def test_curriculum_timeout_without_valid_physical_samples_is_not_success() -> N
 
     config = PhantomXCurriculumConfig(window_episodes=2, minimum_episodes=2, promotion_success_rate=1.0)
     term = PhantomXCommandCurriculum(config, _commands(), num_envs=2, device="cpu", run_seed=0)
-    result = term.update(replace(_completed_step(success=(True, True)),
-                                 state_valid=torch.zeros(2, dtype=torch.bool)))
+    result = term.update(replace(_completed_step(success=(True, True)), state_valid=torch.zeros(2, dtype=torch.bool)))
     assert result["stage"] == 0.0
     assert result["success_rate"] == 0.0

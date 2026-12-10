@@ -51,27 +51,22 @@ def test_ac_parity_deploy_variable_dt_005_006_007_python_reference() -> None:
     for index, step in enumerate(steps):
         assert isinstance(step, dict)
         result = runner.step(
-            {
-                name: torch.tensor([values], dtype=torch.float32)
-                for name, values in step["raw_state"].items()
-            },
-            {
-                name: torch.tensor([values], dtype=torch.float32)
-                for name, values in step["commands"].items()
-            },
+            {name: torch.tensor([values], dtype=torch.float32) for name, values in step["raw_state"].items()},
+            {name: torch.tensor([values], dtype=torch.float32) for name, values in step["commands"].items()},
             control_frame_dt=float(step["control_frame_dt"]),
             reset_history=bool(step["history_reset"]),
             previous_action=(
-                torch.tensor([step["previous_action"]], dtype=torch.float32)
-                if "previous_action" in step
-                else None
+                torch.tensor([step["previous_action"]], dtype=torch.float32) if "previous_action" in step else None
             ),
         )
         for key in ("observation", "action"):
             actual = result[key].detach().cpu().reshape(-1).numpy()
             expected = np.asarray(step[f"expected_{key}"], dtype=np.float32)
             np.testing.assert_allclose(
-                actual, expected, atol=tolerance, rtol=tolerance,
+                actual,
+                expected,
+                atol=tolerance,
+                rtol=tolerance,
                 err_msg=f"{_CASE.name} step {index} {key}",
             )
         targets = _flatten_command_targets(result, artifact.action_plan.command_fields)
@@ -101,7 +96,8 @@ def test_ac_parity_deploy_variable_dt_007_does_not_quantize_dt(dt: float) -> Non
 
 
 def test_variable_dt_generator_preserves_reviewed_historical_probe(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Regeneration must retain the frozen 116-wide fixture, not the current Task width."""
     from tests.parity.cases.deploy_variable_dt import generate_fixture
@@ -124,6 +120,9 @@ def test_variable_dt_generator_preserves_reviewed_historical_probe(
     for index, (actual, expected) in enumerate(zip(payload["steps"], reviewed_steps, strict=True)):
         for field in ("expected_observation", "expected_action", "expected_targets"):
             np.testing.assert_allclose(
-                actual[field], cast(list[float], expected[field]), atol=2e-5, rtol=2e-5,
+                actual[field],
+                cast(list[float], expected[field]),
+                atol=2e-5,
+                rtol=2e-5,
                 err_msg=f"generated probe step {index} {field}",
             )

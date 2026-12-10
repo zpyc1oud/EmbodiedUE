@@ -126,8 +126,7 @@ class InternalViewportRecorder:
             raw_bytes = raw_path.stat().st_size
             if frame_bytes < 1 or raw_bytes != self.frame_count * frame_bytes:
                 raise RuntimeError(
-                    f"UE internal recorder produced {raw_bytes} raw bytes for "
-                    f"{self.frame_count} frames at {raw_path}"
+                    f"UE internal recorder produced {raw_bytes} raw bytes for {self.frame_count} frames at {raw_path}"
                 )
             self._run_ffmpeg_raw(raw_path, self.frame_count)
             if not self.output.is_file() or self.output.stat().st_size == 0:

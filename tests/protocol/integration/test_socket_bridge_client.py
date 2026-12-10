@@ -1,4 +1,5 @@
 """Verify socket fragmentation handling and target Hello negotiation."""
+
 from __future__ import annotations
 
 import socket
@@ -44,18 +45,26 @@ def _fragmented_hello_exchange() -> None:
                 assert hello["supported_protocols"][0]["major"] == 2
                 response = {
                     "selected_protocol": {"major": 2, "minor": 0},
-                    "build_identity": {"ue_version": "test", "project_version": "test",
-                                       "plugin_version": "test", "build_id": "test"},
+                    "build_identity": {
+                        "ue_version": "test",
+                        "project_version": "test",
+                        "plugin_version": "test",
+                        "build_id": "test",
+                    },
                     "capabilities": {"socket_data_plane": True},
-                    "limits": {"max_control_payload_bytes": 1048576,
-                               "max_data_payload_bytes": 67108864, "max_slots": 65536},
+                    "limits": {
+                        "max_control_payload_bytes": 1048576,
+                        "max_data_payload_bytes": 67108864,
+                        "max_slots": 65536,
+                    },
                 }
                 payload = protocol.canonical_json(response)
-                header = protocol.FrameHeader(2, 0, protocol.HELLO, protocol.RESPONSE, len(payload),
-                                               request.sequence, request.session)
+                header = protocol.FrameHeader(
+                    2, 0, protocol.HELLO, protocol.RESPONSE, len(payload), request.sequence, request.session
+                )
                 frame = header.pack() + payload
                 for offset in range(0, len(frame), 3):
-                    connection.sendall(frame[offset:offset + 3])
+                    connection.sendall(frame[offset : offset + 3])
         except BaseException as exc:  # Propagate failures from the server thread.
             failure.append(exc)
         finally:

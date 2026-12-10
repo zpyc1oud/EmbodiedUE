@@ -100,9 +100,7 @@ class RewardManager:
         self.debug_step_values: Mapping[str, torch.Tensor] | None = None
         self._term_names = tuple(term.name for term in self._terms)
         torch_device = torch.device(device)
-        self._episode_sums = {
-            name: torch.zeros(batch_size, device=torch_device) for name in self._term_names
-        }
+        self._episode_sums = {name: torch.zeros(batch_size, device=torch_device) for name in self._term_names}
 
     @property
     def term_names(self) -> tuple[str, ...]:

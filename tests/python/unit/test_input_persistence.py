@@ -45,8 +45,9 @@ def test_literal_paired_contract_preserves_scalar_and_ray_meaning(tmp_path: Path
     assert restored.onnx == artifact.onnx
 
 
-@pytest.mark.parametrize("case", json.loads(CORPUS.with_name("invalid_contracts.json").read_text()),
-                         ids=lambda case: case["name"])
+@pytest.mark.parametrize(
+    "case", json.loads(CORPUS.with_name("invalid_contracts.json").read_text()), ids=lambda case: case["name"]
+)
 def test_persisted_contract_rejects_incomplete_or_changed_schema(case: dict[str, Any]) -> None:
     with pytest.raises(ConfigError):
         parse_input_contract(case["contract"])
@@ -69,11 +70,7 @@ def test_container_rejects_unknown_version_and_missing_input_contract(tmp_path: 
     payload = json.loads(raw[16 : 16 + json_len].decode("utf-8"))
     payload.pop("input_contract")
     missing_json = json.dumps(payload).encode("utf-8")
-    missing_contract = (
-        struct.pack("<8sII", b"UERLPOL\x00", 1, len(missing_json))
-        + missing_json
-        + raw[16 + json_len :]
-    )
+    missing_contract = struct.pack("<8sII", b"UERLPOL\x00", 1, len(missing_json)) + missing_json + raw[16 + json_len :]
     with pytest.raises(ConfigError, match="input_contract"):
         PolicyArtifact.from_bytes(missing_contract)
 

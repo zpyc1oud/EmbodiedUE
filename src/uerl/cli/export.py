@@ -38,8 +38,7 @@ def export_policy_offline(*args: Any, **kwargs: Any) -> Any:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Export one RSL-RL checkpoint offline to a .uerlpol artifact "
-            "using the Run's recorded export_contract.yaml."
+            "Export one RSL-RL checkpoint offline to a .uerlpol artifact using the Run's recorded export_contract.yaml."
         ),
     )
     parser.add_argument(
@@ -63,10 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--robot-runtime",
         type=Path,
-        help=(
-            "Optional YAML file with the artifact robot_runtime segment. "
-            "Defaults to the resolved Task RobotConfig."
-        ),
+        help=("Optional YAML file with the artifact robot_runtime segment. Defaults to the resolved Task RobotConfig."),
     )
     return parser
 

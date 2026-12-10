@@ -113,6 +113,7 @@ def configspec(cls: type[T]) -> type[T]:
     """
 
     decorated = dataclass(frozen=True, slots=True)(cls)
+
     def _from_mapping(cls_: type[T], payload: Mapping[str, Any], *, path: str = "") -> T:
         return from_mapping(cls_, payload, path=path)
 

@@ -21,9 +21,7 @@ class TerminationTerm:
     evaluate: TerminationEvaluator
 
 
-def combine_termination_terms(
-    terms: Iterable[TerminationTerm], context: StepContext
-) -> TerminationResult:
+def combine_termination_terms(terms: Iterable[TerminationTerm], context: StepContext) -> TerminationResult:
     """Evaluate named terms and split failures from timeouts."""
 
     declared = tuple(terms)

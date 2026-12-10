@@ -83,9 +83,7 @@ def create_phantomx_terrain_worker_config(*, isolated: bool = True) -> WorkerCon
     """Build the continuous route with enough patch for a full episode."""
 
     shared_spawn_span = None if isolated else PHANTOMX_SHARED_SPAWN_SPAN_M
-    terrain_config = _expand_phantomx_terrain_patch(
-        load_phantomx_terrain_config(), shared_spawn_span=shared_spawn_span
-    )
+    terrain_config = _expand_phantomx_terrain_patch(load_phantomx_terrain_config(), shared_spawn_span=shared_spawn_span)
     return _create_phantomx_terrain_worker_config(
         terrain_config,
         terrain_config_path=PHANTOMX_TERRAIN_CONFIG_PATH,
@@ -101,9 +99,7 @@ def create_phantomx_discrete_terrain_worker_config(*, isolated: bool = False) ->
     shared_spawn_span = None if isolated else PHANTOMX_SHARED_SPAWN_SPAN_M
     terrain_config = load_phantomx_discrete_terrain_config()
     if not isolated:
-        terrain_config = _expand_phantomx_terrain_patch(
-            terrain_config, shared_spawn_span=shared_spawn_span
-        )
+        terrain_config = _expand_phantomx_terrain_patch(terrain_config, shared_spawn_span=shared_spawn_span)
     return _create_phantomx_terrain_worker_config(
         terrain_config,
         terrain_config_path=PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH,
@@ -240,9 +236,7 @@ def _expand_phantomx_terrain_patch(
     raster_width = max(_as_float(_as_mapping(tier["params"])[raster_key]) for tier in tiers)
     required_half_span = max_travel + PHANTOMX_TERRAIN_SCAN_REACH_M + raster_width
     required_patch_span = (
-        2.0 * required_half_span
-        if shared_spawn_span is None
-        else shared_spawn_span + 2.0 * required_half_span
+        2.0 * required_half_span if shared_spawn_span is None else shared_spawn_span + 2.0 * required_half_span
     )
     border_width = _as_float(terrain_config["border_width"])
     base_cell_size = _as_float_pair(terrain_config["cell_size"])

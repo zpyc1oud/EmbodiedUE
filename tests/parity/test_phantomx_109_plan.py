@@ -43,9 +43,7 @@ def test_plan_has_root_relative_contract_and_width_109() -> None:
     assert "offset_default" not in {op.op for op in plan.ops}
     # Field selection is by name; slice start is a structural param, not a bare
     # offset into a flattened Worker blob.
-    assert all(
-        (op.op != "select") or isinstance(op.params.get("field"), str) for op in plan.ops
-    )
+    assert all((op.op != "select") or isinstance(op.params.get("field"), str) for op in plan.ops)
 
 
 @pytest.mark.parametrize(
@@ -84,10 +82,7 @@ def test_ac_parity_plan_python_matches_handwritten(case_path: Path, ac: str) -> 
         raw_state[str(entry["name"])] = torch.tensor([chunk], dtype=torch.float32)
         offset += width
 
-    commands = {
-        name: torch.tensor([values], dtype=torch.float32)
-        for name, values in payload["commands"].items()
-    }
+    commands = {name: torch.tensor([values], dtype=torch.float32) for name, values in payload["commands"].items()}
     previous = torch.tensor([payload["previous_action"]], dtype=torch.float32)
     actual = (
         PlanExecutor(plan, command_channels={"velocity": 3})
@@ -98,9 +93,7 @@ def test_ac_parity_plan_python_matches_handwritten(case_path: Path, ac: str) -> 
                 control_frame_dt=torch.tensor([[payload["control_frame_dt"]]], dtype=torch.float32),
                 previous_action=previous,
             )
-        )[
-            "policy"
-        ]
+        )["policy"]
         .reshape(-1)
     )
     expected = torch.tensor(payload["expected"], dtype=torch.float32)

@@ -56,9 +56,7 @@ def test_deploy_check_prints_the_import_command_without_installing(
     )
     monkeypatch.setattr(deploy, "resolve_project", lambda project_dir: (project.parent, project))
 
-    assert deploy.main(
-        ["--project", str(project), "--check", "--task", PHANTOMX_TASK_ID, "--artifact", "latest"]
-    ) == 0
+    assert deploy.main(["--project", str(project), "--check", "--task", PHANTOMX_TASK_ID, "--artifact", "latest"]) == 0
 
     output = capsys.readouterr().out
     assert Path(str(seen["artifact"])).resolve() == artifact.resolve()
@@ -113,19 +111,22 @@ def test_deploy_import_stops_when_the_editor_is_missing(
     monkeypatch.setattr(deploy, "install", lambda **_kwargs: ["copied plugin"])
     monkeypatch.setattr(deploy, "resolve_project", lambda project_dir: (project.parent, project))
 
-    assert deploy.main(
-        [
-            "--project",
-            str(project),
-            "--task",
-            PHANTOMX_TASK_ID,
-            "--artifact",
-            "latest",
-            "--import",
-            "--ue-executable",
-            str(tmp_path / "missing-editor.exe"),
-        ]
-    ) == 1
+    assert (
+        deploy.main(
+            [
+                "--project",
+                str(project),
+                "--task",
+                PHANTOMX_TASK_ID,
+                "--artifact",
+                "latest",
+                "--import",
+                "--ue-executable",
+                str(tmp_path / "missing-editor.exe"),
+            ]
+        )
+        == 1
+    )
 
     assert "Unreal Editor not found" in capsys.readouterr().out
 
@@ -150,37 +151,43 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
     )
     monkeypatch.setattr(deploy, "resolve_project", lambda project_dir: (project.parent, project))
 
-    assert deploy.main(
-        [
-            "--project",
-            str(project),
-            "--check",
-            "--task",
-            PHANTOMX_TASK_ID,
-            "--artifact",
-            "latest",
-            "--host-profile",
-            str(profile),
-        ]
-    ) == 0
+    assert (
+        deploy.main(
+            [
+                "--project",
+                str(project),
+                "--check",
+                "--task",
+                PHANTOMX_TASK_ID,
+                "--artifact",
+                "latest",
+                "--host-profile",
+                str(profile),
+            ]
+        )
+        == 0
+    )
     out_profile = capsys.readouterr().out
     assert str((tmp_path / "Engine/Binaries/Win64/CustomEditor-Cmd.exe").resolve()) in out_profile
 
-    assert deploy.main(
-        [
-            "--project",
-            str(project),
-            "--check",
-            "--task",
-            PHANTOMX_TASK_ID,
-            "--artifact",
-            "latest",
-            "--host-profile",
-            str(profile),
-            "--ue-executable",
-            str(override_editor),
-        ]
-    ) == 0
+    assert (
+        deploy.main(
+            [
+                "--project",
+                str(project),
+                "--check",
+                "--task",
+                PHANTOMX_TASK_ID,
+                "--artifact",
+                "latest",
+                "--host-profile",
+                str(profile),
+                "--ue-executable",
+                str(override_editor),
+            ]
+        )
+        == 0
+    )
     out_override = capsys.readouterr().out
     assert str(override_editor.resolve()) in out_override
     assert "CustomEditor-Cmd.exe" not in out_override

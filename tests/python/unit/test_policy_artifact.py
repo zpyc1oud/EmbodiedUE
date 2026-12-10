@@ -44,14 +44,6 @@ def _make_onnx(input_width: int, output_width: int) -> bytes:
     return build_tiny_mlp_onnx(input_width, output_width)
 
 
-
-
-
-
-
-
-
-
 def _make_artifact(
     *,
     obs_width: int = 4,

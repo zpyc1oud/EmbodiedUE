@@ -21,8 +21,9 @@ def generate(directory: Path) -> None:
         groups=source.observation_plan.groups,
         group_widths=source.observation_plan.group_widths,
     )
-    replace(source, format_version=1, observation_plan=observation,
-            input_requirements=parse_input_contract(contract)).write(directory / "controller_inputs.uerlpol")
+    replace(
+        source, format_version=1, observation_plan=observation, input_requirements=parse_input_contract(contract)
+    ).write(directory / "controller_inputs.uerlpol")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Run destructive real-process checks for the U4 SocketBridge state machine."""
+
 from __future__ import annotations
 
 import socket
@@ -263,7 +264,8 @@ def run_active_step_timeout() -> float:
     log_path = worker_log_path("_ue_worker_active_step_timeout")
     with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
         proc = _launch(
-            port, log_file,
+            port,
+            log_file,
             ["-uerlrequesttimeoutms=2000", "-uerltestpostphysicsdelayms=3000"],
         )
         client = SocketBridgeClient("127.0.0.1", port, 1, SEED)

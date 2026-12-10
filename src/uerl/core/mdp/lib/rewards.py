@@ -267,9 +267,7 @@ def joint_pos_limits(
     positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     penalty = torch.zeros(positions.shape[0], dtype=positions.dtype, device=positions.device)
     factor = float(soft_limit_factor)
-    for col, (lower, upper) in enumerate(
-        zip(entity.joint_lower_limits, entity.joint_upper_limits, strict=True)
-    ):
+    for col, (lower, upper) in enumerate(zip(entity.joint_lower_limits, entity.joint_upper_limits, strict=True)):
         if lower is None and upper is None:
             continue
         value = positions[:, col]
@@ -422,11 +420,7 @@ class FeetAirTime:
         rows, num_feet = int(in_contact.shape[0]), int(in_contact.shape[1])
 
         slot_ids = ctx.slot_ids
-        max_slot = (
-            rows
-            if slot_ids is None or slot_ids.numel() == 0
-            else max(rows, int(slot_ids.max().item()) + 1)
-        )
+        max_slot = rows if slot_ids is None or slot_ids.numel() == 0 else max(rows, int(slot_ids.max().item()) + 1)
         self._ensure_buffers(max_slot, num_feet, in_contact.device)
         assert self._current_air_time is not None
         assert self._was_in_contact is not None

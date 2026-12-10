@@ -29,8 +29,11 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     for name in ("pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy(REPO / name, project / name)
     example = tmp_path / "example"
-    shutil.copytree(REPO / "examples" / "external-cartpole", example,
-                    ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"))
+    shutil.copytree(
+        REPO / "examples" / "external-cartpole",
+        example,
+        ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"),
+    )
     direct_example = tmp_path / "direct-example"
     shutil.copytree(
         REPO / "examples" / "external-direct-cartpole",
@@ -44,8 +47,11 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     generated_test_env["PYTHONPATH"] = os.pathsep.join(
         (str(generated / "src"), str(REPO / "src"), generated_test_env.get("PYTHONPATH", ""))
     )
-    _run([sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "generated-pytest"), "-q", "tests"],
-        generated, env=generated_test_env)
+    _run(
+        [sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "generated-pytest"), "-q", "tests"],
+        generated,
+        env=generated_test_env,
+    )
     generated_direct = tmp_path / "direct-balance-demo"
     assert new.main(["direct-cartpole", "direct-balance-demo", "--output-dir", str(generated_direct)]) == 0
     generated_direct_test_env = os.environ.copy()
@@ -53,8 +59,11 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     generated_direct_test_env["PYTHONPATH"] = os.pathsep.join(
         (str(generated_direct / "src"), str(REPO / "src"), generated_direct_test_env.get("PYTHONPATH", ""))
     )
-    _run([sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "generated-direct-pytest"), "-q", "tests"],
-        generated_direct, env=generated_direct_test_env)
+    _run(
+        [sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "generated-direct-pytest"), "-q", "tests"],
+        generated_direct,
+        env=generated_direct_test_env,
+    )
     wheels = tmp_path / "wheels"
     wheels.mkdir()
     # Build from an sdist too, so both release formats must carry the YAML resources.
@@ -64,13 +73,27 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     shutil.unpack_archive(source, unpacked)
     source_root = next(unpacked.iterdir())
     for root in (source_root, example, generated, direct_example, generated_direct):
-        _run([sys.executable, "-c",
-              f"from setuptools.build_meta import build_wheel; build_wheel({str(wheels)!r})"], root)
+        _run(
+            [sys.executable, "-c", f"from setuptools.build_meta import build_wheel; build_wheel({str(wheels)!r})"], root
+        )
     installed = tmp_path / "installed"
     uv = shutil.which("uv")
     assert uv is not None, "Packaging tests require uv (the documented project installer)"
-    _run([uv, "--no-cache", "pip", "install", "--python", sys.executable, "--no-deps", "--target", str(installed),
-          *map(str, wheels.glob("*.whl"))], tmp_path)
+    _run(
+        [
+            uv,
+            "--no-cache",
+            "pip",
+            "install",
+            "--python",
+            sys.executable,
+            "--no-deps",
+            "--target",
+            str(installed),
+            *map(str, wheels.glob("*.whl")),
+        ],
+        tmp_path,
+    )
     shutil.rmtree(project)
     shutil.rmtree(example)
     shutil.rmtree(generated)
@@ -78,7 +101,8 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     shutil.rmtree(generated_direct)
     shutil.rmtree(unpacked)
     probe = tmp_path / "probe.py"
-    probe.write_text('''
+    probe.write_text(
+        """
 import contextlib
 import io
 import json
@@ -166,7 +190,9 @@ assert registry.create_task_config('UERL-DirectBalanceDemo-v0').rew_scale_pole_p
 assert registry.create_task_config('UERL-CartPole-Direct-v0').rew_scale_pole_pos == -1.0
 os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-cartpole'
 assert main(['check', 'task', 'Example-CartPole-v0']) == 1
-''', encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     # Isolated mode ignores PYTHONPATH and the working directory. Existing numerical
     # dependencies are reused; the installed target must own all product imports.
     env = os.environ.copy()
@@ -183,8 +209,15 @@ assert main(['check', 'task', 'Example-CartPole-v0']) == 1
     )
     assert direct_task_result.returncode == 0, direct_task_result.stdout + direct_task_result.stderr
     assert "installed Direct Tasks stepped through DirectEnv" in direct_task_result.stdout
-    completed = subprocess.run([sys.executable, "-I", str(probe), str(installed)], cwd=tmp_path,
-                               env=env, text=True, capture_output=True, check=False, timeout=180)
+    completed = subprocess.run(
+        [sys.executable, "-I", str(probe), str(installed)],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=180,
+    )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "already registered" in completed.stdout
 

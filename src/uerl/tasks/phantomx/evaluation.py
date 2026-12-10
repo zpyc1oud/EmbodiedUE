@@ -88,26 +88,20 @@ class PhantomXEvaluator(TaskEvaluator):
         del actions, rewards, terminal_episode_lengths
         dt = float(cast(float, metrics.get("transition_dt_s", 1.0 / self._sample_hz)))
         self._measured_seconds += dt
-        self._linear_error_squared_integral += float(
-            _task_metric(metrics, "linear_velocity_error").square().mean().item()
-        ) * dt
-        self._yaw_error_squared_integral += float(
-            _task_metric(metrics, "yaw_rate_error").square().mean().item()
-        ) * dt
+        self._linear_error_squared_integral += (
+            float(_task_metric(metrics, "linear_velocity_error").square().mean().item()) * dt
+        )
+        self._yaw_error_squared_integral += float(_task_metric(metrics, "yaw_rate_error").square().mean().item()) * dt
         actor_command = observations["policy"][:, 9:12]
         command_vx = _task_metric(metrics, "command_vx")
         self._actor_command_vx_sum += float(actor_command[:, 0].mean().item()) * dt
-        self._actor_command_speed_sum += float(
-            torch.linalg.vector_norm(actor_command[:, :2], dim=1).mean().item()
-        ) * dt
+        self._actor_command_speed_sum += float(torch.linalg.vector_norm(actor_command[:, :2], dim=1).mean().item()) * dt
         self._forward_velocity_sum += float(_task_metric(metrics, "forward_velocity").mean().item()) * dt
         self._speed_error_sum += float(_task_metric(metrics, "linear_velocity_error").mean().item()) * dt
         command_speed = _task_metric(metrics, "command_speed")
         self._command_vx_sum += float(command_vx.mean().item()) * dt
         self._command_speed_sum += float(command_speed.mean().item()) * dt
-        self._command_observation_error_sum += float(
-            (actor_command[:, 0] - command_vx).abs().mean().item()
-        ) * dt
+        self._command_observation_error_sum += float((actor_command[:, 0] - command_vx).abs().mean().item()) * dt
         self._action_clip_fraction_sum += float(_task_metric(metrics, "action_clip_fraction").mean().item()) * dt
         self._torque_clip_fraction_sum += float(_task_metric(metrics, "torque_clip_fraction").mean().item()) * dt
         self._torque_over_limit_sum += float(_task_metric(metrics, "torque_over_limit").mean().item()) * dt
@@ -130,9 +124,7 @@ class PhantomXEvaluator(TaskEvaluator):
             elif bool(timeout[slot_id].item()):
                 reason = "timeout"
             else:
-                raise RuntimeError(
-                    "PhantomX evaluation received a completed Slot without a Task termination reason"
-                )
+                raise RuntimeError("PhantomX evaluation received a completed Slot without a Task termination reason")
             self._termination_events.append(
                 {
                     "slot": int(slot_id),
@@ -143,9 +135,7 @@ class PhantomXEvaluator(TaskEvaluator):
                 }
             )
         reset_events = _task_metric(metrics, "reset_event").bool()
-        self._reset_joint_error_sum += float(
-            _task_metric(metrics, "reset_joint_error_max")[reset_events].sum().item()
-        )
+        self._reset_joint_error_sum += float(_task_metric(metrics, "reset_joint_error_max")[reset_events].sum().item())
         self._reset_joint_error_count += int(reset_events.sum().item())
         self._fall_episodes += int(base_contact.sum().item())
         self._base_contact_episodes += int(base_contact.sum().item())
@@ -174,9 +164,7 @@ class PhantomXEvaluator(TaskEvaluator):
             mean_torque_clip_fraction=self._torque_clip_fraction_sum / seconds,
             mean_torque_over_limit=self._torque_over_limit_sum / seconds,
             mean_reset_joint_error=(
-                self._reset_joint_error_sum / self._reset_joint_error_count
-                if self._reset_joint_error_count
-                else 0.0
+                self._reset_joint_error_sum / self._reset_joint_error_count if self._reset_joint_error_count else 0.0
             ),
             mean_action_rate=self._action_rate_sum / seconds,
             mean_body_height=self._body_height_sum / seconds,

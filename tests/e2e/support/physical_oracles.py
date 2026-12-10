@@ -4,6 +4,7 @@ These functions consume measurements. They do not invoke product conversion,
 kinematics, drive-law, or observation code. Their unit tests are sensitivity
 checks; physical acceptance still requires a real UE trace.
 """
+
 from __future__ import annotations
 
 import math
@@ -28,8 +29,12 @@ class JointConsistency:
 
 
 def joint_consistency(
-    times: Sequence[float], positions: Sequence[float], velocities: Sequence[float],
-    *, physics_dt: float, absolute_budget: float = 0.008,
+    times: Sequence[float],
+    positions: Sequence[float],
+    velocities: Sequence[float],
+    *,
+    physics_dt: float,
+    absolute_budget: float = 0.008,
 ) -> JointConsistency:
     """Compare unwrapped displacement with trapezoidal velocity integration.
 
@@ -62,15 +67,24 @@ def joint_consistency(
         error = abs(displacement - integrated)
         maximum_error = max(maximum_error, error)
         maximum_excess = max(maximum_excess, error - absolute_budget - physics_dt * variation / 2)
-    return JointConsistency(displacement, integrated, displacement - integrated,
-                            absolute_budget + physics_dt * variation / 2,
-                            maximum_error, maximum_excess)
+    return JointConsistency(
+        displacement,
+        integrated,
+        displacement - integrated,
+        absolute_budget + physics_dt * variation / 2,
+        maximum_error,
+        maximum_excess,
+    )
 
 
 def force_trajectory_matches(
-    velocities: Sequence[Sequence[float]], forces: Sequence[Sequence[float]],
-    masses: Sequence[float], *, physics_dt: float,
-    absolute_budget: float = 1e-4, relative_budget: float = 0.005,
+    velocities: Sequence[Sequence[float]],
+    forces: Sequence[Sequence[float]],
+    masses: Sequence[float],
+    *,
+    physics_dt: float,
+    absolute_budget: float = 1e-4,
+    relative_budget: float = 0.005,
 ) -> bool:
     """Check every body's velocity after every independently declared force.
 

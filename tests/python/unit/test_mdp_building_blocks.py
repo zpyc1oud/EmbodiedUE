@@ -272,20 +272,14 @@ def test_reward_lib_new_locomotion_terms_and_pd_effort_fallback() -> None:
             "velocity": torch.tensor([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]]),
         },
         policy_actions=torch.tensor([[1.0, -2.0], [0.5, 0.5]]),
-        physical_command={
-            ROBOT_ACTUATOR_TARGET_FIELD: torch.tensor([[0.5, -0.2], [1.5, -0.95]])
-        },
+        physical_command={ROBOT_ACTUATOR_TARGET_FIELD: torch.tensor([[0.5, -0.2], [1.5, -0.95]])},
     )
 
     # Defaults from actuators: (0.2, -0.2)
     assert rew_lib.joint_deviation_l1(ctx, entity=joints).tolist() == pytest.approx([0.3, 1.5])
-    assert rew_lib.joint_deviation_l2(ctx, entity=joints).tolist() == pytest.approx(
-        [0.09, 0.75**2 + 0.75**2]
-    )
+    assert rew_lib.joint_deviation_l2(ctx, entity=joints).tolist() == pytest.approx([0.09, 0.75**2 + 0.75**2])
     # Soft limits: [-1, 1] * 0.9 -> [-0.9, 0.9]; row 0 inside, row 1 violates both by 0.05
-    assert rew_lib.joint_pos_limits(ctx, entity=joints, soft_limit_factor=0.9).tolist() == pytest.approx(
-        [0.0, 0.1]
-    )
+    assert rew_lib.joint_pos_limits(ctx, entity=joints, soft_limit_factor=0.9).tolist() == pytest.approx([0.0, 0.1])
     # Undesired contacts > 1.0 N
     assert rew_lib.undesired_contacts(ctx, entity=feet, threshold_n=1.0).tolist() == pytest.approx([1.0, 1.0])
     # Stand-still gated by command speed <= 0.05

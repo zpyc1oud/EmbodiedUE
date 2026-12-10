@@ -27,7 +27,11 @@ def _write_checkpoint(path: Path) -> None:
 @pytest.mark.parametrize("mode", ["attach", "launch"])
 @pytest.mark.parametrize("map_source", ["recorded", "dotted", "flag"])
 def test_saved_configuration_reaches_session_after_launch_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, mode: str, map_source: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    mode: str,
+    map_source: str,
 ) -> None:
     run = tmp_path / "run"
     run.mkdir()
@@ -61,7 +65,7 @@ def test_saved_configuration_reaches_session_after_launch_overrides(
     with pytest.raises(SessionBoundaryReached):
         play.main(argv)
 
-    config, = captured
+    (config,) = captured
     assert config.session.map_path == expected_map
     if mode == "launch":
         assert expected_map in config.session.worker_args
@@ -106,7 +110,7 @@ def test_run_path_infers_task_and_checkpoint_identity(
     with pytest.raises(SessionBoundaryReached):
         play.main(argv)
 
-    config, = captured
+    (config,) = captured
     assert config.task_id == CARTPOLE_TASK_ID
     assert snapshot.read_bytes() == before
     assert checkpoint.read_bytes() == checkpoint_before
@@ -192,9 +196,7 @@ def test_missing_run_config_fails_before_session_with_recovery_guidance(
 
     monkeypatch.setattr(UERLSession, "open", capture)
 
-    result = (play.main if command == "play" else export.main)(
-        ["--run", str(run), "--session.mode", "attach"]
-    )
+    result = (play.main if command == "play" else export.main)(["--run", str(run), "--session.mode", "attach"])
 
     assert result == 1
     assert calls == []
@@ -244,9 +246,7 @@ def test_missing_saved_session_protocol_fails_before_session(
 
     monkeypatch.setattr(UERLSession, "open", unexpected_session_open)
 
-    result = (play.main if command == "play" else export.main)(
-        ["--run", str(run), "--session.mode", "attach"]
-    )
+    result = (play.main if command == "play" else export.main)(["--run", str(run), "--session.mode", "attach"])
 
     assert result == 1
     assert "--session.protocol" in capsys.readouterr().out

@@ -262,9 +262,7 @@ def test_phantomx_isaac_lab_signed_weights_sum_cleanly() -> None:
         "action_rate_l2": 0.5,
         "dof_vel_l2": 4.0,
     }
-    expected_total = sum(
-        _PHANTOMX_ISAAC_LAB_WEIGHTS[name][1] * value for name, value in term_values.items()
-    )
+    expected_total = sum(_PHANTOMX_ISAAC_LAB_WEIGHTS[name][1] * value for name, value in term_values.items())
     spec = _tiny_spec()
     terms = {
         name: RewTermCfg(func=_constant_term(value), weight=_PHANTOMX_ISAAC_LAB_WEIGHTS[name][1])
@@ -588,13 +586,14 @@ def test_debug_reward_capture_observes_actual_single_evaluation() -> None:
         calls += 1
         return torch.arange(1, len(ctx.episode_steps) + 1, dtype=torch.float32)
 
-    manager = RewardManager(RewardCfg(terms={"counted": RewTermCfg(func=term, weight=3.)}),
-                            _tiny_spec(), batch_size=2, device="cpu")
+    manager = RewardManager(
+        RewardCfg(terms={"counted": RewTermCfg(func=term, weight=3.0)}), _tiny_spec(), batch_size=2, device="cpu"
+    )
     manager.capture_step_values = True
     reward = manager.compute(_context(), _empty_terminations())
     assert calls == 1
     assert manager.debug_step_values is not None
-    torch.testing.assert_close(reward, torch.tensor([3., 6.]))
+    torch.testing.assert_close(reward, torch.tensor([3.0, 6.0]))
     torch.testing.assert_close(manager.debug_step_values["counted"], reward)
     manager.capture_step_values = False
     manager.compute(_context(), _empty_terminations())

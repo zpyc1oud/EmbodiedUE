@@ -78,7 +78,7 @@ def test_cpp_hardcode_gate_catches_robot_names_and_training_refs_but_ignores_com
     test_cpp.parent.mkdir(parents=True)
     prod_cpp.write_text(
         "// CartPole comment is allowed\n"
-        '/* PhantomX block comment is allowed */\n'
+        "/* PhantomX block comment is allowed */\n"
         '#include "UERLWorkerRuntime.h"\n'
         'const TCHAR* Bad = TEXT("PhantomX");\n',
         encoding="utf-8",
@@ -111,8 +111,7 @@ def test_stale_surface_ban_rejects_retired_format_and_scripts(tmp_path: Path) ->
     changelog = tmp_path / "CHANGELOG.md"
     stale_doc.parent.mkdir(parents=True)
     stale_doc.write_text(
-        "Use policy.uerlpol2 with scripts/install_into_project.py\n"
-        "Or pass --resume-normalization frozen\n",
+        "Use policy.uerlpol2 with scripts/install_into_project.py\nOr pass --resume-normalization frozen\n",
         encoding="utf-8",
     )
     changelog.write_text("Historical mention of .uerlpol2 is allowed in CHANGELOG.\n", encoding="utf-8")
@@ -157,12 +156,12 @@ def test_operator_registry_parity_catches_drift_and_missing_fixture(tmp_path: Pa
         encoding="utf-8",
     )
     cpp_ops.write_text(
-        'FUERLPlanOperator Scale;\n'
+        "FUERLPlanOperator Scale;\n"
         'Scale.Name = TEXT("scale");\n'
-        'RegisterPlanOperator(Scale);\n'
-        'FUERLPlanOperator OnlyCpp;\n'
+        "RegisterPlanOperator(Scale);\n"
+        "FUERLPlanOperator OnlyCpp;\n"
         'OnlyCpp.Name = TEXT("only_cpp");\n'
-        'RegisterPlanOperator(OnlyCpp);\n',
+        "RegisterPlanOperator(OnlyCpp);\n",
         encoding="utf-8",
     )
     (cases / "basic.json").write_text(json.dumps({"plan": {"ops": [{"op": "scale"}]}}), encoding="utf-8")
@@ -187,9 +186,7 @@ def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot
 
     allowed.write_text("FPhysicsCommand::ExecuteRead(Handle, [](const auto&) {});\n", encoding="utf-8")
     bad_policy.write_text(
-        "// Chaos:: comment is ignored\n"
-        "Mesh->GetBodyInstance();\n"
-        "Mesh->SetAllBodiesSimulatePhysics(true);\n",
+        "// Chaos:: comment is ignored\nMesh->GetBodyInstance();\nMesh->SetAllBodiesSimulatePhysics(true);\n",
         encoding="utf-8",
     )
     bad_public.write_text("Chaos::FPBDRigidParticle* Raw = nullptr;\n", encoding="utf-8")
@@ -235,8 +232,7 @@ def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_a
     new_file = tmp_path / "src/uerl/new_module.py"
     new_file.parent.mkdir(parents=True)
     new_file.write_text(
-        "class NewAdapter(Base):  # type: ignore[misc]  # justified reason\n"
-        "    pass\n",
+        "class NewAdapter(Base):  # type: ignore[misc]  # justified reason\n    pass\n",
         encoding="utf-8",
     )
     blocked = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
@@ -247,8 +243,7 @@ def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_a
     allowlisted = tmp_path / "src/uerl/training/rsl_rl/vecenv.py"
     allowlisted.parent.mkdir(parents=True)
     allowlisted.write_text(
-        "class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n"
-        "    pass\n",
+        "class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n    pass\n",
         encoding="utf-8",
     )
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
@@ -293,15 +288,14 @@ def test_cpp_nne_confinement_blocks_nne_types_in_public_headers(tmp_path: Path) 
     hdr = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Public/LeakyNne.h"
     hdr.parent.mkdir(parents=True)
     hdr.write_text(
-        "#pragma once\n"
-        '#include "NNERuntimeCPU.h"\n'
-        "TSharedPtr<UE::NNE::IModelInstanceCPU> Instance;\n",
+        '#pragma once\n#include "NNERuntimeCPU.h"\nTSharedPtr<UE::NNE::IModelInstanceCPU> Instance;\n',
         encoding="utf-8",
     )
 
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_NNE_CONFINEMENT}))
     assert not report.ok
     assert {item.line for item in report.violations} == {2, 3}
+
 
 def test_cpp_chaos_confinement_blocks_chaos_namespace_outside_private_chaos(tmp_path: Path) -> None:
     leaked = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/LeakyRobot.cpp"

@@ -101,11 +101,15 @@ def test_startup_terrain_level_event_reaches_session(tmp_path: Path) -> None:
 
         def record_reset(session: UERLSession, layout_id: int, payload: bytes) -> tuple[Any, bytes]:
             assert session.initialization is not None
-            definition = next(item for item in session.initialization.bridge_result.response["layouts"]
-                              if item["layout_kind"] == "reset_request")
+            definition = next(
+                item
+                for item in session.initialization.bridge_result.response["layouts"]
+                if item["layout_kind"] == "reset_request"
+            )
             segment = Layout.parse(definition, batch_size=SLOT_COUNT).segment("terrain_level")
-            recorded_levels.append(np.frombuffer(payload, dtype="<u2", count=SLOT_COUNT,
-                                                 offset=segment.offset).tolist())
+            recorded_levels.append(
+                np.frombuffer(payload, dtype="<u2", count=SLOT_COUNT, offset=segment.offset).tolist()
+            )
             return original_reset(session, layout_id, payload)
 
         with patch.object(UERLSession, "reset", record_reset):
@@ -127,10 +131,7 @@ def test_startup_terrain_level_event_reaches_session(tmp_path: Path) -> None:
         assert recorded_levels[-1] == levels.tolist()
         _, _, _, _, info = env.step(torch.zeros(SLOT_COUNT, task.num_actions))
         assert "terrain_level" in info
-        print(
-            f"[VERIFY] EVENT-STARTUP: unique_levels={unique_count} "
-            f"min={int(levels.min())} max={int(levels.max())}"
-        )
+        print(f"[VERIFY] EVENT-STARTUP: unique_levels={unique_count} min={int(levels.min())} max={int(levels.max())}")
     finally:
         if env is not None:
             env.close("event_startup_complete")

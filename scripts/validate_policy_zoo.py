@@ -72,8 +72,7 @@ def validate_catalog(catalog_path: Path = DEFAULT_CATALOG, repo_root: Path = REP
         status = entry.get("status")
         if status not in VALID_STATUSES:
             errors.append(
-                f"{prefix} ({policy_id}): invalid status '{status}' "
-                f"(expected one of {sorted(VALID_STATUSES)})."
+                f"{prefix} ({policy_id}): invalid status '{status}' (expected one of {sorted(VALID_STATUSES)})."
             )
 
         control_hz = entry.get("control_hz")

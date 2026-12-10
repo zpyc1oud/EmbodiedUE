@@ -541,9 +541,8 @@ def _build_initialize_request(
 
     if set(schema_request) != {"state_requirements", "action_schema"}:
         raise SessionError("Initialize schema request must contain state_requirements and action_schema")
-    if (
-        not isinstance(schema_request["state_requirements"], list)
-        or not isinstance(schema_request["action_schema"], list)
+    if not isinstance(schema_request["state_requirements"], list) or not isinstance(
+        schema_request["action_schema"], list
     ):
         raise SessionError("Initialize schema requirements must be arrays")
     worker = config.worker

@@ -27,8 +27,11 @@ assert run_evaluation is runner.run_evaluation
 assert 'rsl_rl' in sys.modules
 """
     result = subprocess.run(
-        [sys.executable, "-c", code], cwd=root,
+        [sys.executable, "-c", code],
+        cwd=root,
         env={**os.environ, "PYTHONPATH": str(root / "src")},
-        capture_output=True, text=True, timeout=90,
+        capture_output=True,
+        text=True,
+        timeout=90,
     )
     assert result.returncode == 0, result.stdout + result.stderr

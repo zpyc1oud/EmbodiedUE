@@ -147,9 +147,7 @@ class DirectTask:
         self.control_dt = float(control_dt)
         self._batch_size = int(batch_size)
         self._device = device
-        self._command_source: CommandSource = (
-            EmptyCommandSource() if command_source is None else command_source
-        )
+        self._command_source: CommandSource = EmptyCommandSource() if command_source is None else command_source
         self._actions: ActionManager | None = None
         self._observations: ObservationManager | None = None
         self._terminations: TerminationManager | None = None
@@ -326,18 +324,14 @@ class DirectTask:
         if self._observations is None:
             raise RuntimeError("DirectTask must bind RobotSpec before observation building")
         del state_valid
-        if control_frame_dt is None and any(
-            op.op == "control_frame_dt" for op in self._observations.runtime_plan.ops
-        ):
+        if control_frame_dt is None and any(op.op == "control_frame_dt" for op in self._observations.runtime_plan.ops):
             control_frame_dt = torch.full(
                 (previous_policy_actions.shape[0],),
                 self.control_dt,
                 dtype=previous_policy_actions.dtype,
                 device=previous_policy_actions.device,
             )
-        if episode_elapsed_s is None and any(
-            op.op == "phase_clock" for op in self._observations.runtime_plan.ops
-        ):
+        if episode_elapsed_s is None and any(op.op == "phase_clock" for op in self._observations.runtime_plan.ops):
             episode_elapsed_s = torch.zeros(
                 (previous_policy_actions.shape[0],),
                 dtype=torch.float64,
@@ -348,12 +342,8 @@ class DirectTask:
             raw_state,
             self._command_source.current(),
             previous_action=previous_policy_actions,
-            control_frame_dt=(
-                None if control_frame_dt is None else control_frame_dt.reshape(-1, 1)
-            ),
-            episode_elapsed_s=(
-                None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)
-            ),
+            control_frame_dt=(None if control_frame_dt is None else control_frame_dt.reshape(-1, 1)),
+            episode_elapsed_s=(None if episode_elapsed_s is None else episode_elapsed_s.reshape(-1, 1)),
         )
 
     def enable_observation_corruption(self, generator: torch.Generator) -> None:
@@ -672,7 +662,6 @@ class DirectTask:
         if callable(reset_command):
             reset_command(reset_mask, post_reset_values)
 
-
     def _assemble(
         self,
         robot_spec: RobotSpec,
@@ -732,9 +721,7 @@ class DirectTask:
             cast(str, item["name"])
             for item in robot_observation_schema(self.robot_spec, self._require_observation_shapes())
         )
-        action_names = tuple(
-            cast(str, item["name"]) for item in robot_actuator_action_schema(self.robot_spec)
-        )
+        action_names = tuple(cast(str, item["name"]) for item in robot_actuator_action_schema(self.robot_spec))
         self.config = replace(
             self.config,
             state_requirements=state_names,

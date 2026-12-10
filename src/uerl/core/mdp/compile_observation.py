@@ -131,9 +131,7 @@ def compile_observation_plan(
 
     state_requirements = tuple(
         dict.fromkeys(
-            cast(str, op.params["field"])
-            for op in ops
-            if op.op == "select" and isinstance(op.params.get("field"), str)
+            cast(str, op.params["field"]) for op in ops if op.op == "select" and isinstance(op.params.get("field"), str)
         )
     )
     return ObservationPlan(
@@ -280,9 +278,7 @@ def _expand_entity_core(
         concat_width = ops[-1].width
     else:
         concat_slot = f"{name}.concat"
-        concat_width = sum(
-            op.width for op in ops if op.output in set(source_slots)
-        )
+        concat_width = sum(op.width for op in ops if op.output in set(source_slots))
         ops.append(PlanOp("concat", tuple(source_slots), concat_slot, concat_width, {}))
 
     if cfg.op == "select":

@@ -14,8 +14,7 @@ def main() -> None:
     # Keep the existing three-input ONNX model and replace its command input
     # with a real CartPole state field, so the controller needs no commands.
     ops = tuple(
-        PlanOp("select", (), op.output, op.width, {"field": field})
-        if op.op == "command" else op
+        PlanOp("select", (), op.output, op.width, {"field": field}) if op.op == "command" else op
         for op in source.observation_plan.ops
     )
     plan = replace(

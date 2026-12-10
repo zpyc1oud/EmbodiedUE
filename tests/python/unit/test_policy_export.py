@@ -166,16 +166,8 @@ def _make_onnx(input_width: int, output_width: int) -> bytes:
     return build_tiny_mlp_onnx(input_width, output_width)
 
 
-
-
-
-
-
-
 def _timing() -> ArtifactTiming:
     return ArtifactTiming(1.0 / 60.0, 1, 1)
-
-
 
 
 def _bound_manager_task() -> DirectTask:
@@ -727,12 +719,14 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
         ),
     )
     assert default_cfg.control_interface == expected_default
-    assert build_phantomx_continuous_terrain_cfg(
-        PhantomXTaskConfig(), spec, control_dt=CONTROL_DT
-    ).control_interface == expected_default
-    assert build_phantomx_discrete_terrain_cfg(
-        PhantomXTaskConfig(), spec, control_dt=CONTROL_DT
-    ).control_interface == expected_default
+    assert (
+        build_phantomx_continuous_terrain_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT).control_interface
+        == expected_default
+    )
+    assert (
+        build_phantomx_discrete_terrain_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT).control_interface
+        == expected_default
+    )
 
     custom_params = PhantomXTaskConfig(
         max_yaw_rate=1.0,

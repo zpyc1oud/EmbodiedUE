@@ -433,9 +433,12 @@ def test_launch_failure_reclaims_owned_worker(tmp_path: Path, failure: str) -> N
         _config(tmp_path / "run"),
         session=SessionConfig(mode=LaunchMode.LAUNCH, worker_executable=Path("Worker.exe")),
     )
+
     def _open_and_close() -> None:
         session = UERLSession.open(
-            config, process_controller=controller, bridge_factory=lambda _config: bridge,
+            config,
+            process_controller=controller,
+            bridge_factory=lambda _config: bridge,
         )
         session.close()
 
@@ -449,10 +452,13 @@ def test_launch_failure_reclaims_owned_worker(tmp_path: Path, failure: str) -> N
 
 
 @pytest.mark.parametrize(
-    "phase", ["build", "connect", "describe", "initialize", "ready", "step", "reset", "event", "shutdown"],
+    "phase",
+    ["build", "connect", "describe", "initialize", "ready", "step", "reset", "event", "shutdown"],
 )
 def test_session_preserves_primary_failure_when_cleanup_also_fails(
-    tmp_path: Path, phase: str, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    phase: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Keep the failing exchange visible and attempt both independent cleanup paths."""
 
@@ -487,7 +493,9 @@ def test_session_preserves_primary_failure_when_cleanup_also_fails(
         if phase == "connect":
             monkeypatch.setattr(bridge, "connect", fail)
         session = UERLSession.open(
-            _config(tmp_path / "run"), process_controller=controller, bridge_factory=build,
+            _config(tmp_path / "run"),
+            process_controller=controller,
+            bridge_factory=build,
         )
         if phase == "describe":
             monkeypatch.setattr(bridge, "describe", fail)
@@ -538,7 +546,9 @@ def test_invalid_state_failure_survives_cleanup_error(tmp_path: Path, operation:
     bridge = CloseFailureBridge()
     controller = WorkerProcessController()
     session = UERLSession.open(
-        _config(tmp_path / "run"), process_controller=controller, bridge_factory=lambda _config: bridge,
+        _config(tmp_path / "run"),
+        process_controller=controller,
+        bridge_factory=lambda _config: bridge,
     )
     message = "preceding Describe" if operation == "initialize" else "state open"
     call = (
@@ -571,7 +581,9 @@ def test_close_retains_first_cleanup_error_without_exchange_failure(tmp_path: Pa
     bridge = CloseFailureBridge()
     controller = CloseFailureController()
     session = UERLSession.open(
-        _config(tmp_path / "run"), process_controller=controller, bridge_factory=lambda _config: bridge,
+        _config(tmp_path / "run"),
+        process_controller=controller,
+        bridge_factory=lambda _config: bridge,
     )
     with pytest.raises(OSError, match="socket close failed") as raised:
         session.close()

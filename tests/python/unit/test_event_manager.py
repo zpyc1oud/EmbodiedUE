@@ -312,11 +312,16 @@ def test_ac_py_unit_evtmgr_007_interval_terms_follow_their_own_ranges() -> None:
 
     _, spec = _cartpole_bundle()
     manager = EventManager(
-        EventCfg(terms={
-            "fast": EventTermCfg(func=capture("fast"), mode="interval", interval_range_s=(0.1, 0.1)),
-            "slow": EventTermCfg(func=capture("slow"), mode="interval", interval_range_s=(0.3, 0.3)),
-        }),
-        spec, batch_size=2, device="cpu", generator=_seeded_generator(2),
+        EventCfg(
+            terms={
+                "fast": EventTermCfg(func=capture("fast"), mode="interval", interval_range_s=(0.1, 0.1)),
+                "slow": EventTermCfg(func=capture("slow"), mode="interval", interval_range_s=(0.3, 0.3)),
+            }
+        ),
+        spec,
+        batch_size=2,
+        device="cpu",
+        generator=_seeded_generator(2),
     )
     manager.bind_bridge(RecordingEventBridge())
     manager.apply("interval", dt=0.1)
@@ -338,7 +343,10 @@ def test_ac_py_unit_evtmgr_008_reset_restarts_only_selected_slot_interval() -> N
     _, spec = _cartpole_bundle()
     manager = EventManager(
         EventCfg(terms={"push": EventTermCfg(func=capture, mode="interval", interval_range_s=(0.2, 0.2))}),
-        spec, batch_size=2, device="cpu", generator=_seeded_generator(2),
+        spec,
+        batch_size=2,
+        device="cpu",
+        generator=_seeded_generator(2),
     )
     manager.bind_bridge(RecordingEventBridge())
     manager.apply("interval", dt=0.1)

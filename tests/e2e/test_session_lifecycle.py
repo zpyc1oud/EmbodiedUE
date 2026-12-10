@@ -73,7 +73,9 @@ def _reset_one(layout: Layout) -> bytes:
 
 
 def _drive_formal_session(
-    config: ResolvedRunConfig, *, perform_reset: bool = True,
+    config: ResolvedRunConfig,
+    *,
+    perform_reset: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, np.ndarray[Any, np.dtype[np.float32]]]]:
     """Drive one formal Session and return its persisted Manifest and response."""
 
@@ -120,22 +122,26 @@ def _drive_formal_session(
         assert len(step_payload) == layouts["step_result"].payload_length
         if perform_reset:
             _, reset_payload = session.reset(
-                layouts["reset_request"].layout_id, _reset_one(layouts["reset_request"]),
+                layouts["reset_request"].layout_id,
+                _reset_one(layouts["reset_request"]),
             )
             reset_layout = layouts["reset_result"]
             assert len(reset_payload) == reset_layout.payload_length
             assert reset_payload[reset_layout.segment("system.reset_mask").offset] == 1
-            episodes = np.frombuffer(reset_payload, dtype="<u8", count=2,
-                                     offset=reset_layout.segment("system.episode_index").offset)
+            episodes = np.frombuffer(
+                reset_payload, dtype="<u8", count=2, offset=reset_layout.segment("system.episode_index").offset
+            )
             np.testing.assert_array_equal(episodes, [1, 0])
             for descriptor in schema.state_requirements:
                 name = str(descriptor["name"])
                 before_segment = layouts["step_result"].segment(name)
                 after_segment = reset_layout.segment(name)
-                before = np.frombuffer(step_payload, dtype="<f4", count=before_segment.byte_length // 4,
-                                       offset=before_segment.offset).reshape(2, -1)
-                after = np.frombuffer(reset_payload, dtype="<f4", count=after_segment.byte_length // 4,
-                                      offset=after_segment.offset).reshape(2, -1)
+                before = np.frombuffer(
+                    step_payload, dtype="<f4", count=before_segment.byte_length // 4, offset=before_segment.offset
+                ).reshape(2, -1)
+                after = np.frombuffer(
+                    reset_payload, dtype="<f4", count=after_segment.byte_length // 4, offset=after_segment.offset
+                ).reshape(2, -1)
                 # Wire ResetResult deliberately zero-fills unselected rows.
                 np.testing.assert_array_equal(after[1], 0.0, err_msg=f"wire padding Slot1 {name}")
                 np.testing.assert_allclose(after[0], 0.0, atol=1e-5, rtol=0, err_msg=f"reset Slot0 {name}")
@@ -152,8 +158,11 @@ def _drive_formal_session(
         for descriptor in schema.state_requirements:
             name = str(descriptor["name"])
             segment = layouts["step_result"].segment(name)
-            untouched[name] = np.frombuffer(next_payload, dtype="<f4", count=segment.byte_length // 4,
-                                            offset=segment.offset).reshape(2, -1)[1].copy()
+            untouched[name] = (
+                np.frombuffer(next_payload, dtype="<f4", count=segment.byte_length // 4, offset=segment.offset)
+                .reshape(2, -1)[1]
+                .copy()
+            )
         assert abs(float(untouched["robot.joint.cart.joint_velocity"][0])) > 1e-4
         return manifest, result.response, untouched
 
@@ -171,8 +180,9 @@ def test_formal_session_completes_real_ue_initialize_step_reset_shutdown(tmp_pat
     for name, expected in without_reset.items():
         # Float32 roundoff budget for two same-host fixed steps; well below the
         # independently required 1e-4 motion, so an accidental reset is visible.
-        np.testing.assert_allclose(after_sparse[name], expected, atol=1e-6, rtol=0,
-                                   err_msg=f"physical unselected Slot1 {name}")
+        np.testing.assert_allclose(
+            after_sparse[name], expected, atol=1e-6, rtol=0, err_msg=f"physical unselected Slot1 {name}"
+        )
 
     for key in (
         "resolved_config",

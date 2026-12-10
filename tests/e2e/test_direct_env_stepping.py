@@ -28,10 +28,15 @@ from uerl.tasks.cartpole import (
 from uerl.training import build_launch_overrides, build_run_config
 
 SLOT_COUNT = 64
-RAY = RayGroundFactory().validate(InputSpec(
-    "ground_probe", "uerl.ray_ground", 1, attachment="pole",
-    parameters={"offsets_m": [[0.0, 0.0], [0.25, 0.0]], "alignment": "world"},
-))
+RAY = RayGroundFactory().validate(
+    InputSpec(
+        "ground_probe",
+        "uerl.ray_ground",
+        1,
+        attachment="pole",
+        parameters={"offsets_m": [[0.0, 0.0], [0.25, 0.0]], "alignment": "world"},
+    )
+)
 
 
 class _SparseResetCartPoleTask(DirectTask):
@@ -53,18 +58,28 @@ class _SparseResetCartPoleTask(DirectTask):
         base = super().schema
         if self.declared_inputs and base.state_requirements:
             return SessionSchema(
-                base.state_requirements + tuple(f.to_mapping() for f in RAY.fields), base.action_schema,
+                base.state_requirements + tuple(f.to_mapping() for f in RAY.fields),
+                base.action_schema,
             )
         return base
 
     def build_observations(
-        self, raw_state: Mapping[str, torch.Tensor], state_valid: torch.Tensor,
-        previous_policy_actions: torch.Tensor, control_frame_dt: torch.Tensor | None = None,
+        self,
+        raw_state: Mapping[str, torch.Tensor],
+        state_valid: torch.Tensor,
+        previous_policy_actions: torch.Tensor,
+        control_frame_dt: torch.Tensor | None = None,
         episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
-        observations = dict(super().build_observations(
-            raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s,
-        ))
+        observations = dict(
+            super().build_observations(
+                raw_state,
+                state_valid,
+                previous_policy_actions,
+                control_frame_dt,
+                episode_elapsed_s,
+            )
+        )
         if self.declared_inputs:
             observations["rays"] = raw_state["input.ground_probe.height"].clone()
             observations["pole_pose"] = raw_state["robot.body.pole.body_pose"].clone()
@@ -102,19 +117,36 @@ def _config(run_directory: Path, declared_inputs: bool = False) -> ResolvedRunCo
         }
     )
     if declared_inputs:
-        overrides["worker.inputs"] = json.dumps([
-            InputSpec("proprioception", "uerl.state", 1, parameters={"fields": [
-                "robot.joint.pole.joint_position", "robot.joint.cart.joint_velocity",
-            ]}).to_mapping(),
-            RAY.spec.to_mapping(),
-        ])
+        overrides["worker.inputs"] = json.dumps(
+            [
+                InputSpec(
+                    "proprioception",
+                    "uerl.state",
+                    1,
+                    parameters={
+                        "fields": [
+                            "robot.joint.pole.joint_position",
+                            "robot.joint.cart.joint_velocity",
+                        ]
+                    },
+                ).to_mapping(),
+                RAY.spec.to_mapping(),
+            ]
+        )
     config = build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
     if declared_inputs:
         semantics = config.worker.robot_semantics
         assert semantics is not None
-        config = replace(config, worker=replace(config.worker, robot_semantics=replace(
-            semantics, observations=semantics.observations + (ObservationConfig(ObsType.BODY_POSE, "pole", "body"),),
-        )))
+        config = replace(
+            config,
+            worker=replace(
+                config.worker,
+                robot_semantics=replace(
+                    semantics,
+                    observations=semantics.observations + (ObservationConfig(ObsType.BODY_POSE, "pole", "body"),),
+                ),
+            ),
+        )
     return config
 
 

@@ -21,8 +21,7 @@ try:
     import onnxruntime as ort
 except ImportError as exc:  # pragma: no cover - exercised when ort missing
     raise ImportError(
-        "uerl.policy.reference requires onnxruntime (dev dependency). "
-        "Install with: uv sync --group dev"
+        "uerl.policy.reference requires onnxruntime (dev dependency). Install with: uv sync --group dev"
     ) from exc
 
 
@@ -53,9 +52,7 @@ def _as_batch1(values: Mapping[str, Any]) -> dict[str, torch.Tensor]:
         if tensor.ndim == 1:
             tensor = tensor.unsqueeze(0)
         if tensor.ndim != 2 or tensor.shape[0] != 1:
-            raise ValueError(
-                f"{name!r} must be shape (1, W) or (W,), got {tuple(tensor.shape)}"
-            )
+            raise ValueError(f"{name!r} must be shape (1, W) or (W,), got {tuple(tensor.shape)}")
         out[name] = tensor
     return out
 
@@ -83,9 +80,7 @@ class ReferencePolicyRunner:
         inputs = self._session.get_inputs()
         outputs = self._session.get_outputs()
         if len(inputs) != 1 or len(outputs) != 1:
-            raise ValueError(
-                f"expected single ONNX in/out, got {len(inputs)} inputs / {len(outputs)} outputs"
-            )
+            raise ValueError(f"expected single ONNX in/out, got {len(inputs)} inputs / {len(outputs)} outputs")
         self._input_name = inputs[0].name
         self._output_name = outputs[0].name
         self._action_width = artifact.action_plan.policy_width
@@ -105,9 +100,7 @@ class ReferencePolicyRunner:
         if action.ndim == 1:
             action = action.unsqueeze(0)
         if action.shape != (1, self._action_width):
-            raise ValueError(
-                f"previous_action must be shape (1, {self._action_width}), got {tuple(action.shape)}"
-            )
+            raise ValueError(f"previous_action must be shape (1, {self._action_width}), got {tuple(action.shape)}")
         self._previous_action = action.detach().clone()
 
     def step(
@@ -141,9 +134,7 @@ class ReferencePolicyRunner:
             elif dt.ndim == 1:
                 dt = dt.reshape(1, -1)
             if dt.shape != (1, 1):
-                raise ValueError(
-                    f"control_frame_dt must be scalar or shape (1, 1), got {tuple(dt.shape)}"
-                )
+                raise ValueError(f"control_frame_dt must be scalar or shape (1, 1), got {tuple(dt.shape)}")
         elapsed = None
         if episode_elapsed_s is not None:
             elapsed = torch.as_tensor(episode_elapsed_s, dtype=torch.float64)
@@ -152,9 +143,7 @@ class ReferencePolicyRunner:
             elif elapsed.ndim == 1:
                 elapsed = elapsed.reshape(1, -1)
             if elapsed.shape != (1, 1):
-                raise ValueError(
-                    f"episode_elapsed_s must be scalar or shape (1, 1), got {tuple(elapsed.shape)}"
-                )
+                raise ValueError(f"episode_elapsed_s must be scalar or shape (1, 1), got {tuple(elapsed.shape)}")
         groups = self._obs.execute(
             PlanInputs(
                 raw_state=state,
@@ -174,9 +163,7 @@ class ReferencePolicyRunner:
             action_np = action_np.reshape(1, -1)
         action = torch.from_numpy(np.array(action_np, dtype=np.float32, copy=True))
         if action.shape != (1, self._action_width):
-            raise ValueError(
-                f"ONNX action shape {tuple(action.shape)} != (1, {self._action_width})"
-            )
+            raise ValueError(f"ONNX action shape {tuple(action.shape)} != (1, {self._action_width})")
         targets = self._act.execute(action)
         self._previous_action = action.detach().clone()
         result: dict[str, torch.Tensor] = {

@@ -13,13 +13,18 @@ REPO = Path(__file__).resolve().parents[2]
 def _probe(source: str) -> None:
     env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(REPO / "src"), str(REPO)))}
     result = subprocess.run(
-        [sys.executable, "-c", source], cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
+        [sys.executable, "-c", source],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_host_and_native_runner_import_without_torch() -> None:
-    _probe('''
+    _probe("""
 import importlib.abc
 import sys
 class RejectTorch(importlib.abc.MetaPathFinder):
@@ -41,11 +46,11 @@ except AttributeError:
     pass
 else:
     raise AssertionError("unknown attribute did not fail")
-''')
+""")
 
 
 def test_public_types_retain_identity_and_cache_after_lazy_resolution() -> None:
-    _probe('''
+    _probe("""
 import uerl
 from uerl import UERLDirectEnv, RobotConfig, UERLSession, DirectTask, ConfigError
 from uerl.core.direct import UERLDirectEnv as DirectType, DirectTask as TaskType
@@ -63,7 +68,7 @@ for name in uerl.__all__:
     value = getattr(uerl, name)
     assert getattr(uerl, name) is value
     assert vars(uerl)[name] is value
-''')
+""")
 
 
 def test_cli_main_and_codec_session_import_without_torch_or_socket_coupling() -> None:

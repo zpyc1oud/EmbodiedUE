@@ -261,7 +261,4 @@ def _map_segments(layout: Layout, payload: bytes | bytearray) -> dict[str, memor
     """Create segment views for a layout whose descriptor is already trusted."""
 
     view = memoryview(payload)
-    return {
-        segment.name: view[segment.offset : segment.offset + segment.byte_length]
-        for segment in layout.segments
-    }
+    return {segment.name: view[segment.offset : segment.offset + segment.byte_length] for segment in layout.segments}

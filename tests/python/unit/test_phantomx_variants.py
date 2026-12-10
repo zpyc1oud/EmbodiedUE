@@ -183,9 +183,7 @@ def test_ac_py_unit_phantomx_002_terrain_variants_use_replace() -> None:
     assert continuous.terrain_config_path == PHANTOMX_TERRAIN_CONFIG_PATH
     assert continuous.curriculum is not None
     assert set(continuous.curriculum.terms) == {"command", "terrain"}
-    assert discrete == replace(
-        continuous, terrain_config_path=PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH
-    )
+    assert discrete == replace(continuous, terrain_config_path=PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH)
 
 
 @pytest.mark.parametrize("case_stem", _VARIANT_CASES)
@@ -205,9 +203,7 @@ def test_ac_py_unit_phantomx_001_obs_reward_termination_parity(case_stem: str) -
     if not is_pursuit:
         composed.bind_curriculum_commands(_LatchSource(state))
 
-    prev = torch.tensor(
-        [cast(list[float], case["previous_policy_actions"])], dtype=torch.float32
-    )
+    prev = torch.tensor([cast(list[float], case["previous_policy_actions"])], dtype=torch.float32)
     valid = torch.ones(1, dtype=torch.bool)
     obs_composed = composed.build_observations(state, valid, prev)
     expected_policy = torch.tensor(cast(list[float], expected["policy"]), dtype=torch.float32)
@@ -274,10 +270,7 @@ def test_ac_py_unit_phantomx_001_obs_reward_termination_parity(case_stem: str) -
 def test_ac_py_unit_phantomx_001_corpus_covers_four_variants() -> None:
     """AC_PY_UNIT_PHANTOMX_001: corpus directory has one case per variant."""
 
-    present = {
-        path.name.removesuffix(".expected.json")
-        for path in PARITY_DIR.glob("*.expected.json")
-    }
+    present = {path.name.removesuffix(".expected.json") for path in PARITY_DIR.glob("*.expected.json")}
     assert present == set(_VARIANT_CASES)
 
 
@@ -290,23 +283,20 @@ def test_ac_py_unit_phantomx_003_metric_keys_match_task() -> None:
     state = _state(spec)
     ctx = task.context_with_command(_context(task, state))
     terms = task.compute_terminations(ctx)
-    task_keys = {
-        key for key in task.collect_metrics(ctx, terms) if key.startswith("phantomx/")
-    }
+    task_keys = {key for key in task.collect_metrics(ctx, terms) if key.startswith("phantomx/")}
     composed_keys = set(collect_phantomx_metrics(ctx, terms, config=params, robot_spec=spec))
     assert composed_keys == task_keys
     assert set(PHANTOMX_METRIC_OWNERSHIP) == composed_keys
     assert set(PHANTOMX_METRIC_OWNERSHIP.values()) <= {"lib", "reward_manager", "task"}
     # Ticket 29: Episode_Termination/* is named by DirectTask, not the env.
-    assert {"Episode_Termination/base_contact", "Episode_Termination/timeout"} <= set(
-        task.collect_metrics(ctx, terms)
-    )
+    assert {"Episode_Termination/base_contact", "Episode_Termination/timeout"} <= set(task.collect_metrics(ctx, terms))
 
 
 @pytest.mark.parametrize("reverse_topology", [False, True])
 @pytest.mark.parametrize("overload", [False, True])
 def test_phantomx_effort_and_reset_metrics_use_actuator_joint_order(
-    reverse_topology: bool, overload: bool,
+    reverse_topology: bool,
+    overload: bool,
 ) -> None:
     from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 
@@ -317,11 +307,13 @@ def test_phantomx_effort_and_reset_metrics_use_actuator_joint_order(
         topology = replace(topology, joints=tuple(reversed(topology.joints)))
     training = load_phantomx_training_config(TRAINING_PATH)
     spec = merge_robot_spec(training.robot_config, topology)
-    spec = replace(spec, actuators=tuple(
-        replace(actuator, default_pos=index * 0.1, stiffness=25.0,
-                damping=0.5, effort_limit=2.8)
-        for index, actuator in enumerate(spec.actuators)
-    ))
+    spec = replace(
+        spec,
+        actuators=tuple(
+            replace(actuator, default_pos=index * 0.1, stiffness=25.0, damping=0.5, effort_limit=2.8)
+            for index, actuator in enumerate(spec.actuators)
+        ),
+    )
     task = PhantomXTask(params, robot_spec=spec, observation_shapes=SHAPES)
     state = _state(spec)
     ctx = task.context_with_command(_context(task, state))
@@ -343,10 +335,12 @@ def test_phantomx_effort_and_reset_metrics_use_actuator_joint_order(
     metrics = collect_phantomx_metrics(ctx, terms, config=params, robot_spec=spec)
 
     assert float(metrics["phantomx/torque_clip_fraction"]) == pytest.approx(
-        1 / 18 if overload else 0.0, abs=1e-6,
+        1 / 18 if overload else 0.0,
+        abs=1e-6,
     )
     assert float(metrics["phantomx/torque_over_limit"]) == pytest.approx(
-        2.2 / 18 if overload else 0.0, abs=1e-6,
+        2.2 / 18 if overload else 0.0,
+        abs=1e-6,
     )
     assert float(metrics["phantomx/reset_joint_error_max"]) == pytest.approx(0.0, abs=1e-6)
 
@@ -363,12 +357,8 @@ def test_registry_factories_return_direct_tasks() -> None:
         create_phantomx_task,
     )
 
-    walk = create_phantomx_task(
-        PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES
-    )
-    pursuit = create_phantomx_pursuit_task(
-        PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES
-    )
+    walk = create_phantomx_task(PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES)
+    pursuit = create_phantomx_pursuit_task(PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES)
     continuous = create_phantomx_continuous_terrain_task(
         PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES
     )

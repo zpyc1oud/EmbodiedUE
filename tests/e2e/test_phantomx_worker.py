@@ -67,8 +67,6 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
     assert {int(row["action_apply_count"]) for row in step_rows} == {1}
 
 
-
-
 @pytest.mark.parametrize(
     ("task_id", "map_name"),
     [
@@ -77,7 +75,9 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
     ],
 )
 def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
-    tmp_path: Path, task_id: str, map_name: str,
+    tmp_path: Path,
+    task_id: str,
+    map_name: str,
 ) -> None:
     """Both procedural and authored floors produce a measured foot force."""
     run_directory = tmp_path / "phantomx-contact-force"
@@ -123,9 +123,7 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
         assert torch.equal(truncated, torch.ones(64, dtype=torch.bool))
         terminal_raw_state = cast(Mapping[str, torch.Tensor], info["terminal_raw_state"])
         contact_force_names = [
-            cast(str, item["name"])
-            for item in task.schema.state_requirements
-            if item["semantic"] == "contact_force"
+            cast(str, item["name"]) for item in task.schema.state_requirements if item["semantic"] == "contact_force"
         ]
         assert len(contact_force_names) == 7
         values = torch.cat([terminal_raw_state[name].reshape(64, -1) for name in contact_force_names], dim=1)
@@ -135,8 +133,7 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
             f"{task_id} on {map_name}: every measured foot force is zero after landing"
         )
         print(
-            f"[VERIFY] contact_force base_max={values[:, 0].max().item():.6f} "
-            f"foot_max={values[:, 1:].max().item():.6f}"
+            f"[VERIFY] contact_force base_max={values[:, 0].max().item():.6f} foot_max={values[:, 1:].max().item():.6f}"
         )
     finally:
         if env is not None:
@@ -146,9 +143,7 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
 
 
 @pytest.mark.parametrize("terrain_level", [0, 4, 7])
-def test_phantomx_default_pose_settles_without_spurious_reset(
-    tmp_path: Path, terrain_level: int
-) -> None:
+def test_phantomx_default_pose_settles_without_spurious_reset(tmp_path: Path, terrain_level: int) -> None:
     """The real 64-Slot default pose must settle without a startup grace period."""
 
     run_directory = tmp_path / f"phantomx-settle-level-{terrain_level}"
@@ -194,9 +189,7 @@ def test_phantomx_default_pose_settles_without_spurious_reset(
                 done_ids = torch.where(done)[0]
                 reasons = cast(Mapping[str, object], info["termination_reason"])
                 diagnostics = {
-                    name: value[done_ids].tolist()
-                    for name, value in reasons.items()
-                    if isinstance(value, torch.Tensor)
+                    name: value[done_ids].tolist() for name, value in reasons.items() if isinstance(value, torch.Tensor)
                 }
                 metrics = cast(Mapping[str, object], info["episode_metrics"])
                 diagnostics.update(
@@ -237,24 +230,38 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(tm
     from uerl.core.mdp.plan import ObservationPlan
     from uerl.tasks.registry import TaskRegistry
 
-    asset = replace(PHANTOMX_CFG, init_state=replace(
-        PHANTOMX_CFG.init_state, joint_pos={"c1_.*": 0.03, "thigh_.*": 0.20, "tibia_.*": -0.35},
-    ))
+    asset = replace(
+        PHANTOMX_CFG,
+        init_state=replace(
+            PHANTOMX_CFG.init_state,
+            joint_pos={"c1_.*": 0.03, "thigh_.*": 0.20, "tibia_.*": -0.35},
+        ),
+    )
     base = create_default_registry().resolve("UERL-PhantomX-Walk-v0")
     registry = TaskRegistry()
-    registry.register(replace(
-        base, worker_config_factory=lambda: replace(
-            base.worker_config_factory(), robot_semantics=asset.to_robot_config(),
-        ),
-    ))
-    config = RunConfigResolver(registry).resolve(base.task_id, {
-        # The shared-world Task requires its registered authored floor.
-        **build_launch_overrides(
-            ue_executable=Path(UE_CMD), project=Path(UPROJECT), map_name=base.session_config.map_path,
-        ),
-        "worker.slot_count": "1", "worker.decimation": "[4,4]",
-        "logging.run_directory": str(tmp_path / "custom-reference"),
-    })
+    registry.register(
+        replace(
+            base,
+            worker_config_factory=lambda: replace(
+                base.worker_config_factory(),
+                robot_semantics=asset.to_robot_config(),
+            ),
+        )
+    )
+    config = RunConfigResolver(registry).resolve(
+        base.task_id,
+        {
+            # The shared-world Task requires its registered authored floor.
+            **build_launch_overrides(
+                ue_executable=Path(UE_CMD),
+                project=Path(UPROJECT),
+                map_name=base.session_config.map_path,
+            ),
+            "worker.slot_count": "1",
+            "worker.decimation": "[4,4]",
+            "logging.run_directory": str(tmp_path / "custom-reference"),
+        },
+    )
     task = registry.create_task(config.task_id, config.task)
     raw = UERLSession.open(config, process_controller=WorkerProcessController())
     env = None
@@ -263,11 +270,12 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(tm
         plan = ObservationPlan.from_json(task.observation_plan.to_json())
         widths = {op.output: op.width for op in plan.ops}
         members = plan.groups["policy"]
-        joint_start = sum(widths[name] for name in members[:members.index("joint_pos_rel")])
+        joint_start = sum(widths[name] for name in members[: members.index("joint_pos_rel")])
         defaults = torch.tensor([[0.03, 0.20, -0.35] * 6])
         reset_observations, _ = env.reset()
-        assert torch.allclose(reset_observations["policy"][:, joint_start:joint_start + 18],
-                              torch.zeros(1, 18), atol=2e-5, rtol=0.0)
+        assert torch.allclose(
+            reset_observations["policy"][:, joint_start : joint_start + 18], torch.zeros(1, 18), atol=2e-5, rtol=0.0
+        )
         executor = PlanExecutor(plan, command_channels=task.command_source.channels())
         actions = torch.zeros(1, 18)
         for _ in range(5):
@@ -275,23 +283,28 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(tm
             assert info["terminal_observation_valid"].tolist() == [True]
             assert info["slot_fault_code"].tolist() == [0]
             state = info["terminal_raw_state"]
-            measured = torch.stack([state[f"robot.joint.{joint}.joint_position"].reshape(-1)
-                                    for joint in PHANTOMX_JOINTS], dim=1)
+            measured = torch.stack(
+                [state[f"robot.joint.{joint}.joint_position"].reshape(-1) for joint in PHANTOMX_JOINTS], dim=1
+            )
             expected = measured - defaults
             terminal = info["terminal_observation"]["policy"]
-            assert torch.allclose(terminal[:, joint_start:joint_start + 18], expected, atol=2e-5, rtol=0.0)
+            assert torch.allclose(terminal[:, joint_start : joint_start + 18], expected, atol=2e-5, rtol=0.0)
             transition_dt = info["transition_dt"]
             episode_elapsed_s = info["terminal_episode_length"].to(dtype=torch.float64) * transition_dt
-            exported = executor.execute(PlanInputs(
-                raw_state=state, commands={"velocity": terminal[:, 9:12]}, previous_action=actions,
-                control_frame_dt=torch.tensor([[transition_dt]]),
-                episode_elapsed_s=episode_elapsed_s.unsqueeze(-1),
-            ))
-            assert torch.allclose(exported["policy"][:, joint_start:joint_start + 18], expected,
-                                  atol=2e-5, rtol=0.0)
+            exported = executor.execute(
+                PlanInputs(
+                    raw_state=state,
+                    commands={"velocity": terminal[:, 9:12]},
+                    previous_action=actions,
+                    control_frame_dt=torch.tensor([[transition_dt]]),
+                    episode_elapsed_s=episode_elapsed_s.unsqueeze(-1),
+                )
+            )
+            assert torch.allclose(exported["policy"][:, joint_start : joint_start + 18], expected, atol=2e-5, rtol=0.0)
         reset_observations, _ = env.reset()
-        assert torch.allclose(reset_observations["policy"][:, joint_start:joint_start + 18],
-                              torch.zeros(1, 18), atol=2e-5, rtol=0.0)
+        assert torch.allclose(
+            reset_observations["policy"][:, joint_start : joint_start + 18], torch.zeros(1, 18), atol=2e-5, rtol=0.0
+        )
     finally:
         if env is not None:
             env.close("custom_reference_complete")

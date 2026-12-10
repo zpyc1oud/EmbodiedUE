@@ -204,6 +204,7 @@ def test_ac_py_unit_entity_004_joint_and_body_resolve_independently() -> None:
         "robot.body.link_thigh_r",
     )
 
+
 def test_ac_py_unit_entity_005_resolve_idempotent_and_unread_before() -> None:
     """AC_PY_UNIT_ENTITY_005: unread before resolve errors; resolve is idempotent."""
 

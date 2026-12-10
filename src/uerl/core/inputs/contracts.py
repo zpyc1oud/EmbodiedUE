@@ -124,25 +124,17 @@ class InputSpec:
         if not isinstance(raw_parameters, Mapping):
             raise _error(f"inputs.{name}.parameters", "expected a mapping")
         raw_attachment = value.get("attachment")
-        attachment: str | None = (
-            None if raw_attachment is None else _name(raw_attachment, f"inputs.{name}.attachment")
-        )
+        attachment: str | None = None if raw_attachment is None else _name(raw_attachment, f"inputs.{name}.attachment")
         raw_bindings = value.get("scene_bindings", ())
         if not isinstance(raw_bindings, (tuple, list)):
-            raise _error(
-                f"inputs.{name}.scene_bindings", "expected a sequence of logical binding names"
-            )
-        scene_bindings = tuple(
-            _name(item, f"inputs.{name}.scene_bindings") for item in raw_bindings
-        )
+            raise _error(f"inputs.{name}.scene_bindings", "expected a sequence of logical binding names")
+        scene_bindings = tuple(_name(item, f"inputs.{name}.scene_bindings") for item in raw_bindings)
         raw_sampling = value.get("sampling", "completed_window")
         if not isinstance(raw_sampling, str) or raw_sampling != "completed_window":
             raise _error(f"inputs.{name}.sampling", "only completed_window sampling is supported")
         raw_missing_data = value.get("missing_data", "fault")
         if not isinstance(raw_missing_data, str) or raw_missing_data != "fault":
-            raise _error(
-                f"inputs.{name}.missing_data", "only required-data fault behavior is supported"
-            )
+            raise _error(f"inputs.{name}.missing_data", "only required-data fault behavior is supported")
         return cls(
             name=name,
             provider_id=provider_id,

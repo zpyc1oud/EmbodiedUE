@@ -142,9 +142,7 @@ class PhantomXTaskConfig(DirectTaskConfig):
     command: PhantomXCommandConfig = field(default_factory=PhantomXCommandConfig)
     curriculum: PhantomXCurriculumConfig = field(default_factory=PhantomXCurriculumConfig)
     base_contact_force_threshold: float = 1.0
-    observation_noise: PhantomXObservationNoiseConfig = field(
-        default_factory=PhantomXObservationNoiseConfig
-    )
+    observation_noise: PhantomXObservationNoiseConfig = field(default_factory=PhantomXObservationNoiseConfig)
     events: PhantomXTrainingEventConfig = field(default_factory=PhantomXTrainingEventConfig)
 
     @classmethod
@@ -157,7 +155,9 @@ class PhantomXTaskConfig(DirectTaskConfig):
             max_episode_duration_s=(
                 config.max_episode_duration_s
                 if config.max_episode_duration_s is not None
-                else config.max_episode_steps * 0.02 if config.max_episode_steps > 0 else None
+                else config.max_episode_steps * 0.02
+                if config.max_episode_steps > 0
+                else None
             ),
             reference_dt_s=config.reference_dt_s or 0.02,
             slot_fault_reward=config.slot_fault_reward,

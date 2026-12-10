@@ -1,4 +1,5 @@
 """Launch a real UE Worker through the product runtime modes end to end."""
+
 from __future__ import annotations
 
 import math
@@ -60,11 +61,20 @@ def _launch(
     )
     return subprocess.Popen(
         [
-            UE_CMD, UPROJECT, TRAIN_MAP, "-game", f"-uerlport={port}",
+            UE_CMD,
+            UPROJECT,
+            TRAIN_MAP,
+            "-game",
+            f"-uerlport={port}",
             f"-uerlpresentation={presentation}",
             *presentation_args,
             *(["-uerlattach"] if attached else []),
-            "-unattended", "-nopause", "-nosplash", "-nosound", "-stdout", "-FullStdOutLogOutput",
+            "-unattended",
+            "-nopause",
+            "-nosplash",
+            "-nosound",
+            "-stdout",
+            "-FullStdOutLogOutput",
             "-ini:Engine:[/Script/Engine.PhysicsSettings]:bTickPhysicsAsync=False",
             "-ini:Engine:[/Script/Engine.PhysicsSettings]:bSubstepping=False",
             "-ini:Engine:[/Script/Engine.PhysicsSettings]:bSubsteppingAsync=False",
@@ -105,16 +115,22 @@ def _stop_process(proc: subprocess.Popen[str]) -> int:
             return proc.wait(timeout=10)
 
 
-
 def run_owned_command(
-    command: list[str], *, cwd: Path, timeout: float,
+    command: list[str],
+    *,
+    cwd: Path,
+    timeout: float,
 ) -> subprocess.CompletedProcess[str]:
     """Capture a trainer/export child and reclaim its owned tree on failure."""
     from scripts.test_runner_support import stop_owned_process
 
     process = subprocess.Popen(
-        command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, start_new_session=os.name != "nt",
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=os.name != "nt",
     )
     try:
         stdout, stderr = process.communicate(timeout=timeout)
@@ -131,10 +147,13 @@ def run_owned_command(
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
-
 def _cleanup_run(
-    env: UERLDirectEnv | None, session: UERLSession | None,
-    process: subprocess.Popen[str] | None, *, reason: str, terminate_host: bool,
+    env: UERLDirectEnv | None,
+    session: UERLSession | None,
+    process: subprocess.Popen[str] | None,
+    *,
+    reason: str,
+    terminate_host: bool,
 ) -> int:
     """Close acquired resources independently while retaining the primary error."""
     primary = sys.exception()
@@ -199,11 +218,13 @@ def run_session(
             port=port,
             presentation=presentation_mode,
         )
-        overrides.update({
-            "worker.slot_count": str(N),
-            "worker.run_seed": str(SEED),
-            "logging.run_directory": run_directory,
-        })
+        overrides.update(
+            {
+                "worker.slot_count": str(N),
+                "worker.run_seed": str(SEED),
+                "logging.run_directory": run_directory,
+            }
+        )
         overrides["session.mode"] = "attach" if attached else "launch"
         config = build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
         proc: subprocess.Popen[str] | None = None
@@ -218,6 +239,7 @@ def run_session(
         controller = WorkerProcessController()
         with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
             if not attached:
+
                 def start_worker(args: Sequence[str], **kwargs: Any) -> subprocess.Popen[str]:
                     return subprocess.Popen(
                         args,
@@ -251,9 +273,7 @@ def run_session(
                     resolved_config=config,
                 )
                 initial_state = adapter.initial_state
-                stats["initial_episode_indices"] = (
-                    initial_state.episode_index.cpu().numpy()
-                )
+                stats["initial_episode_indices"] = initial_state.episode_index.cpu().numpy()
                 initialization = raw_session.initialization
                 assert initialization is not None
                 init_response = initialization.bridge_result.response
@@ -311,7 +331,11 @@ def run_session(
                         stats["port_released"] = False
             finally:
                 return_code = _cleanup_run(
-                    env, raw_session, proc, reason="test_complete", terminate_host=attached,
+                    env,
+                    raw_session,
+                    proc,
+                    reason="test_complete",
+                    terminate_host=attached,
                 )
 
     if not attached and return_code != 0:
@@ -329,8 +353,8 @@ def run_session(
         log_text.find("solver baseline frame="),
         log_text.find("Worker physics stabilized -> WaitingReady"),
     ]
-    stats["initialize_flow_ordered"] = (
-        all(index >= 0 for index in initialize_flow) and initialize_flow == sorted(initialize_flow)
+    stats["initialize_flow_ordered"] = all(index >= 0 for index in initialize_flow) and initialize_flow == sorted(
+        initialize_flow
     )
     if presentation == "viewport":
         assert 'verbatimrhiname="D3D' in log_text
@@ -372,12 +396,14 @@ def run_pie_attach() -> bool:
             port=port,
             presentation=PresentationMode.NONE,
         )
-        overrides.update({
-            "session.mode": "attach",
-            "worker.slot_count": "2",
-            "worker.run_seed": str(SEED),
-            "logging.run_directory": run_directory,
-        })
+        overrides.update(
+            {
+                "session.mode": "attach",
+                "worker.slot_count": "2",
+                "worker.run_seed": str(SEED),
+                "logging.run_directory": run_directory,
+            }
+        )
         config = build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
         with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
             proc = subprocess.Popen(
@@ -421,7 +447,11 @@ def run_pie_attach() -> bool:
                     raise RuntimeError(f"PIE attach automation exited with {return_code}; see {log_path}")
             finally:
                 _cleanup_run(
-                    env, raw_session, proc, reason="pie_attach_cleanup", terminate_host=True,
+                    env,
+                    raw_session,
+                    proc,
+                    reason="pie_attach_cleanup",
+                    terminate_host=True,
                 )
 
     with open(log_path, encoding="utf-8", errors="replace") as log_file:
@@ -429,16 +459,12 @@ def run_pie_attach() -> bool:
     assert 'verbatimrhiname="Null"' in log_text
     assert "AC-U5-PIE-001: PIE StartAttached listening" in log_text
     assert "AC-U5-PIE-002: PIE host supports cleanup and reattach" in log_text
-    session_starts = [match.start() for match in re.finditer(
-        "starting explicit attached Worker session", log_text
-    )]
+    session_starts = [match.start() for match in re.finditer("starting explicit attached Worker session", log_text)]
     assert len(session_starts) >= 2
     second_session_end = log_text.find("Worker session deinitialized", session_starts[1])
     assert second_session_end >= 0
     session_end_marker = "Worker session deinitialized"
-    second_session_log = log_text[
-        session_starts[1]:second_session_end + len(session_end_marker)
-    ]
+    second_session_log = log_text[session_starts[1] : second_session_end + len(session_end_marker)]
     shutdown_order = [
         second_session_log.find("request-driven Frame Gate closed"),
         second_session_log.find("Worker training resources destroyed"),

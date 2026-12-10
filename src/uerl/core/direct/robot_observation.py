@@ -26,9 +26,7 @@ class ObservationShapeTable:
         normalized: dict[ObsType, tuple[int, ...]] = {}
         for observation_type, shape in self.shapes.items():
             resolved_type = (
-                observation_type
-                if isinstance(observation_type, ObsType)
-                else ObsType(str(observation_type))
+                observation_type if isinstance(observation_type, ObsType) else ObsType(str(observation_type))
             )
             normalized[resolved_type] = _validate_shape(shape, f"shapes.{resolved_type.value}")
         object.__setattr__(self, "shapes", MappingProxyType(normalized))
@@ -227,9 +225,7 @@ def validate_robot_observation_schema(
 
     expected = _robot_observation_names(spec, observation_shapes)
     projection = tuple(
-        name
-        for descriptor in state_requirements
-        if (name := _descriptor_name(descriptor)).startswith("robot.")
+        name for descriptor in state_requirements if (name := _descriptor_name(descriptor)).startswith("robot.")
     )
     if projection != expected:
         raise ConfigError(
@@ -343,8 +339,7 @@ def _validate_declared_fields(
                 actual_value = _validate_shape(actual_value, f"{kind}.{name}.shape")
             if actual_value != expected.get(key):
                 raise ConfigError(
-                    f"Robot {kind} field '{name}' has {key}={actual_value!r}; "
-                    f"Python declared {expected.get(key)!r}",
+                    f"Robot {kind} field '{name}' has {key}={actual_value!r}; Python declared {expected.get(key)!r}",
                     code="ROBOT_SHAPE_AGREEMENT_MISMATCH",
                     path=f"{kind}.{name}.{key}",
                 )

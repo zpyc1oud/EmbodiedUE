@@ -23,10 +23,15 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--task", required=True, help="Registered Task ID.")
-    parser.add_argument("--debug-trace", type=Path,
-                        help="Stream every Slot's control-step and PPO evidence to a new YAML file.")
-    parser.add_argument("--debug-rollouts", type=int, default=2,
-                        help="Capture this many initial full rollouts (default: 2). Does not stop training.")
+    parser.add_argument(
+        "--debug-trace", type=Path, help="Stream every Slot's control-step and PPO evidence to a new YAML file."
+    )
+    parser.add_argument(
+        "--debug-rollouts",
+        type=int,
+        default=2,
+        help="Capture this many initial full rollouts (default: 2). Does not stop training.",
+    )
     add_common_flags(parser, TRAIN_FLAGS)
     parser.add_argument(
         "--run-dir",
@@ -114,11 +119,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.map_name:
         direct_overrides["session.map_path"] = args.map_name
     base_config = (
-        continuation.resolve(direct_overrides) if continuation is not None
+        continuation.resolve(direct_overrides)
+        if continuation is not None
         else build_run_config(args.task, overrides=direct_overrides)
     )
-    resume_state = None if continuation is None else inspect_resume_checkpoint(
-        base_config, terrain_level=args.terrain_level,
+    resume_state = (
+        None
+        if continuation is None
+        else inspect_resume_checkpoint(
+            base_config,
+            terrain_level=args.terrain_level,
+        )
     )
     map_name = base_config.session.map_path
     launch_overrides: dict[str, str] = {}
@@ -151,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     overrides = {**launch_overrides, **direct_overrides, "session.map_path": map_name}
     config = (
         continuation.resolve(direct_overrides, launch_overrides=launch_overrides)
-        if continuation is not None else build_run_config(args.task, overrides=overrides)
+        if continuation is not None
+        else build_run_config(args.task, overrides=overrides)
     )
     if continuation is not None:
         continuation.validate_output(config.logging.run_directory)
@@ -160,21 +172,26 @@ def main(argv: list[str] | None = None) -> int:
         if generated_output:
             del report_overrides["logging.run_directory"]
         for change in continuation.changes(config, report_overrides, launch_overrides):
-            print(f"[CONFIG] {change.path}: {json.dumps(change.saved)} -> {json.dumps(change.effective)} "
-                  f"source={change.source}")
+            print(
+                f"[CONFIG] {change.path}: {json.dumps(change.saved)} -> {json.dumps(change.effective)} "
+                f"source={change.source}"
+            )
     if resume_state is not None:
         random_text = "restore" if resume_state.restores_decimation_rng else "not_recorded_fixed_interval"
-        print(f"[RESTORE] actor=restore critic=restore optimizer=restore iteration={resume_state.iteration} "
-              f"normalization={'frozen' if resume_state.options.freeze_observation_normalization else 'update'} "
-              f"curriculum={','.join(resume_state.curriculum_terms) or 'none'} "
-              f"decimation_rng={random_text} "
-              f"terrain_level={resume_state.options.terrain_level} options_source={resume_state.options_source} "
-              "episodes=fresh full_rng=not_saved physics_state=not_saved")
+        print(
+            f"[RESTORE] actor=restore critic=restore optimizer=restore iteration={resume_state.iteration} "
+            f"normalization={'frozen' if resume_state.options.freeze_observation_normalization else 'update'} "
+            f"curriculum={','.join(resume_state.curriculum_terms) or 'none'} "
+            f"decimation_rng={random_text} "
+            f"terrain_level={resume_state.options.terrain_level} options_source={resume_state.options_source} "
+            "episodes=fresh full_rng=not_saved physics_state=not_saved"
+        )
     record_command(config.logging.run_directory, list(sys.argv[1:] if argv is None else argv))
     resume_text = f" resume={config.runner.checkpoint}" if config.runner.checkpoint is not None else " resume=none"
     print(f"[RUN] directory={config.logging.run_directory}{resume_text}")
     debug_options = (
-        {} if args.debug_trace is None
+        {}
+        if args.debug_trace is None
         else {"debug_trace_path": args.debug_trace, "debug_rollouts": args.debug_rollouts}
     )
     worker_options = {} if args.num_workers == 1 else {"num_workers": args.num_workers}
@@ -182,9 +199,11 @@ def main(argv: list[str] | None = None) -> int:
         result = run_training(config, terrain_level=args.terrain_level, **debug_options, **worker_options)
     else:
         result = run_training(
-            config, terrain_level=resume_state.options.terrain_level,
+            config,
+            terrain_level=resume_state.options.terrain_level,
             freeze_observation_normalization=resume_state.options.freeze_observation_normalization,
-            **debug_options, **worker_options,
+            **debug_options,
+            **worker_options,
         )
     print(
         f"[VERIFY] VC-007: task={result.task_id} iterations={result.iterations} "

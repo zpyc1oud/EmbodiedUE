@@ -83,10 +83,7 @@ def build_launch_overrides(
             )
 
     bridge_port = port if port is not None else _free_port()
-    target_args = (
-        [map_name] if _is_standalone_worker_executable(ue_executable)
-        else [str(project), map_name, "-game"]
-    )
+    target_args = [map_name] if _is_standalone_worker_executable(ue_executable) else [str(project), map_name, "-game"]
     worker_args = [
         *target_args,
         f"-uerlport={bridge_port}",
@@ -157,4 +154,3 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
-

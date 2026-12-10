@@ -182,8 +182,7 @@ class RobotEntityCfg:
         joint_lower_limits = tuple(spec.topology.joints[index].lower_limit for index in joint_ids)
         joint_upper_limits = tuple(spec.topology.joints[index].upper_limit for index in joint_ids)
         actuator_by_joint = {
-            actuator.joint_index: (act_idx, actuator)
-            for act_idx, actuator in enumerate(spec.actuators)
+            actuator.joint_index: (act_idx, actuator) for act_idx, actuator in enumerate(spec.actuators)
         }
         default_positions: list[float] = []
         actuator_indices: list[int | None] = []

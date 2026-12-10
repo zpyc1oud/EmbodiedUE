@@ -196,7 +196,6 @@ def _replace_path(current: Any, parts: list[str], raw_value: str, path: str) -> 
         annotation = get_type_hints(type(current))[name]
         return _replace_dataclass(current, {name: _coerce_value(annotation, raw_value, path)})
 
-
     return _replace_dataclass(current, {name: _replace_path(child, parts[1:], raw_value, path)})
 
 
@@ -336,11 +335,7 @@ def _validate_boundary_values(config: ResolvedRunConfig) -> None:
         raise ConfigError("timeouts must be positive", code="INVALID_SESSION_CONFIG", path="session")
     if not 0 <= config.session.port <= 65535:
         raise ConfigError("port must be between 0 and 65535", code="INVALID_SESSION_CONFIG", path="session.port")
-    if (
-        not config.session.map_path.startswith("/")
-        or "\\" in config.session.map_path
-        or "." in config.session.map_path
-    ):
+    if not config.session.map_path.startswith("/") or "\\" in config.session.map_path or "." in config.session.map_path:
         raise ConfigError(
             "map_path must be a UE long package name such as /Game/Maps/Training",
             code="INVALID_MAP_PATH",
@@ -361,8 +356,7 @@ def _validate_boundary_values(config: ResolvedRunConfig) -> None:
     if config.worker.run_seed < 0:
         raise ConfigError("run_seed must be non-negative", code="INVALID_WORKER_CONFIG", path="worker.run_seed")
     if config.worker.robot_asset_path and (
-        not config.worker.robot_asset_path.startswith("/")
-        or "\\" in config.worker.robot_asset_path
+        not config.worker.robot_asset_path.startswith("/") or "\\" in config.worker.robot_asset_path
     ):
         raise ConfigError(
             "robot_asset_path must be a UE object path beginning with '/'",

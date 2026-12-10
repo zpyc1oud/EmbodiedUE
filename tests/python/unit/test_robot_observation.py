@@ -95,9 +95,7 @@ def test_contact_observation_has_fraction_descriptor() -> None:
     descriptor = robot_observation_schema(
         _spec(ObservationSpec(ObsType.CONTACT, "pole", "body", 2, None, "fraction", 0)),
         SHAPES,
-    )[
-        0
-    ]
+    )[0]
 
     assert descriptor["name"] == "robot.body.pole.contact"
     assert descriptor["dtype"] == "float32"
@@ -191,9 +189,7 @@ def test_ac_py_unit_fieldname_001_field_names_use_part_names_and_are_unique() ->
 
 def test_ac_py_unit_fieldname_002_dotted_part_names_are_rejected() -> None:
     topology = _topology()
-    dotted = JointTopology(
-        "cart.slider", 0, 1, 1, "linear_x", "prismatic", "m", None, None, _FRAME, _FRAME, 0.0
-    )
+    dotted = JointTopology("cart.slider", 0, 1, 1, "linear_x", "prismatic", "m", None, None, _FRAME, _FRAME, 0.0)
     bad_topology = RobotTopology(
         body_names=topology.body_names,
         body_motion_types=topology.body_motion_types,

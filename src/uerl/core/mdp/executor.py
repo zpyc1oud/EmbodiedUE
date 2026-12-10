@@ -241,9 +241,7 @@ class ActionPlanExecutor:
                     )
         self._compiled = _compile_ops(plan.ops, self._specs)
         name_to_idx = {op.output: idx for idx, op in enumerate(plan.ops)}
-        self._command_slots = tuple(
-            (name, name_to_idx[name]) for name in self._plan.command_fields
-        )
+        self._command_slots = tuple((name, name_to_idx[name]) for name in self._plan.command_fields)
         from uerl.core.direct.types import PhysicalCommandBatch
 
         self._command_batch_cls = PhysicalCommandBatch
@@ -259,8 +257,7 @@ class ActionPlanExecutor:
             )
         if policy_actions.shape[-1] != self._plan.policy_width:
             raise ConfigError(
-                f"policy_actions width {policy_actions.shape[-1]} != plan policy_width "
-                f"{self._plan.policy_width}",
+                f"policy_actions width {policy_actions.shape[-1]} != plan policy_width {self._plan.policy_width}",
                 code="OP_WIDTH",
                 path="policy_action",
             )
@@ -447,9 +444,7 @@ def _execute_compiled_ops(
                         code="OP_WIDTH",
                         path=f"{path}.input",
                     )
-                if not bool(torch.isfinite(control_frame_dt).all()) or not bool(
-                    (control_frame_dt > 0).all()
-                ):
+                if not bool(torch.isfinite(control_frame_dt).all()) or not bool((control_frame_dt > 0).all()):
                     raise ConfigError(
                         "control_frame_dt must be finite and positive",
                         code="OP_INVALID_DT",
@@ -469,21 +464,15 @@ def _execute_compiled_ops(
                         code="OP_WIDTH",
                         path=f"{path}.input",
                     )
-                if not bool(torch.isfinite(episode_elapsed_s).all()) or not bool(
-                    (episode_elapsed_s >= 0).all()
-                ):
+                if not bool(torch.isfinite(episode_elapsed_s).all()) or not bool((episode_elapsed_s >= 0).all()):
                     raise ConfigError(
                         "phase_clock requires finite non-negative episode_elapsed_s",
                         code="OP_INVALID_DT",
                         path=f"{path}.input",
                     )
-                cycles = torch.remainder(
-                    episode_elapsed_s.to(dtype=torch.float64) * item.phase_frequency_hz, 1.0
-                )
+                cycles = torch.remainder(episode_elapsed_s.to(dtype=torch.float64) * item.phase_frequency_hz, 1.0)
                 angle = cycles * (2.0 * math.pi)
-                value = torch.cat((torch.sin(angle), torch.cos(angle)), dim=-1).to(
-                    dtype=torch.float32
-                )
+                value = torch.cat((torch.sin(angle), torch.cos(angle)), dim=-1).to(dtype=torch.float32)
             elif source_kind == "previous_action":
                 if previous_action is None:
                     raise ConfigError(

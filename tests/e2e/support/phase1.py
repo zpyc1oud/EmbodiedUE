@@ -1,4 +1,5 @@
 """Run bounded UE Worker regressions over the target SocketBridge."""
+
 from __future__ import annotations
 
 import argparse
@@ -73,10 +74,7 @@ def run_stability(steps: int = 1000) -> bool:
     """
 
     result = run_session(num_steps=steps)
-    return (
-        cast(int, result["steps"]) == steps
-        and float(cast(float, result["max_cart_pos"])) > 0.01
-    )
+    return cast(int, result["steps"]) == steps and float(cast(float, result["max_cart_pos"])) > 0.01
 
 
 def main(argv: list[str] | None = None) -> int:

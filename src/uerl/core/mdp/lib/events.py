@@ -82,9 +82,7 @@ class RecordingEventBridge:
     ) -> None:
         """Record one full-batch ground-friction effect."""
 
-        values = torch.stack(
-            (static_friction.reshape(-1), dynamic_friction.reshape(-1)), dim=-1
-        ).detach().clone()
+        values = torch.stack((static_friction.reshape(-1), dynamic_friction.reshape(-1)), dim=-1).detach().clone()
         self._record_effect("ground_friction", "write_ground_friction", values, mask)
 
     def write_terrain_tier_params(self, roughness_scale: torch.Tensor, mask: torch.Tensor) -> None:
@@ -237,9 +235,7 @@ def sample_robot_reset_distributions(
 
     if not robot_spec.reset:
         return None
-    selected_ids = torch.nonzero(
-        reset_mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False
-    ).flatten()
+    selected_ids = torch.nonzero(reset_mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
     num_slots = int(reset_mask.numel())
     values = torch.zeros((num_slots, len(robot_spec.reset)), dtype=torch.float32)
     for slot_tensor in selected_ids:
@@ -327,15 +323,11 @@ def reset_root_state_uniform(
         for comp, key in enumerate(pos_keys):
             if key in pose_bounds and comp in pose_indices:
                 wire_idx = pose_indices[comp]
-                offset = _uniform_range(
-                    pose_bounds[key], shape=(num_slots,), selected=selected, generator=generator
-                )
+                offset = _uniform_range(pose_bounds[key], shape=(num_slots,), selected=selected, generator=generator)
                 ref = float(robot_spec.reset[wire_idx].reference)
                 values[selected, wire_idx] = ref + offset[selected]
 
-        if any(k in pose_bounds for k in ("roll", "pitch", "yaw")) and all(
-            c in pose_indices for c in (3, 4, 5, 6)
-        ):
+        if any(k in pose_bounds for k in ("roll", "pitch", "yaw")) and all(c in pose_indices for c in (3, 4, 5, 6)):
             roll = (
                 _uniform_range(pose_bounds["roll"], shape=(num_slots,), selected=selected, generator=generator)
                 if "roll" in pose_bounds
@@ -367,9 +359,7 @@ def reset_root_state_uniform(
         for comp, key in enumerate(vel_keys):
             if key in vel_bounds and comp in vel_indices:
                 wire_idx = vel_indices[comp]
-                offset = _uniform_range(
-                    vel_bounds[key], shape=(num_slots,), selected=selected, generator=generator
-                )
+                offset = _uniform_range(vel_bounds[key], shape=(num_slots,), selected=selected, generator=generator)
                 ref = float(robot_spec.reset[wire_idx].reference)
                 values[selected, wire_idx] = ref + offset[selected]
 
@@ -455,9 +445,7 @@ def _reset_joints_wire(
             continue
         if allowed_joints is not None and target.joint_index not in allowed_joints:
             continue
-        value_range = (
-            position_range if target.target_type is ResetTargetType.JOINT_POSITION else velocity_range
-        )
+        value_range = position_range if target.target_type is ResetTargetType.JOINT_POSITION else velocity_range
         draws = _uniform_range(value_range, shape=(num_slots,), selected=selected, generator=generator)
         ref = float(target.reference)
         sampled = ref + draws[selected] if mode == "offset" else ref * draws[selected]

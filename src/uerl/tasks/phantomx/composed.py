@@ -127,15 +127,9 @@ def build_phantomx_observation_cfg(
         inputs=tuple(joint_vel_slots),
         noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_vel)),
     )
-    terms["prev_action"] = ObsTermCfg(
-        op="previous_action", params={"width": len(robot_spec.actuators)}
-    )
-    terms["control_frame_dt"] = ObsTermCfg(
-        op="control_frame_dt", params={"scale": PHANTOMX_CONTROL_FRAME_DT_SCALE}
-    )
-    terms["gait_phase"] = ObsTermCfg(
-        op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)}
-    )
+    terms["prev_action"] = ObsTermCfg(op="previous_action", params={"width": len(robot_spec.actuators)})
+    terms["control_frame_dt"] = ObsTermCfg(op="control_frame_dt", params={"scale": PHANTOMX_CONTROL_FRAME_DT_SCALE})
+    terms["gait_phase"] = ObsTermCfg(op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)})
 
     policy_members = (
         "lin_vel_b",
@@ -310,7 +304,7 @@ def build_phantomx_walk_cfg(
                     "contact_threshold": 0.25,
                 },
             ),
-        }
+        },
     )
 
     max_lin = max(params.command.initial_speed_max, params.command.post_turn_speed_max)

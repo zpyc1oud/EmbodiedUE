@@ -184,9 +184,7 @@ def test_phantomx_observation_is_body_relative_and_includes_previous_actions() -
     state = _state(
         task,
         num_envs=2,
-        pose=torch.tensor(
-            [[0.1, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0], [10.0, -4.0, 0.18, 0.0, 0.0, 0.0, 1.0]]
-        ),
+        pose=torch.tensor([[0.1, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0], [10.0, -4.0, 0.18, 0.0, 0.0, 0.0, 1.0]]),
         initial_command=torch.tensor([[0.4, -0.2], [0.4, -0.2]]),
     )
     previous_actions = torch.tensor([[0.1] * 18, [-0.2] * 18])
@@ -204,11 +202,7 @@ def test_phantomx_observation_is_body_relative_and_includes_previous_actions() -
 
 def test_phantomx_policy_receives_terrain_height_and_foot_contact() -> None:
     task = _task()
-    terrain_height = (
-        torch.arange(2 * TERRAIN_SHAPE[0], dtype=torch.float32)
-        .reshape(2, *TERRAIN_SHAPE)
-        / 100.0
-    )
+    terrain_height = torch.arange(2 * TERRAIN_SHAPE[0], dtype=torch.float32).reshape(2, *TERRAIN_SHAPE) / 100.0
     contact = torch.tensor(
         [
             [1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
@@ -216,13 +210,9 @@ def test_phantomx_policy_receives_terrain_height_and_foot_contact() -> None:
         ]
     )
     contact_force = torch.arange(14, dtype=torch.float32).reshape(2, 7)
-    state = _state(
-        task, num_envs=2, terrain_height=terrain_height, contact=contact, contact_force=contact_force
-    )
+    state = _state(task, num_envs=2, terrain_height=terrain_height, contact=contact, contact_force=contact_force)
 
-    observations = task.build_observations(
-        state, torch.ones(2, dtype=torch.bool), torch.zeros(2, 18)
-    )
+    observations = task.build_observations(state, torch.ones(2, dtype=torch.bool), torch.zeros(2, 18))
     policy = observations["policy"]
     critic = observations["critic"]
 
@@ -238,9 +228,7 @@ def test_phantomx_policy_receives_terrain_height_and_foot_contact() -> None:
 
 
 def _policy_velocity(task: PhantomXTask, state: dict[str, torch.Tensor]) -> torch.Tensor:
-    return task.build_observations(state, torch.ones(1, dtype=torch.bool), torch.zeros(1, 18))["policy"][
-        :, 9:12
-    ]
+    return task.build_observations(state, torch.ones(1, dtype=torch.bool), torch.zeros(1, 18))["policy"][:, 9:12]
 
 
 def test_player_keys_replace_the_walk_command_in_the_policy_observation() -> None:
@@ -302,9 +290,7 @@ def test_published_planar_command_is_the_terrain_curriculum_command() -> None:
 
 
 def test_phantomx_turn_waits_for_progress_then_uses_post_turn_speed() -> None:
-    task = _task(
-        replace(PhantomXTaskConfig(), turn_start_distance=0.5, turn_completion_tolerance=0.1)
-    )
+    task = _task(replace(PhantomXTaskConfig(), turn_start_distance=0.5, turn_completion_tolerance=0.1))
     pose = torch.tensor(
         [
             [0.49, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0],
@@ -348,15 +334,11 @@ def test_phantomx_pursuit_preserves_policy_width_and_steers_toward_player() -> N
         ),
     )
 
-    policy = task.build_observations(
-        state, torch.ones(3, dtype=torch.bool), torch.zeros(3, 18)
-    )["policy"]
+    policy = task.build_observations(state, torch.ones(3, dtype=torch.bool), torch.zeros(3, 18))["policy"]
 
     assert policy.shape == (3, 111)
     assert torch.allclose(policy[0, 9:12], torch.tensor([0.45, 0.0, 0.0]), atol=1e-6)
-    assert torch.allclose(
-        policy[1, 9:12], torch.tensor([0.45, 0.0, torch.pi / 4]), atol=1e-6
-    )
+    assert torch.allclose(policy[1, 9:12], torch.tensor([0.45, 0.0, torch.pi / 4]), atol=1e-6)
     assert torch.allclose(policy[2, 9:12], torch.zeros(3), atol=1e-6)
     assert task.schema.state_requirements[-1]["name"] == PHANTOMX_PURSUIT_TARGET_FIELD
 
@@ -425,9 +407,7 @@ def test_phantomx_reward_prefers_tracking_and_penalizes_action_changes() -> None
     changed = task.compute_rewards(changed_context, terminations)
 
     assert tracking.item() > 0.0
-    assert changed.item() == pytest.approx(
-        tracking.item() + 18 * task.phantomx_config.action_rate_l2_weight
-    )
+    assert changed.item() == pytest.approx(tracking.item() + 18 * task.phantomx_config.action_rate_l2_weight)
 
 
 def _command_task(command: PhantomXCommandConfig, batch_size: int = 1) -> PhantomXTask:
@@ -574,10 +554,13 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
 
     reference = _robot_spec()
     expected_defaults = [0.01 * (index + 1) for index in range(18)]
-    asset = replace(PHANTOMX_CFG, init_state=replace(
-        PHANTOMX_CFG.init_state,
-        joint_pos=dict(zip(PHANTOMX_JOINTS, expected_defaults, strict=True)),
-    ))
+    asset = replace(
+        PHANTOMX_CFG,
+        init_state=replace(
+            PHANTOMX_CFG.init_state,
+            joint_pos=dict(zip(PHANTOMX_JOINTS, expected_defaults, strict=True)),
+        ),
+    )
     config = asset.to_robot_config()
     if reverse_actuators:
         config = replace(config, actuators=tuple(reversed(config.actuators)))
@@ -592,7 +575,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
     joint_start = 12 + prod(TERRAIN_SHAPE) + 1 + 6
     expected_relative = torch.zeros(1, 18)
     expected_relative[0, 1] = 0.04  # measured 0.06 rad minus configured 0.02 rad
-    assert torch.allclose(observations["policy"][:, joint_start:joint_start + 18], expected_relative, atol=1e-7)
+    assert torch.allclose(observations["policy"][:, joint_start : joint_start + 18], expected_relative, atol=1e-7)
     exported_plan = ObservationPlan.from_json(task.observation_plan.to_json())
     exported = PlanExecutor(exported_plan, command_channels=task.command_source.channels()).execute(
         PlanInputs(
@@ -603,7 +586,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
             episode_elapsed_s=torch.zeros((1, 1), dtype=torch.float64),
         )
     )
-    assert torch.allclose(exported["policy"][:, joint_start:joint_start + 18], expected_relative, atol=1e-7)
+    assert torch.allclose(exported["policy"][:, joint_start : joint_start + 18], expected_relative, atol=1e-7)
     relative_op = next(op for op in task.observation_plan.ops if op.output == "joint_pos_rel")
     assert relative_op.params["default"] == pytest.approx(expected_defaults)
     target_defaults = list(reversed(expected_defaults)) if reverse_actuators else expected_defaults
@@ -617,10 +600,13 @@ def test_passive_joint_observation_reference_uses_reflected_default() -> None:
     reference = _robot_spec()
     config = PHANTOMX_CFG.to_robot_config()
     config = replace(config, actuators=tuple(act for act in config.actuators if act.joint != "thigh_rf"))
-    topology = replace(reference.topology, joints=tuple(
-        replace(joint, default_position=0.25) if joint.name == "thigh_rf" else joint
-        for joint in reference.topology.joints
-    ))
+    topology = replace(
+        reference.topology,
+        joints=tuple(
+            replace(joint, default_position=0.25) if joint.name == "thigh_rf" else joint
+            for joint in reference.topology.joints
+        ),
+    )
     spec = merge_robot_spec(config, topology)
     cfg = build_phantomx_observation_cfg(spec)
     defaults = cfg.groups["policy"].terms["joint_pos_rel"].params["default"]
@@ -629,8 +615,12 @@ def test_passive_joint_observation_reference_uses_reflected_default() -> None:
 
 def test_direct_yaw_commands_cover_turn_in_place_without_curriculum() -> None:
     command = replace(
-        PhantomXCommandConfig(), heading_command=False, standing_probability=0.0,
-        turn_in_place_probability=1.0, yaw_rate_min=-0.5, yaw_rate_max=-0.5,
+        PhantomXCommandConfig(),
+        heading_command=False,
+        standing_probability=0.0,
+        turn_in_place_probability=1.0,
+        yaw_rate_min=-0.5,
+        yaw_rate_max=-0.5,
     )
     task = _command_task(command, batch_size=4)
     state = _state(task, num_envs=4)
@@ -642,9 +632,14 @@ def test_direct_yaw_commands_cover_turn_in_place_without_curriculum() -> None:
 
 def test_direct_velocity_sampling_preserves_unreset_rows_and_completed_timer() -> None:
     command = replace(
-        PhantomXCommandConfig(), heading_command=False, standing_probability=0.0,
-        turn_in_place_probability=0.0, yaw_rate_min=-0.5, yaw_rate_max=0.5,
-        resampling_time_min_s=0.04, resampling_time_max_s=0.04,
+        PhantomXCommandConfig(),
+        heading_command=False,
+        standing_probability=0.0,
+        turn_in_place_probability=0.0,
+        yaw_rate_min=-0.5,
+        yaw_rate_max=0.5,
+        resampling_time_min_s=0.04,
+        resampling_time_max_s=0.04,
     )
     task = _command_task(command, batch_size=4)
     state = _state(task, num_envs=4)
@@ -671,9 +666,14 @@ def test_direct_velocity_sampling_preserves_unreset_rows_and_completed_timer() -
 
 
 def test_direct_command_mixture_contains_standing_turning_and_forward_rows() -> None:
-    command = replace(PhantomXCommandConfig(), heading_command=False,
-                      standing_probability=0.3, turn_in_place_probability=0.2,
-                      initial_speed_min=0.05, initial_speed_max=0.5)
+    command = replace(
+        PhantomXCommandConfig(),
+        heading_command=False,
+        standing_probability=0.3,
+        turn_in_place_probability=0.2,
+        initial_speed_min=0.05,
+        initial_speed_max=0.5,
+    )
     task = _command_task(command, batch_size=128)
     task.on_reset(torch.ones(128, dtype=torch.bool), _state(task, num_envs=128))
     velocity = task.published_velocity()
@@ -692,10 +692,14 @@ def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> 
     from uerl.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
-        PhantomXCommandConfig(), sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
-        initial_speed_min=-0.4, initial_speed_max=-0.4,
-        lateral_speed_min=0.3, lateral_speed_max=0.3,
-        heading_delta_min=1.0, heading_delta_max=1.0,
+        PhantomXCommandConfig(),
+        sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
+        initial_speed_min=-0.4,
+        initial_speed_max=-0.4,
+        lateral_speed_min=0.3,
+        lateral_speed_max=0.3,
+        heading_delta_min=1.0,
+        heading_delta_max=1.0,
         standing_probability=0.0,
     )
     task = _command_task(command, batch_size=2)
@@ -710,12 +714,15 @@ def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> 
 def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
     from uerl.tasks.phantomx.config import PhantomXCommandSampling
 
-    command = replace(PhantomXCommandConfig(),
-                      sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
-                      standing_probability=0.0, heading_delta_min=3.0, heading_delta_max=3.0)
+    command = replace(
+        PhantomXCommandConfig(),
+        sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
+        standing_probability=0.0,
+        heading_delta_min=3.0,
+        heading_delta_max=3.0,
+    )
     task = _command_task(command, batch_size=2)
-    pose = torch.tensor([[0., 0., .18, 0., 0., math.sin(y / 2), math.cos(y / 2)]
-                         for y in (-3.0, 0.0)])
+    pose = torch.tensor([[0.0, 0.0, 0.18, 0.0, 0.0, math.sin(y / 2), math.cos(y / 2)] for y in (-3.0, 0.0)])
     task.on_reset(torch.ones(2, dtype=torch.bool), _state(task, num_envs=2, pose=pose))
     actual = task.published_velocity()
     assert actual is not None
@@ -726,9 +733,13 @@ def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
 def test_uniform_velocity_standing_zeros_every_component() -> None:
     from uerl.tasks.phantomx.config import PhantomXCommandSampling
 
-    command = replace(PhantomXCommandConfig(),
-                      sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
-                      standing_probability=1.0, lateral_speed_min=-1.0, lateral_speed_max=1.0)
+    command = replace(
+        PhantomXCommandConfig(),
+        sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
+        standing_probability=1.0,
+        lateral_speed_min=-1.0,
+        lateral_speed_max=1.0,
+    )
     task = _command_task(command, batch_size=4)
     task.on_reset(torch.ones(4, dtype=torch.bool), _state(task, num_envs=4))
     actual = task.published_velocity()
@@ -739,11 +750,17 @@ def test_uniform_velocity_standing_zeros_every_component() -> None:
 def test_uniform_velocity_sampling_distribution_and_sparse_timers() -> None:
     from uerl.tasks.phantomx.config import PhantomXCommandSampling
 
-    command = replace(PhantomXCommandConfig(),
-                      sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
-                      standing_probability=0.02, initial_speed_min=-1.0, initial_speed_max=1.0,
-                      lateral_speed_min=-1.0, lateral_speed_max=1.0,
-                      resampling_time_min_s=10.0, resampling_time_max_s=10.0)
+    command = replace(
+        PhantomXCommandConfig(),
+        sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
+        standing_probability=0.02,
+        initial_speed_min=-1.0,
+        initial_speed_max=1.0,
+        lateral_speed_min=-1.0,
+        lateral_speed_max=1.0,
+        resampling_time_min_s=10.0,
+        resampling_time_max_s=10.0,
+    )
     task = _command_task(command, batch_size=1024)
     state = _state(task, num_envs=1024)
     task.on_reset(torch.ones(1024, dtype=torch.bool), state)

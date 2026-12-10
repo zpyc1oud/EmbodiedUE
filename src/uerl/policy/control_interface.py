@@ -16,15 +16,11 @@ from ._validation import (
 )
 
 CONTROL_COORDINATE_FRAME: Final[str] = "ue_left_handed_z_up"
-_CONTROL_INTERFACE_KEYS: Final[frozenset[str]] = frozenset(
-    {"kind", "coordinate_frame", "channels", "locomotion"}
-)
+_CONTROL_INTERFACE_KEYS: Final[frozenset[str]] = frozenset({"kind", "coordinate_frame", "channels", "locomotion"})
 _CHANNEL_KEYS: Final[frozenset[str]] = frozenset(
     {"name", "width", "default_values", "recommended_min", "recommended_max", "units"}
 )
-_LOCOMOTION_KEYS: Final[frozenset[str]] = frozenset(
-    {"channel", "forward_index", "lateral_index", "yaw_rate_index"}
-)
+_LOCOMOTION_KEYS: Final[frozenset[str]] = frozenset({"channel", "forward_index", "lateral_index", "yaw_rate_index"})
 _CONTROL_KINDS: Final[frozenset[str]] = frozenset({"planar_locomotion", "custom"})
 
 
@@ -278,10 +274,7 @@ class ControlInterface:
                     code="ARTIFACT_CONTROL_INTERFACE_INVALID",
                     path="control_interface.locomotion.yaw_rate_index",
                 )
-            if (
-                self.locomotion.lateral_index is not None
-                and target.units[self.locomotion.lateral_index] != "m/s"
-            ):
+            if self.locomotion.lateral_index is not None and target.units[self.locomotion.lateral_index] != "m/s":
                 raise ConfigError(
                     "locomotion lateral_index unit must be 'm/s'",
                     code="ARTIFACT_CONTROL_INTERFACE_INVALID",
@@ -326,9 +319,7 @@ class ControlInterface:
         )
         raw_locomotion = mapping.get("locomotion")
         locomotion = (
-            None
-            if raw_locomotion is None
-            else LocomotionMapping.from_json(raw_locomotion, path=f"{path}.locomotion")
+            None if raw_locomotion is None else LocomotionMapping.from_json(raw_locomotion, path=f"{path}.locomotion")
         )
         return cls(
             kind=mapping["kind"],
@@ -336,4 +327,3 @@ class ControlInterface:
             channels=channels,
             locomotion=locomotion,
         )
-
