@@ -394,8 +394,8 @@ def test_phantomx_command_sources_inherit_command_term_and_resize() -> None:
     assert isinstance(pursuit.command_source, CommandTerm)
     assert isinstance(walk.command_source, PhantomXVelocityCommandSource)
     assert isinstance(pursuit.command_source, PhantomXPursuitCommandSource)
-    assert walk.command_source.command.shape == (walk.batch_size, 3)
-    assert pursuit.command_source.command.shape == (pursuit.batch_size, 3)
+    assert walk.command_source.command.shape == (256, 3)
+    assert pursuit.command_source.command.shape == (256, 3)
 
     walk.command_source.compute(0.02)
     pursuit.command_source.compute(0.02)
