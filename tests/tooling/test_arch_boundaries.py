@@ -203,7 +203,7 @@ def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot
     assert all("AllowedPhysics.cpp" not in item.path for item in report.violations)
 
 
-def test_py_escape_hatch_budget_rejects_bare_ignores_and_cast_growth(tmp_path: Path) -> None:
+def test_py_escape_hatch_budget_rejects_noqa_unexplained_ignores_and_cast_growth(tmp_path: Path) -> None:
     sample = tmp_path / "src/uerl/sample_slop.py"
     sample.parent.mkdir(parents=True)
     sample.write_text(
@@ -214,7 +214,10 @@ def test_py_escape_hatch_budget_rejects_bare_ignores_and_cast_growth(tmp_path: P
         "d = cast(int, 4)\n"
         "e = cast(int, 5)\n"
         "x = 1  # type: ignore\n"
-        "y = 2  # noqa\n",
+        "x2 = 1  # type: ignore[misc]\n"
+        "y = 2  # noqa\n"
+        "z = 3  # noqa: F401\n"
+        "# ruff: noqa: E501\n",
         encoding="utf-8",
     )
 
@@ -222,8 +225,34 @@ def test_py_escape_hatch_budget_rejects_bare_ignores_and_cast_growth(tmp_path: P
     assert not report.ok
     messages = [item.message for item in report.violations]
     assert any("Bare '# type: ignore'" in msg for msg in messages)
-    assert any("Bare '# noqa'" in msg for msg in messages)
+    assert any("requires an inline reason comment" in msg for msg in messages)
+    assert sum("Inline '# noqa' / '# ruff: noqa' suppression is forbidden" in msg for msg in messages) == 3
     assert any("5 cast() calls (budget: 4)" in msg for msg in messages)
+    assert any("2 '# type: ignore' comments (budget: 0)" in msg for msg in messages)
+
+
+def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_adapter(tmp_path: Path) -> None:
+    new_file = tmp_path / "src/uerl/new_module.py"
+    new_file.parent.mkdir(parents=True)
+    new_file.write_text(
+        "class NewAdapter(Base):  # type: ignore[misc]  # justified reason\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    blocked = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
+    assert not blocked.ok
+    assert any("1 '# type: ignore' comments (budget: 0)" in v.message for v in blocked.violations)
+    new_file.unlink()
+
+    allowlisted = tmp_path / "src/uerl/training/rsl_rl/vecenv.py"
+    allowlisted.parent.mkdir(parents=True)
+    allowlisted.write_text(
+        "class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
+    assert report.ok, report.violations
 
 
 def test_cpp_header_hygiene_requires_pragma_once_and_bans_using_namespace(tmp_path: Path) -> None:

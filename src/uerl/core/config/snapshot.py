@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 import yaml
 
@@ -26,7 +26,7 @@ def resolved_config_to_yaml(config: ResolvedRunConfig) -> str:
         "resolved_config": to_jsonable(config),
     }
     try:
-        return cast(str, yaml.safe_dump(envelope, allow_unicode=True, default_flow_style=False, sort_keys=False))
+        return yaml.safe_dump(envelope, allow_unicode=True, default_flow_style=False, sort_keys=False)
     except yaml.YAMLError as exc:
         raise ConfigError("cannot serialize resolved Run config as YAML", code="INVALID_RUN_CONFIG") from exc
 
@@ -124,7 +124,7 @@ def encode_worker_args(values: list[str] | tuple[str, ...]) -> str:
     if any(not isinstance(value, str) for value in values):
         raise TypeError("worker arguments must be strings")
     serialized = yaml.safe_dump(list(values), allow_unicode=True, default_flow_style=True, sort_keys=False)
-    return cast(str, serialized).strip()
+    return serialized.strip()
 
 
 def decode_worker_args(text: str, *, path: str = "session.worker_args") -> list[str]:

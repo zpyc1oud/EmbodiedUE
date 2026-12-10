@@ -13,7 +13,7 @@ from tensordict import TensorDict
 from ...core.direct.env import UERLDirectEnv
 
 
-class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]
+class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped
     """Expose one ``UERLDirectEnv`` as a synchronized RSL-RL vector environment.
 
     The wrapper owns no Session or reset policy. ``UERLDirectEnv`` remains the

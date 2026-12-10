@@ -113,9 +113,6 @@ def configspec(cls: type[T]) -> type[T]:
     """
 
     decorated = dataclass(frozen=True, slots=True)(cls)
-    decorated.__configspec__ = True  # type: ignore[attr-defined]
-    setattr(decorated, _TYPE_HINTS_ATTR, get_type_hints(decorated))
-
     def _from_mapping(cls_: type[T], payload: Mapping[str, Any], *, path: str = "") -> T:
         return from_mapping(cls_, payload, path=path)
 
@@ -125,9 +122,14 @@ def configspec(cls: type[T]) -> type[T]:
     def _replace(self: T, **overrides: Any) -> T:
         return replace(self, **overrides)
 
-    decorated.from_mapping = classmethod(_from_mapping)  # type: ignore[attr-defined]
-    decorated.to_dict = _to_dict  # type: ignore[attr-defined]
-    decorated.replace = _replace  # type: ignore[attr-defined]
+    for attr_name, attr_value in (
+        ("__configspec__", True),
+        (_TYPE_HINTS_ATTR, get_type_hints(decorated)),
+        ("from_mapping", classmethod(_from_mapping)),
+        ("to_dict", _to_dict),
+        ("replace", _replace),
+    ):
+        setattr(decorated, attr_name, attr_value)
     return decorated
 
 

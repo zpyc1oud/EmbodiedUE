@@ -39,7 +39,7 @@ def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str
     return {key: sums[key] / counts[key] for key in sums if counts[key] > 0}
 
 
-class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]
+class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPolicyRunner is untyped
     """Extend the pinned runner only with curriculum checkpoint ownership."""
 
     env: UERLVecEnvWrapper

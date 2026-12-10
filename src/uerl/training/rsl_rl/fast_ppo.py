@@ -31,7 +31,7 @@ class _CudaGraphState:
     s_te: torch.Tensor
 
 
-class FastPPO(PPO):  # type: ignore[misc]
+class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
     """Drop-in exact fp32 replacement for upstream ``PPO.update()``."""
 
     optimizer: torch.optim.Optimizer

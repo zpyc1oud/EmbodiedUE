@@ -206,7 +206,9 @@ def _replace_dataclass(current: Any, changes: dict[str, Any]) -> Any:
 
 def _coerce_value(annotation: Any, raw_value: str, path: str) -> Any:
     if annotation is InputSpec:
-        return InputSpec.from_mapping(raw_value)  # type: ignore[arg-type]
+        if isinstance(raw_value, Mapping):
+            return InputSpec.from_mapping(raw_value)
+        raise ConfigError("expected a mapping", path="input", code="INPUT_CONTRACT_INVALID")
     origin = get_origin(annotation)
     args = get_args(annotation)
     if origin in (Union, types.UnionType):

@@ -11,7 +11,7 @@ from uerl.cli import new
 from uerl.core.config.yaml_loader import load_unique_yaml
 
 
-def test_robot_scaffold_writes_declaration_and_checklist(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_robot_scaffold_writes_declaration_and_checklist(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert (
         new.main(
             [
@@ -38,7 +38,7 @@ def test_robot_scaffold_writes_declaration_and_checklist(tmp_path: Path, capsys)
     assert "[PASS] generated robot scaffold" in capsys.readouterr().out
 
 
-def test_task_scaffold_json_contains_template_contract(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_task_scaffold_json_contains_template_contract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert (
         new.main(
             [
@@ -73,7 +73,10 @@ def test_task_scaffold_json_contains_template_contract(tmp_path: Path, capsys) -
     compile(registration_text, str(registration), "exec")
 
 
-def test_scaffold_refuses_conflicts_before_writing_other_files(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_scaffold_refuses_conflicts_before_writing_other_files(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     declaration = tmp_path / "src" / "uerl" / "assets" / "robots" / "cartpole2.py"
     declaration.parent.mkdir(parents=True)
     declaration.write_text("existing", encoding="utf-8")
@@ -97,7 +100,10 @@ def test_scaffold_refuses_conflicts_before_writing_other_files(tmp_path: Path, c
     assert "refusing to overwrite" in capsys.readouterr().out
 
 
-def test_external_cartpole_generator_writes_an_installable_package(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_external_cartpole_generator_writes_an_installable_package(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     project = tmp_path / "balance-demo"
 
     assert new.main(["external-cartpole", "balance-demo", "--output-dir", str(project), "--json"]) == 0
@@ -133,7 +139,10 @@ def test_external_cartpole_generator_writes_an_installable_package(tmp_path: Pat
     compile(registration, str(package / "__init__.py"), "exec")
 
 
-def test_external_cartpole_generator_refuses_existing_project_files(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_external_cartpole_generator_refuses_existing_project_files(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     project = tmp_path / "balance-demo"
     project.mkdir()
     existing = project / "README.md"

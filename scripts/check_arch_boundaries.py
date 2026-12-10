@@ -159,7 +159,8 @@ _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
     }
 )
 _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
-_PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
+_PY_TYPE_IGNORE_WITH_REASON_RE = re.compile(r"#\s*type:\s*ignore\s*\[[^\]]+\]\s*#\s*\S")
+_PY_ANY_NOQA_RE = re.compile(r"#\s*(?:ruff:\s*)?noqa\b", re.IGNORECASE)
 _PY_CAST_CALL_RE = re.compile(r"\bcast\(")
 _PY_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 _CPP_USING_NS_RE = re.compile(r"\busing\s+namespace\b")
@@ -172,13 +173,17 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
     r"\b(?:BlueprintCallable|BlueprintPure|BlueprintAssignable|EditAnywhere|VisibleAnywhere)\b"
 )
 _DEFAULT_MAX_CAST_PER_FILE = 4
-_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
+_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 0
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
-    "src/uerl/core/config/configspec.py": (6, 4),
-    "src/uerl/core/config/training_spec.py": (0, 4),
+    "src/uerl/core/config/configspec.py": (6, 0),
     "src/uerl/runtime/session/direct.py": (10, 0),
     "src/uerl/tasks/phantomx/registration.py": (11, 0),
+    # Untyped third-party rsl_rl base classes (PPO, VecEnv, OnPolicyRunner).
     "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
+    "src/uerl/training/rsl_rl/fast_ppo.py": (4, 1),
+    "src/uerl/training/rsl_rl/offline_vecenv.py": (4, 1),
+    "src/uerl/training/rsl_rl/runner.py": (4, 1),
+    "src/uerl/training/rsl_rl/vecenv.py": (4, 1),
 }
 
 
@@ -781,47 +786,63 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
                             rel,
                             line_no,
                             "Bare '# type: ignore' without an explicit mypy error code is forbidden.",
-                            "Fix the underlying type mismatch or narrow to '# type: ignore[<error-code>]'.",
+                            "Fix the underlying type mismatch or narrow to '# type: ignore[<code>]  # <reason>'.",
                         )
                     )
-                if _PY_BARE_NOQA_RE.search(line):
+                elif _PY_TYPE_IGNORE_RE.search(line) and not _PY_TYPE_IGNORE_WITH_REASON_RE.search(line):
                     violations.append(
                         BoundaryViolation(
                             RULE_PY_ESCAPE_HATCH_BUDGET,
                             "error",
                             rel,
                             line_no,
-                            "Bare '# noqa' without an explicit ruff rule code is forbidden.",
-                            "Fix the lint issue or narrow to '# noqa: <CODE>'.",
+                            "'# type: ignore[...]' in src/ and scripts/ requires an inline reason comment.",
+                            "Fix the root cause instead, or document why suppression is unavoidable as "
+                            "'# type: ignore[<code>]  # <reason>'.",
+                        )
+                    )
+                if _PY_ANY_NOQA_RE.search(line):
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_ESCAPE_HATCH_BUDGET,
+                            "error",
+                            rel,
+                            line_no,
+                            "Inline '# noqa' / '# ruff: noqa' suppression is forbidden in src/ and scripts/.",
+                            "Fix the root cause or package/entrypoint setup; if an entrypoint side effect is "
+                            "truly unavoidable, centralize it in pyproject.toml [tool.ruff.lint.per-file-ignores] "
+                            "with a justifying comment.",
                         )
                     )
             max_cast, max_ti = _LEGACY_ESCAPE_HATCH_CAPS.get(
                 rel, (_DEFAULT_MAX_CAST_PER_FILE, _DEFAULT_MAX_TYPE_IGNORE_PER_FILE)
             )
-            cast_count = len(_PY_CAST_CALL_RE.findall(content))
-            if cast_count > max_cast:
-                violations.append(
-                    BoundaryViolation(
-                        RULE_PY_ESCAPE_HATCH_BUDGET,
-                        "error",
-                        rel,
-                        None,
-                        f"File has {cast_count} cast() calls (budget: {max_cast}).",
-                        "Replace typing.cast() with typed decoders, TypeGuard, or narrow helper functions.",
+            for pattern, cap, label, remediation in (
+                (
+                    _PY_CAST_CALL_RE,
+                    max_cast,
+                    "cast() calls",
+                    "Replace typing.cast() with typed decoders, TypeGuard, or narrow helper functions.",
+                ),
+                (
+                    _PY_TYPE_IGNORE_RE,
+                    max_ti,
+                    "'# type: ignore' comments",
+                    "Resolve type errors in data structures instead of adding '# type: ignore' escape hatches.",
+                ),
+            ):
+                count = len(pattern.findall(content))
+                if count > cap:
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_ESCAPE_HATCH_BUDGET,
+                            "error",
+                            rel,
+                            None,
+                            f"File has {count} {label} (budget: {cap}).",
+                            remediation,
+                        )
                     )
-                )
-            ti_count = len(_PY_TYPE_IGNORE_RE.findall(content))
-            if ti_count > max_ti:
-                violations.append(
-                    BoundaryViolation(
-                        RULE_PY_ESCAPE_HATCH_BUDGET,
-                        "error",
-                        rel,
-                        None,
-                        f"File has {ti_count} '# type: ignore' comments (budget: {max_ti}).",
-                        "Resolve type errors in data structures instead of adding '# type: ignore' escape hatches.",
-                    )
-                )
     return violations
 
 

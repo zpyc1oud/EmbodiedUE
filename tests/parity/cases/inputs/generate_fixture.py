@@ -4,7 +4,6 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from uerl import UERLDirectEnv  # noqa: F401 -- initialize the public Direct API used by plans
 from uerl.core.inputs.serialization import parse_input_contract
 from uerl.core.mdp.plan import ObservationPlan, PlanOp
 from uerl.policy.artifact import PolicyArtifact

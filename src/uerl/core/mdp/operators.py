@@ -362,8 +362,11 @@ def _slice_evaluate(
     args: Sequence[torch.Tensor],
     params: Mapping[str, ParamValue],
 ) -> torch.Tensor:
-    start = int(params["start"])  # type: ignore[arg-type]
-    width = int(params["width"])  # type: ignore[arg-type]
+    raw_start = params["start"]
+    raw_width = params["width"]
+    assert _is_numeric_scalar(raw_start) and _is_numeric_scalar(raw_width)
+    start = int(raw_start)
+    width = int(raw_width)
     return args[0][..., start : start + width]
 
 

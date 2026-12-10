@@ -20,7 +20,7 @@ def build_offline_export_vec_env(
     from rsl_rl.env import VecEnv
     from tensordict import TensorDict
 
-    class _OfflineExportVecEnv(VecEnv):  # type: ignore[misc]
+    class _OfflineExportVecEnv(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped
         def __init__(self) -> None:
             self.direct_env = direct_env_stub
             self.cfg = config

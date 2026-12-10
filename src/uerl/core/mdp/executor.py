@@ -401,9 +401,9 @@ def _execute_compiled_ops(
 ) -> list[torch.Tensor]:
     """Evaluate pre-compiled ops with flat slot indexing."""
 
-    slots: list[torch.Tensor] = [None] * len(compiled)  # type: ignore[list-item]
+    slots: list[torch.Tensor] = []
     batch_size: int | None = None
-    for index, item in enumerate(compiled):
+    for item in compiled:
         op = item.op
         source_kind = item.source_kind
         if source_kind:
@@ -539,7 +539,7 @@ def _execute_compiled_ops(
                 code="OP_BATCH",
                 path=f"{item.path}.output",
             )
-        slots[index] = value
+        slots.append(value)
     return slots
 
 

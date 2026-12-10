@@ -202,7 +202,7 @@ class _DebugMixin:
         return losses
 
 
-class DebugPPO(_DebugMixin, PPO):  # type: ignore[misc]
+class DebugPPO(_DebugMixin, PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
     """Bounded tracing of the standard pinned PPO."""
 
 

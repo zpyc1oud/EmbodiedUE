@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final, cast
+from typing import Final
 
 import yaml
 
@@ -125,7 +125,7 @@ def export_contract_to_yaml(contract: ExportContract) -> str:
         "control_interface": contract.control_interface.to_json(),
     }
     try:
-        return cast(str, yaml.safe_dump(payload, allow_unicode=True, default_flow_style=False, sort_keys=False))
+        return yaml.safe_dump(payload, allow_unicode=True, default_flow_style=False, sort_keys=False)
     except yaml.YAMLError as exc:
         raise _contract_error(f"cannot serialize export contract as YAML: {exc}") from exc
 

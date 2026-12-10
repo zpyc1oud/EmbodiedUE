@@ -426,7 +426,8 @@ def _apply_scale_clip(
                 {"factor": _scale_param(cfg.scale, width, path=f"{path}.scale")},
             )
         )
-        low, high = cfg.clip  # type: ignore[misc]
+        assert cfg.clip is not None
+        low, high = cfg.clip
         ops.append(
             PlanOp(
                 "clip",
@@ -451,7 +452,8 @@ def _apply_scale_clip(
         return tuple(ops)
 
     if needs_clip:
-        low, high = cfg.clip  # type: ignore[misc]
+        assert cfg.clip is not None
+        low, high = cfg.clip
         ops.append(
             PlanOp(
                 "clip",

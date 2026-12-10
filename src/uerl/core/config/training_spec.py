@@ -62,7 +62,7 @@ class SharedWorldWorkerCfg:
     physics_dt: float = spec_field(MISSING, gt=0.0, le=1.0, finite=True)
     decimation: tuple[int, int] = spec_field(MISSING, item_gt=0, ordered=True)
     layout: SharedWorldLayoutCfg = MISSING
-    run_seed: int = spec_field(0, ge=0, le=2**64 - 1, integral=True)  # type: ignore[misc]
+    run_seed: int = spec_field(default=0, ge=0, le=2**64 - 1, integral=True)
 
 
 @configspec
@@ -95,9 +95,9 @@ class RslRlRunnerParametersCfg:
     obs_groups: RslRlObsGroupsCfg = spec_field(
         default_factory=lambda: RslRlObsGroupsCfg(actor=("policy",), critic=("critic",))
     )
-    actor_class_name: str = spec_field("rsl_rl.models.mlp_model:MLPModel", min_length=1)  # type: ignore[misc]
-    critic_class_name: str = spec_field("rsl_rl.models.mlp_model:MLPModel", min_length=1)  # type: ignore[misc]
-    algorithm_class_name: str = spec_field("rsl_rl.algorithms.ppo:PPO", min_length=1)  # type: ignore[misc]
+    actor_class_name: str = spec_field(default="rsl_rl.models.mlp_model:MLPModel", min_length=1)
+    critic_class_name: str = spec_field(default="rsl_rl.models.mlp_model:MLPModel", min_length=1)
+    algorithm_class_name: str = spec_field(default="rsl_rl.algorithms.ppo:PPO", min_length=1)
     check_for_nan: bool = True
     rnd_cfg: Literal[None] = None
     symmetry_cfg: Literal[None] = None

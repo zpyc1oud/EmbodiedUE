@@ -50,6 +50,7 @@ dev = [
     "mypy>=1.11",
     "pytest>=8.0",
     "pre-commit>=3.8",
+    "types-PyYAML>=6.0",
 ]
 
 [tool.uv]
