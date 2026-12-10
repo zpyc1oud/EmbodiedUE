@@ -95,10 +95,16 @@ where = ["src"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+force-exclude = true
+# One-off authoring/setup scripts outside the maintained Python package & test roots.
+extend-exclude = [
+    "demos/BossArena/scripts/one_off",
+    "demos/BossArena/setup_plugins.py",
+]
 
 [tool.ruff.format]
 # Byte-identical golden output verified against `uerl new` in test_cli_new.py.
-exclude = ["examples/external-direct-cartpole/**"]
+exclude = ["examples/external-direct-cartpole/**", "*.md"]
 
 [tool.ruff.lint]
 select = [
@@ -125,6 +131,20 @@ strict = true
 ignore_missing_imports = true
 explicit_package_bases = true
 mypy_path = ["src", "."]
+files = [
+    "src",
+    "tests",
+    "scripts/check_arch_boundaries.py",
+    "scripts/check_docs.py",
+    "scripts/dev.py",
+    "scripts/generate_feature_map.py",
+    "scripts/generate_pr_evidence.py",
+    "scripts/generate_state_chart.py",
+    "scripts/package_plugin.py",
+    "scripts/select_impacted_tests.py",
+    "scripts/validate_policy_zoo.py",
+    "demos/BossArena/training/src",
+]
 
 [tool.pyright]
 extraPaths = ["src", "."]
