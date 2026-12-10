@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import torch
 
+from tests.python.builders import build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv, UERLSessionAdapter
 from uerl.core.codec import (
@@ -30,7 +31,7 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
-from uerl.core.config.robot import RobotTopology, merge_robot_spec
+from uerl.core.config.robot import RobotTopology
 from uerl.core.direct import (
     InitialState,
     ObservationShapeTable,
@@ -46,7 +47,7 @@ from uerl.core.direct.robot_observation import robot_observation_schema
 from uerl.core.mdp.lib import metrics as mdp_metrics
 from uerl.core.mdp.lib import terminations as mdp_terminations
 from uerl.core.mdp.lib._cache import quat_rotate_inverse
-from uerl.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS, PHANTOMX_JOINTS, load_phantomx_training_config
+from uerl.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS
 from uerl.tasks.phantomx.task import PhantomXTask
 
 
@@ -273,39 +274,7 @@ def test_direct_env_without_terminal_info_matches_outputs_across_resets() -> Non
 
 
 def _phantomx_spec() -> RobotSpec:
-    training = load_phantomx_training_config()
-    body_names = ["base_link", *PHANTOMX_JOINTS]
-    joints: list[dict[str, object]] = []
-    for index, joint in enumerate(PHANTOMX_JOINTS):
-        parent_body_index = 0 if index % 3 == 0 else index
-        child_body_index = index + 1
-        joints.append(
-            {
-                "name": joint,
-                "parent_body_index": parent_body_index,
-                "child_body_index": child_body_index,
-                "degrees_of_freedom": 1,
-                "coordinate": "twist",
-                "coordinate_type": "revolute",
-                "unit": "rad",
-                "default_position": 0.0,
-                "lower_limit": -3.141592653589793,
-                "upper_limit": 3.141592653589793,
-                "child_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                "parent_frame": {"position_metres": [0.1, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-            }
-        )
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": training.robot_asset_path,
-            "body_names": body_names,
-            "body_motion_types": ["simulated"] * len(body_names),
-            "root_body_index": 0,
-            "fixed_base": False,
-            "joints": joints,
-        }
-    )
-    return merge_robot_spec(training.robot_config, topology)
+    return build_phantomx_robot_spec(parent_x=0.1)
 
 
 def test_shared_step_context_cache_preserves_phantomx_rewards_terminations_and_metrics() -> None:

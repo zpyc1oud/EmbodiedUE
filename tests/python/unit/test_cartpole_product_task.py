@@ -18,9 +18,10 @@ from typing import Any
 import pytest
 import torch
 
+from tests.python.builders import build_cartpole_robot_spec
 from uerl import ConfigError, UERLDirectEnv
 from uerl.core.config import DirectTaskConfig, ObsType
-from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.config.robot import RobotSpec
 from uerl.core.direct import (
     InitialState,
     ObservationShapeTable,
@@ -47,68 +48,7 @@ CARTPOLE_SHAPES = ObservationShapeTable(
 
 
 def _robot_spec() -> RobotSpec:
-    config = parse_robot_config(
-        """
-actuators:
-  - joint: cart
-    stiffness: 0.0
-    damping: 1.0
-    effort_limit: 100.0
-    default_pos: 0.0
-    action_scale: 100.0
-observations:
-  - type: joint_position
-    joint: pole
-  - type: joint_velocity
-    joint: pole
-  - type: joint_position
-    joint: cart
-  - type: joint_velocity
-    joint: cart
-reset:
-  distributions: []
-"""
-    )
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": "/Game/Robots/CartPole/SKM_CartPole",
-            "body_names": ["base", "cart", "pole"],
-            "body_motion_types": ["kinematic", "simulated", "simulated"],
-            "root_body_index": 0,
-            "fixed_base": True,
-            "joints": [
-                {
-                    "name": "cart",
-                    "parent_body_index": 0,
-                    "child_body_index": 1,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "linear_x",
-                    "coordinate_type": "prismatic",
-                    "unit": "m",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                    "parent_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                },
-                {
-                    "name": "pole",
-                    "parent_body_index": 1,
-                    "child_body_index": 2,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -3.14,
-                    "upper_limit": 3.14,
-                    "child_frame": {"position_metres": [0.0, 0.0, 0.1], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                    "parent_frame": {"position_metres": [0.0, 0.0, 0.1], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                },
-            ],
-        }
-    )
-    return merge_robot_spec(config, topology)
+    return build_cartpole_robot_spec()
 
 
 def _make_task(config: CartPoleTaskConfig | DirectTaskConfig | None = None) -> DirectTask:

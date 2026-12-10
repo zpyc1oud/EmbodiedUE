@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 import torch
 
+from tests.python.builders import build_step_context
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
@@ -45,17 +46,12 @@ def _context(
     previous_policy_actions: torch.Tensor | None = None,
     transition_dt: float | None = None,
 ) -> StepContext:
-    return StepContext(
-        raw_state={},
-        previous_policy_actions=previous_policy_actions
-        if previous_policy_actions is not None
-        else torch.zeros(rows, 2),
-        policy_actions=policy_actions if policy_actions is not None else torch.zeros(rows, 2),
-        physical_command=PhysicalCommandBatch({}),
-        transition_state=transition_state or {},
-        state_valid=torch.ones(rows, dtype=torch.bool),
-        slot_fault_code=torch.zeros(rows, dtype=torch.uint16),
-        episode_steps=torch.zeros(rows, dtype=torch.long),
+    return build_step_context(
+        rows=rows,
+        action_dim=2,
+        transition_state=transition_state,
+        policy_actions=policy_actions,
+        previous_policy_actions=previous_policy_actions,
         transition_dt=transition_dt,
     )
 

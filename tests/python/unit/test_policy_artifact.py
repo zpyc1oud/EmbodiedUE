@@ -5,11 +5,10 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-import numpy as np
 import onnx
 import pytest
-from onnx import TensorProto, helper
 
+from tests.python.builders import build_tiny_mlp_onnx
 from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from uerl.errors import ConfigError
 from uerl.policy.artifact import (
@@ -31,33 +30,7 @@ _CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol"
 
 
 def _make_onnx(input_width: int, output_width: int) -> bytes:
-    """Build a minimal real 2-layer MLP ONNX model (MatMul+Add twice)."""
-
-    hidden = max(input_width, output_width)
-    w1 = np.eye(input_width, hidden, dtype=np.float32)
-    b1 = np.zeros((hidden,), dtype=np.float32)
-    w2 = np.eye(hidden, output_width, dtype=np.float32)
-    b2 = np.zeros((output_width,), dtype=np.float32)
-    graph = helper.make_graph(
-        [
-            helper.make_node("MatMul", ["X", "W1"], ["H"]),
-            helper.make_node("Add", ["H", "B1"], ["H1"]),
-            helper.make_node("MatMul", ["H1", "W2"], ["Z"]),
-            helper.make_node("Add", ["Z", "B2"], ["Y"]),
-        ],
-        "tiny_mlp",
-        [helper.make_tensor_value_info("X", TensorProto.FLOAT, ["N", input_width])],
-        [helper.make_tensor_value_info("Y", TensorProto.FLOAT, ["N", output_width])],
-        [
-            helper.make_tensor("W1", TensorProto.FLOAT, list(w1.shape), w1.flatten().tolist()),
-            helper.make_tensor("B1", TensorProto.FLOAT, list(b1.shape), b1.tolist()),
-            helper.make_tensor("W2", TensorProto.FLOAT, list(w2.shape), w2.flatten().tolist()),
-            helper.make_tensor("B2", TensorProto.FLOAT, list(b2.shape), b2.tolist()),
-        ],
-    )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
-    onnx.checker.check_model(model)
-    return bytes(model.SerializeToString())
+    return build_tiny_mlp_onnx(input_width, output_width)
 
 
 def _observation_plan(policy_width: int) -> ObservationPlan:
