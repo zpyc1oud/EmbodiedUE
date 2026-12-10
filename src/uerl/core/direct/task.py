@@ -757,11 +757,6 @@ class DirectTask:
             raise RuntimeError("DirectTask must bind RobotSpec before observation use")
         return self._observations
 
-    def _require_terminations(self) -> TerminationManager:
-        if self._terminations is None:
-            raise RuntimeError("DirectTask must bind RobotSpec before termination use")
-        return self._terminations
-
     def _require_rewards(self) -> RewardManager:
         if self._rewards is None:
             raise RuntimeError("DirectTask must bind RobotSpec before reward use")

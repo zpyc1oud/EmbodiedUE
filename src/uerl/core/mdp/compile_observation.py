@@ -15,6 +15,7 @@ from uerl.core.config.robot import RobotSpec
 from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
 from uerl.core.mdp.operators import require_operator
 from uerl.core.mdp.plan import PLAN_VERSION, ObservationPlan, PlanOp
+from uerl.core.mdp.prepare import validate_scale_param
 from uerl.core.mdp.terms import ObservationCfg, ObsGroupCfg, ObsTermCfg
 from uerl.errors import ConfigError
 
@@ -545,15 +546,7 @@ def _scale_param(
     *,
     path: str,
 ) -> float | tuple[float, ...]:
-    if isinstance(scale, tuple):
-        if len(scale) != width:
-            raise ConfigError(
-                f"scale length {len(scale)} != term width {width}",
-                code="CONFIG_OUT_OF_RANGE",
-                path=path,
-            )
-        return scale
-    return float(scale)
+    return validate_scale_param(scale, width, path=path, width_label="term width")
 
 
 def _derive_width(
