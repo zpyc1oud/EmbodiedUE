@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from ..core.config import ResolvedRunConfig
 from ..core.config.options import parse_config_options as parse_config_options
@@ -23,9 +23,7 @@ from ..core.mdp.managers.event import EventManager
 from ..core.mdp.plan import ActionPlan, ObservationPlan
 from ..runtime.session import (
     MultiWorkerDirectSession,
-    UERLSession,
-    UERLSessionAdapter,
-    WorkerProcessController,
+    UEWorkerSession,
 )
 from ..tasks.evaluation import EvaluationSummary, TaskEvaluator
 from ..tasks.registry import TaskRegistry, create_default_registry
@@ -46,6 +44,24 @@ from .export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_exp
 from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
 from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+
+
+@runtime_checkable
+class _ObservationCorruptionToggleable(Protocol):
+    def enable_observation_corruption(self, generator: Any) -> None: ...
+
+
+@runtime_checkable
+class _HasInputRequirements(Protocol):
+    @property
+    def input_requirements(self) -> object: ...
+
+
+@runtime_checkable
+class _HasShape(Protocol):
+    @property
+    def shape(self) -> tuple[int, ...]: ...
+
 
 # Adaptive Runs register the terrain term under this name; fixed-level Runs omit it.
 _TERRAIN_CURRICULUM_TERM = "terrain"
@@ -117,11 +133,12 @@ def run_training(
     registry = create_default_registry()
     task = registry.create_task(config.task_id, config.task)
     task.capabilities.require("train", allow_unknown=True)
-    enable_noise = getattr(task, "enable_observation_corruption", None)
-    if callable(enable_noise):
+    enable_noise: object = None
+    if isinstance(task, _ObservationCorruptionToggleable):
+        enable_noise = task.enable_observation_corruption
         noise_generator = torch.Generator()
         noise_generator.manual_seed(config.worker.run_seed)
-        enable_noise(noise_generator)
+        task.enable_observation_corruption(noise_generator)
     if event_manager_factory is None:
         registered_events = registry.resolve(config.task_id).event_manager_factory
         if registered_events is not None:
@@ -162,18 +179,15 @@ def run_training(
     )
     if num_workers < 1:
         raise ValueError("num_workers must be positive")
-    typed_session: UERLSessionAdapter | MultiWorkerDirectSession
-    raw_session: UERLSession | MultiWorkerDirectSession
-    if num_workers > 1:
-        typed_session = MultiWorkerDirectSession.open(
+    session: UEWorkerSession | MultiWorkerDirectSession = (
+        MultiWorkerDirectSession.open(
             config,
             num_workers=num_workers,
             device=ENVIRONMENT_DEVICE,
         )
-        raw_session = typed_session
-    else:
-        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-        typed_session = UERLSessionAdapter(raw_session, device=ENVIRONMENT_DEVICE)
+        if num_workers > 1
+        else UEWorkerSession.open(config, device=ENVIRONMENT_DEVICE)
+    )
     metrics_directory = config.logging.run_directory / "rsl_rl"
     direct_env: UERLDirectEnv | None = None
     vec_env: UERLVecEnvWrapper | None = None
@@ -204,7 +218,7 @@ def run_training(
                 curriculum_manager,
             )
         direct_env = UERLDirectEnv(
-            typed_session,
+            session,
             task,
             resolved_config=config,
             device=ENVIRONMENT_DEVICE,
@@ -224,7 +238,7 @@ def run_training(
             config=config,
             task=task,
             enable_noise=enable_noise,
-            raw_session=raw_session,
+            raw_session=session,
             vec_env=vec_env,
         )
         runner_device = resolve_runner_device(config.runner.device)
@@ -273,7 +287,7 @@ def run_training(
             elif direct_env is not None:
                 direct_env.close("training_setup_failed")
             else:
-                raw_session.close("training_setup_failed")
+                session.close("training_setup_failed")
         finally:
             if debug_recorder is not None:
                 debug_recorder.close(complete=debug_complete)
@@ -343,7 +357,7 @@ def run_evaluation(
             actor_observation_groups=actor_observation_groups,
         )
 
-    raw_session: UERLSession | None = None
+    session: UEWorkerSession | None = None
     direct_env: UERLDirectEnv | None = None
     vec_env: UERLVecEnvWrapper | None = None
     evaluation_complete = False
@@ -387,9 +401,9 @@ def run_evaluation(
             # it into the fixed-tier manager would either change the requested tier
             # or fail when the terrain term is intentionally absent.
             restore_curriculum = False
-        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
+        session = UEWorkerSession.open(config, device=ENVIRONMENT_DEVICE)
         direct_env = UERLDirectEnv(
-            UERLSessionAdapter(raw_session, device=ENVIRONMENT_DEVICE),
+            session,
             task,
             resolved_config=config,
             device=ENVIRONMENT_DEVICE,
@@ -460,8 +474,8 @@ def run_evaluation(
                 vec_env.close("evaluation_complete")
             elif direct_env is not None:
                 direct_env.close("evaluation_setup_failed")
-            elif raw_session is not None:
-                raw_session.close("evaluation_setup_failed")
+            elif session is not None:
+                session.close("evaluation_setup_failed")
         except BaseException:
             evaluation_complete = False
             raise
@@ -511,7 +525,7 @@ def _maybe_write_export_contract(
     if not isinstance(observation_plan, ObservationPlan) or not isinstance(action_plan, ActionPlan):
         return None
     control_interface = plan_task.control_interface
-    raw_inputs = getattr(raw_session, "input_requirements", None)
+    raw_inputs = raw_session.input_requirements if isinstance(raw_session, _HasInputRequirements) else None
     if not isinstance(raw_inputs, Sequence) or isinstance(raw_inputs, (str, bytes)):
         return None
     input_requirements = tuple(item for item in raw_inputs if isinstance(item, ResolvedInput))
@@ -519,18 +533,14 @@ def _maybe_write_export_contract(
         return None
 
     observations = vec_env.get_observations()
-    items = getattr(observations, "items", None)
-    if not callable(items):
+    if not isinstance(observations, Mapping):
         return None
     group_widths: dict[str, int] = {}
-    for name, tensor in items():
-        tensor_shape = getattr(tensor, "shape", None)
-        if (
-            not isinstance(name, str)
-            or not isinstance(tensor_shape, tuple)
-            or len(tensor_shape) < 2
-            or type(tensor_shape[-1]) is not int
-        ):
+    for name, tensor in observations.items():
+        if not isinstance(name, str) or not isinstance(tensor, _HasShape):
+            return None
+        tensor_shape = tensor.shape
+        if not isinstance(tensor_shape, tuple) or len(tensor_shape) < 2 or type(tensor_shape[-1]) is not int:
             return None
         group_widths[name] = tensor_shape[-1]
     if not group_widths:

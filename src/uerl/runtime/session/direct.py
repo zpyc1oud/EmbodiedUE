@@ -13,11 +13,14 @@ import torch
 
 from ...core.codec import InitializeDescription, InitializeResult, Layout
 from ...core.config import ResolvedRunConfig
+from ...core.config.manifest import RunRecorder
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
 from ...core.direct.types import InitialState, PhysicalCommandBatch, PostResetState, SessionSchema, TransitionState
+from ...core.inputs import ResolvedInput
 from ...core.mdp.lib.events import EventEffect, sample_robot_reset_distributions
 from ...errors import SessionError
+from .process import WorkerProcessController
 from .transfer import (
     NUMPY_DTYPES,
     FieldPlan,
@@ -27,6 +30,7 @@ from .transfer import (
     unpack_reset_mask,
     validate_layout_contract,
 )
+from .worker import BridgeFactory, UERLSession
 
 
 class _RawSession(Protocol):
@@ -68,6 +72,12 @@ class _RawSession(Protocol):
 
         ...
 
+    @property
+    def input_requirements(self) -> tuple[ResolvedInput, ...]:
+        """Return the effective input contract accepted by this initialized Worker."""
+
+        ...
+
     def acknowledge_ready(self) -> Mapping[str, Any]:
         """Pass the persisted Manifest hash to the Worker."""
 
@@ -102,33 +112,38 @@ _EVENT_EFFECT_WIDTHS: dict[str, int] = {
 }
 
 
-class UERLSessionAdapter:
-    """Map negotiated named binary batches to typed Direct DTOs once.
-
-    The raw Session owns wire payload validation. This adapter owns the typed
-    Task-schema/Layout compatibility check, segment mapping, and copying into
-    the requested Torch device while preserving full Slot alignment.
-    """
+class UEWorkerSession:
+    """Layer-1 single-Worker DirectSession owning process, Bridge, Manifest, and tensor codec."""
 
     owns_fresh_batches: bool = True
 
+    @classmethod
+    def open(
+        cls,
+        config: ResolvedRunConfig,
+        *,
+        device: str | torch.device = "cpu",
+        process_controller: WorkerProcessController | None = None,
+        bridge_factory: BridgeFactory | None = None,
+        recorder: RunRecorder | None = None,
+    ) -> UEWorkerSession:
+        """Launch or attach one UE Worker and return a ready-to-initialize DirectSession."""
+
+        raw_session = UERLSession.open(
+            config,
+            process_controller=process_controller or WorkerProcessController(),
+            bridge_factory=bridge_factory,
+            recorder=recorder,
+        )
+        return cls(raw_session, device=device)
+
     def __init__(self, session: _RawSession, *, device: str | torch.device = "cpu") -> None:
-        """Bind the adapter to one raw Session and destination device.
-
-        Args:
-            session: A raw Session whose Worker configuration fixes the Slot
-                count and whose lifecycle is owned by this adapter.
-            device: Torch device receiving decoded state and metadata tensors.
-
-        Side effects:
-            Allocate the episode-index buffer. The raw Session is not initialized
-            until ``initialize`` is called.
-        """
+        """Bind this Worker session to an underlying transport/process session and Torch device."""
 
         self._session = session
         self._device = torch.device(device)
         self.num_slots = session.config.worker.slot_count
-        raw_decimation = getattr(session.config.worker, "decimation", (1, 1))
+        raw_decimation = session.config.worker.decimation
         self._decimation_range: tuple[int, int] | None = (
             (int(raw_decimation[0]), int(raw_decimation[1]))
             if isinstance(raw_decimation, tuple) and len(raw_decimation) == 2
@@ -184,6 +199,12 @@ class UERLSessionAdapter:
         """Return the raw InitializeResult captured during commit, if any."""
 
         return self._initialize_result
+
+    @property
+    def input_requirements(self) -> tuple[ResolvedInput, ...]:
+        """Return the effective input contract accepted by this initialized Worker."""
+
+        return self._session.input_requirements
 
     def describe_topology(
         self,
@@ -568,4 +589,4 @@ class UERLSessionAdapter:
         )
 
 
-__all__ = ["UERLSessionAdapter"]
+__all__ = ["UEWorkerSession"]

@@ -18,6 +18,7 @@ from .frames import (
     HELLO,
     INITIAL_STATE,
     INITIALIZE,
+    MAX_CONTROL_PAYLOAD_BYTES,
     MAX_DATA_PAYLOAD_BYTES,
     MORE_FRAMES,
     PROTOCOL,
@@ -29,7 +30,7 @@ from .frames import (
     STEP,
     FrameHeader,
 )
-from .json import MAX_CONTROL_PAYLOAD_BYTES, canonical_json, strict_loads
+from .json import canonical_json, strict_loads
 from .protocol_types import (
     BridgeState as BridgeState,
 )
@@ -190,8 +191,7 @@ class SocketBridgeSession:
             header, response_payload = self._exchange(HELLO, 0, canonical_json(payload), bootstrap=True)
             response = strict_loads(response_payload)
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
         selected = response.get("selected_protocol")
         if not isinstance(selected, dict) or selected.get("major") != self._protocol_range[0]:
@@ -282,12 +282,10 @@ class SocketBridgeSession:
             )
             BatchCodec.validate_and_map(self._layouts["initial_state"], initial_payload)
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
         except (OSError, TimeoutError) as exc:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise SessionError("SocketBridge InitialState exchange failed") from exc
         self._state = BridgeState.INITIALIZED
         self._pending_description = None
@@ -315,12 +313,10 @@ class SocketBridgeSession:
             response = strict_loads(response_payload)
             validate_initialize_description(response, selected_protocol=self._selected_protocol)
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
         except (OSError, TimeoutError) as exc:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise SessionError("SocketBridge Initialize description failed") from exc
         self._pending_description = InitializeDescription(response)
         return self._pending_description
@@ -345,8 +341,7 @@ class SocketBridgeSession:
         """
 
         if self._state is not BridgeState.INITIALIZED:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise SessionError(f"Ready is not valid in state {self._state.value}")
         try:
             header, response_payload = self._exchange(
@@ -356,8 +351,7 @@ class SocketBridgeSession:
             )
             response = strict_loads(response_payload)
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
         if response != {"ready": True}:
             self._raise_protocol("Ready acknowledgement was not accepted", code="READY_REJECTED")
@@ -417,12 +411,10 @@ class SocketBridgeSession:
                 raise self._protocol_failure("Event response must be an object", code="DTO_INVALID")
             return response
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
         except (OSError, TimeoutError) as exc:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise SessionError("SocketBridge Event exchange failed") from exc
 
     def _exchange_batch(
@@ -460,8 +452,7 @@ class SocketBridgeSession:
                 self._last_reset_timing = timings
             return header, response_payload
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
 
     def shutdown(self, reason: str) -> dict[str, Any]:
@@ -587,12 +578,10 @@ class SocketBridgeSession:
             }
             return response_header, response_payload
         except BridgeProtocolError:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise
         except (OSError, TimeoutError) as exc:
-            self._state = BridgeState.FAILED
-            self.close()
+            self._fail_and_close()
             raise SessionError("SocketBridge exchange failed") from exc
         finally:
             self._in_flight -= 1
@@ -653,7 +642,10 @@ class SocketBridgeSession:
     def _protocol_failure(message: str, *, code: str, phase: str = "client") -> BridgeProtocolError:
         return BridgeProtocolError(message, code=code, phase=phase)
 
-    def _raise_protocol(self, message: str, *, code: str, phase: str = "client") -> NoReturn:
+    def _fail_and_close(self) -> None:
         self._state = BridgeState.FAILED
         self.close()
+
+    def _raise_protocol(self, message: str, *, code: str, phase: str = "client") -> NoReturn:
+        self._fail_and_close()
         raise self._protocol_failure(message, code=code, phase=phase)

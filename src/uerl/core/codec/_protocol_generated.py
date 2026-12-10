@@ -1,0 +1,70 @@
+"""Generated U4 SocketBridge wire constants. DO NOT EDIT — regenerate via scripts/generate_protocol.py."""
+
+from __future__ import annotations
+
+from enum import IntEnum
+
+MAGIC = 0x5545524C
+PROTOCOL = (2, 0)
+HEADER_SIZE = 48
+MAX_CONTROL_PAYLOAD_BYTES = 1048576
+MAX_DATA_PAYLOAD_BYTES = 67108864
+
+HELLO = 0x0001
+INITIALIZE = 0x0002
+INITIAL_STATE = 0x0003
+READY = 0x0004
+SHUTDOWN = 0x0005
+ERROR = 0x00FF
+STEP = 0x0101
+RESET = 0x0102
+EVENT = 0x0103
+
+REQUEST = 0x0001
+RESPONSE = 0x0002
+ERROR_FLAG = 0x0004
+MORE_FRAMES = 0x0008
+KNOWN_FLAGS = REQUEST | RESPONSE | ERROR_FLAG | MORE_FRAMES
+CONTROL_MESSAGES = frozenset({HELLO, INITIALIZE, READY, SHUTDOWN, ERROR, EVENT})
+KNOWN_MESSAGES = frozenset({HELLO, INITIALIZE, INITIAL_STATE, READY, SHUTDOWN, ERROR, STEP, RESET, EVENT})
+
+
+class BridgeErrorCode(IntEnum):
+    """Stable Worker error categories shared across the Bridge boundary."""
+
+    OK = 0
+    VERSION_MISMATCH = 1
+    CONFIG_REJECTED = 2
+    TRANSPORT_FAILURE = 3
+    PROTOCOL_VIOLATION = 4
+    PHYSICS_INVALID = 5
+    WORKER_FATAL = 6
+    NOT_READY = 7
+    ALREADY_INFLIGHT = 8
+    SHUTTING_DOWN = 9
+
+
+__all__ = [
+    "BridgeErrorCode",
+    "CONTROL_MESSAGES",
+    "ERROR",
+    "ERROR_FLAG",
+    "EVENT",
+    "HEADER_SIZE",
+    "HELLO",
+    "INITIALIZE",
+    "INITIAL_STATE",
+    "KNOWN_FLAGS",
+    "KNOWN_MESSAGES",
+    "MAGIC",
+    "MAX_CONTROL_PAYLOAD_BYTES",
+    "MAX_DATA_PAYLOAD_BYTES",
+    "MORE_FRAMES",
+    "PROTOCOL",
+    "READY",
+    "REQUEST",
+    "RESET",
+    "RESPONSE",
+    "SHUTDOWN",
+    "STEP",
+]

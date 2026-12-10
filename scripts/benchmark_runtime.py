@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import torch
 import yaml
 
-from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import UERLDirectEnv, UEWorkerSession
 from uerl.cli.flags import add_host_flags, resolve_host_flags
 from uerl.core.config.manifest import capture_git_identity
 from uerl.core.direct.profiling import StageProfiler
@@ -180,16 +180,16 @@ def main(argv: list[str] | None = None) -> int:
         "python_pid": os.getpid(),
     }
     controller = WorkerProcessController()
-    raw = None
+    session = None
     env = None
     exit_code = 1
     try:
         start = perf_counter()
         registry = create_default_registry()
         task = registry.create_task(config.task_id, config.task)
-        raw = UERLSession.open(config, process_controller=controller)
+        session = UEWorkerSession.open(config, process_controller=controller)
         env = UERLDirectEnv(
-            UERLSessionAdapter(raw),
+            session,
             task,
             resolved_config=config,
             profiler=StageProfiler(rollout_length=args.steps),
@@ -212,8 +212,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if env is not None:
                 env.close("runtime_benchmark_complete")
-            elif raw is not None:
-                raw.close("runtime_benchmark_setup_failed")
+            elif session is not None:
+                session.close("runtime_benchmark_setup_failed")
             report["shutdown"] = "PASS"
         except Exception as error:
             report["shutdown"] = f"FAIL: {type(error).__name__}: {error}"

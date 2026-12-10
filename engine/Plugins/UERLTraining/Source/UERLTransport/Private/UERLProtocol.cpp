@@ -32,37 +32,16 @@ namespace
 		for (int32 Index = 0; Index < 8; ++Index) { Value = (Value << 8) | In[Index]; }
 		return Value;
 	}
-
-	bool IsKnownMessage(UERLProtocol::EMessage Message)
-	{
-		using namespace UERLProtocol;
-		switch (Message)
-		{
-		case EMessage::Hello:
-		case EMessage::Initialize:
-		case EMessage::InitialState:
-		case EMessage::Ready:
-		case EMessage::Shutdown:
-		case EMessage::Error:
-		case EMessage::Step:
-		case EMessage::Reset:
-		case EMessage::Event:
-			return true;
-		default:
-			return false;
-		}
-	}
 }
 
 bool UERLProtocol::FFrameHeader::IsControl() const
 {
-	return Message != EMessage::InitialState && Message != EMessage::Step && Message != EMessage::Reset;
+	return IsControlMessage(Message);
 }
 
 bool UERLProtocol::FFrameHeader::Validate(FString& OutError) const
 {
 	const uint16 Direction = Flags & (Request | Response);
-	const uint16 KnownFlags = Request | Response | Error | MoreFrames;
 	if (!IsKnownMessage(Message))
 	{
 		OutError = TEXT("unknown message id");

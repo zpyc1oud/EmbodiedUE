@@ -7,29 +7,34 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from ...errors import BridgeProtocolError
+from . import _protocol_generated as _proto
 
-MAGIC = 0x5545524C
-PROTOCOL = (2, 0)
+MAGIC = _proto.MAGIC
+PROTOCOL = _proto.PROTOCOL
+HEADER_SIZE = _proto.HEADER_SIZE
+MAX_CONTROL_PAYLOAD_BYTES = _proto.MAX_CONTROL_PAYLOAD_BYTES
+MAX_DATA_PAYLOAD_BYTES = _proto.MAX_DATA_PAYLOAD_BYTES
+
+HELLO = _proto.HELLO
+INITIALIZE = _proto.INITIALIZE
+INITIAL_STATE = _proto.INITIAL_STATE
+READY = _proto.READY
+SHUTDOWN = _proto.SHUTDOWN
+ERROR = _proto.ERROR
+STEP = _proto.STEP
+RESET = _proto.RESET
+EVENT = _proto.EVENT
+
+REQUEST = _proto.REQUEST
+RESPONSE = _proto.RESPONSE
+ERROR_FLAG = _proto.ERROR_FLAG
+MORE_FRAMES = _proto.MORE_FRAMES
+KNOWN_FLAGS = _proto.KNOWN_FLAGS
+CONTROL_MESSAGES = _proto.CONTROL_MESSAGES
+KNOWN_MESSAGES = _proto.KNOWN_MESSAGES
+BridgeErrorCode = _proto.BridgeErrorCode
+
 HEADER = struct.Struct(">IHHHHIQ16sQ")
-HEADER_SIZE = 48
-MAX_DATA_PAYLOAD_BYTES = 64 * 1024 * 1024
-
-HELLO = 0x0001
-INITIALIZE = 0x0002
-INITIAL_STATE = 0x0003
-READY = 0x0004
-SHUTDOWN = 0x0005
-ERROR = 0x00FF
-STEP = 0x0101
-RESET = 0x0102
-EVENT = 0x0103
-
-REQUEST = 0x0001
-RESPONSE = 0x0002
-ERROR_FLAG = 0x0004
-MORE_FRAMES = 0x0008
-_KNOWN_FLAGS = REQUEST | RESPONSE | ERROR_FLAG | MORE_FRAMES
-CONTROL_MESSAGES = frozenset({HELLO, INITIALIZE, READY, SHUTDOWN, ERROR, EVENT})
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +103,7 @@ class FrameHeader:
         magic, major, minor, message, flags, length, sequence, session, layout_id = HEADER.unpack(data)
         if magic != MAGIC:
             raise BridgeProtocolError("frame magic mismatch", code="MAGIC_MISMATCH")
-        if flags & ~_KNOWN_FLAGS:
+        if flags & ~KNOWN_FLAGS:
             raise BridgeProtocolError("unknown frame flags", code="FLAGS_UNKNOWN")
         if (flags & (REQUEST | RESPONSE)) not in (REQUEST, RESPONSE):
             raise BridgeProtocolError("exactly one direction flag is required", code="FLAGS_DIRECTION")
@@ -109,3 +114,31 @@ class FrameHeader:
         if length > MAX_DATA_PAYLOAD_BYTES:
             raise BridgeProtocolError("payload exceeds the data limit", code="PAYLOAD_TOO_LARGE")
         return cls(major, minor, message, flags, length, sequence, UUID(bytes=session), layout_id)
+
+
+__all__ = [
+    "BridgeErrorCode",
+    "CONTROL_MESSAGES",
+    "ERROR",
+    "ERROR_FLAG",
+    "EVENT",
+    "FrameHeader",
+    "HEADER",
+    "HEADER_SIZE",
+    "HELLO",
+    "INITIALIZE",
+    "INITIAL_STATE",
+    "KNOWN_FLAGS",
+    "KNOWN_MESSAGES",
+    "MAGIC",
+    "MAX_CONTROL_PAYLOAD_BYTES",
+    "MAX_DATA_PAYLOAD_BYTES",
+    "MORE_FRAMES",
+    "PROTOCOL",
+    "READY",
+    "REQUEST",
+    "RESET",
+    "RESPONSE",
+    "SHUTDOWN",
+    "STEP",
+]

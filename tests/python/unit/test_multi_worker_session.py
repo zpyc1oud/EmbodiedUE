@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -87,23 +87,14 @@ def _config(
     )
 
 
-@dataclass
-class _FakeRawSession:
-    config: ResolvedRunConfig
-    closed_reasons: list[str] = field(default_factory=list)
-    input_requirements: tuple[object, ...] = ()
-
-    def close(self, reason: str = "session_close") -> None:
-        self.closed_reasons.append(reason)
-
-
-class _FakeWorkerAdapter:
-    def __init__(self, raw: _FakeRawSession, spec: RobotSpec) -> None:
-        self.raw = raw
-        self.num_slots = raw.config.worker.slot_count
+class _FakeWorkerSession:
+    def __init__(self, config: ResolvedRunConfig, spec: RobotSpec) -> None:
+        self.config = config
+        self.num_slots = config.worker.slot_count
+        self.input_requirements: tuple[object, ...] = ()
         self._spec = spec
         self._shapes = ObservationShapeTable({ObsType.BODY_POSE: (7,)})
-        self._episode = torch.full((self.num_slots,), 1 + raw.config.worker.run_seed - 100, dtype=torch.uint64)
+        self._episode = torch.full((self.num_slots,), 1 + config.worker.run_seed - 100, dtype=torch.uint64)
         self.describe_calls = 0
         self.commit_calls = 0
         self.ready_calls = 0
@@ -116,7 +107,7 @@ class _FakeWorkerAdapter:
 
     @property
     def descriptor(self) -> Mapping[str, Any]:
-        return {"available_state_schema": [], "worker_seed": self.raw.config.worker.run_seed}
+        return {"available_state_schema": [], "worker_seed": self.config.worker.run_seed}
 
     @property
     def last_step_timing(self) -> Mapping[str, float]:
@@ -145,7 +136,7 @@ class _FakeWorkerAdapter:
     ) -> InitialState:
         del bound_schema, robot_spec
         self.commit_calls += 1
-        base = float(self.raw.config.worker.run_seed)
+        base = float(self.config.worker.run_seed)
         values = {"robot.body.root.body_pose": torch.full((self.num_slots, 7), base, dtype=torch.float32)}
         return InitialState(
             values,
@@ -160,7 +151,7 @@ class _FakeWorkerAdapter:
     def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
         act = command["robot.actuator.target"].clone()
         self.step_calls.append((act, step_decimation))
-        self._last_step_timing = {"server_total_ms": 1.0 + float(self.raw.config.worker.run_seed - 100)}
+        self._last_step_timing = {"server_total_ms": 1.0 + float(self.config.worker.run_seed - 100)}
         values = {"robot.body.root.body_pose": torch.cat([act, torch.zeros((self.num_slots, 5))], dim=1)}
         return TransitionState(
             values,
@@ -179,7 +170,7 @@ class _FakeWorkerAdapter:
         self.reset_calls.append((reset_mask.clone(), None if terrain_levels is None else terrain_levels.clone()))
         ep_i64 = self._episode.to(torch.int64)
         self._episode = torch.where(reset_mask, ep_i64 + 10, ep_i64).to(torch.uint64)
-        fill = 99.0 + float(self.raw.config.worker.run_seed - 100)
+        fill = 99.0 + float(self.config.worker.run_seed - 100)
         values = {"robot.body.root.body_pose": torch.full((self.num_slots, 7), fill, dtype=torch.float32)}
         self._last_reset_timing = {"client_reset_encode": 0.002}
         return PostResetState(
@@ -202,7 +193,6 @@ class _FakeWorkerAdapter:
 
     def close(self, reason: str = "session_close") -> None:
         self.close_calls.append(reason)
-        self.raw.close(reason)
 
 
 def test_partition_slot_ranges_splits_evenly_with_remainder() -> None:
@@ -287,36 +277,26 @@ def test_multi_worker_session_rejects_invalid_modes(tmp_path: Path) -> None:
 
 
 def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path) -> None:
-    opened_raw: dict[int, _FakeRawSession] = {}
-    adapters: dict[int, _FakeWorkerAdapter] = {}
+    adapters: dict[int, _FakeWorkerSession] = {}
     spec = _robot_spec()
 
-    def make_session(cfg: ResolvedRunConfig) -> Any:
-        raw = _FakeRawSession(cfg)
-        opened_raw[cfg.worker.run_seed - 100] = raw
-        return raw
-
-    def make_adapter(raw: object, _dev: object) -> _FakeWorkerAdapter:
-        fake_raw = cast(_FakeRawSession, raw)
-        adapter = _FakeWorkerAdapter(fake_raw, spec)
-        adapters[fake_raw.config.worker.run_seed - 100] = adapter
-        return adapter
+    def make_worker(cfg: ResolvedRunConfig, _dev: object) -> _FakeWorkerSession:
+        worker = _FakeWorkerSession(cfg, spec)
+        adapters[cfg.worker.run_seed - 100] = worker
+        return worker
 
     session = MultiWorkerDirectSession.open(
         _config(tmp_path / "run", slot_count=10),
         num_workers=4,
-        session_factory=make_session,
-        adapter_factory=make_adapter,
+        worker_factory=make_worker,
         port_allocator=lambda n: [50000 + i for i in range(n)],
     )
-    ordered_raw = [opened_raw[i] for i in range(4)]
-    assert len(ordered_raw) == 4
-    assert [r.config.worker.slot_count for r in ordered_raw] == [3, 3, 2, 2]
-    assert [r.config.session.port for r in ordered_raw] == [50000, 50001, 50002, 50003]
-    assert all(
-        f"-uerlport={50000 + r.config.worker.run_seed - 100}" in r.config.session.worker_args for r in ordered_raw
-    )
-    assert [r.config.logging.run_directory.name for r in ordered_raw] == [
+    ordered = [adapters[i] for i in range(4)]
+    assert len(ordered) == 4
+    assert [w.config.worker.slot_count for w in ordered] == [3, 3, 2, 2]
+    assert [w.config.session.port for w in ordered] == [50000, 50001, 50002, 50003]
+    assert all(f"-uerlport={50000 + w.config.worker.run_seed - 100}" in w.config.session.worker_args for w in ordered)
+    assert [w.config.logging.run_directory.name for w in ordered] == [
         "worker_0",
         "worker_1",
         "worker_2",
@@ -378,44 +358,41 @@ def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path)
     assert len(adapters[2].event_calls) == 0
 
     session.close("done")
-    assert all(r.closed_reasons == ["done"] for r in ordered_raw)
+    assert all(w.close_calls == ["done"] for w in ordered)
 
 
 def test_multi_worker_open_cleans_up_on_partial_failure(tmp_path: Path) -> None:
-    opened: list[_FakeRawSession] = []
+    opened: list[_FakeWorkerSession] = []
 
-    def make_session(cfg: ResolvedRunConfig) -> Any:
+    def make_worker(cfg: ResolvedRunConfig, _dev: object) -> _FakeWorkerSession:
         if cfg.worker.run_seed == 101:
             raise SessionError("worker 1 failed")
-        raw = _FakeRawSession(cfg)
-        opened.append(raw)
-        return raw
+        worker = _FakeWorkerSession(cfg, _robot_spec())
+        opened.append(worker)
+        return worker
 
     with pytest.raises(SessionError, match="worker 1 failed"):
         MultiWorkerDirectSession.open(
             _config(tmp_path / "fail", slot_count=8),
             num_workers=3,
-            session_factory=make_session,
-            adapter_factory=lambda raw, _dev: _FakeWorkerAdapter(cast(_FakeRawSession, raw), _robot_spec()),
+            worker_factory=make_worker,
         )
     assert len(opened) == 2
-    assert all(r.closed_reasons == ["multi_worker_open_failed"] for r in opened)
+    assert all(w.close_calls == ["multi_worker_open_failed"] for w in opened)
 
 
 def test_multi_worker_rejects_heterogeneous_worker_specs(tmp_path: Path) -> None:
     base_spec = _robot_spec()
     other_spec = replace(base_spec, body_names=("other_root",))
 
-    def make_adapter(raw: object, _dev: object) -> _FakeWorkerAdapter:
-        r = cast(_FakeRawSession, raw)
-        spec = other_spec if r.config.worker.run_seed == 101 else base_spec
-        return _FakeWorkerAdapter(r, spec)
+    def make_worker(cfg: ResolvedRunConfig, _dev: object) -> _FakeWorkerSession:
+        spec = other_spec if cfg.worker.run_seed == 101 else base_spec
+        return _FakeWorkerSession(cfg, spec)
 
     session = MultiWorkerDirectSession.open(
         _config(tmp_path / "hetero", slot_count=4),
         num_workers=2,
-        session_factory=lambda cfg: cast(Any, _FakeRawSession(cfg)),
-        adapter_factory=make_adapter,
+        worker_factory=make_worker,
     )
     with pytest.raises(ProtocolError, match="heterogeneous"):
         session.initialize_with_robot_spec(SessionSchema((), ()), lambda _s, _o: SessionSchema((), ()))

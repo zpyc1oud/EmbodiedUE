@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "wire": {
+    "magic": "0x5545524C",
+    "protocol_major": 2,
+    "protocol_minor": 0,
+    "frame_header_size": 48,
+    "max_control_payload_bytes": 1048576,
+    "max_data_payload_bytes": 67108864
+  },
+  "messages": [
+    {"py_name": "HELLO", "cpp_name": "Hello", "code": "0x0001", "control": true},
+    {"py_name": "INITIALIZE", "cpp_name": "Initialize", "code": "0x0002", "control": true},
+    {"py_name": "INITIAL_STATE", "cpp_name": "InitialState", "code": "0x0003", "control": false},
+    {"py_name": "READY", "cpp_name": "Ready", "code": "0x0004", "control": true},
+    {"py_name": "SHUTDOWN", "cpp_name": "Shutdown", "code": "0x0005", "control": true},
+    {"py_name": "ERROR", "cpp_name": "Error", "code": "0x00FF", "control": true},
+    {"py_name": "STEP", "cpp_name": "Step", "code": "0x0101", "control": false},
+    {"py_name": "RESET", "cpp_name": "Reset", "code": "0x0102", "control": false},
+    {"py_name": "EVENT", "cpp_name": "Event", "code": "0x0103", "control": true}
+  ],
+  "flags": [
+    {"py_name": "REQUEST", "cpp_name": "Request", "mask": "0x0001"},
+    {"py_name": "RESPONSE", "cpp_name": "Response", "mask": "0x0002"},
+    {"py_name": "ERROR_FLAG", "cpp_name": "Error", "mask": "0x0004"},
+    {"py_name": "MORE_FRAMES", "cpp_name": "MoreFrames", "mask": "0x0008"}
+  ],
+  "bridge_error_codes": [
+    {"py_name": "OK", "cpp_name": "Ok", "code": 0},
+    {"py_name": "VERSION_MISMATCH", "cpp_name": "VersionMismatch", "code": 1},
+    {"py_name": "CONFIG_REJECTED", "cpp_name": "ConfigRejected", "code": 2},
+    {"py_name": "TRANSPORT_FAILURE", "cpp_name": "TransportFailure", "code": 3},
+    {"py_name": "PROTOCOL_VIOLATION", "cpp_name": "ProtocolViolation", "code": 4},
+    {"py_name": "PHYSICS_INVALID", "cpp_name": "PhysicsInvalid", "code": 5},
+    {"py_name": "WORKER_FATAL", "cpp_name": "WorkerFatal", "code": 6},
+    {"py_name": "NOT_READY", "cpp_name": "NotReady", "code": 7},
+    {"py_name": "ALREADY_INFLIGHT", "cpp_name": "AlreadyInflight", "code": 8},
+    {"py_name": "SHUTTING_DOWN", "cpp_name": "ShuttingDown", "code": 9}
+  ]
+}

@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
-from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.config import PresentationMode
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.runtime.session import WorkerProcessController
@@ -110,7 +110,7 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
     raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
     env: UERLDirectEnv | None = None
     try:
-        adapter = UERLSessionAdapter(raw_session)
+        adapter = UEWorkerSession(raw_session)
         env = UERLDirectEnv(
             adapter,
             task,
@@ -174,7 +174,7 @@ def test_phantomx_default_pose_settles_without_spurious_reset(tmp_path: Path, te
     raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
     env: UERLDirectEnv | None = None
     try:
-        adapter = UERLSessionAdapter(raw_session)
+        adapter = UEWorkerSession(raw_session)
         env = UERLDirectEnv(
             adapter,
             task,
@@ -267,7 +267,7 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(tm
     raw = UERLSession.open(config, process_controller=WorkerProcessController())
     env = None
     try:
-        env = UERLDirectEnv(UERLSessionAdapter(raw), task, resolved_config=config)
+        env = UERLDirectEnv(UEWorkerSession(raw), task, resolved_config=config)
         assert isinstance(task, ManagerBasedTask)
         plan = ObservationPlan.from_json(task.observation_plan.to_json())
         widths = {op.output: op.width for op in plan.ops}

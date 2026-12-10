@@ -10,7 +10,7 @@ import torch
 import yaml
 
 from scripts import benchmark_runtime
-from uerl import UERLDirectEnv, UERLSession
+from uerl import UERLDirectEnv, UEWorkerSession
 
 
 def _step(dt: float, *, invalid: bool = False, done: bool = False) -> tuple[object, ...]:
@@ -73,7 +73,7 @@ def test_existing_report_is_not_overwritten_or_followed_by_worker_launch(
     path = tmp_path / "report.yaml"
     path.write_text("preserve", encoding="utf-8")
     opener = Mock()
-    monkeypatch.setattr(UERLSession, "open", opener)
+    monkeypatch.setattr(UEWorkerSession, "open", opener)
     with pytest.raises(SystemExit) as error:
         benchmark_runtime.main(["--task", "UERL-CartPole-Direct-v0", "--output", str(path)])
     assert error.value.code == 2
@@ -84,9 +84,8 @@ def test_existing_report_is_not_overwritten_or_followed_by_worker_launch(
 def test_setup_failure_closes_owned_session_and_writes_failed_yaml(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    raw = Mock()
-    monkeypatch.setattr(UERLSession, "open", Mock(return_value=raw))
-    monkeypatch.setattr(benchmark_runtime, "UERLSessionAdapter", Mock())
+    session = Mock()
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
     monkeypatch.setattr(benchmark_runtime, "UERLDirectEnv", Mock(side_effect=RuntimeError("initialization failed")))
     monkeypatch.setattr(
         benchmark_runtime,
@@ -99,7 +98,7 @@ def test_setup_failure_closes_owned_session_and_writes_failed_yaml(
     path = tmp_path / "report.yaml"
     result = benchmark_runtime.main(["--task", "UERL-CartPole-Direct-v0", "--output", str(path)])
     assert result == 1
-    raw.close.assert_called_once_with("runtime_benchmark_setup_failed")
+    session.close.assert_called_once_with("runtime_benchmark_setup_failed")
     report = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
     assert report["shutdown"] == "PASS"

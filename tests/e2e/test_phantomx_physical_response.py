@@ -23,7 +23,7 @@ import yaml
 
 from tests.e2e.support.physical_oracles import joint_consistency
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
-from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.application.run_config import load_run_config_source
 from uerl.core.codec import Layout
 from uerl.core.config import PresentationMode
@@ -136,7 +136,7 @@ def _direct_trace(
 
     try:
         env = UERLDirectEnv(
-            UERLSessionAdapter(session, device="cpu"),
+            UEWorkerSession(session, device="cpu"),
             task,
             resolved_config=config,
             device="cpu",

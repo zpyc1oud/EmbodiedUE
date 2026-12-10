@@ -73,6 +73,29 @@ def _validate_initialize_common(
     return worker_config
 
 
+def _validate_worker_config(worker_config: Mapping[str, Any]) -> None:
+    """Verify the four core Worker execution fields returned by Initialize commit."""
+
+    required = ("num_slots", "physics_dt", "decimation", "world_map")
+    if any(key not in worker_config for key in required):
+        raise _protocol_failure("effective_worker_config is incomplete")
+    num_slots = worker_config["num_slots"]
+    physics_dt = worker_config["physics_dt"]
+    decimation = worker_config["decimation"]
+    world_map = worker_config["world_map"]
+    valid_slots = type(num_slots) is int and num_slots >= 1
+    valid_dt = isinstance(physics_dt, (int, float)) and not isinstance(physics_dt, bool) and math.isfinite(physics_dt)
+    valid_decimation = (
+        isinstance(decimation, list)
+        and len(decimation) == 2
+        and all(type(v) is int and DECIMATION_INT32_MIN <= v <= DECIMATION_INT32_MAX for v in decimation)
+        and decimation[0] <= decimation[1]
+    )
+    valid_map = isinstance(world_map, str) and world_map.startswith("/")
+    if not (valid_slots and valid_dt and physics_dt > 0 and valid_decimation and valid_map):
+        raise _protocol_failure("effective_worker_config has invalid values")
+
+
 def validate_initialize_description(
     response: dict[str, Any],
     *,
@@ -96,28 +119,7 @@ def validate_initialize_response(
         phase="commit",
         extra_required=frozenset({"selected_schemas", "layouts"}),
     )
-    for key in ("num_slots", "physics_dt", "decimation", "world_map"):
-        if key not in worker_config:
-            raise _protocol_failure("effective_worker_config is incomplete")
-    if (
-        not isinstance(worker_config["num_slots"], int)
-        or isinstance(worker_config["num_slots"], bool)
-        or worker_config["num_slots"] < 1
-        or not isinstance(worker_config["physics_dt"], (int, float))
-        or isinstance(worker_config["physics_dt"], bool)
-        or not math.isfinite(worker_config["physics_dt"])
-        or worker_config["physics_dt"] <= 0
-        or not isinstance(worker_config["decimation"], list)
-        or len(worker_config["decimation"]) != 2
-        or any(
-            type(value) is not int or value < DECIMATION_INT32_MIN or value > DECIMATION_INT32_MAX
-            for value in worker_config["decimation"]
-        )
-        or worker_config["decimation"][0] > worker_config["decimation"][1]
-        or not isinstance(worker_config["world_map"], str)
-        or not worker_config["world_map"].startswith("/")
-    ):
-        raise _protocol_failure("effective_worker_config has invalid values")
+    _validate_worker_config(worker_config)
     selected_schemas = response["selected_schemas"]
     if not isinstance(selected_schemas, dict) or not all(
         isinstance(selected_schemas.get(key), str) and len(selected_schemas[key]) == 64

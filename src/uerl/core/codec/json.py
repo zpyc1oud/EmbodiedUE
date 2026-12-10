@@ -9,8 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ...errors import BridgeProtocolError
-
-MAX_CONTROL_PAYLOAD_BYTES = 1 * 1024 * 1024
+from ._protocol_generated import MAX_CONTROL_PAYLOAD_BYTES as MAX_CONTROL_PAYLOAD_BYTES
 
 
 def canonical_json(value: Any) -> bytes:

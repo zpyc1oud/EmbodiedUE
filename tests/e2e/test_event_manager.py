@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
-from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter
+from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.codec import Layout
 from uerl.core.config import PresentationMode
 from uerl.core.config.robot import RobotSpec, RobotTopology
@@ -95,7 +95,7 @@ def test_startup_terrain_level_event_reaches_session(tmp_path: Path) -> None:
     raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
     env: UERLDirectEnv | None = None
     try:
-        adapter = UERLSessionAdapter(raw_session, device=ENVIRONMENT_DEVICE)
+        adapter = UEWorkerSession(raw_session, device=ENVIRONMENT_DEVICE)
         recorded_levels: list[list[int]] = []
         original_reset = UERLSession.reset
 
