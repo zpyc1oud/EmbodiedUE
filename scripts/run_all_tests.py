@@ -136,36 +136,9 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
     return [
         ("Arch Boundaries", [python_executable, "scripts/check_arch_boundaries.py", "--strict"]),
         ("Docs", [python_executable, "scripts/check_docs.py"]),
-        (
-            "Ruff",
-            [
-                python_executable,
-                "-m",
-                "ruff",
-                "check",
-                "src",
-                "scripts",
-                "tests",
-                "demos/BossArena/training",
-                "examples",
-            ],
-        ),
-        (
-            "Ruff format",
-            [
-                python_executable,
-                "-m",
-                "ruff",
-                "format",
-                "--check",
-                "src",
-                "scripts",
-                "tests",
-                "demos/BossArena/training",
-                "examples",
-            ],
-        ),
-        ("Mypy", [python_executable, "-m", "mypy", "src", "tests"]),
+        ("Ruff", [python_executable, "-m", "ruff", "check"]),
+        ("Ruff format", [python_executable, "-m", "ruff", "format", "--check"]),
+        ("Mypy", [python_executable, "-m", "mypy"]),
         ("Python", [python_executable, "-m", "pytest", "-q"]),
     ]
 

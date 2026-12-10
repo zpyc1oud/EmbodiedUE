@@ -39,13 +39,13 @@ jobs:
         run: uv sync --locked --extra cpu --group dev
 
       - name: Run Ruff
-        run: uv run --no-sync ruff check src scripts tests demos/BossArena/training examples
+        run: uv run --no-sync ruff check
 
       - name: Run Ruff format check
-        run: uv run --no-sync ruff format --check src scripts tests demos/BossArena/training examples
+        run: uv run --no-sync ruff format --check
 
       - name: Run Mypy
-        run: uv run --no-sync mypy src tests scripts/check_arch_boundaries.py scripts/check_docs.py scripts/generate_pr_evidence.py scripts/dev.py scripts/generate_feature_map.py scripts/generate_state_chart.py scripts/package_plugin.py scripts/select_impacted_tests.py scripts/validate_policy_zoo.py demos/BossArena/training/src
+        run: uv run --no-sync mypy
 
       - name: Run documentation checks
         run: uv run --no-sync python scripts/check_docs.py
