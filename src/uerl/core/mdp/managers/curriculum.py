@@ -135,13 +135,16 @@ class CurriculumManager(ManagerBase):
 
     def reset(
         self,
-        reset_mask: torch.Tensor,
-        post_reset_state: Mapping[str, torch.Tensor],
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
     ) -> None:
         """Notify all terms after selected Slots enter post-reset state."""
 
+        if mask is None:
+            return
+        state = {} if post_reset_state is None else post_reset_state
         for term in self._terms.values():
-            term.reset(reset_mask, post_reset_state)
+            term.reset(mask, state)
 
     def state_dict(self) -> dict[str, dict[str, object]]:
         """Return all named term states for checkpointing."""

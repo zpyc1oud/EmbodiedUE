@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
 import torch
+
+from uerl.errors import ConfigError
 
 from .base import ManagerBase
 
@@ -41,40 +44,107 @@ class EmptyCommandSource:
 
 
 class CommandManager(ManagerBase):
-    """Manage a task's command source under the shared ``ManagerBase`` contract."""
+    """Manage one or more named command sources under the shared ``ManagerBase`` contract."""
 
-    def __init__(self, source: CommandSource | None = None) -> None:
-        self._source: CommandSource = EmptyCommandSource() if source is None else source
+    def __init__(self, terms: Mapping[str, CommandSource] | CommandSource | None = None) -> None:
+        if terms is None:
+            normalized: dict[str, CommandSource] = {}
+        elif isinstance(terms, Mapping):
+            normalized = {}
+            seen_channels: set[str] = set()
+            for name, source in terms.items():
+                if not name:
+                    raise ConfigError(
+                        "command term name must be non-empty",
+                        code="CONFIG_OUT_OF_RANGE",
+                        path="commands",
+                    )
+                for channel in source.channels():
+                    if channel in seen_channels:
+                        raise ConfigError(
+                            f"duplicate command channel {channel!r} across command terms",
+                            code="CONFIG_OUT_OF_RANGE",
+                            path=f"commands.{name}",
+                        )
+                    seen_channels.add(channel)
+                normalized[name] = source
+        else:
+            normalized = {"command": terms}
+        self._terms = normalized
+
+    @property
+    def terms(self) -> Mapping[str, CommandSource]:
+        """Return registered command sources keyed by term name."""
+
+        return MappingProxyType(self._terms)
 
     @property
     def source(self) -> CommandSource:
-        """Return the underlying command source."""
+        """Return the single wrapped command source (or ``EmptyCommandSource`` when empty)."""
 
-        return self._source
+        if not self._terms:
+            return EmptyCommandSource()
+        if len(self._terms) > 1:
+            raise ConfigError(
+                "CommandManager has multiple terms; access `.terms[name]` instead of `.source`",
+                code="CONFIG_OUT_OF_RANGE",
+                path="commands",
+            )
+        return next(iter(self._terms.values()))
 
     @property
     def term_names(self) -> tuple[str, ...]:
-        """Return declared command channel names in registration order."""
+        """Return registered command term names in registration order."""
 
-        return tuple(self._source.channels().keys())
+        return tuple(self._terms.keys())
 
     def channels(self) -> Mapping[str, int]:
-        """Return declared channel name → width mapping."""
+        """Return aggregated channel name → width mapping across all terms."""
 
-        return self._source.channels()
+        merged: dict[str, int] = {}
+        for source in self._terms.values():
+            merged.update(source.channels())
+        return merged
 
     def current(self) -> Mapping[str, torch.Tensor]:
-        """Return the latest command tensors keyed by channel name."""
+        """Return aggregated command tensors keyed by channel name across all terms."""
 
-        return self._source.current()
+        merged: dict[str, torch.Tensor] = {}
+        for source in self._terms.values():
+            merged.update(source.current())
+        return merged
+
+    def get_command(self, channel: str) -> torch.Tensor:
+        """Return the latest command tensor for ``channel``."""
+
+        return self.current()[channel]
 
     def bind_curriculum(self, source: CommandSource) -> bool:
-        """Attach a curriculum latch source if the wrapped source supports it."""
+        """Attach a curriculum latch source to every bindable command term."""
 
-        if isinstance(self._source, CurriculumBindableCommandSource):
-            self._source.bind_curriculum(source)
-            return True
-        return False
+        bound = False
+        for term in self._terms.values():
+            if isinstance(term, CurriculumBindableCommandSource):
+                term.bind_curriculum(source)
+                bound = True
+        return bound
+
+    def reset(
+        self,
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+    ) -> None:
+        """Reset any stateful command terms when ``mask`` is provided."""
+
+        if mask is None:
+            return
+        for term in self._terms.values():
+            reset_fn = getattr(term, "reset", None)
+            if callable(reset_fn):
+                if post_reset_state is None:
+                    reset_fn(mask)
+                else:
+                    reset_fn(mask, post_reset_state)
 
 
 __all__ = [

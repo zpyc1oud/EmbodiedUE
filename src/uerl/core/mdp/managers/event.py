@@ -177,10 +177,15 @@ class EventManager(ManagerBase):
             return torch.zeros(self._batch_size, dtype=torch.float32, device=self._device)
         return torch.stack(tuple(self._interval_countdowns.values())).amin(dim=0)
 
-    def reset(self, mask: torch.Tensor) -> None:
-        """Restart interval timers for Slots entering a new episode."""
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        """Restart interval timers for Slots entering a new episode (all Slots when ``mask`` is None)."""
 
-        self._resample_intervals(mask.to(device=self._device, dtype=torch.bool).reshape(-1))
+        effective_mask = (
+            torch.ones(self._batch_size, dtype=torch.bool, device=self._device)
+            if mask is None
+            else mask.to(device=self._device, dtype=torch.bool).reshape(-1)
+        )
+        self._resample_intervals(effective_mask)
 
     def apply(
         self,

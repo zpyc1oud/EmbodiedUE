@@ -83,9 +83,11 @@ class TerminationManager(ManagerBase):
 
         return combine_termination_terms(self._terms, ctx)
 
-    def reset(self, mask: torch.Tensor) -> None:
+    def reset(self, mask: torch.Tensor | None = None) -> None:
         """Reset any stateful termination terms for rows selected by ``mask``."""
 
+        if mask is None:
+            return
         if mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",

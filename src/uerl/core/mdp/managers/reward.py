@@ -220,9 +220,19 @@ class RewardManager(ManagerBase):
         }
         return finished
 
-    def reset(self, mask: torch.Tensor) -> None:
-        """Zero episode sums and reset any stateful reward terms for ``mask``."""
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        """Zero episode sums and reset any stateful reward terms for ``mask`` (or all when None)."""
 
+        if mask is None:
+            for sums in self._episode_sums.values():
+                sums.zero_()
+            if self._episode_sums:
+                full_mask = torch.ones_like(next(iter(self._episode_sums.values())), dtype=torch.bool)
+                for term in self._terms:
+                    reset_fn = getattr(term.func, "reset", None)
+                    if callable(reset_fn):
+                        reset_fn(full_mask)
+            return
         if mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",
