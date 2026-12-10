@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec
+from tests.python.builders import build_phantomx_robot_spec, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
 from uerl.core.direct.robot_observation import robot_observation_schema
@@ -102,18 +102,17 @@ def _state(spec: RobotSpec, *, num_envs: int = 1) -> dict[str, torch.Tensor]:
 
 def _context(task: PhantomXTask, state: dict[str, torch.Tensor]) -> StepContext:
     actions = torch.zeros(1, 18)
-    physical = task.preprocess_actions(actions, state)
-    return StepContext(
+    return build_step_context(
+        rows=1,
+        action_dim=18,
         raw_state=state,
         previous_policy_actions=actions,
         policy_actions=actions,
-        physical_command=physical,
+        physical_command=task.preprocess_actions(actions, state),
         transition_state=state,
-        state_valid=torch.ones(1, dtype=torch.bool),
-        slot_fault_code=torch.zeros(1, dtype=torch.uint16),
         episode_steps=torch.tensor([10]),
-        transition_dt=CONTROL_DT,
         episode_elapsed_s=torch.tensor([10 * CONTROL_DT]),
+        transition_dt=CONTROL_DT,
     )
 
 

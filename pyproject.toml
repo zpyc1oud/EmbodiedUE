@@ -101,6 +101,11 @@ select = ["E", "F", "I", "UP", "B", "RUF100", "ARG"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["ARG"]
 "demos/**/tests/**/*.py" = ["ARG"]
+# Standalone scripts that bootstrap sys.path before importing uerl (including python -I wheel probes).
+"tests/tooling/support/installed_direct_task_probe.py" = ["ARG", "E402"]
+"scripts/benchmark_runtime.py" = ["E402"]
+"scripts/generate_feature_map.py" = ["E402"]
+"scripts/generate_state_chart.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"
