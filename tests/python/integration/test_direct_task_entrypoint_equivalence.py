@@ -27,6 +27,7 @@ from uerl.core.direct import (
     robot_observation_schema,
 )
 from uerl.core.direct.capabilities import CapabilityStatus
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.core.direct.task import DirectTask
 from uerl.core.direct.types import StateBatch
@@ -409,7 +410,7 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
 
     assert type(external_task).__module__ == "example_direct_cartpole"
     assert type(external_task).__name__ == "DirectCartPoleTask"
-    assert type(manager_task) is DirectTask
+    assert type(manager_task) is ManagerBasedTask
     assert external_task.capabilities.train.status is CapabilityStatus.SUPPORTED
     assert external_task.capabilities.evaluate.status is CapabilityStatus.SUPPORTED
     assert external_task.capabilities.export.status is CapabilityStatus.UNSUPPORTED
