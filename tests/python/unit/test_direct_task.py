@@ -8,6 +8,7 @@ import torch
 from tests.python.builders import build_chain_topology
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec, parse_robot_config
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.core.direct.task import DirectTask, DirectTaskCfg, EmptyCommandSource
 from uerl.core.direct.types import StepContext, TerminationResult
@@ -115,7 +116,7 @@ def test_ac_py_unit_composed_002_assembly_order_obs_and_reward_depend_on_prior()
             }
         ),
     )
-    task = DirectTask(
+    task = ManagerBasedTask(
         cfg,
         robot_spec=spec,
         observation_shapes=SCALAR_SHAPES,
@@ -222,7 +223,7 @@ def test_ac_py_unit_composed_003_empty_command_source_rejects_command_op() -> No
         ),
     )
     with pytest.raises(ConfigError) as raised:
-        DirectTask(
+        ManagerBasedTask(
             cfg,
             robot_spec=spec,
             observation_shapes=SCALAR_SHAPES,
@@ -305,3 +306,17 @@ def test_ac_py_unit_composed_004_cartpole_numerical_parity() -> None:
     assert not bool(terminations.terminated[2])
     assert bool(terminations.terminated[3])
     assert not bool(terminations.truncated.any())
+
+
+def test_direct_task_and_manager_based_task_separation() -> None:
+    """DirectTask is pure direct-workflow; ManagerBasedTask requires cfg or cfg_factory."""
+
+    direct = DirectTask()
+    assert not isinstance(direct, ManagerBasedTask)
+    with pytest.raises(NotImplementedError, match="preprocess_actions"):
+        direct.preprocess_actions(torch.zeros(1, 1), {})
+    with pytest.raises(NotImplementedError, match="build_observations"):
+        direct.build_observations({}, torch.ones(1, dtype=torch.bool), torch.zeros(1, 1))
+
+    with pytest.raises(ConfigError, match="requires cfg or cfg_factory"):
+        ManagerBasedTask()

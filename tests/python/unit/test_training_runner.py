@@ -18,7 +18,10 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
+from uerl.core.config.robot import RobotSpec
 from uerl.core.config.snapshot import decode_worker_args
+from uerl.core.direct.manager_task import ManagerBasedTask
+from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.tasks.phantomx.evaluation import PhantomXEvaluationResult
 from uerl.training import (
@@ -823,7 +826,6 @@ def test_run_training_persists_clean_export_contract_with_observation_noise(
     import uerl.training.runner as module
     from uerl.core.config.robot import (
         ObsType,
-        RobotSpec,
         RobotTopology,
         merge_robot_spec,
         parse_robot_config,
@@ -901,10 +903,17 @@ reset:
         plan_version=PLAN_VERSION,
     )
 
-    class _NoisyExportTask(DirectTask):
+    class _NoisyExportTask(ManagerBasedTask):
         def __init__(self) -> None:
-            super().__init__()
+            super().__init__(cfg_factory=lambda _spec: cast(Any, None))
             self._noisy = False
+
+        def load_managers(
+            self,
+            robot_spec: RobotSpec,
+            observation_shapes: ObservationShapeTable | None,
+        ) -> None:
+            del robot_spec, observation_shapes
 
         def enable_observation_corruption(self, generator: torch.Generator) -> None:
             del generator

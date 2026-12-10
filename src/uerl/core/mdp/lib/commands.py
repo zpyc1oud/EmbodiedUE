@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import torch
 
 from uerl.core.config.configspec import configspec
+from uerl.core.mdp.managers.command import CommandTerm, normalize_command_reset_mask
 from uerl.errors import ConfigError
 
 
@@ -61,12 +62,12 @@ class UniformVelocityCommandCfg:
 
 
 @dataclass(slots=True)
-class UniformVelocityCommand:
-    """Task-agnostic planar velocity ``(vx, vy, yaw_rate)`` command publisher.
+class UniformVelocityCommand(CommandTerm):
+    """Task-agnostic planar velocity ``(vx, vy, yaw_rate)`` command term.
 
-    Implements the ``CommandSource`` protocol plus ``reset(mask, state)``,
-    ``update(state)``, and ``note_control_dt(dt)`` for variable-decimation
-    resampling.
+    Inherits :class:`CommandTerm` and implements ``CommandSource`` plus
+    ``reset(mask, post_reset_state)``, ``update(state)``, ``compute(dt)``, and
+    ``with_batch_size(batch_size)`` for variable-decimation resampling.
     """
 
     cfg: UniformVelocityCommandCfg
@@ -104,6 +105,29 @@ class UniformVelocityCommand:
         self._sampled = torch.zeros(self.batch_size, dtype=torch.bool, device=self.device)
         self._pending_dt = None
 
+    @property
+    def command(self) -> torch.Tensor:
+        """Return the current ``(batch_size, 3)`` velocity command tensor."""
+
+        return self._velocity
+
+    def compute(self, dt: float) -> None:
+        """Queue control interval ``dt`` for the next state-coupled update."""
+
+        self.note_control_dt(dt)
+
+    def with_batch_size(self, batch_size: int) -> UniformVelocityCommand:
+        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
+
+        if batch_size == self.batch_size:
+            return self
+        return UniformVelocityCommand(
+            cfg=self.cfg,
+            batch_size=batch_size,
+            device=self.device,
+            run_seed=self.run_seed,
+        )
+
     def channels(self) -> Mapping[str, int]:
         return {self.cfg.channel_name: 3}
 
@@ -121,20 +145,23 @@ class UniformVelocityCommand:
             )
         self._pending_dt = float(dt)
 
-    def reset(self, reset_mask: torch.Tensor, post_reset_state: Mapping[str, torch.Tensor]) -> None:
-        """Resample commands for Slots selected by boolean ``reset_mask``."""
+    def reset(
+        self,
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+    ) -> None:
+        """Resample commands for Slots selected by boolean ``mask``."""
 
-        mask = reset_mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-        if int(mask.shape[0]) != self.batch_size:
-            raise ConfigError(
-                f"reset_mask length {mask.shape[0]} != batch_size {self.batch_size}",
-                code="CONFIG_OUT_OF_RANGE",
-                path="reset_mask",
-            )
+        reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
-        if bool(mask.any()):
-            self._sample_rows(mask, new_episode=True)
-            self._sampled[mask] = True
+        if post_reset_state is None:
+            self._sampled[reset_mask] = False
+            self._velocity[reset_mask] = 0.0
+            self._time_left[reset_mask] = 0.0
+            return
+        if bool(reset_mask.any()):
+            self._sample_rows(reset_mask, new_episode=True)
+            self._sampled[reset_mask] = True
         self.update(post_reset_state)
 
     def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:
@@ -216,7 +243,7 @@ class Pose2dCommandCfg:
 
 
 @dataclass(slots=True)
-class Pose2dCommand:
+class Pose2dCommand(CommandTerm):
     """Publish body-frame relative 2-D target pose ``(dx_b, dy_b, dheading)``."""
 
     cfg: Pose2dCommandCfg
@@ -246,6 +273,29 @@ class Pose2dCommand:
         self._sampled = torch.zeros(self.batch_size, dtype=torch.bool, device=self.device)
         self._pending_dt = None
 
+    @property
+    def command(self) -> torch.Tensor:
+        """Return the current ``(batch_size, 3)`` relative pose command tensor."""
+
+        return self._command_body
+
+    def compute(self, dt: float) -> None:
+        """Queue control interval ``dt`` for the next state-coupled update."""
+
+        self.note_control_dt(dt)
+
+    def with_batch_size(self, batch_size: int) -> Pose2dCommand:
+        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
+
+        if batch_size == self.batch_size:
+            return self
+        return Pose2dCommand(
+            cfg=self.cfg,
+            batch_size=batch_size,
+            device=self.device,
+            run_seed=self.run_seed,
+        )
+
     def channels(self) -> Mapping[str, int]:
         return {self.cfg.channel_name: 3}
 
@@ -261,18 +311,21 @@ class Pose2dCommand:
             )
         self._pending_dt = float(dt)
 
-    def reset(self, reset_mask: torch.Tensor, post_reset_state: Mapping[str, torch.Tensor]) -> None:
-        mask = reset_mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-        if int(mask.shape[0]) != self.batch_size:
-            raise ConfigError(
-                f"reset_mask length {mask.shape[0]} != batch_size {self.batch_size}",
-                code="CONFIG_OUT_OF_RANGE",
-                path="reset_mask",
-            )
+    def reset(
+        self,
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+    ) -> None:
+        reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
-        if bool(mask.any()):
-            self._sample_rows(mask, new_episode=True)
-            self._sampled[mask] = True
+        if post_reset_state is None:
+            self._sampled[reset_mask] = False
+            self._command_body[reset_mask] = 0.0
+            self._time_left[reset_mask] = 0.0
+            return
+        if bool(reset_mask.any()):
+            self._sample_rows(reset_mask, new_episode=True)
+            self._sampled[reset_mask] = True
         self.update(post_reset_state)
 
     def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:

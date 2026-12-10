@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 import torch
 
 from uerl.core.config.robot import RobotTopology, merge_robot_spec, parse_robot_config
@@ -15,6 +16,7 @@ from uerl.core.mdp.lib.events import (
 )
 from uerl.core.mdp.managers.event import EventManager
 from uerl.core.mdp.terms import EventCfg, EventTermCfg
+from uerl.errors import ConfigError
 
 _CARTPOLE_YAML = """
 actuators:
@@ -353,3 +355,35 @@ def test_ac_py_unit_evtmgr_008_reset_restarts_only_selected_slot_interval() -> N
     manager.reset(torch.tensor([True, False]))
     manager.apply("interval", dt=0.1)
     assert fired == [[False, True]]
+
+
+def test_event_manager_active_terms_find_terms_and_get_set_term_cfg() -> None:
+    """EventManager groups active_terms by mode and supports find_terms, get_term_cfg, and set_term_cfg."""
+
+    _, spec = _cartpole_bundle()
+    startup_cfg = EventTermCfg(func=_record_call, mode="startup", params={"value": 1.0})
+    reset_cfg = EventTermCfg(func=_record_call, mode="reset", params={"value": 2.0})
+    manager = EventManager(
+        EventCfg(terms={"init_mass": startup_cfg, "reset_joints": reset_cfg}),
+        spec,
+        batch_size=2,
+        device="cpu",
+        generator=_seeded_generator(0),
+    )
+    assert manager.active_terms == {"startup": ["init_mass"], "reset": ["reset_joints"]}
+    assert manager.find_terms("reset_.*") == ["reset_joints"]
+    assert manager.get_term_cfg("reset_joints") is reset_cfg
+
+    updated_cfg = EventTermCfg(func=_record_call, mode="reset", params={"value": 9.0})
+    manager.set_term_cfg("reset_joints", updated_cfg)
+    assert manager.get_term_cfg("reset_joints") is updated_cfg
+    bridge = RecordingEventBridge()
+    manager.bind_bridge(bridge)
+    manager.apply("reset")
+    assert bridge.robot_reset_values is not None
+    assert torch.equal(bridge.robot_reset_values, torch.tensor([[9.0], [9.0]]))
+
+    with pytest.raises(ConfigError, match="unknown event term"):
+        manager.get_term_cfg("missing")
+    with pytest.raises(ConfigError, match="unknown event term"):
+        manager.set_term_cfg("missing", updated_cfg)

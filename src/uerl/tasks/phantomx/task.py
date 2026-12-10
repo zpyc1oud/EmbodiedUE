@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import torch
 
 from uerl.core.config.models import DirectTaskConfig
 from uerl.core.config.robot import RobotSpec
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.task import CommandSource, DirectTask, DirectTaskCfg
+from uerl.core.direct.task import CommandSource, DirectTaskCfg
 from uerl.core.direct.types import SessionSchema, StepContext, TerminationResult
 from uerl.tasks.phantomx.commands import (
     PhantomXPursuitCommandSource,
@@ -34,7 +35,15 @@ _VelocitySource = PhantomXVelocityCommandSource | PhantomXPursuitCommandSource
 _CfgBuilder = Callable[[PhantomXTaskConfig, RobotSpec], DirectTaskCfg]
 
 
-class PhantomXTask(DirectTask):
+@runtime_checkable
+class _BatchResizableCommandSource(Protocol):
+    """Command source that can rebuild itself for a new Slot batch size."""
+
+    def with_batch_size(self, batch_size: int) -> CommandSource:
+        """Return a command source sized to ``batch_size``."""
+
+
+class PhantomXTask(ManagerBasedTask):
     """DirectTask that refreshes the ``velocity`` command channel each step."""
 
     def __init__(
@@ -87,10 +96,6 @@ class PhantomXTask(DirectTask):
         )
 
     @property
-    def command_source(self) -> CommandSource:
-        return super().command_source
-
-    @property
     def schema(self) -> SessionSchema:
         base = super().schema
         if not self._extra_state:
@@ -104,28 +109,12 @@ class PhantomXTask(DirectTask):
         """Rebuild the command publisher when the Session Slot count differs."""
 
         super().align_batch(batch_size)
-        source = self._command_source
-        if isinstance(source, PhantomXVelocityCommandSource):
-            if source.batch_size == batch_size:
-                return
-            self._velocity_source = PhantomXVelocityCommandSource(
-                config=source.config,
-                batch_size=batch_size,
-                device=source.device,
-                run_seed=source.run_seed,
-            )
-        elif isinstance(source, PhantomXPursuitCommandSource):
-            if source.batch_size == batch_size:
-                return
-            self._velocity_source = PhantomXPursuitCommandSource(
-                config=source.config,
-                pursuit=source.pursuit,
-                batch_size=batch_size,
-                device=source.device,
-            )
-        else:
+        source = self.command_source
+        if not isinstance(source, _BatchResizableCommandSource):
             return
-        self._command_source = self._velocity_source
+        rebuilt = source.with_batch_size(batch_size)
+        if rebuilt is not source:
+            self.use_command_source(rebuilt)
 
     def use_command_source(self, source: CommandSource) -> None:
         super().use_command_source(source)

@@ -378,3 +378,33 @@ def test_registry_factories_return_direct_tasks() -> None:
     assert discrete._cfg.terrain_config_path == PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH
     assert continuous._cfg.actions == walk._cfg.actions
     assert continuous._cfg.observations == walk._cfg.observations
+
+
+def test_phantomx_command_sources_inherit_command_term_and_resize() -> None:
+    """PhantomX velocity and pursuit command sources implement CommandTerm and batch resizing."""
+
+    from uerl.core.mdp.managers.command import CommandTerm
+    from uerl.tasks.phantomx.commands import PhantomXPursuitCommandSource
+    from uerl.tasks.phantomx.registration import create_phantomx_pursuit_task, create_phantomx_task
+
+    walk = create_phantomx_task(PhantomXTaskConfig())
+    pursuit = create_phantomx_pursuit_task(PhantomXTaskConfig())
+
+    assert isinstance(walk.command_source, CommandTerm)
+    assert isinstance(pursuit.command_source, CommandTerm)
+    assert isinstance(walk.command_source, PhantomXVelocityCommandSource)
+    assert isinstance(pursuit.command_source, PhantomXPursuitCommandSource)
+    assert walk.command_source.command.shape == (256, 3)
+    assert pursuit.command_source.command.shape == (1, 3)
+
+    walk.command_source.compute(0.02)
+    pursuit.command_source.compute(0.02)
+    walk.command_source.reset()
+    pursuit.command_source.reset()
+
+    walk.align_batch(4)
+    pursuit.align_batch(3)
+    assert isinstance(walk.command_source, PhantomXVelocityCommandSource)
+    assert isinstance(pursuit.command_source, PhantomXPursuitCommandSource)
+    assert walk.command_source.command.shape == (4, 3)
+    assert pursuit.command_source.command.shape == (3, 3)

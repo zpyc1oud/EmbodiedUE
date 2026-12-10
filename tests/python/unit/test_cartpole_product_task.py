@@ -30,6 +30,7 @@ from uerl.core.direct import (
     robot_actuator_action_schema,
     robot_observation_schema,
 )
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.tasks.cartpole import (
     CARTPOLE_CONTROL_DT,
@@ -82,7 +83,7 @@ def _context(
     )
 
 
-class _ReorderedObservationTask(DirectTask):
+class _ReorderedObservationTask(ManagerBasedTask):
     @property
     def observation_groups(self) -> Mapping[str, tuple[str, ...]]:
         fields = super().observation_groups["policy"]

@@ -184,6 +184,7 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         RobotSpec,
         RobotTopology,
     )
+    from uerl.core.direct.manager_task import ManagerBasedTask
     from uerl.core.direct.robot_observation import ObservationShapeTable
     from uerl.core.direct.task import DirectTask, DirectTaskCfg
     from uerl.core.inputs import RayGroundFactory
@@ -304,7 +305,7 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
             locomotion=LocomotionMapping(channel="velocity", forward_index=0, lateral_index=1, yaw_rate_index=2),
         ),
     )
-    task = DirectTask(
+    task = ManagerBasedTask(
         cfg,
         robot_spec=spec,
         observation_shapes=shapes,

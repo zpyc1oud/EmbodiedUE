@@ -602,3 +602,53 @@ def test_declarative_reset_events_pack_and_chain_robot_spec_reset() -> None:
     assert bridge2.robot_reset_values is not None
     assert bridge2.robot_reset_values[0, 13].item() == pytest.approx(0.1)
     assert bridge2.robot_reset_values[0, 14].item() == pytest.approx(-0.1)
+
+
+def test_command_lib_terms_inherit_command_term_and_resize() -> None:
+    from uerl.core.mdp.managers.command import CommandTerm
+
+    vel_cmd = cmd_lib.UniformVelocityCommand(cfg=cmd_lib.UniformVelocityCommandCfg(), batch_size=2)
+    pose_cmd = cmd_lib.Pose2dCommand(cfg=cmd_lib.Pose2dCommandCfg(), batch_size=2)
+
+    assert isinstance(vel_cmd, CommandTerm)
+    assert isinstance(pose_cmd, CommandTerm)
+    assert vel_cmd.command.shape == (2, 3)
+    assert pose_cmd.command.shape == (2, 3)
+
+    vel_cmd.compute(0.02)
+    pose_cmd.compute(0.02)
+    vel_cmd.reset()
+    pose_cmd.reset()
+
+    vel_resized = vel_cmd.with_batch_size(4)
+    pose_resized = pose_cmd.with_batch_size(3)
+    assert vel_resized.command.shape == (4, 3)
+    assert pose_resized.command.shape == (3, 3)
+    assert vel_cmd.with_batch_size(2) is vel_cmd
+    assert pose_cmd.with_batch_size(2) is pose_cmd
+
+
+def test_observation_lib_fragments_compose_and_reject_duplicates() -> None:
+    from uerl.core.mdp.lib import observations as obs_lib
+    from uerl.errors import ConfigError
+
+    terms = obs_lib.compose_obs_terms(
+        obs_lib.body_pose("base_link"),
+        obs_lib.base_lin_vel_b("base_link"),
+        obs_lib.base_ang_vel_b("base_link"),
+        obs_lib.projected_gravity_b(),
+        obs_lib.generated_commands("velocity", 3),
+        obs_lib.joint_pos_rel(("hip", "knee"), {"hip": 0.1, "knee": -0.2}),
+        obs_lib.joint_vel(("hip", "knee")),
+        obs_lib.last_action(width=2),
+        obs_lib.body_contacts(("foot_l", "foot_r")),
+    )
+    assert terms["pose"].params == {"field": "robot.body.base_link.body_pose"}
+    assert terms["lin_vel_b"].inputs == ("quat", "lin_vel_w")
+    assert terms["joint_pos_rel"].params == {"default": (0.1, -0.2)}
+    assert terms["prev_action"].params == {"width": 2}
+    assert terms["contacts"].inputs == ("contact_foot_l", "contact_foot_r")
+
+    with pytest.raises(ConfigError) as duplicate:
+        obs_lib.compose_obs_terms(obs_lib.last_action(width=2), obs_lib.last_action(width=2))
+    assert duplicate.value.code == "CONFIG_OUT_OF_RANGE"

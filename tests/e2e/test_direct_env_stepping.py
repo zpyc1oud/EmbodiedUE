@@ -15,7 +15,7 @@ from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UERLSessionAdapt
 from uerl.core.config.robot import ObservationConfig, ObsType
 from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.core.direct import StepContext, TerminationResult
-from uerl.core.direct.task import DirectTask
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.types import SessionSchema
 from uerl.core.inputs import InputSpec, RayGroundFactory
 from uerl.runtime.session import SessionState, WorkerProcessController
@@ -39,7 +39,7 @@ RAY = RayGroundFactory().validate(
 )
 
 
-class _SparseResetCartPoleTask(DirectTask):
+class _SparseResetCartPoleTask(ManagerBasedTask):
     """Keep product RobotSpec binding while making sparse Reset deterministic."""
 
     def __init__(self, config: object, declared_inputs: bool = False) -> None:

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .core.config import ResolvedRunConfig, RobotConfig, SessionConfig, load_robot_config
-    from .core.direct import DirectTask, DirectTaskCfg, UERLDirectEnv
+    from .core.direct import DirectTask, DirectTaskCfg, ManagerBasedTask, UERLDirectEnv
     from .errors import ConfigError, ProtocolError, RegistryError, SessionError, UERLError
     from .runtime.session import UERLSession, UERLSessionAdapter
 
@@ -13,6 +13,7 @@ _EXPORT_MODULES = {
     "ConfigError": ".errors",
     "DirectTask": ".core.direct",
     "DirectTaskCfg": ".core.direct",
+    "ManagerBasedTask": ".core.direct",
     "ProtocolError": ".errors",
     "RegistryError": ".errors",
     "ResolvedRunConfig": ".core.config",
@@ -30,6 +31,7 @@ __all__ = [
     "ConfigError",
     "DirectTask",
     "DirectTaskCfg",
+    "ManagerBasedTask",
     "ProtocolError",
     "RegistryError",
     "ResolvedRunConfig",

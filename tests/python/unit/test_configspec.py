@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import field
+from enum import StrEnum
 from typing import Any, Literal
 
 import pytest
@@ -48,7 +49,7 @@ class Level1Cfg:
 class RequiredInnerCfg:
     """Nested required leaf used for missing-field path checks."""
 
-    value: float = spec_field(MISSING, gt=0.0, finite=True)
+    value: float = spec_field(default=MISSING, gt=0.0, finite=True)
 
 
 @configspec
@@ -62,8 +63,8 @@ class RequiredOuterCfg:
 class SampleCfg:
     """Representative constrained fields from the ticket sample."""
 
-    learning_rate: float = spec_field(MISSING, gt=0.0, finite=True)
-    num_steps: int = spec_field(MISSING, gt=0, integral=True)
+    learning_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    num_steps: int = spec_field(default=MISSING, gt=0, integral=True)
     clip: tuple[float, float] | None = None
 
 
@@ -71,17 +72,17 @@ class SampleCfg:
 class BoundCfg:
     """Single-bound fields used to pin inclusive/exclusive boundary semantics."""
 
-    gt_value: float = spec_field(0.0, gt=0.0)
-    ge_value: float = spec_field(0.0, ge=0.0)
-    lt_value: float = spec_field(0.0, lt=1.0)
-    le_value: float = spec_field(0.0, le=1.0)
+    gt_value: float = spec_field(default=0.0, gt=0.0)
+    ge_value: float = spec_field(default=0.0, ge=0.0)
+    lt_value: float = spec_field(default=0.0, lt=1.0)
+    le_value: float = spec_field(default=0.0, le=1.0)
 
 
 @configspec
 class OptionalCfg:
     """Optional field used to distinguish explicit None from MISSING."""
 
-    rate: float = spec_field(MISSING, gt=0.0, finite=True)
+    rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
     label: str | None = None
 
 
@@ -304,10 +305,10 @@ def test_config_not_mapping_at_root_and_nested() -> None:
 class LiteralCfg:
     """Literal and sequence constraints used by training YAML migrations."""
 
-    mode: Literal["train", "eval"] = spec_field(MISSING)
-    name: str = spec_field(MISSING, min_length=1)
-    dims: tuple[int, ...] = spec_field(MISSING, min_length=1, item_gt=0)
-    optional_null: Literal[None] = spec_field(MISSING)
+    mode: Literal["train", "eval"] = spec_field(default=MISSING)
+    name: str = spec_field(default=MISSING, min_length=1)
+    dims: tuple[int, ...] = spec_field(default=MISSING, min_length=1, item_gt=0)
+    optional_null: Literal[None] = spec_field(default=MISSING)
 
 
 def test_literal_min_length_and_item_gt_constraints() -> None:
@@ -365,7 +366,7 @@ def test_literal_min_length_and_item_gt_constraints() -> None:
 class OrderedRangeCfg:
     """Ordered pair constraint for nested range tuples."""
 
-    span: tuple[float, float] = spec_field(MISSING, ordered=True)
+    span: tuple[float, float] = spec_field(default=MISSING, ordered=True)
 
 
 def test_ordered_tuple_requires_lower_not_greater_than_upper() -> None:
@@ -437,3 +438,68 @@ def test_underscore_fields_round_trip_and_reject_overrides() -> None:
         replace(cfg, _resolved_ids=(3,))
     assert replaced.value.code == "CONFIG_UNKNOWN_KEY"
     assert replaced.value.path == "_resolved_ids"
+
+
+def test_require_all_rejects_omitted_defaults_recursively() -> None:
+    """require_all=True enforces explicit keys on both root and nested specs."""
+
+    with pytest.raises(ConfigError) as root_missing:
+        from_mapping(Level1Cfg, {"child": {"beta": 2, "child": {"gamma": 0.5, "name": "x"}}}, require_all=True)
+    assert root_missing.value.code == "CONFIG_MISSING_FIELD"
+    assert root_missing.value.path == "alpha"
+
+    with pytest.raises(ConfigError) as nested_missing:
+        from_mapping(Level1Cfg, {"alpha": 1, "child": {"beta": 2, "child": {"gamma": 0.5}}}, require_all=True)
+    assert nested_missing.value.code == "CONFIG_MISSING_FIELD"
+    assert nested_missing.value.path == "child.child.name"
+
+    ok = from_mapping(
+        Level1Cfg,
+        {"alpha": 1, "child": {"beta": 2, "child": {"gamma": 0.5, "name": "x"}}},
+        require_all=True,
+    )
+    assert ok.child.child.name == "x"
+
+
+class _SampleMode(StrEnum):
+    FAST = "fast"
+    SAFE = "safe"
+
+
+@configspec
+class StrictChildCfg:
+    mode: _SampleMode = spec_field(default=_SampleMode.FAST)
+    steps: int = spec_field(default=10, gt=0, integral=True)
+
+
+@configspec
+class MixedParentCfg:
+    optional_flag: bool = True
+    child: StrictChildCfg = spec_field(default=MISSING, require_all=True)
+
+
+def test_field_level_require_all_and_strenum_round_trip() -> None:
+    """spec_field(..., require_all=True) and StrEnum coerce and round-trip cleanly."""
+
+    # Default Python construction works on StrictChildCfg directly.
+    assert StrictChildCfg().mode is _SampleMode.FAST
+
+    # Omitting optional_flag succeeds while omitting child.steps raises CONFIG_MISSING_FIELD.
+    with pytest.raises(ConfigError) as missing_child:
+        from_mapping(MixedParentCfg, {"child": {"mode": "safe"}})
+    assert missing_child.value.code == "CONFIG_MISSING_FIELD"
+    assert missing_child.value.path == "child.steps"
+
+    # Invalid StrEnum value raises CONFIG_OUT_OF_RANGE.
+    with pytest.raises(ConfigError) as bad_enum:
+        from_mapping(MixedParentCfg, {"child": {"mode": "turbo", "steps": 4}})
+    assert bad_enum.value.code == "CONFIG_OUT_OF_RANGE"
+    assert bad_enum.value.path == "child.mode"
+
+    parsed = from_mapping(MixedParentCfg, {"child": {"mode": "safe", "steps": 4}})
+    assert parsed.optional_flag is True
+    assert parsed.child.mode is _SampleMode.SAFE
+    exported = to_dict(parsed)
+    assert type(exported["child"]["mode"]) is str
+    assert exported["child"]["mode"] == "safe"
+    assert from_mapping(MixedParentCfg, exported) == parsed

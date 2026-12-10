@@ -21,6 +21,7 @@ from uerl.core.mdp.terms import (
     ObsNoiseCfg,
     UniformNoiseCfg,
 )
+from uerl.errors import ConfigError
 
 from .base import ManagerBase
 
@@ -40,9 +41,6 @@ class ObservationManager(ManagerBase):
         command_channels: Mapping[str, int] | None = None,
         extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
-        self._term_names: tuple[str, ...] = tuple(
-            f"{group_name}.{term_name}" for group_name, group_cfg in cfg.groups.items() for term_name in group_cfg.terms
-        )
         self._runtime_plan = compile_observation_plan(
             cfg,
             spec,
@@ -63,13 +61,29 @@ class ObservationManager(ManagerBase):
             )
         else:
             self._plan = self._runtime_plan
+        produced_widths = {op.output: op.width for op in self._runtime_plan.ops}
+        self._active_terms: dict[str, list[str]] = {
+            group_name: list(members) for group_name, members in self._runtime_plan.groups.items()
+        }
+        self._group_obs_dim: dict[str, tuple[int, ...]] = {
+            group_name: (width,) for group_name, width in self._runtime_plan.group_widths.items()
+        }
+        self._group_obs_term_dim: dict[str, list[tuple[int, ...]]] = {
+            group_name: [(produced_widths[member],) for member in members]
+            for group_name, members in self._runtime_plan.groups.items()
+        }
+        self._group_obs_concatenate: dict[str, bool] = {
+            group_name: bool(group_cfg.concatenate) for group_name, group_cfg in cfg.groups.items()
+        }
         self._executor = PlanExecutor(self._runtime_plan, command_channels=command_channels)
         self._noise_generator: torch.Generator | None = None
         self._noise_schedules = _build_noise_schedules(cfg, self._runtime_plan)
 
     @property
-    def term_names(self) -> tuple[str, ...]:
-        return self._term_names
+    def active_terms(self) -> dict[str, list[str]]:
+        """Return active observation term names grouped by group name (aligned with Isaac Lab)."""
+
+        return {group_name: list(members) for group_name, members in self._active_terms.items()}
 
     @property
     def plan(self) -> ObservationPlan:
@@ -88,6 +102,24 @@ class ObservationManager(ManagerBase):
         return self._runtime_plan.group_widths
 
     @property
+    def group_obs_dim(self) -> dict[str, tuple[int, ...]]:
+        """Return computed observation shape for each group."""
+
+        return dict(self._group_obs_dim)
+
+    @property
+    def group_obs_term_dim(self) -> dict[str, list[tuple[int, ...]]]:
+        """Return individual observation term shapes for each group in ``active_terms`` order."""
+
+        return {group_name: list(dims) for group_name, dims in self._group_obs_term_dim.items()}
+
+    @property
+    def group_obs_concatenate(self) -> dict[str, bool]:
+        """Return whether each observation group concatenates its terms."""
+
+        return dict(self._group_obs_concatenate)
+
+    @property
     def corruption_enabled(self) -> bool:
         """Return whether training-only observation noise is currently active."""
 
@@ -101,6 +133,17 @@ class ObservationManager(ManagerBase):
     def compute(self, inputs: PlanInputs) -> Mapping[str, torch.Tensor]:
         groups = dict(self._executor.execute(inputs))
         return self._apply_noise(groups)
+
+    def compute_group(self, group_name: str, inputs: PlanInputs) -> torch.Tensor:
+        """Compute and return observations for a single declared group."""
+
+        if group_name not in self._active_terms:
+            raise ConfigError(
+                f"unknown observation group {group_name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"groups.{group_name}",
+            )
+        return self.compute(inputs)[group_name]
 
     def compute_raw(
         self,

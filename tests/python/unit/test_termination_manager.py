@@ -12,6 +12,7 @@ from uerl.core.direct.types import StepContext
 from uerl.core.mdp.lib import terminations as term_lib
 from uerl.core.mdp.managers import TerminationManager
 from uerl.core.mdp.terms import DoneTermCfg, TerminationCfg
+from uerl.errors import ConfigError
 
 
 def _context(
@@ -100,7 +101,7 @@ def test_ac_py_unit_donemgr_003_reason_keys_exact() -> None:
     )
     result = manager.compute(_context(steps=torch.zeros(1, dtype=torch.long)))
     assert tuple(result.reason) == expected
-    assert manager.term_names == expected
+    assert manager.active_terms == list(expected)
 
 
 def test_ac_py_unit_donemgr_004_shape_check_still_enforced() -> None:
@@ -252,3 +253,45 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
     )
     assert not bool(at_bound.item())
     assert bool(over.item())
+
+
+def test_termination_manager_buffers_get_term_and_term_cfg() -> None:
+    """TerminationManager caches dones/terminated/time_outs/get_term and supports get_term_cfg/set_term_cfg."""
+
+    spec = _tiny_spec()
+    manager = TerminationManager(
+        TerminationCfg(
+            terms={
+                "fail_step": DoneTermCfg(func=lambda ctx, **_: ctx.episode_steps.eq(1)),
+                "timeout": DoneTermCfg(func=term_lib.time_out, time_out=True, params={"max_steps": 5}),
+            }
+        ),
+        spec,
+    )
+    assert manager.active_terms == ["fail_step", "timeout"]
+    assert manager.find_terms("time.*") == ["timeout"]
+    assert manager.get_term_cfg("timeout").params["max_steps"] == 5
+
+    manager.compute(_context(steps=torch.tensor([1, 5, 2])))
+    assert torch.equal(manager.terminated, torch.tensor([True, False, False]))
+    assert torch.equal(manager.time_outs, torch.tensor([False, True, False]))
+    assert torch.equal(manager.dones, torch.tensor([True, True, False]))
+    assert torch.equal(manager.get_term("fail_step"), torch.tensor([True, False, False]))
+    assert torch.equal(manager.get_term("timeout"), torch.tensor([False, True, False]))
+
+    manager.reset(torch.tensor([True, False, False]))
+    assert torch.equal(manager.terminated, torch.tensor([False, False, False]))
+    assert torch.equal(manager.dones, torch.tensor([False, True, False]))
+
+    manager.set_term_cfg(
+        "timeout",
+        DoneTermCfg(func=term_lib.time_out, time_out=True, params={"max_steps": 2}),
+    )
+    assert manager.get_term_cfg("timeout").params["max_steps"] == 2
+    manager.compute(_context(steps=torch.tensor([0, 2, 1])))
+    assert torch.equal(manager.time_outs, torch.tensor([False, True, False]))
+
+    with pytest.raises(ConfigError, match="unknown termination term"):
+        manager.get_term("missing")
+    with pytest.raises(ConfigError, match="unknown termination term"):
+        manager.get_term_cfg("missing")

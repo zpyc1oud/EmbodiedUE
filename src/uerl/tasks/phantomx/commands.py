@@ -6,10 +6,12 @@ import math
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
 
 import torch
 
 from uerl.core.direct.task import CommandSource
+from uerl.core.mdp.managers.command import CommandTerm, normalize_command_reset_mask
 from uerl.errors import ConfigError
 from uerl.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
@@ -65,16 +67,36 @@ def velocity_command_from_latches(
     return torch.cat((linear, yaw_rate.unsqueeze(1)), dim=1)
 
 
+@runtime_checkable
+class _CommandCurriculumProtocol(Protocol):
+    """Typed contract for the PhantomX command curriculum term."""
+
+    @property
+    def turn_enabled(self) -> torch.Tensor: ...
+
+    @property
+    def command_config(self) -> PhantomXCommandConfig: ...
+
+    @property
+    def run_seed(self) -> int: ...
+
+
+@runtime_checkable
+class _CurriculumManagerLike(Protocol):
+    @property
+    def terms(self) -> Mapping[str, object]: ...
+
+
 @dataclass(slots=True)
-class PhantomXVelocityCommandSource:
-    """Publish ``velocity`` from episode latches owned by this command item."""
+class PhantomXVelocityCommandSource(CommandTerm):
+    """Publish ``velocity`` from episode latches owned by this command term."""
 
     config: PhantomXTaskConfig
     batch_size: int
     device: str | torch.device = "cpu"
     run_seed: int = 0
     _latch_source: CommandSource | None = None
-    _curriculum_term: object | None = None
+    _curriculum_term: _CommandCurriculumProtocol | None = None
     _velocity: torch.Tensor = field(init=False, repr=False)
     _sampled: torch.Tensor = field(init=False, repr=False)
     _initial_linear: torch.Tensor = field(init=False, repr=False)
@@ -108,6 +130,29 @@ class PhantomXVelocityCommandSource:
         self._resample_counts = torch.zeros(self.batch_size, dtype=torch.long, device=self.device)
         self._pending_dt = None
 
+    @property
+    def command(self) -> torch.Tensor:
+        """Return the current ``(batch_size, 3)`` body-frame velocity command."""
+
+        return self._velocity
+
+    def compute(self, dt: float) -> None:
+        """Queue control interval ``dt`` for the next pose-coupled command refresh."""
+
+        self.note_control_dt(dt)
+
+    def with_batch_size(self, batch_size: int) -> PhantomXVelocityCommandSource:
+        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
+
+        if batch_size == self.batch_size:
+            return self
+        return PhantomXVelocityCommandSource(
+            config=self.config,
+            batch_size=batch_size,
+            device=self.device,
+            run_seed=self.run_seed,
+        )
+
     def bind_curriculum(self, source: CommandSource) -> None:
         """Accept latch tensors supplied by a caller that is not the curriculum term."""
 
@@ -118,14 +163,18 @@ class PhantomXVelocityCommandSource:
 
         from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
 
-        terms = getattr(manager, "terms", {})
-        for term in terms.values():
+        if not isinstance(manager, _CurriculumManagerLike):
+            return
+        for term in manager.terms.values():
             if isinstance(term, PhantomXCommandCurriculum):
                 self._curriculum_term = term
                 return
 
     def bind_curriculum_term(self, term: object) -> None:
-        self._curriculum_term = term
+        if isinstance(term, _CommandCurriculumProtocol):
+            self._curriculum_term = term
+        else:
+            self._curriculum_term = None
 
     def channels(self) -> Mapping[str, int]:
         return {"velocity": 3}
@@ -191,18 +240,27 @@ class PhantomXVelocityCommandSource:
     def refresh(self, raw_state: Mapping[str, torch.Tensor]) -> None:
         self.update(raw_state)
 
-    def reset(self, reset_mask: torch.Tensor, post_reset_state: Mapping[str, torch.Tensor]) -> None:
+    def reset(
+        self,
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+    ) -> None:
         """Sample episode latches for selected Slots, then publish velocity."""
 
+        reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
+        self._pending_dt = None
+        if post_reset_state is None:
+            self._sampled[reset_mask] = False
+            self._velocity[reset_mask] = 0.0
+            self._time_left[reset_mask] = 0.0
+            return
         pose = _require_pose(post_reset_state)
-        reset_mask = reset_mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-        if int(pose.shape[0]) != self.batch_size or int(reset_mask.shape[0]) != self.batch_size:
+        if int(pose.shape[0]) != self.batch_size:
             raise ConfigError(
                 "command reset requires one row per Slot",
                 code="CONFIG_OUT_OF_RANGE",
                 path="reset_mask",
             )
-        self._pending_dt = None
         self._sample_rows(reset_mask, pose, new_episode=True)
         self._sampled[reset_mask] = True
         self.update(post_reset_state)
@@ -349,27 +407,23 @@ class PhantomXVelocityCommandSource:
         }
 
     def _turn_flags(self) -> torch.Tensor:
-        term = self._curriculum_term
-        flags = getattr(term, "turn_enabled", None)
-        if isinstance(flags, torch.Tensor):
-            return flags.to(device=self.device, dtype=torch.bool)
+        if self._curriculum_term is not None:
+            return self._curriculum_term.turn_enabled.to(device=self.device, dtype=torch.bool)
         return torch.zeros(self.batch_size, dtype=torch.bool, device=self.device)
 
     def _ranges(self) -> PhantomXCommandConfig:
-        term = self._curriculum_term
-        ranges = getattr(term, "command_config", None)
-        if isinstance(ranges, PhantomXCommandConfig):
-            return ranges
+        if self._curriculum_term is not None:
+            return self._curriculum_term.command_config
         return self.config.command
 
     def _seed(self) -> int:
-        term = self._curriculum_term
-        seed = getattr(term, "run_seed", None)
-        return self.run_seed if seed is None else int(seed)
+        if self._curriculum_term is not None:
+            return int(self._curriculum_term.run_seed)
+        return self.run_seed
 
 
 @dataclass(slots=True)
-class PhantomXPursuitCommandSource:
+class PhantomXPursuitCommandSource(CommandTerm):
     """Steer the trained walk policy toward an environment pursuit target."""
 
     config: PhantomXTaskConfig
@@ -380,6 +434,29 @@ class PhantomXPursuitCommandSource:
 
     def __post_init__(self) -> None:
         self._velocity = torch.zeros((self.batch_size, 3), dtype=torch.float32, device=self.device)
+
+    @property
+    def command(self) -> torch.Tensor:
+        """Return the current ``(batch_size, 3)`` pursuit velocity command."""
+
+        return self._velocity
+
+    def compute(self, dt: float) -> None:
+        """Pursuit commands derive directly from target pose without timers."""
+
+        del dt
+
+    def with_batch_size(self, batch_size: int) -> PhantomXPursuitCommandSource:
+        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
+
+        if batch_size == self.batch_size:
+            return self
+        return PhantomXPursuitCommandSource(
+            config=self.config,
+            pursuit=self.pursuit,
+            batch_size=batch_size,
+            device=self.device,
+        )
 
     def channels(self) -> Mapping[str, int]:
         return {"velocity": 3}
@@ -435,10 +512,16 @@ class PhantomXPursuitCommandSource:
 
     def reset(
         self,
-        reset_mask: torch.Tensor,
-        post_reset_state: Mapping[str, torch.Tensor],
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
     ) -> None:
-        del reset_mask
+        if post_reset_state is None:
+            if mask is None:
+                self._velocity.zero_()
+            else:
+                reset_mask = mask.to(device=self.device, dtype=torch.bool).reshape(-1)
+                self._velocity[reset_mask] = 0.0
+            return
         self.update(post_reset_state)
 
 

@@ -415,3 +415,26 @@ def test_ticket11_plan_structure_equivalence() -> None:
         assert got.output == want.output
         assert got.width == want.width
         assert dict(got.params) == dict(want.params)
+
+
+def test_observation_manager_isaac_lab_group_introspection_and_compute_group() -> None:
+    """ObservationManager exposes grouped active_terms, group_obs_dim, group_obs_term_dim, and compute_group."""
+
+    spec = _phantomx_spec()
+    manager = ObservationManager(
+        _phantomx_observation_cfg(),
+        spec,
+        policy_width=18,
+        observation_shapes=PHANTOMX_SHAPES,
+        command_channels={"velocity": 3},
+    )
+    assert list(manager.active_terms) == ["policy"]
+    assert "prev_action" in manager.active_terms["policy"]
+    assert manager.find_terms("joint_.*") == ["joint_pos_rel", "joint_vel"]
+    assert manager.group_obs_dim == {"policy": (manager.group_widths["policy"],)}
+    assert len(manager.group_obs_term_dim["policy"]) == len(manager.active_terms["policy"])
+    assert sum(dim[0] for dim in manager.group_obs_term_dim["policy"]) == manager.group_widths["policy"]
+    assert manager.group_obs_concatenate == {"policy": True}
+
+    with pytest.raises(ConfigError, match="unknown observation group"):
+        manager.compute_group("missing", PlanInputs(raw_state={}))

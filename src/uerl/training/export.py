@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from uerl.core.config.models import ResolvedRunConfig
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import ResolvedInput
 from uerl.core.mdp.plan import ActionPlan, ObservationPlan
@@ -106,6 +107,12 @@ def export_policy(
     capabilities = task.capabilities
     print(f"[CAPABILITY] {capabilities.format()}")
     capabilities.require("export")
+    if not isinstance(task, ManagerBasedTask):
+        raise ConfigError(
+            "policy export requires a ManagerBasedTask",
+            code="TASK_CAPABILITY_UNSUPPORTED",
+            path="task.capabilities.export",
+        )
     observation_plan = task.observation_plan
     action_plan = task.action_plan
     resolved_control_interface = task.control_interface if control_interface is None else control_interface

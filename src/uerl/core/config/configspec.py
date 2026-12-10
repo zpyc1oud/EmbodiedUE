@@ -13,6 +13,7 @@ from dataclasses import (
     is_dataclass,
 )
 from dataclasses import replace as dc_replace
+from enum import Enum
 from typing import Any, Literal, TypeVar, Union, cast, dataclass_transform, get_args, get_origin, get_type_hints
 
 from uerl.errors import ConfigError
@@ -38,7 +39,7 @@ MISSING: Any = _Missing()
 
 @dataclass(frozen=True, slots=True)
 class _FieldConstraints:
-    """Numeric and integral constraints attached via ``spec_field`` metadata."""
+    """Numeric, structural, and parsing constraints attached via ``spec_field`` metadata."""
 
     gt: float | None = None
     ge: float | None = None
@@ -49,12 +50,13 @@ class _FieldConstraints:
     min_length: int | None = None
     item_gt: float | None = None
     ordered: bool = False
+    require_all: bool = False
 
 
 def spec_field(
-    default: Any = MISSING,
     *,
-    default_factory: Any = MISSING,
+    default: Any = DC_MISSING,
+    default_factory: Any = DC_MISSING,
     gt: float | None = None,
     ge: float | None = None,
     lt: float | None = None,
@@ -64,8 +66,9 @@ def spec_field(
     min_length: int | None = None,
     item_gt: float | None = None,
     ordered: bool = False,
+    require_all: bool = False,
 ) -> Any:
-    """Declare a config field with optional numeric constraint metadata.
+    """Declare a config field with optional numeric or parsing constraint metadata.
 
     Args:
         default: Field default, or ``MISSING`` when the field is required.
@@ -79,6 +82,8 @@ def spec_field(
         min_length: Minimum length for ``str`` or sequence values.
         item_gt: Exclusive lower bound applied to each sequence element.
         ordered: When true, require a two-number sequence with lower <= upper.
+        require_all: When true, nested ``@configspec`` mappings parsed for this
+            field must supply every public field explicitly even when defaults exist.
 
     Returns:
         A ``dataclasses.field`` carrying constraint metadata.
@@ -94,10 +99,13 @@ def spec_field(
         min_length=min_length,
         item_gt=item_gt,
         ordered=ordered,
+        require_all=require_all,
     )
     metadata = {_CONSTRAINTS_KEY: constraints}
-    if default_factory is not MISSING:
+    if default_factory is not DC_MISSING and default_factory is not MISSING:
         return field(default_factory=default_factory, metadata=metadata)
+    if default is DC_MISSING:
+        return field(default=MISSING, metadata=metadata)
     return field(default=default, metadata=metadata)
 
 
@@ -114,8 +122,14 @@ def configspec(cls: type[T]) -> type[T]:
 
     decorated = dataclass(frozen=True, slots=True)(cls)
 
-    def _from_mapping(cls_: type[T], payload: Mapping[str, Any], *, path: str = "") -> T:
-        return from_mapping(cls_, payload, path=path)
+    def _from_mapping(
+        cls_: type[T],
+        payload: Mapping[str, Any],
+        *,
+        path: str = "",
+        require_all: bool = False,
+    ) -> T:
+        return from_mapping(cls_, payload, path=path, require_all=require_all)
 
     def _to_dict(self: T) -> dict[str, Any]:
         return to_dict(self)
@@ -142,13 +156,22 @@ def _replace_spec_instance(instance: Any, coerced: dict[str, Any]) -> Any:
     return dc_replace(instance, **coerced)
 
 
-def from_mapping(spec: type[T], payload: Mapping[str, Any], *, path: str = "") -> T:
+def from_mapping(
+    spec: type[T],
+    payload: Mapping[str, Any],
+    *,
+    path: str = "",
+    require_all: bool = False,
+) -> T:
     """Strictly construct a ``@configspec`` instance from a mapping.
 
     Args:
         spec: Decorated configuration class.
         payload: User-provided mapping (typically YAML-loaded).
         path: Dotted path prefix for nested error reporting.
+        require_all: When true, require every public field in ``spec`` (and its
+            nested ``@configspec`` fields) to be present in ``payload``, even if
+            the dataclass declares defaults.
 
     Returns:
         A fully validated frozen configuration instance.
@@ -185,8 +208,20 @@ def from_mapping(spec: type[T], payload: Mapping[str, Any], *, path: str = "") -
                 values[item.name] = ()
             continue
         if item.name in mapping:
-            values[item.name] = _parse_field_value(item, annotation, mapping[item.name], field_path)
+            values[item.name] = _parse_field_value(
+                item,
+                annotation,
+                mapping[item.name],
+                field_path,
+                require_all=require_all,
+            )
             continue
+        if require_all:
+            raise ConfigError(
+                f"missing required configuration field {item.name!r}",
+                code="CONFIG_MISSING_FIELD",
+                path=field_path,
+            )
         if item.default is not DC_MISSING:
             if item.default is MISSING:
                 raise ConfigError(
@@ -288,15 +323,28 @@ def _constraints_of(item: Any) -> _FieldConstraints:
     return _FieldConstraints()
 
 
-def _parse_field_value(item: Any, annotation: Any, value: Any, path: str) -> Any:
+def _parse_field_value(
+    item: Any,
+    annotation: Any,
+    value: Any,
+    path: str,
+    *,
+    require_all: bool = False,
+) -> Any:
     if value is MISSING:
         raise ConfigError(
             f"missing required configuration field {item.name!r}",
             code="CONFIG_MISSING_FIELD",
             path=path,
         )
-    parsed = _coerce_value(annotation, value, path)
-    _apply_constraints(parsed, _constraints_of(item), path)
+    constraints = _constraints_of(item)
+    parsed = _coerce_value(
+        annotation,
+        value,
+        path,
+        require_all=require_all or constraints.require_all,
+    )
+    _apply_constraints(parsed, constraints, path)
     return parsed
 
 
@@ -322,7 +370,13 @@ def _optional_args(annotation: Any) -> tuple[Any, bool]:
     return annotation, False
 
 
-def _coerce_value(annotation: Any, value: Any, path: str) -> Any:
+def _coerce_value(
+    annotation: Any,
+    value: Any,
+    path: str,
+    *,
+    require_all: bool = False,
+) -> Any:
     if annotation is Any:
         return value
 
@@ -352,7 +406,7 @@ def _coerce_value(annotation: Any, value: Any, path: str) -> Any:
         errors: list[ConfigError] = []
         for alternative in alternatives:
             try:
-                return _coerce_value(alternative, value, path)
+                return _coerce_value(alternative, value, path, require_all=require_all)
             except ConfigError as exc:
                 errors.append(exc)
         if errors:
@@ -367,10 +421,23 @@ def _coerce_value(annotation: Any, value: Any, path: str) -> Any:
         if isinstance(value, inner):
             return value
         mapping = _require_mapping(value, path)
-        return from_mapping(inner, mapping, path=path)
+        return from_mapping(inner, mapping, path=path, require_all=require_all)
+
+    if isinstance(inner, type) and issubclass(inner, Enum):
+        if isinstance(value, inner):
+            return value
+        try:
+            return inner(value)
+        except ValueError as exc:
+            allowed_values = tuple(member.value for member in inner)
+            raise ConfigError(
+                f"expected one of {allowed_values!r}, got {value!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=path,
+            ) from exc
 
     if origin is tuple:
-        return _coerce_tuple(inner, value, path)
+        return _coerce_tuple(inner, value, path, require_all=require_all)
 
     if origin is dict or inner is dict:
         return _coerce_string_key_mapping(value, path)
@@ -405,7 +472,13 @@ def _coerce_value(annotation: Any, value: Any, path: str) -> Any:
     return value
 
 
-def _coerce_tuple(annotation: Any, value: Any, path: str) -> tuple[Any, ...]:
+def _coerce_tuple(
+    annotation: Any,
+    value: Any,
+    path: str,
+    *,
+    require_all: bool = False,
+) -> tuple[Any, ...]:
     args = get_args(annotation)
     if not isinstance(value, (list, tuple)):
         raise ConfigError(
@@ -414,14 +487,20 @@ def _coerce_tuple(annotation: Any, value: Any, path: str) -> tuple[Any, ...]:
             path=path,
         )
     if len(args) == 2 and args[1] is Ellipsis:
-        return tuple(_coerce_value(args[0], item, f"{path}[{index}]") for index, item in enumerate(value))
+        return tuple(
+            _coerce_value(args[0], item, f"{path}[{index}]", require_all=require_all)
+            for index, item in enumerate(value)
+        )
     if len(value) != len(args):
         raise ConfigError(
             f"expected tuple of length {len(args)}, got length {len(value)}",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
-    return tuple(_coerce_value(args[index], item, f"{path}[{index}]") for index, item in enumerate(value))
+    return tuple(
+        _coerce_value(args[index], item, f"{path}[{index}]", require_all=require_all)
+        for index, item in enumerate(value)
+    )
 
 
 def _coerce_string_key_mapping(value: Any, path: str) -> dict[str, Any]:
@@ -575,6 +654,8 @@ def _apply_constraints(value: Any, constraints: _FieldConstraints, path: str) ->
 def _to_jsonable_value(value: Any) -> Any:
     if _is_configspec_instance(value):
         return to_dict(value)
+    if isinstance(value, Enum):
+        return value.value
     if isinstance(value, tuple):
         return [_to_jsonable_value(item) for item in value]
     return value

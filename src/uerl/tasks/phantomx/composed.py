@@ -47,89 +47,46 @@ def build_phantomx_observation_cfg(
     noise = PhantomXObservationNoiseConfig() if observation_noise is None else observation_noise
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
     defaults_by_joint.update({actuator.joint: actuator.default_pos for actuator in robot_spec.actuators})
-    terms: dict[str, ObsTermCfg] = {
-        "pose": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.body_pose"},
-        ),
-        "lin_vel_w": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.body_linear_velocity"},
-        ),
-        "ang_vel_w": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.body_angular_velocity"},
-        ),
-        "quat": ObsTermCfg(op="slice", inputs=("pose",), params={"start": 3, "width": 4}),
-        "lin_vel_b": ObsTermCfg(
-            op="rotate_inverse",
-            inputs=("quat", "lin_vel_w"),
+    terms = mdp.observations.compose_obs_terms(
+        mdp.observations.body_pose("base_link"),
+        mdp.observations.base_lin_vel_b(
+            "base_link",
             noise=GaussianNoiseCfg(mean=0.0, std=float(noise.lin_vel_b)),
         ),
-        "ang_vel_b": ObsTermCfg(
-            op="rotate_inverse",
-            inputs=("quat", "ang_vel_w"),
+        mdp.observations.base_ang_vel_b(
+            "base_link",
             noise=GaussianNoiseCfg(mean=0.0, std=float(noise.ang_vel_b)),
         ),
-        "gravity_b": ObsTermCfg(
-            op="projected_gravity",
-            inputs=("quat",),
-            params={"gravity": (0.0, 0.0, -1.0)},
+        mdp.observations.projected_gravity_b(
             noise=GaussianNoiseCfg(mean=0.0, std=float(noise.gravity_b)),
         ),
-        "velocity_cmd": ObsTermCfg(
-            op="command",
-            params={"channel": "velocity", "width": 3},
+        mdp.observations.generated_commands("velocity", 3),
+        {
+            "terrain": ObsTermCfg(
+                op="select",
+                params={"field": "robot.body.base_link.terrain_height"},
+            ),
+            "clearance": ObsTermCfg(
+                op="select",
+                params={"field": "robot.body.base_link.ground_clearance"},
+            ),
+        },
+        mdp.observations.body_contacts(PHANTOMX_FEET),
+        mdp.observations.joint_pos_rel(
+            PHANTOMX_JOINTS,
+            defaults_by_joint,
+            noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_pos_rel)),
         ),
-        "terrain": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.terrain_height"},
+        mdp.observations.joint_vel(
+            PHANTOMX_JOINTS,
+            noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_vel)),
         ),
-        "clearance": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.ground_clearance"},
-        ),
-    }
-    contact_slots: list[str] = []
-    for foot in PHANTOMX_FEET:
-        slot = f"contact_{foot}"
-        terms[slot] = ObsTermCfg(
-            op="select",
-            params={"field": f"robot.body.{foot}.contact"},
-        )
-        contact_slots.append(slot)
-    terms["contacts"] = ObsTermCfg(op="concat", inputs=tuple(contact_slots))
-
-    joint_pos_slots: list[str] = []
-    joint_vel_slots: list[str] = []
-    for joint in PHANTOMX_JOINTS:
-        pos = f"jp_{joint}"
-        vel = f"jv_{joint}"
-        terms[pos] = ObsTermCfg(
-            op="select",
-            params={"field": f"robot.joint.{joint}.joint_position"},
-        )
-        terms[vel] = ObsTermCfg(
-            op="select",
-            params={"field": f"robot.joint.{joint}.joint_velocity"},
-        )
-        joint_pos_slots.append(pos)
-        joint_vel_slots.append(vel)
-    terms["joint_pos"] = ObsTermCfg(op="concat", inputs=tuple(joint_pos_slots))
-    terms["joint_pos_rel"] = ObsTermCfg(
-        op="joint_pos_rel",
-        inputs=("joint_pos",),
-        params={"default": tuple(defaults_by_joint[joint] for joint in PHANTOMX_JOINTS)},
-        noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_pos_rel)),
+        mdp.observations.last_action(width=len(robot_spec.actuators)),
+        {
+            "control_frame_dt": ObsTermCfg(op="control_frame_dt", params={"scale": PHANTOMX_CONTROL_FRAME_DT_SCALE}),
+            "gait_phase": ObsTermCfg(op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)}),
+        },
     )
-    terms["joint_vel"] = ObsTermCfg(
-        op="concat",
-        inputs=tuple(joint_vel_slots),
-        noise=GaussianNoiseCfg(mean=0.0, std=float(noise.joint_vel)),
-    )
-    terms["prev_action"] = ObsTermCfg(op="previous_action", params={"width": len(robot_spec.actuators)})
-    terms["control_frame_dt"] = ObsTermCfg(op="control_frame_dt", params={"scale": PHANTOMX_CONTROL_FRAME_DT_SCALE})
-    terms["gait_phase"] = ObsTermCfg(op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)})
 
     policy_members = (
         "lin_vel_b",

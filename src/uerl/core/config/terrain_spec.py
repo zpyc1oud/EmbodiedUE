@@ -17,62 +17,62 @@ _PERLIN_KEYS = frozenset({"perlin_scale", "perlin_octaves", "perlin_persistence"
 class TerrainHeightfieldParamsCfg:
     """Heightfield tier params; ``noise_range`` uses configspec ``ordered=True``."""
 
-    noise_range: tuple[float, float] = spec_field(MISSING, ordered=True)
-    noise_step: float = spec_field(MISSING, gt=0.0, finite=True)
-    horizontal_scale: float = spec_field(MISSING, gt=0.0, finite=True)
-    vertical_scale: float = spec_field(MISSING, gt=0.0, finite=True)
-    downsampled_scale: float | None = spec_field(MISSING)
+    noise_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
+    noise_step: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    horizontal_scale: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    vertical_scale: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    downsampled_scale: float | None = spec_field(default=MISSING)
 
 
 @configspec
 class TerrainBoxesRandomGridParamsCfg:
     """Boxes random-grid params used by discrete PhantomX terrain YAML."""
 
-    grid_width: float = spec_field(MISSING, gt=0.0, finite=True)
-    grid_height_range: tuple[float, float] = spec_field(MISSING, ordered=True)
-    holes: bool = spec_field(MISSING)
-    generator: Literal["random_grid"] = spec_field(MISSING)
-    difficulty: float = spec_field(MISSING, ge=0.0, le=1.0, finite=True)
+    grid_width: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    grid_height_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
+    holes: bool = spec_field(default=MISSING)
+    generator: Literal["random_grid"] = spec_field(default=MISSING)
+    difficulty: float = spec_field(default=MISSING, ge=0.0, le=1.0, finite=True)
 
 
 @configspec
 class TerrainBoxesGridParamsCfg:
     """Boxes grid params without an explicit generator tag."""
 
-    grid_width: float = spec_field(MISSING, gt=0.0, finite=True)
-    grid_height_range: tuple[float, float] = spec_field(MISSING, ordered=True)
-    holes: bool = spec_field(MISSING)
+    grid_width: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    grid_height_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
+    holes: bool = spec_field(default=MISSING)
 
 
 @configspec
 class TerrainPerlinParamsCfg:
     """Optional continuous Perlin source shared by mesh and box terrain."""
 
-    perlin_scale: float = spec_field(MISSING, gt=0.0, finite=True)
-    perlin_octaves: int = spec_field(MISSING, ge=1, le=8, integral=True)
-    perlin_persistence: float = spec_field(MISSING, gt=0.0, le=1.0, finite=True)
-    perlin_lacunarity: float = spec_field(MISSING, gt=1.0, finite=True)
+    perlin_scale: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    perlin_octaves: int = spec_field(default=MISSING, ge=1, le=8, integral=True)
+    perlin_persistence: float = spec_field(default=MISSING, gt=0.0, le=1.0, finite=True)
+    perlin_lacunarity: float = spec_field(default=MISSING, gt=1.0, finite=True)
 
 
 @configspec
 class TerrainTierCfg:
     """One curriculum tier inside a terrain profile."""
 
-    level: int = spec_field(MISSING, ge=0, integral=True)
-    primitive: Literal["plane", "heightfield", "boxes"] = spec_field(MISSING)
-    seed: str = spec_field(MISSING, min_length=1)
-    platform_width: float = spec_field(MISSING, ge=0.0, finite=True)
-    params: dict[str, Any] = spec_field(MISSING)
+    level: int = spec_field(default=MISSING, ge=0, integral=True)
+    primitive: Literal["plane", "heightfield", "boxes"] = spec_field(default=MISSING)
+    seed: str = spec_field(default=MISSING, min_length=1)
+    platform_width: float = spec_field(default=MISSING, ge=0.0, finite=True)
+    params: dict[str, Any] = spec_field(default=MISSING)
 
 
 @configspec
 class TerrainCfg:
     """Python-owned terrain document validated at the YAML boundary."""
 
-    num_levels: int = spec_field(MISSING, gt=0, le=65535, integral=True)
-    cell_size: tuple[float, float] = spec_field(MISSING, item_gt=0.0)
-    border_width: float = spec_field(MISSING, ge=0.0, finite=True)
-    tiers: tuple[TerrainTierCfg, ...] = spec_field(MISSING)
+    num_levels: int = spec_field(default=MISSING, gt=0, le=65535, integral=True)
+    cell_size: tuple[float, float] = spec_field(default=MISSING, item_gt=0.0)
+    border_width: float = spec_field(default=MISSING, ge=0.0, finite=True)
+    tiers: tuple[TerrainTierCfg, ...] = spec_field(default=MISSING)
     # Default true keeps PhantomX walkable. CartPole sets false so the plane is
     # QueryOnly — the skeletal-mesh prismatic joint is the rail, and physics
     # collision on the plane freezes the cart (same reason the old track used

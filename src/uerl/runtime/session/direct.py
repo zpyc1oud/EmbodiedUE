@@ -2,24 +2,31 @@
 
 from __future__ import annotations
 
-import contextlib
 import math
 import struct
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
 import numpy as np
 import torch
 
-from ...core.codec import InitializeDescription, InitializeResult, Layout, Segment
+from ...core.codec import InitializeDescription, InitializeResult, Layout
 from ...core.config import ResolvedRunConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
 from ...core.direct.types import InitialState, PhysicalCommandBatch, PostResetState, SessionSchema, TransitionState
 from ...core.mdp.lib.events import EventEffect, sample_robot_reset_distributions
 from ...errors import SessionError
+from .transfer import (
+    NUMPY_DTYPES,
+    FieldPlan,
+    compile_transfer_plans,
+    encode_reset_mask,
+    trusted_layout,
+    unpack_reset_mask,
+    validate_layout_contract,
+)
 
 
 class _RawSession(Protocol):
@@ -87,24 +94,12 @@ class _RawSession(Protocol):
         ...
 
 
-_NUMPY_DTYPES: dict[str, np.dtype[Any]] = {
-    "float32": np.dtype("<f4"),
-    "int32": np.dtype("<i4"),
-    "uint8": np.dtype("u1"),
-    "uint16": np.dtype("<u2"),
-    "uint64": np.dtype("<u8"),
+# Wire matrix widths required by the UE SocketBridge event handler for each EventEffect kind.
+_EVENT_EFFECT_WIDTHS: dict[str, int] = {
+    "ground_friction": 2,
+    "terrain_tier_params": 1,
+    "root_push": 3,
 }
-
-
-@dataclass(frozen=True, slots=True)
-class _FieldPlan:
-    """Pre-resolved binary slice specification for zero-lookup batch encode/decode."""
-
-    name: str
-    offset: int
-    byte_length: int
-    dtype: Any
-    shape: tuple[int, ...]
 
 
 class UERLSessionAdapter:
@@ -133,6 +128,12 @@ class UERLSessionAdapter:
         self._session = session
         self._device = torch.device(device)
         self.num_slots = session.config.worker.slot_count
+        raw_decimation = getattr(session.config.worker, "decimation", (1, 1))
+        self._decimation_range: tuple[int, int] | None = (
+            (int(raw_decimation[0]), int(raw_decimation[1]))
+            if isinstance(raw_decimation, tuple) and len(raw_decimation) == 2
+            else None
+        )
         self._layouts: dict[str, Layout] = {}
         self._schema: SessionSchema | None = None
         self._initial_state: InitialState | None = None
@@ -145,9 +146,9 @@ class UERLSessionAdapter:
         self._closed = False
         self._last_step_timing: dict[str, float] = {}
         self._last_reset_timing: dict[str, float] = {}
-        self._state_decode_plans: dict[str, tuple[_FieldPlan, ...]] = {}
-        self._meta_decode_plans: dict[str, dict[str, _FieldPlan]] = {}
-        self._step_encode_plan: tuple[_FieldPlan, ...] = ()
+        self._state_decode_plans: dict[str, tuple[FieldPlan, ...]] = {}
+        self._meta_decode_plans: dict[str, dict[str, FieldPlan]] = {}
+        self._step_encode_plan: tuple[FieldPlan, ...] = ()
         self._step_encode_buffer = bytearray()
         self._all_valid = torch.ones(self.num_slots, dtype=torch.bool, device=self._device)
         self._zero_faults = torch.zeros(self.num_slots, dtype=torch.uint16, device=self._device)
@@ -225,9 +226,19 @@ class UERLSessionAdapter:
 
         self._schema = schema
         response = result.response
-        self._layouts = {descriptor["layout_kind"]: _trusted_layout(descriptor) for descriptor in response["layouts"]}
-        self._validate_layout_contract()
-        self._compile_transfer_plans(schema)
+        self._layouts = {descriptor["layout_kind"]: trusted_layout(descriptor) for descriptor in response["layouts"]}
+        validate_layout_contract(
+            layouts=self._layouts,
+            schema=schema,
+            num_slots=self.num_slots,
+            terrain_enabled=self._terrain_enabled,
+            robot_spec=self._robot_spec,
+        )
+        plans = compile_transfer_plans(self._layouts, schema)
+        self._state_decode_plans = plans.state_decode
+        self._meta_decode_plans = plans.meta_decode
+        self._step_encode_plan = plans.step_encode
+        self._step_encode_buffer = bytearray(plans.step_encode_payload_length)
         values, state_valid, fault_code, episode_index = self._decode_state(
             "initial_state",
             result.initial_payload,
@@ -275,20 +286,15 @@ class UERLSessionAdapter:
         """
 
         layout = self._layouts["step_action"]
-        configured_range = getattr(self._session.config.worker, "decimation", (1, 1))
-        if (
-            step_decimation is None
-            and isinstance(configured_range, tuple)
-            and len(configured_range) == 2
-            and configured_range[0] == configured_range[1]
-        ):
-            step_decimation = configured_range[0]
+        decimation_range = self._decimation_range
+        if decimation_range is None:
+            raise SessionError("step_decimation is missing or outside the configured range")
+        if step_decimation is None and decimation_range[0] == decimation_range[1]:
+            step_decimation = decimation_range[0]
         if (
             type(step_decimation) is not int
-            or not isinstance(configured_range, tuple)
-            or len(configured_range) != 2
-            or step_decimation < configured_range[0]
-            or step_decimation > configured_range[1]
+            or step_decimation < decimation_range[0]
+            or step_decimation > decimation_range[1]
         ):
             raise SessionError("step_decimation is missing or outside the configured range")
         encode_start = time.perf_counter()
@@ -319,7 +325,7 @@ class UERLSessionAdapter:
             raise SessionError("event values must be a full-batch matrix")
         if not bool(torch.isfinite(values).all()):
             raise SessionError("event values must be finite")
-        expected_width = {"ground_friction": 2, "terrain_tier_params": 1, "root_push": 3}.get(effect.kind)
+        expected_width = _EVENT_EFFECT_WIDTHS.get(effect.kind)
         if expected_width is None or values.shape[1] != expected_width:
             raise SessionError(f"event {effect.kind!r} has an unsupported value shape")
         selected = torch.nonzero(mask, as_tuple=False).flatten()
@@ -414,29 +420,6 @@ class UERLSessionAdapter:
         self._closed = True
         self._session.close(reason)
 
-    def _compile_transfer_plans(self, schema: SessionSchema) -> None:
-        """Pre-resolve offsets, shapes, and NumPy dtypes once per committed layout set."""
-
-        state_names = [str(descriptor["name"]) for descriptor in schema.state_requirements]
-        self._state_decode_plans = {}
-        self._meta_decode_plans = {}
-        for kind in ("initial_state", "step_result", "reset_result"):
-            layout = self._layouts[kind]
-            self._state_decode_plans[kind] = tuple(_field_plan(layout.segment(name)) for name in state_names)
-            meta: dict[str, _FieldPlan] = {}
-            for sys_name in (
-                "system.state_valid",
-                "system.slot_fault_code",
-                "system.episode_index",
-                "system.reset_mask",
-            ):
-                with contextlib.suppress(StopIteration):
-                    meta[sys_name] = _field_plan(layout.segment(sys_name))
-            self._meta_decode_plans[kind] = meta
-        step_action = self._layouts["step_action"]
-        self._step_encode_plan = tuple(_field_plan(segment) for segment in step_action.segments)
-        self._step_encode_buffer = bytearray(step_action.payload_length)
-
     def _decode_state(
         self,
         layout_kind: str,
@@ -456,7 +439,7 @@ class UERLSessionAdapter:
         values, state_valid, fault_code, episode_index, wire = self._decode_state_from_plan("reset_result", payload)
         mask_plan = self._meta_decode_plans["reset_result"]["system.reset_mask"]
         raw = np.ndarray(mask_plan.shape, dtype=mask_plan.dtype, buffer=wire, offset=mask_plan.offset)
-        response_mask = self._unpack_reset_mask(raw)
+        response_mask = unpack_reset_mask(raw, num_slots=self.num_slots, device=self._device)
         return values, state_valid, fault_code, episode_index, response_mask
 
     def _decode_state_from_plan(
@@ -505,61 +488,6 @@ class UERLSessionAdapter:
             episode_index = self._episode_index.clone()
         return values, state_valid, fault_code, episode_index, wire
 
-    def _validate_layout_contract(self) -> None:
-        """Check Task-required segments against negotiated layouts once."""
-
-        schema = self._schema
-        assert schema is not None
-        state_segments = {
-            str(descriptor["name"]): (str(descriptor["dtype"]), _descriptor_shape(descriptor, self.num_slots))
-            for descriptor in schema.state_requirements
-        }
-        action_segments = {
-            str(descriptor["name"]): (str(descriptor["dtype"]), _descriptor_shape(descriptor, self.num_slots))
-            for descriptor in schema.action_schema
-        }
-        for kind in ("initial_state", "step_result", "reset_result"):
-            layout = self._layouts[kind]
-            for name, (dtype, shape) in state_segments.items():
-                _require_segment(layout, name, dtype, shape)
-        for name, (dtype, shape) in action_segments.items():
-            _require_segment(self._layouts["step_action"], name, dtype, shape)
-        _require_segment(self._layouts["step_action"], "step_decimation", "int32", (1,))
-        _require_segment(
-            self._layouts["initial_state"],
-            "system.episode_index",
-            "uint64",
-            (self.num_slots,),
-        )
-        if self._terrain_enabled:
-            _require_segment(
-                self._layouts["reset_request"],
-                "terrain_level",
-                "uint16",
-                (self.num_slots,),
-            )
-        if self._robot_spec is not None and self._robot_spec.reset:
-            _require_segment(
-                self._layouts["reset_request"],
-                "robot.reset.values",
-                "float32",
-                (self.num_slots, len(self._robot_spec.reset)),
-            )
-        _require_segment(self._layouts["step_result"], "system.state_valid", "uint8", (self.num_slots,))
-        _require_segment(self._layouts["step_result"], "system.slot_fault_code", "uint16", (self.num_slots,))
-        reset_shape = ((self.num_slots + 7) // 8,)
-        _require_segment(self._layouts["reset_request"], "system.reset_mask", "uint8", reset_shape)
-        _require_segment(self._layouts["reset_result"], "system.reset_mask", "uint8", reset_shape)
-        _require_segment(self._layouts["reset_result"], "system.episode_index", "uint64", (self.num_slots,))
-
-    def _unpack_reset_mask(self, raw_bytes: np.ndarray[Any, Any]) -> torch.Tensor:
-        unused_bits = self.num_slots % 8
-        if unused_bits and int(raw_bytes[-1]) & ~((1 << unused_bits) - 1):
-            raise SessionError("Worker ResetResult mask sets unused Slot bits")
-        bits = np.unpackbits(raw_bytes, bitorder="little")
-        response_mask = torch.from_numpy(bits[: self.num_slots].astype(bool, copy=False))
-        return response_mask if self._device.type == "cpu" else response_mask.to(device=self._device)
-
     def _encode_commands(self, command: PhysicalCommandBatch, step_decimation: int) -> bytes:
         """Encode each negotiated command segment in field-major layout order."""
 
@@ -589,7 +517,7 @@ class UERLSessionAdapter:
     ) -> bytes:
         """Pack reset mask and the optional negotiated terrain-level segment."""
 
-        payload = bytearray(self._encode_reset_mask(layout, reset_mask))
+        payload = bytearray(encode_reset_mask(layout, reset_mask))
         terrain_segment = next((item for item in layout.segments if item.name == "terrain_level"), None)
         if terrain_segment is None:
             if self._terrain_enabled:
@@ -608,7 +536,7 @@ class UERLSessionAdapter:
                 num_levels = raw_num_levels
                 if bool(torch.any(levels < 0)) or bool(torch.any(levels >= num_levels)):
                     raise SessionError("terrain levels are outside the configured range")
-            raw = np.asarray(levels.tolist(), dtype=_NUMPY_DTYPES["uint16"]).tobytes(order="C")
+            raw = np.asarray(levels.tolist(), dtype=NUMPY_DTYPES["uint16"]).tobytes(order="C")
             payload[terrain_segment.offset : terrain_segment.offset + terrain_segment.byte_length] = raw
         reset_segment = next((item for item in layout.segments if item.name == "robot.reset.values"), None)
         if reset_segment is not None:
@@ -617,7 +545,7 @@ class UERLSessionAdapter:
             values = reset_values.detach().to(device="cpu", dtype=torch.float32).reshape(-1)
             if values.numel() != math.prod(reset_segment.shape) or not bool(torch.isfinite(values).all()):
                 raise SessionError("Robot reset values do not match the negotiated layout")
-            raw_values = np.asarray(values.numpy(), dtype=_NUMPY_DTYPES["float32"]).tobytes(order="C")
+            raw_values = np.asarray(values.numpy(), dtype=NUMPY_DTYPES["float32"]).tobytes(order="C")
             payload[reset_segment.offset : reset_segment.offset + reset_segment.byte_length] = raw_values
         elif reset_values is not None:
             raise SessionError("Robot reset values were supplied without a negotiated segment")
@@ -638,71 +566,6 @@ class UERLSessionAdapter:
             episode_index=self._episode_index,
             reset_mask=reset_mask,
         )
-
-    @staticmethod
-    def _encode_reset_mask(layout: Layout, reset_mask: torch.Tensor) -> bytes:
-        """Pack a boolean Slot mask into the negotiated bitset segment."""
-
-        payload = bytearray(layout.payload_length)
-        segment = layout.segment("system.reset_mask")
-        # Unused high bits in the final byte stay zero; the Worker rejects them
-        # so a mask cannot address a Slot outside the negotiated batch.
-        mask = reset_mask.detach().to(device="cpu", dtype=torch.bool).reshape(-1).numpy()
-        packed = np.packbits(mask, bitorder="little")
-        payload[segment.offset : segment.offset + segment.byte_length] = packed.tobytes()
-        return bytes(payload)
-
-
-def _trusted_layout(descriptor: Mapping[str, Any]) -> Layout:
-    """Build a Layout from the validated Initialize response."""
-
-    segments = tuple(
-        Segment(
-            str(item["name"]),
-            str(item["dtype"]),
-            tuple(int(dim) for dim in item["shape"]),
-            int(item["offset"]),
-            int(item["byte_length"]),
-        )
-        for item in descriptor["segments"]
-    )
-    return Layout(
-        kind=str(descriptor["layout_kind"]),
-        payload_length=int(descriptor["payload_length"]),
-        layout_id=int(str(descriptor["layout_id"]), 16),
-        layout_hash=str(descriptor["layout_hash"]),
-        segments=segments,
-    )
-
-
-def _descriptor_shape(descriptor: Mapping[str, Any], num_slots: int) -> tuple[int, ...]:
-    """Return the negotiated wire shape for one Task descriptor."""
-
-    return (num_slots, *(int(dim) for dim in descriptor["shape"]))
-
-
-def _require_segment(layout: Layout, name: str, dtype: str, shape: tuple[int, ...]) -> Segment:
-    """Require one protocol segment with the exact negotiated dtype and shape."""
-
-    try:
-        segment = layout.segment(name)
-    except StopIteration as exc:
-        raise SessionError(f"{layout.kind} layout is missing required segment {name}") from exc
-    if segment.dtype != dtype or segment.shape != shape:
-        raise SessionError(f"{layout.kind} segment {name} does not match the typed schema")
-    return segment
-
-
-def _field_plan(segment: Segment) -> _FieldPlan:
-    """Resolve wire slice metadata once for a negotiated Segment."""
-
-    return _FieldPlan(
-        name=segment.name,
-        offset=segment.offset,
-        byte_length=segment.byte_length,
-        dtype=_NUMPY_DTYPES[segment.dtype],
-        shape=segment.shape,
-    )
 
 
 __all__ = ["UERLSessionAdapter"]

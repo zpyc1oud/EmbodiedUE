@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any, cast
 
 import torch
@@ -72,7 +73,9 @@ class RewardManager(ManagerBase):
                 code="CONFIG_OUT_OF_RANGE",
                 path="reference_dt_s",
             )
+        self._spec = spec
         self._reference_dt_s = reference_dt_s
+        self._term_cfgs: dict[str, RewTermCfg] = {}
         prepared: list[_PreparedRewardTerm] = []
         seen: set[str] = set()
         for name, term_cfg in cfg.terms.items():
@@ -90,6 +93,7 @@ class RewardManager(ManagerBase):
                 )
             seen.add(name)
             prepared.append(_prepare_term(name, term_cfg, spec))
+            self._term_cfgs[name] = term_cfg
         if reference_dt_s is None and any(term.time_mode == "rate" for term in prepared):
             raise ConfigError(
                 "rate reward requires reference_dt_s",
@@ -100,13 +104,54 @@ class RewardManager(ManagerBase):
         self._terms_by_name = {term.name: term for term in self._terms}
         self.capture_step_values = False
         self.debug_step_values: Mapping[str, torch.Tensor] | None = None
-        self._term_names = tuple(term.name for term in self._terms)
+        self._term_names = list(self._terms_by_name.keys())
         torch_device = torch.device(device)
         self._episode_sums = {name: torch.zeros(batch_size, device=torch_device) for name in self._term_names}
 
     @property
-    def term_names(self) -> tuple[str, ...]:
-        return self._term_names
+    def active_terms(self) -> list[str]:
+        """Return ordered active reward term names."""
+
+        return list(self._term_names)
+
+    def get_term_cfg(self, term_name: str) -> RewTermCfg:
+        """Return the configuration of ``term_name``."""
+
+        cfg = self._term_cfgs.get(term_name)
+        if cfg is None:
+            raise ConfigError(
+                f"unknown reward term {term_name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{term_name}",
+            )
+        return cfg
+
+    def set_term_cfg(self, term_name: str, cfg: RewTermCfg) -> None:
+        """Replace the configuration of ``term_name`` and refresh its runtime term."""
+
+        if term_name not in self._terms_by_name:
+            raise ConfigError(
+                f"unknown reward term {term_name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{term_name}",
+            )
+        weight = float(cfg.weight)
+        if not math.isfinite(weight):
+            raise ConfigError(
+                f"reward weight for {term_name!r} must be finite, got {cfg.weight!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{term_name}.weight",
+            )
+        if cfg.time_mode == "rate" and self._reference_dt_s is None:
+            raise ConfigError(
+                "rate reward requires reference_dt_s",
+                code="CONFIG_OUT_OF_RANGE",
+                path="reference_dt_s",
+            )
+        updated = _prepare_term(term_name, cfg, self._spec)
+        self._term_cfgs[term_name] = cfg
+        self._terms = tuple(updated if term.name == term_name else term for term in self._terms)
+        self._terms_by_name[term_name] = updated
 
     def term_weight(self, name: str) -> float:
         """Return the current weight of a named reward term."""
@@ -138,6 +183,7 @@ class RewardManager(ManagerBase):
                 path=f"terms.{name}.weight",
             )
         term.weight = value
+        self._term_cfgs[name] = replace(self._term_cfgs[name], weight=value)
 
     def set_term_param(self, term_name: str, param_name: str, value: Any) -> None:
         """Update a named reward term's parameter (or ``weight``) in place."""
@@ -153,6 +199,9 @@ class RewardManager(ManagerBase):
                 path=f"terms.{term_name}",
             )
         term.params[param_name] = value
+        updated_params = dict(self._term_cfgs[term_name].params)
+        updated_params[param_name] = value
+        self._term_cfgs[term_name] = replace(self._term_cfgs[term_name], params=updated_params)
 
     def term_step_values(
         self,
@@ -220,9 +269,19 @@ class RewardManager(ManagerBase):
         }
         return finished
 
-    def reset(self, mask: torch.Tensor) -> None:
-        """Zero episode sums and reset any stateful reward terms for ``mask``."""
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        """Zero episode sums and reset any stateful reward terms for ``mask`` (or all when None)."""
 
+        if mask is None:
+            for sums in self._episode_sums.values():
+                sums.zero_()
+            if self._episode_sums:
+                full_mask = torch.ones_like(next(iter(self._episode_sums.values())), dtype=torch.bool)
+                for term in self._terms:
+                    reset_fn = getattr(term.func, "reset", None)
+                    if callable(reset_fn):
+                        reset_fn(full_mask)
+            return
         if mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",

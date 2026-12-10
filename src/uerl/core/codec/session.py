@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 from collections.abc import Mapping
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from ...errors import BridgeProtocolError, SessionError
-from ..config.models import DECIMATION_INT32_MAX, DECIMATION_INT32_MIN
-from ..config.robot import RobotTopology
 from .batch import BatchCodec, Layout
 from .frames import (
     CONTROL_MESSAGES,
@@ -32,7 +29,7 @@ from .frames import (
     STEP,
     FrameHeader,
 )
-from .json import MAX_CONTROL_PAYLOAD_BYTES, canonical_json, sha256_json, strict_loads
+from .json import MAX_CONTROL_PAYLOAD_BYTES, canonical_json, strict_loads
 from .protocol_types import (
     BridgeState as BridgeState,
 )
@@ -51,6 +48,7 @@ from .transport import (
     apply_transport_deadline,
     default_transport_factory,
 )
+from .validation import validate_initialize_description, validate_initialize_response
 
 
 class SocketBridgeSession:
@@ -248,7 +246,7 @@ class SocketBridgeSession:
         try:
             header, response_payload = self._exchange(INITIALIZE, 0, canonical_json(commit_request))
             response = strict_loads(response_payload)
-            self._validate_initialize_response(response)
+            validate_initialize_response(response, selected_protocol=self._selected_protocol)
             if not header.flags & MORE_FRAMES:
                 self._raise_protocol("Initialize did not announce InitialState", code="INITIAL_STATE_MISSING")
             try:
@@ -315,7 +313,7 @@ class SocketBridgeSession:
         try:
             header, response_payload = self._exchange(INITIALIZE, 0, canonical_json(described))
             response = strict_loads(response_payload)
-            self._validate_initialize_description(response)
+            validate_initialize_description(response, selected_protocol=self._selected_protocol)
         except BridgeProtocolError:
             self._state = BridgeState.FAILED
             self.close()
@@ -326,130 +324,6 @@ class SocketBridgeSession:
             raise SessionError("SocketBridge Initialize description failed") from exc
         self._pending_description = InitializeDescription(response)
         return self._pending_description
-
-    def _validate_initialize_description(self, response: dict[str, Any]) -> None:
-        """Validate the topology/config DTO returned by Initialize describe."""
-
-        required = {
-            "phase",
-            "selected_protocol",
-            "build_identity",
-            "effective_worker_config",
-            "effective_worker_config_hash",
-            "available_state_schema",
-            "available_action_schema",
-            "topology",
-            "seed_derivation_version",
-        }
-        if (
-            set(response) - required - {"extensions"}
-            or not required.issubset(response)
-            or response["phase"] != "describe"
-        ):
-            raise self._protocol_failure("Initialize description contains invalid fields", code="DTO_INVALID")
-        if response["selected_protocol"] != {
-            "major": self._selected_protocol[0],
-            "minor": self._selected_protocol[1],
-        }:
-            raise self._protocol_failure("Initialize description protocol does not match Hello", code="DTO_INVALID")
-        worker_config = response["effective_worker_config"]
-        if not isinstance(worker_config, dict) or response["effective_worker_config_hash"] != sha256_json(
-            worker_config
-        ):
-            raise self._protocol_failure("Initialize description worker config hash mismatch", code="DTO_INVALID")
-        if (
-            not isinstance(response["available_state_schema"], list)
-            or not isinstance(response["available_action_schema"], list)
-            or not isinstance(response["topology"], dict)
-        ):
-            raise self._protocol_failure("Initialize description schema types are invalid", code="DTO_INVALID")
-        try:
-            RobotTopology.from_response(cast(Mapping[str, object], response["topology"]))
-        except (TypeError, ValueError) as exc:
-            raise self._protocol_failure("Initialize description topology is invalid", code="DTO_INVALID") from exc
-
-    def _validate_initialize_response(self, response: dict[str, Any]) -> None:
-        """Validate the required Initialize DTO before exposing it to Session."""
-
-        required = {
-            "phase",
-            "selected_protocol",
-            "build_identity",
-            "effective_worker_config",
-            "effective_worker_config_hash",
-            "available_state_schema",
-            "available_action_schema",
-            "topology",
-            "selected_schemas",
-            "layouts",
-            "seed_derivation_version",
-        }
-        if (
-            set(response) - required - {"extensions"}
-            or not required.issubset(response)
-            or response.get("phase") != "commit"
-        ):
-            raise self._protocol_failure(
-                "Initialize commit response contains invalid fields",
-                code="DTO_INVALID",
-            )
-        if response["selected_protocol"] != {
-            "major": self._selected_protocol[0],
-            "minor": self._selected_protocol[1],
-        }:
-            raise self._protocol_failure("Initialize protocol does not match Hello", code="DTO_INVALID")
-        if not isinstance(response["build_identity"], dict) or not isinstance(response["seed_derivation_version"], str):
-            raise self._protocol_failure("Initialize identity fields have invalid types", code="DTO_INVALID")
-        worker_config = response["effective_worker_config"]
-        if not isinstance(worker_config, dict):
-            raise self._protocol_failure("effective_worker_config must be an object", code="DTO_INVALID")
-        if response["effective_worker_config_hash"] != sha256_json(worker_config):
-            raise self._protocol_failure("effective_worker_config_hash mismatch", code="DTO_INVALID")
-        for key in ("num_slots", "physics_dt", "decimation", "world_map"):
-            if key not in worker_config:
-                raise self._protocol_failure("effective_worker_config is incomplete", code="DTO_INVALID")
-        if (
-            not isinstance(worker_config["num_slots"], int)
-            or isinstance(worker_config["num_slots"], bool)
-            or worker_config["num_slots"] < 1
-            or not isinstance(worker_config["physics_dt"], (int, float))
-            or isinstance(worker_config["physics_dt"], bool)
-            or not math.isfinite(worker_config["physics_dt"])
-            or worker_config["physics_dt"] <= 0
-            or not isinstance(worker_config["decimation"], list)
-            or len(worker_config["decimation"]) != 2
-            or any(
-                type(value) is not int or value < DECIMATION_INT32_MIN or value > DECIMATION_INT32_MAX
-                for value in worker_config["decimation"]
-            )
-            or worker_config["decimation"][0] > worker_config["decimation"][1]
-            or not isinstance(worker_config["world_map"], str)
-            or not worker_config["world_map"].startswith("/")
-        ):
-            raise self._protocol_failure("effective_worker_config has invalid values", code="DTO_INVALID")
-        if not isinstance(response["available_state_schema"], list) or not isinstance(
-            response["available_action_schema"], list
-        ):
-            raise self._protocol_failure("Initialize schemas must be arrays", code="DTO_INVALID")
-        self._validate_topology(response["topology"])
-        selected_schemas = response["selected_schemas"]
-        if not isinstance(selected_schemas, dict) or not all(
-            isinstance(selected_schemas.get(key), str) and len(selected_schemas[key]) == 64
-            for key in ("state_schema_hash", "action_schema_hash")
-        ):
-            raise self._protocol_failure("Initialize selected schema hashes are invalid", code="DTO_INVALID")
-        if not isinstance(response["layouts"], list):
-            raise self._protocol_failure("Initialize layouts must be an array", code="DTO_INVALID")
-
-    def _validate_topology(self, topology: Any) -> None:
-        """Validate the reflected topology once at the protocol boundary."""
-
-        if not isinstance(topology, Mapping):
-            raise self._protocol_failure("Initialize topology is invalid", code="DTO_INVALID")
-        try:
-            RobotTopology.from_response(topology)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise self._protocol_failure("Initialize topology is invalid", code="DTO_INVALID") from exc
 
     def acknowledge_ready(self, manifest_hash: str) -> dict[str, Any]:
         """Send the persisted Manifest hash and enter Ready.

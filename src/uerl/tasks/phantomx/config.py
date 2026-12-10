@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
 
 from ...assets.robots import get_robot_asset
 from ...assets.robots.phantomx import PHANTOMX_ASSET_PATH, PHANTOMX_FEET, PHANTOMX_JOINTS
@@ -50,14 +49,14 @@ PHANTOMX_COMMAND_FIELDS = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@configspec
 class PhantomXCurriculumConfig:
     """Configure automatic promotion from straight walking to turning."""
 
-    window_episodes: int = 512
-    minimum_episodes: int = 128
-    promotion_success_rate: float = 0.6
-    velocity_error_threshold: float = 0.20
+    window_episodes: int = spec_field(default=512, gt=0, integral=True)
+    minimum_episodes: int = spec_field(default=128, gt=0, integral=True)
+    promotion_success_rate: float = spec_field(default=0.6, ge=0.0, le=1.0, finite=True)
+    velocity_error_threshold: float = spec_field(default=0.20, gt=0.0, finite=True)
 
 
 class PhantomXCommandSampling(StrEnum):
@@ -65,51 +64,51 @@ class PhantomXCommandSampling(StrEnum):
     UNIFORM_VELOCITY = "uniform_velocity"
 
 
-@dataclass(frozen=True, slots=True)
+@configspec
 class PhantomXCommandConfig:
     """Configure episode-boundary command sampling owned by Python."""
 
-    sampling: PhantomXCommandSampling = PhantomXCommandSampling.STAGED
-    lateral_speed_min: float = 0.0
-    lateral_speed_max: float = 0.0
-    initial_speed_min: float = 0.4
-    initial_speed_max: float = 0.5
-    post_turn_speed_min: float = 0.4
-    post_turn_speed_max: float = 0.5
-    heading_delta_min: float = -math.pi
-    heading_delta_max: float = math.pi
-    resampling_time_min_s: float = 5.0
-    resampling_time_max_s: float = 10.0
-    standing_probability: float = 0.1
-    heading_command: bool = True
-    yaw_rate_min: float = -0.5
-    yaw_rate_max: float = 0.5
-    turn_in_place_probability: float = 0.0
+    sampling: PhantomXCommandSampling = spec_field(default=PhantomXCommandSampling.STAGED)
+    lateral_speed_min: float = spec_field(default=0.0, finite=True)
+    lateral_speed_max: float = spec_field(default=0.0, finite=True)
+    initial_speed_min: float = spec_field(default=0.4, finite=True)
+    initial_speed_max: float = spec_field(default=0.5, finite=True)
+    post_turn_speed_min: float = spec_field(default=0.4, ge=0.0, finite=True)
+    post_turn_speed_max: float = spec_field(default=0.5, finite=True)
+    heading_delta_min: float = spec_field(default=-math.pi, finite=True)
+    heading_delta_max: float = spec_field(default=math.pi, finite=True)
+    resampling_time_min_s: float = spec_field(default=5.0, gt=0.0, finite=True)
+    resampling_time_max_s: float = spec_field(default=10.0, gt=0.0, finite=True)
+    standing_probability: float = spec_field(default=0.1, ge=0.0, le=1.0, finite=True)
+    heading_command: bool = spec_field(default=True)
+    yaw_rate_min: float = spec_field(default=-0.5, finite=True)
+    yaw_rate_max: float = spec_field(default=0.5, finite=True)
+    turn_in_place_probability: float = spec_field(default=0.0, ge=0.0, le=1.0, finite=True)
 
 
-@dataclass(frozen=True, slots=True)
+@configspec
 class PhantomXObservationNoiseConfig:
     """Training-only Gaussian noise on actor proprioception. Not part of the plan."""
 
-    lin_vel_b: float = 0.05
-    ang_vel_b: float = 0.1
-    gravity_b: float = 0.025
-    joint_pos_rel: float = 0.01
-    joint_vel: float = 0.05
+    lin_vel_b: float = spec_field(default=0.05, ge=0.0, finite=True)
+    ang_vel_b: float = spec_field(default=0.1, ge=0.0, finite=True)
+    gravity_b: float = spec_field(default=0.025, ge=0.0, finite=True)
+    joint_pos_rel: float = spec_field(default=0.01, ge=0.0, finite=True)
+    joint_vel: float = spec_field(default=0.05, ge=0.0, finite=True)
 
 
-@dataclass(frozen=True, slots=True)
+@configspec
 class PhantomXTrainingEventConfig:
     """Domain randomization applied by training, not by play or evaluation."""
 
-    static_friction_min: float = 0.7
-    static_friction_max: float = 1.1
-    dynamic_friction_min: float = 0.5
-    dynamic_friction_max: float = 0.9
-    push_velocity_min_mps: float = -0.2
-    push_velocity_max_mps: float = 0.2
-    push_interval_min_s: float = 1.0
-    push_interval_max_s: float = 1.5
+    static_friction_min: float = spec_field(default=0.7, ge=0.0, finite=True)
+    static_friction_max: float = spec_field(default=1.1, ge=0.0, finite=True)
+    dynamic_friction_min: float = spec_field(default=0.5, ge=0.0, finite=True)
+    dynamic_friction_max: float = spec_field(default=0.9, ge=0.0, finite=True)
+    push_velocity_min_mps: float = spec_field(default=-0.2, finite=True)
+    push_velocity_max_mps: float = spec_field(default=0.2, finite=True)
+    push_interval_min_s: float = spec_field(default=1.0, gt=0.0, finite=True)
+    push_interval_max_s: float = spec_field(default=1.5, gt=0.0, finite=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,96 +184,39 @@ DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG = repository_config_root() / "phantomx"
 
 
 @configspec
-class PhantomXCommandCfg:
-    """Episode-boundary command sampling ranges."""
-
-    sampling: Literal["staged", "uniform_velocity"] = spec_field(MISSING)
-    lateral_speed_min: float = spec_field(MISSING, finite=True)
-    lateral_speed_max: float = spec_field(MISSING, finite=True)
-    initial_speed_min: float = spec_field(MISSING, finite=True)
-    initial_speed_max: float = spec_field(MISSING, finite=True)
-    post_turn_speed_min: float = spec_field(MISSING, ge=0.0, finite=True)
-    post_turn_speed_max: float = spec_field(MISSING, finite=True)
-    heading_delta_min: float = spec_field(MISSING, finite=True)
-    heading_delta_max: float = spec_field(MISSING, finite=True)
-    resampling_time_min_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    resampling_time_max_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    standing_probability: float = spec_field(MISSING, ge=0.0, le=1.0, finite=True)
-    heading_command: bool = spec_field(MISSING)
-    yaw_rate_min: float = spec_field(MISSING, finite=True)
-    yaw_rate_max: float = spec_field(MISSING, finite=True)
-    turn_in_place_probability: float = spec_field(MISSING, ge=0.0, le=1.0, finite=True)
-
-
-@configspec
-class PhantomXCurriculumCfg:
-    """Straight-to-turn promotion thresholds."""
-
-    window_episodes: int = spec_field(MISSING, gt=0, integral=True)
-    minimum_episodes: int = spec_field(MISSING, gt=0, integral=True)
-    promotion_success_rate: float = spec_field(MISSING, ge=0.0, le=1.0, finite=True)
-    velocity_error_threshold: float = spec_field(MISSING, gt=0.0, finite=True)
-
-
-@configspec
-class PhantomXObservationNoiseCfg:
-    """YAML partition for training-only actor noise."""
-
-    lin_vel_b: float = spec_field(MISSING, ge=0.0, finite=True)
-    ang_vel_b: float = spec_field(MISSING, ge=0.0, finite=True)
-    gravity_b: float = spec_field(MISSING, ge=0.0, finite=True)
-    joint_pos_rel: float = spec_field(MISSING, ge=0.0, finite=True)
-    joint_vel: float = spec_field(MISSING, ge=0.0, finite=True)
-
-
-@configspec
-class PhantomXTrainingEventCfg:
-    """YAML partition for training-only friction and root push."""
-
-    static_friction_min: float = spec_field(MISSING, ge=0.0, finite=True)
-    static_friction_max: float = spec_field(MISSING, ge=0.0, finite=True)
-    dynamic_friction_min: float = spec_field(MISSING, ge=0.0, finite=True)
-    dynamic_friction_max: float = spec_field(MISSING, ge=0.0, finite=True)
-    push_velocity_min_mps: float = spec_field(MISSING, finite=True)
-    push_velocity_max_mps: float = spec_field(MISSING, finite=True)
-    push_interval_min_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    push_interval_max_s: float = spec_field(MISSING, gt=0.0, finite=True)
-
-
-@configspec
 class PhantomXRewardCfg:
     """Signed Isaac Lab velocity-tracking reward weights under ``task.reward``."""
 
-    track_lin_vel_xy: float = spec_field(MISSING, finite=True)
-    track_ang_vel_z: float = spec_field(MISSING, finite=True)
-    lin_vel_z_l2: float = spec_field(MISSING, finite=True)
-    ang_vel_xy_l2: float = spec_field(MISSING, finite=True)
-    flat_orientation_l2: float = spec_field(MISSING, finite=True)
-    action_rate_l2: float = spec_field(MISSING, finite=True)
-    dof_vel_l2: float = spec_field(MISSING, finite=True)
-    dof_acc_l2: float = spec_field(MISSING, finite=True)
-    gait_phase_contact: float = spec_field(MISSING, finite=True)
+    track_lin_vel_xy: float = spec_field(default=MISSING, finite=True)
+    track_ang_vel_z: float = spec_field(default=MISSING, finite=True)
+    lin_vel_z_l2: float = spec_field(default=MISSING, finite=True)
+    ang_vel_xy_l2: float = spec_field(default=MISSING, finite=True)
+    flat_orientation_l2: float = spec_field(default=MISSING, finite=True)
+    action_rate_l2: float = spec_field(default=MISSING, finite=True)
+    dof_vel_l2: float = spec_field(default=MISSING, finite=True)
+    dof_acc_l2: float = spec_field(default=MISSING, finite=True)
+    gait_phase_contact: float = spec_field(default=MISSING, finite=True)
 
 
 @configspec
 class PhantomXTaskCfg:
     """YAML task partition for Direct PhantomX walking."""
 
-    max_episode_duration_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    reference_dt_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    slot_fault_reward: float = spec_field(MISSING, finite=True)
-    action_clip: float = spec_field(MISSING, gt=0.0, finite=True)
-    velocity_tracking_std: float = spec_field(MISSING, gt=0.0, finite=True)
-    yaw_rate_tracking_std: float = spec_field(MISSING, gt=0.0, finite=True)
-    gait_frequency_hz: float = spec_field(MISSING, gt=0.0, finite=True)
-    heading_control_stiffness: float = spec_field(MISSING, gt=0.0, finite=True)
-    max_yaw_rate: float = spec_field(MISSING, gt=0.0, finite=True)
-    turn_start_distance: float = spec_field(MISSING, gt=0.0, finite=True)
-    turn_completion_tolerance: float = spec_field(MISSING, gt=0.0, finite=True)
-    command: PhantomXCommandCfg = MISSING
-    curriculum: PhantomXCurriculumCfg = MISSING
-    observation_noise: PhantomXObservationNoiseCfg = MISSING
-    events: PhantomXTrainingEventCfg = MISSING
+    max_episode_duration_s: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    reference_dt_s: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    slot_fault_reward: float = spec_field(default=MISSING, finite=True)
+    action_clip: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    velocity_tracking_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    yaw_rate_tracking_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    gait_frequency_hz: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    heading_control_stiffness: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    max_yaw_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    turn_start_distance: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    turn_completion_tolerance: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    command: PhantomXCommandConfig = spec_field(default=MISSING, require_all=True)
+    curriculum: PhantomXCurriculumConfig = spec_field(default=MISSING, require_all=True)
+    observation_noise: PhantomXObservationNoiseConfig = spec_field(default=MISSING, require_all=True)
+    events: PhantomXTrainingEventConfig = spec_field(default=MISSING, require_all=True)
     base_contact_force_threshold: float = spec_field(default=MISSING, gt=0.0, finite=True)
     reward: PhantomXRewardCfg = MISSING
 
@@ -364,48 +306,11 @@ def _assemble_phantomx_training_config(cfg: PhantomXTrainingCfg) -> PhantomXTrai
         max_yaw_rate=task_cfg.max_yaw_rate,
         turn_start_distance=task_cfg.turn_start_distance,
         turn_completion_tolerance=task_cfg.turn_completion_tolerance,
-        command=PhantomXCommandConfig(
-            sampling=PhantomXCommandSampling(task_cfg.command.sampling),
-            lateral_speed_min=task_cfg.command.lateral_speed_min,
-            lateral_speed_max=task_cfg.command.lateral_speed_max,
-            initial_speed_min=task_cfg.command.initial_speed_min,
-            initial_speed_max=task_cfg.command.initial_speed_max,
-            post_turn_speed_min=task_cfg.command.post_turn_speed_min,
-            post_turn_speed_max=task_cfg.command.post_turn_speed_max,
-            heading_delta_min=task_cfg.command.heading_delta_min,
-            heading_delta_max=task_cfg.command.heading_delta_max,
-            resampling_time_min_s=task_cfg.command.resampling_time_min_s,
-            resampling_time_max_s=task_cfg.command.resampling_time_max_s,
-            standing_probability=task_cfg.command.standing_probability,
-            heading_command=task_cfg.command.heading_command,
-            yaw_rate_min=task_cfg.command.yaw_rate_min,
-            yaw_rate_max=task_cfg.command.yaw_rate_max,
-            turn_in_place_probability=task_cfg.command.turn_in_place_probability,
-        ),
-        curriculum=PhantomXCurriculumConfig(
-            window_episodes=task_cfg.curriculum.window_episodes,
-            minimum_episodes=task_cfg.curriculum.minimum_episodes,
-            promotion_success_rate=task_cfg.curriculum.promotion_success_rate,
-            velocity_error_threshold=task_cfg.curriculum.velocity_error_threshold,
-        ),
+        command=task_cfg.command,
+        curriculum=task_cfg.curriculum,
         base_contact_force_threshold=task_cfg.base_contact_force_threshold,
-        observation_noise=PhantomXObservationNoiseConfig(
-            lin_vel_b=task_cfg.observation_noise.lin_vel_b,
-            ang_vel_b=task_cfg.observation_noise.ang_vel_b,
-            gravity_b=task_cfg.observation_noise.gravity_b,
-            joint_pos_rel=task_cfg.observation_noise.joint_pos_rel,
-            joint_vel=task_cfg.observation_noise.joint_vel,
-        ),
-        events=PhantomXTrainingEventConfig(
-            static_friction_min=task_cfg.events.static_friction_min,
-            static_friction_max=task_cfg.events.static_friction_max,
-            dynamic_friction_min=task_cfg.events.dynamic_friction_min,
-            dynamic_friction_max=task_cfg.events.dynamic_friction_max,
-            push_velocity_min_mps=task_cfg.events.push_velocity_min_mps,
-            push_velocity_max_mps=task_cfg.events.push_velocity_max_mps,
-            push_interval_min_s=task_cfg.events.push_interval_min_s,
-            push_interval_max_s=task_cfg.events.push_interval_max_s,
-        ),
+        observation_noise=task_cfg.observation_noise,
+        events=task_cfg.events,
         track_lin_vel_xy_weight=task_cfg.reward.track_lin_vel_xy,
         track_ang_vel_z_weight=task_cfg.reward.track_ang_vel_z,
         lin_vel_z_l2_weight=task_cfg.reward.lin_vel_z_l2,
@@ -450,7 +355,7 @@ def _validate_phantomx_invariants(cfg: PhantomXTrainingCfg) -> None:
     """Enforce command/curriculum cross-field rules after configspec parse."""
 
     command = cfg.task.command
-    if command.sampling == "staged" and command.initial_speed_min < 0.0:
+    if command.sampling is PhantomXCommandSampling.STAGED and command.initial_speed_min < 0.0:
         raise ConfigError(
             "Staged speed must be non-negative",
             code="CONFIG_OUT_OF_RANGE",
@@ -458,8 +363,11 @@ def _validate_phantomx_invariants(cfg: PhantomXTrainingCfg) -> None:
         )
     if (
         command.lateral_speed_min > command.lateral_speed_max
-        or (command.sampling == "uniform_velocity" and command.turn_in_place_probability > 0.0)
-        or (command.sampling == "staged" and (command.lateral_speed_min != 0.0 or command.lateral_speed_max != 0.0))
+        or (command.sampling is PhantomXCommandSampling.UNIFORM_VELOCITY and command.turn_in_place_probability > 0.0)
+        or (
+            command.sampling is PhantomXCommandSampling.STAGED
+            and (command.lateral_speed_min != 0.0 or command.lateral_speed_max != 0.0)
+        )
         or command.yaw_rate_min > command.yaw_rate_max
         or command.standing_probability + command.turn_in_place_probability > 1.0
         or (command.heading_command and command.turn_in_place_probability > 0.0)
@@ -512,10 +420,13 @@ __all__ = [
     "PHANTOMX_TERRAIN_ENVIRONMENT_ID",
     "PHANTOMX_TERRAIN_TASK_ID",
     "PhantomXCommandConfig",
+    "PhantomXCommandSampling",
     "PhantomXCurriculumConfig",
+    "PhantomXObservationNoiseConfig",
     "PhantomXTaskConfig",
     "PhantomXTrainingCfg",
     "PhantomXTrainingConfig",
+    "PhantomXTrainingEventConfig",
     "load_phantomx_discrete_terrain_config",
     "load_phantomx_terrain_config",
     "load_phantomx_training_config",

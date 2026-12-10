@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.tasks.registry import create_default_registry
 
 pytestmark = pytest.mark.l1_fast
@@ -47,5 +48,6 @@ def test_registered_task_contracts_and_plans_are_consistent(task_id: str) -> Non
     assert task.config is not None
 
     # Robot-agnostic tasks must fail closed if observation_plan is accessed before binding RobotSpec.
+    assert isinstance(task, ManagerBasedTask)
     with pytest.raises(RuntimeError, match="RobotSpec"):
         _ = task.observation_plan
