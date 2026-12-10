@@ -1,6 +1,5 @@
 """Expose explicit Task registration, factories, and lookup."""
 
-from .defaults import create_default_registry
 from .models import (
     CurriculumFactory,
     EvaluationFactory,
@@ -11,7 +10,7 @@ from .models import (
     TaskRegistration,
     WorkerConfigFactory,
 )
-from .tasks import TaskRegistry
+from .tasks import TaskRegistry, create_default_registry
 
 __all__ = [
     "CurriculumFactory",

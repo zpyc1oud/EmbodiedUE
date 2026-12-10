@@ -8,8 +8,7 @@ import sys
 from pathlib import Path
 
 from .boundary import guard, parse_overrides
-from .flags import TRAIN_FLAGS, add_common_flags, apply_common_flags
-from .host_flags import add_host_flags, resolve_host_flags
+from .flags import TRAIN_FLAGS, add_common_flags, add_host_flags, apply_common_flags, resolve_host_flags
 
 
 def _parser() -> argparse.ArgumentParser:

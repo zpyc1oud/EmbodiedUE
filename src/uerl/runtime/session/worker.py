@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from ...core.codec import sha256_json
@@ -17,7 +18,17 @@ from ...core.inputs import ResolvedInput
 from ...core.inputs.serialization import input_declarations, parse_input_contract
 from ...errors import ConfigError, ProtocolError, SessionError
 from .process import WorkerProcessController
-from .state import SessionState
+
+
+class SessionState(StrEnum):
+    """Describe the orchestration state visible to Session callers."""
+
+    NEW = "new"
+    OPEN = "open"
+    INITIALIZED = "initialized"
+    READY = "ready"
+    FAILED = "failed"
+    CLOSED = "closed"
 
 
 class BridgeFactory(Protocol):

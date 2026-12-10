@@ -19,7 +19,7 @@ import torch  # noqa: E402
 import yaml  # noqa: E402
 
 from uerl import UERLDirectEnv, UERLSession, UERLSessionAdapter  # noqa: E402
-from uerl.cli.host_flags import add_host_flags, resolve_host_flags  # noqa: E402
+from uerl.cli.flags import add_host_flags, resolve_host_flags  # noqa: E402
 from uerl.core.config.manifest import capture_git_identity  # noqa: E402
 from uerl.core.direct.profiling import StageProfiler  # noqa: E402
 from uerl.runtime.session import WorkerProcessController  # noqa: E402
