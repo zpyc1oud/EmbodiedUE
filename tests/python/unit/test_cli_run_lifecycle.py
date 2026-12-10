@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import torch
@@ -50,7 +51,11 @@ def test_train_resume_resolves_source_and_writes_new_run_command(
     output = tmp_path / "new-run"
     captured = []
 
-    def fake_run(config, *, terrain_level=None, freeze_observation_normalization=False):  # type: ignore[no-untyped-def]
+    def fake_run(
+        config: Any,
+        *, terrain_level: Any = None,
+        freeze_observation_normalization: bool = False,
+    ) -> SimpleNamespace:
         captured.append(config)
         return SimpleNamespace(
             task_id=config.task_id,

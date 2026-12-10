@@ -275,7 +275,7 @@ class PhantomXTaskCfg:
     curriculum: PhantomXCurriculumCfg = MISSING
     observation_noise: PhantomXObservationNoiseCfg = MISSING
     events: PhantomXTrainingEventCfg = MISSING
-    base_contact_force_threshold: float = spec_field(MISSING, gt=0.0, finite=True)  # type: ignore[misc]
+    base_contact_force_threshold: float = spec_field(default=MISSING, gt=0.0, finite=True)
     reward: PhantomXRewardCfg = MISSING
 
 

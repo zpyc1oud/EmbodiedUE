@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import torch
@@ -30,7 +31,7 @@ def test_play_run_selector_resolves_model_before_evaluation(
     write_resolved_config(run_directory, to_jsonable(training.build_run_config(CARTPOLE_TASK_ID)))
     captured = []
 
-    def fake_evaluation(config, *, checkpoint, steps, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_evaluation(config: Any, *, checkpoint: Path, steps: int, **kwargs: Any) -> EvaluationSummary:
         captured.append((config, checkpoint, steps, kwargs))
         return EvaluationSummary(
             task_id=config.task_id,
@@ -71,7 +72,7 @@ def test_play_latest_uses_the_interrupted_checkpoint(
     write_resolved_config(run_directory, to_jsonable(training.build_run_config(CARTPOLE_TASK_ID)))
     captured = []
 
-    def fake_evaluation(config, *, checkpoint, steps, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_evaluation(config: Any, *, checkpoint: Path, steps: int, **kwargs: Any) -> EvaluationSummary:
         captured.append(checkpoint)
         return EvaluationSummary(
             task_id=config.task_id,
@@ -107,7 +108,7 @@ def test_play_infers_enabled_external_task_from_saved_run(
     write_resolved_config(run_directory, to_jsonable(config))
     captured = []
 
-    def fake_evaluation(config, *, checkpoint, steps, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_evaluation(config: Any, *, checkpoint: Path, steps: int, **kwargs: Any) -> EvaluationSummary:
         captured.append(config)
         return EvaluationSummary(
             task_id=config.task_id,

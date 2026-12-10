@@ -159,7 +159,8 @@ _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
     }
 )
 _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
-_PY_BARE_NOQA_RE = re.compile(r"#\s*noqa(?!\s*:\s*[A-Za-z0-9_,\s]+)")
+_PY_TYPE_IGNORE_WITH_REASON_RE = re.compile(r"#\s*type:\s*ignore\s*\[[^\]]+\]\s*#\s*\S")
+_PY_ANY_NOQA_RE = re.compile(r"#\s*(?:ruff:\s*)?noqa\b", re.IGNORECASE)
 _PY_CAST_CALL_RE = re.compile(r"\bcast\(")
 _PY_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 _CPP_USING_NS_RE = re.compile(r"\busing\s+namespace\b")
@@ -172,10 +173,10 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
     r"\b(?:BlueprintCallable|BlueprintPure|BlueprintAssignable|EditAnywhere|VisibleAnywhere)\b"
 )
 _DEFAULT_MAX_CAST_PER_FILE = 4
-_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 2
+_DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 1
+_MAX_TOTAL_TYPE_IGNORE_SRC_SCRIPTS = 6
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
-    "src/uerl/core/config/configspec.py": (6, 4),
-    "src/uerl/core/config/training_spec.py": (0, 4),
+    "src/uerl/core/config/configspec.py": (6, 0),
     "src/uerl/runtime/session/direct.py": (10, 0),
     "src/uerl/tasks/phantomx/registration.py": (11, 0),
     "src/uerl/training/rsl_rl/debug_ppo.py": (15, 1),
@@ -763,6 +764,7 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
 
 def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
+    total_type_ignores = 0
     for base in ("src", "scripts"):
         root_dir = repo_root / base
         if not root_dir.is_dir():
@@ -781,18 +783,32 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
                             rel,
                             line_no,
                             "Bare '# type: ignore' without an explicit mypy error code is forbidden.",
-                            "Fix the underlying type mismatch or narrow to '# type: ignore[<error-code>]'.",
+                            "Fix the underlying type mismatch or narrow to '# type: ignore[<code>]  # <reason>'.",
                         )
                     )
-                if _PY_BARE_NOQA_RE.search(line):
+                elif _PY_TYPE_IGNORE_RE.search(line) and not _PY_TYPE_IGNORE_WITH_REASON_RE.search(line):
                     violations.append(
                         BoundaryViolation(
                             RULE_PY_ESCAPE_HATCH_BUDGET,
                             "error",
                             rel,
                             line_no,
-                            "Bare '# noqa' without an explicit ruff rule code is forbidden.",
-                            "Fix the lint issue or narrow to '# noqa: <CODE>'.",
+                            "'# type: ignore[...]' in src/ and scripts/ requires an inline reason comment.",
+                            "Fix the root cause instead, or document why suppression is unavoidable as "
+                            "'# type: ignore[<code>]  # <reason>'.",
+                        )
+                    )
+                if _PY_ANY_NOQA_RE.search(line):
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_ESCAPE_HATCH_BUDGET,
+                            "error",
+                            rel,
+                            line_no,
+                            "Inline '# noqa' / '# ruff: noqa' suppression is forbidden in src/ and scripts/.",
+                            "Fix the root cause or package/entrypoint setup; if an entrypoint side effect is "
+                            "truly unavoidable, centralize it in pyproject.toml [tool.ruff.lint.per-file-ignores] "
+                            "with a justifying comment.",
                         )
                     )
             max_cast, max_ti = _LEGACY_ESCAPE_HATCH_CAPS.get(
@@ -811,6 +827,7 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
                     )
                 )
             ti_count = len(_PY_TYPE_IGNORE_RE.findall(content))
+            total_type_ignores += ti_count
             if ti_count > max_ti:
                 violations.append(
                     BoundaryViolation(
@@ -822,6 +839,18 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
                         "Resolve type errors in data structures instead of adding '# type: ignore' escape hatches.",
                     )
                 )
+    if total_type_ignores > _MAX_TOTAL_TYPE_IGNORE_SRC_SCRIPTS:
+        violations.append(
+            BoundaryViolation(
+                RULE_PY_ESCAPE_HATCH_BUDGET,
+                "error",
+                "src/",
+                None,
+                f"Total '# type: ignore' count across src/ and scripts/ is {total_type_ignores} "
+                f"(ceiling: {_MAX_TOTAL_TYPE_IGNORE_SRC_SCRIPTS}).",
+                "Do not add new '# type: ignore' suppressions; fix the underlying type contract instead.",
+            )
+        )
     return violations
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -210,7 +211,7 @@ def test_train_common_flags_override_task_defaults(
 ) -> None:
     captured = []
 
-    def fake_run(config, *, terrain_level=None):  # type: ignore[no-untyped-def]
+    def fake_run(config: Any, *, terrain_level: Any = None) -> SimpleNamespace:
         del terrain_level
         captured.append(config)
         return SimpleNamespace(
