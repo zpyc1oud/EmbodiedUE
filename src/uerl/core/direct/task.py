@@ -155,9 +155,8 @@ class DirectTask:
         self._terminations: TerminationManager | None = None
         self._rewards: RewardManager | None = None
         self._noise_generator: torch.Generator | None = None
-        if manager_cfg is not None or cfg_factory is not None:
-            if robot_spec is not None:
-                self._assemble(robot_spec, observation_shapes)
+        if (manager_cfg is not None or cfg_factory is not None) and robot_spec is not None:
+            self._assemble(robot_spec, observation_shapes)
 
     @property
     def state_requirements(self) -> tuple[str, ...]:

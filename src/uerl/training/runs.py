@@ -219,10 +219,7 @@ def _task_id_from_config(directory: Path) -> str | None:
             continue
         if not isinstance(raw_payload, dict):
             continue
-        if name.startswith("manifest."):
-            config_payload = raw_payload.get("resolved_config")
-        else:
-            config_payload = raw_payload
+        config_payload = raw_payload.get("resolved_config") if name.startswith("manifest.") else raw_payload
         task_id = config_payload.get("task_id") if isinstance(config_payload, dict) else None
         if isinstance(task_id, str) and task_id:
             return task_id

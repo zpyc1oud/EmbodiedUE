@@ -72,13 +72,13 @@ def test_later_velocity_variation_cannot_relax_an_earlier_failure() -> None:
 
 @pytest.mark.parametrize("times", [[0, 0.1], [0, 0.2, 0.3], [0, 0.1, 0.1], [0.2, 0.1, 0], [0, math.nan, 0.2]])
 def test_incomplete_or_invalid_solver_trace_fails(times: list[float]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"complete trace|nonfinite|Missing, repeated, or reordered"):
         joint_consistency(times, [0, 0, 0], [0, 0, 0], physics_dt=0.1)
 
 
 @pytest.mark.parametrize("measured", [[[0], [0.1]], [[0, 0], [math.nan, 0]], [[0, 0]]])
 def test_incomplete_or_nonfinite_force_trace_fails(measured: list[list[float]]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"incomplete initial or terminal state|declared body order|nonfinite"):
         force_trajectory_matches(measured, [[1, 0]], [1, 2], physics_dt=0.1)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from uerl.core.mdp.executor import ActionPlanExecutor, PlanExecutor
@@ -76,12 +77,9 @@ def test_action_plan_command_field_width_mismatch_at_compile() -> None:
     """AC_PARITY_ACTION_003: produced width vs command_channels fails at Compile."""
 
     plan = _full_chain_action_plan(4)
-    try:
+    with pytest.raises(ConfigError, match="target") as exc_info:
         ActionPlanExecutor(plan, command_channels={"target": 2})
-        raise AssertionError("expected ConfigError")
-    except ConfigError as exc:
-        assert exc.code == "OP_WIDTH"
-        assert "target" in str(exc)
+    assert exc_info.value.code == "OP_WIDTH"
 
 
 def test_policy_action_is_source_operator() -> None:

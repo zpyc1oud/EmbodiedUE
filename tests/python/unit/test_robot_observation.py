@@ -208,6 +208,6 @@ def test_ac_py_unit_fieldname_002_dotted_part_names_are_rejected() -> None:
         body_names=bad_topology.body_names,
         topology=bad_topology,
     )
-    with pytest.raises(ConfigError, match="cart.slider") as raised:
+    with pytest.raises(ConfigError, match=r"cart\.slider") as raised:
         robot_observation_schema(spec, SHAPES)
     assert raised.value.code == "INVALID_PART_NAME"

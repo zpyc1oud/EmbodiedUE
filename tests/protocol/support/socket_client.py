@@ -16,7 +16,6 @@ from tests.protocol.support import protocol
 class SocketBridgeError(RuntimeError):
     """Raise when the test client receives an unexpected Bridge response."""
 
-    pass
 
 
 class SocketBridgeClient:

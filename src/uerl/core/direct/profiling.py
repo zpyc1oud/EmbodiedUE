@@ -66,7 +66,7 @@ class StageProfiler:
         self._rollout_length = rollout_length
         self._jsonl_path = jsonl_path
         self._current: dict[str, float] = {}
-        self._window_sum: dict[str, float] = {name: 0.0 for name in _ALL_STAGE_NAMES}
+        self._window_sum: dict[str, float] = dict.fromkeys(_ALL_STAGE_NAMES, 0.0)
         self._window_steps = 0
         self._iteration = 0
 
@@ -126,7 +126,7 @@ class StageProfiler:
 
         self._iteration += 1
         self._window_steps = 0
-        self._window_sum = {name: 0.0 for name in _ALL_STAGE_NAMES}
+        self._window_sum = dict.fromkeys(_ALL_STAGE_NAMES, 0.0)
 
 
 __all__ = ["DETAIL_STAGE_NAMES", "StageProfiler", "STAGE_NAMES"]

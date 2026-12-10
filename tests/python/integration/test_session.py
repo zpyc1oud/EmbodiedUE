@@ -341,7 +341,7 @@ def test_manifest_write_failure_fails_before_ready(tmp_path: Path) -> None:
         bridge_factory=lambda _config: bridge,
     )
 
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="blocked"):
         _initialize(session, {"state_requirements": [], "action_schema": []})
 
     assert session.state is SessionState.FAILED
@@ -433,11 +433,14 @@ def test_launch_failure_reclaims_owned_worker(tmp_path: Path, failure: str) -> N
         _config(tmp_path / "run"),
         session=SessionConfig(mode=LaunchMode.LAUNCH, worker_executable=Path("Worker.exe")),
     )
-    with pytest.raises(KeyboardInterrupt if failure != "close" else OSError):
+    def _open_and_close() -> None:
         session = UERLSession.open(
             config, process_controller=controller, bridge_factory=lambda _config: bridge,
         )
         session.close()
+
+    with pytest.raises(KeyboardInterrupt if failure != "close" else OSError):
+        _open_and_close()
 
     assert bridge.closed
     assert controller.handle is None
@@ -476,9 +479,11 @@ def test_session_preserves_primary_failure_when_cleanup_also_fails(
             raise primary
         return cast(IBridgeSession, bridge)
 
-    session = None
+    session: UERLSession | None = None
     request: dict[str, object] = {"state_requirements": [], "action_schema": []}
-    with pytest.raises(ProtocolError) as raised:
+
+    def _exercise_phase() -> None:
+        nonlocal session
         if phase == "connect":
             monkeypatch.setattr(bridge, "connect", fail)
         session = UERLSession.open(
@@ -507,6 +512,9 @@ def test_session_preserves_primary_failure_when_cleanup_also_fails(
             monkeypatch.setattr(bridge, "shutdown", fail)
             session.close()
 
+    with pytest.raises(ProtocolError) as raised:
+        _exercise_phase()
+
     assert raised.value is primary
     notes = "\n".join(raised.value.__notes__)
     assert "process cleanup failed" in notes
@@ -533,11 +541,13 @@ def test_invalid_state_failure_survives_cleanup_error(tmp_path: Path, operation:
         _config(tmp_path / "run"), process_controller=controller, bridge_factory=lambda _config: bridge,
     )
     message = "preceding Describe" if operation == "initialize" else "state open"
+    call = (
+        (lambda: session.initialize({"state_requirements": [], "action_schema": []}))
+        if operation == "initialize"
+        else session.acknowledge_ready
+    )
     with pytest.raises(SessionError, match=message) as raised:
-        if operation == "initialize":
-            session.initialize({"state_requirements": [], "action_schema": []})
-        else:
-            session.acknowledge_ready()
+        call()
 
     assert session.state is SessionState.FAILED
     assert bridge.closed

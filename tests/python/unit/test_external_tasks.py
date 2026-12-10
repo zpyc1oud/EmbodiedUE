@@ -17,7 +17,7 @@ def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(create_default_registry(external_tasks=()).list()) == 4
     # Loading the real factory proves discovery reaches existing duplicate validation.
     from uerl.errors import RegistryError
-    with pytest.raises(RegistryError, match="cartpole.*already registered") as error:
+    with pytest.raises(RegistryError, match=r"cartpole.*already registered") as error:
         create_default_registry(external_tasks=("cartpole",))
     assert error.value.code == "DUPLICATE_TASK_ID"
 

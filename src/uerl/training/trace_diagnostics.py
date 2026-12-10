@@ -203,7 +203,7 @@ def diagnose_task_trace(
         "yaw_rate_rmse_rad_s": math.sqrt(yaw_squared / duration),
         "command_groups": {name: group.report() for name, group in groups.items()},
         "planar_path_length_m": path_length,
-        "episode_measured_displacement_m": {key: value for key, value in episodes.items()},
+        "episode_measured_displacement_m": dict(episodes.items()),
         "action_rms": math.sqrt(action_squared / action_count),
         "within_episode_action_delta_rms": (
             math.sqrt(action_delta_squared / action_delta_count) if action_delta_count else None

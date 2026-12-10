@@ -53,10 +53,7 @@ def _has_heavy_memory_marker(relative_path: str) -> bool:
     if not file_path.is_file():
         return False
     tree = ast.parse(file_path.read_text(encoding="utf-8-sig"), filename=str(file_path))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "heavy_memory":
-            return True
-    return False
+    return any(isinstance(node, ast.Attribute) and node.attr == "heavy_memory" for node in ast.walk(tree))
 
 
 def _expand_e2e_targets(suite: str) -> list[str]:

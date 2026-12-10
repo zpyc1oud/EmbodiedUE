@@ -346,10 +346,7 @@ class RobotSpec:
         values: list[float] = []
         for target in self.reset:
             sampled_value = sampled[target.sample_key][slot_index]
-            if isinstance(sampled_value, tuple):
-                component = sampled_value[target.component_index]
-            else:
-                component = sampled_value
+            component = sampled_value[target.component_index] if isinstance(sampled_value, tuple) else sampled_value
             values.append(target.reference + component)
         return tuple(values)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import struct
 import time
@@ -438,10 +439,8 @@ class UERLSessionAdapter:
                 "system.episode_index",
                 "system.reset_mask",
             ):
-                try:
+                with contextlib.suppress(StopIteration):
                     meta[sys_name] = _field_plan(layout.segment(sys_name))
-                except StopIteration:
-                    pass
             self._meta_decode_plans[kind] = meta
         step_action = self._layouts["step_action"]
         self._step_encode_plan = tuple(_field_plan(segment) for segment in step_action.segments)

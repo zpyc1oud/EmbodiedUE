@@ -1,7 +1,7 @@
 """Verify Config Resolver behavior at the user-input boundary."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import cast
 from unittest.mock import Mock
 
@@ -29,14 +29,16 @@ class _Registration:
     task_version: str = "1.0"
     environment_id: str = "environment"
     robot_id: str = "robot"
-    session_config: SessionConfig = SessionConfig(protocol=ProtocolRequirements(max_minor=1))
+    session_config: SessionConfig = field(
+        default_factory=lambda: SessionConfig(protocol=ProtocolRequirements(max_minor=1))
+    )
     worker_config_factory: WorkerConfigFactory = lambda: WorkerConfig(
         environment_id="environment", robot_id="robot", environment_config={"gravity": 9.81}
     )
     task_config_factory: TaskConfigFactory = lambda: DirectTaskConfig(state_requirements=("state.value",))
     runner_config_factory: RunnerConfigFactory = lambda: RslRlRunnerConfig(max_iterations=1)
-    logging_config: LoggingConfig = LoggingConfig()
-    task_factory: TaskFactory = Mock()
+    logging_config: LoggingConfig = field(default_factory=LoggingConfig)
+    task_factory: TaskFactory = field(default_factory=Mock)
 
 
 class _Registry:

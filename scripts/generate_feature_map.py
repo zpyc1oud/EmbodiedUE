@@ -28,13 +28,17 @@ DEFAULT_OUTPUT = REPO_ROOT / "docs/feature-map.yaml"
 def _extract_cli_commands(cli_main: Path) -> list[str]:
     tree = ast.parse(cli_main.read_text(encoding="utf-8-sig"), filename=str(cli_main))
     for node in ast.walk(tree):
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "_COMMAND_NAMES":
-            if isinstance(node.value, (ast.Tuple, ast.List)):
-                return [
-                    elt.value
-                    for elt in node.value.elts
-                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
-                ]
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "_COMMAND_NAMES"
+            and isinstance(node.value, (ast.Tuple, ast.List))
+        ):
+            return [
+                elt.value
+                for elt in node.value.elts
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            ]
     return []
 
 
@@ -42,20 +46,24 @@ def _extract_dev_routes(dev_py: Path) -> dict[str, list[str]]:
     tree = ast.parse(dev_py.read_text(encoding="utf-8-sig"), filename=str(dev_py))
     routes: dict[str, list[str]] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "_ROUTES":
-            if isinstance(node.value, ast.Dict):
-                for key_node, val_node in zip(node.value.keys, node.value.values, strict=True):
-                    if (
-                        isinstance(key_node, ast.Constant)
-                        and isinstance(key_node.value, str)
-                        and isinstance(val_node, ast.Dict)
-                    ):
-                        subs = [
-                            k.value
-                            for k in val_node.keys
-                            if isinstance(k, ast.Constant) and isinstance(k.value, str)
-                        ]
-                        routes[key_node.value] = subs
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "_ROUTES"
+            and isinstance(node.value, ast.Dict)
+        ):
+            for key_node, val_node in zip(node.value.keys, node.value.values, strict=True):
+                if (
+                    isinstance(key_node, ast.Constant)
+                    and isinstance(key_node.value, str)
+                    and isinstance(val_node, ast.Dict)
+                ):
+                    subs = [
+                        k.value
+                        for k in val_node.keys
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                    ]
+                    routes[key_node.value] = subs
     return routes
 
 

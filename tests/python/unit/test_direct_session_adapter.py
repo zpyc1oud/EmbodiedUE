@@ -339,7 +339,7 @@ def test_adapter_rejects_missing_required_system_segment() -> None:
             response = {**result.response, "layouts": layouts}
             return InitializeResult(response, result.initial_header, result.initial_payload)
 
-    with pytest.raises(SessionError, match="system.slot_fault_code"):
+    with pytest.raises(SessionError, match=r"system\.slot_fault_code"):
         _initialize(UERLSessionAdapter(MissingFaultSession()))
 
 

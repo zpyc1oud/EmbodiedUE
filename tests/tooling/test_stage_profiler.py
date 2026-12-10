@@ -59,7 +59,7 @@ def test_partial_window_is_not_flushed(tmp_path: Path) -> None:
 
 
 def test_rejects_non_positive_rollout_length(tmp_path: Path) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="rollout_length must be positive"):
         StageProfiler(rollout_length=0, jsonl_path=tmp_path / "stage.jsonl")
 
 

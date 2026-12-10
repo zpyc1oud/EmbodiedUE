@@ -24,9 +24,9 @@ class _CPUEnv:
 
     num_envs = 2
     num_actions = 1
-    cfg: dict[str, object] = {}
 
     def __init__(self) -> None:
+        self.cfg: dict[str, object] = {}
         self.direct_env = self
         self.generator = torch.Generator().manual_seed(21)
         self.curriculum = CurriculumManager(
