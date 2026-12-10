@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import torch
 
@@ -33,6 +33,14 @@ from uerl.tasks.phantomx.pursuit import (
 
 _VelocitySource = PhantomXVelocityCommandSource | PhantomXPursuitCommandSource
 _CfgBuilder = Callable[[PhantomXTaskConfig, RobotSpec], DirectTaskCfg]
+
+
+@runtime_checkable
+class _BatchResizableCommandSource(Protocol):
+    """Command source that can rebuild itself for a new Slot batch size."""
+
+    def with_batch_size(self, batch_size: int) -> CommandSource:
+        """Return a command source sized to ``batch_size``."""
 
 
 class PhantomXTask(ManagerBasedTask):
@@ -88,10 +96,6 @@ class PhantomXTask(ManagerBasedTask):
         )
 
     @property
-    def command_source(self) -> CommandSource:
-        return super().command_source
-
-    @property
     def schema(self) -> SessionSchema:
         base = super().schema
         if not self._extra_state:
@@ -106,27 +110,11 @@ class PhantomXTask(ManagerBasedTask):
 
         super().align_batch(batch_size)
         source = self.command_source
-        if isinstance(source, PhantomXVelocityCommandSource):
-            if source.batch_size == batch_size:
-                return
-            self._velocity_source = PhantomXVelocityCommandSource(
-                config=source.config,
-                batch_size=batch_size,
-                device=source.device,
-                run_seed=source.run_seed,
-            )
-        elif isinstance(source, PhantomXPursuitCommandSource):
-            if source.batch_size == batch_size:
-                return
-            self._velocity_source = PhantomXPursuitCommandSource(
-                config=source.config,
-                pursuit=source.pursuit,
-                batch_size=batch_size,
-                device=source.device,
-            )
-        else:
+        if not isinstance(source, _BatchResizableCommandSource):
             return
-        self.use_command_source(self._velocity_source)
+        rebuilt = source.with_batch_size(batch_size)
+        if rebuilt is not source:
+            self.use_command_source(rebuilt)
 
     def use_command_source(self, source: CommandSource) -> None:
         super().use_command_source(source)

@@ -21,9 +21,7 @@ from ...core.config.robot import (
 )
 from ...core.config.training_spec import (
     RobotRefCfg,
-    RslRlObsGroupsCfg,
     RslRlRunnerCfg,
-    RslRlRunnerParametersCfg,
     SharedWorldWorkerCfg,
     load_terrain_yaml,
     load_yaml_mapping,
@@ -334,11 +332,6 @@ __all__ = [
     "CartPoleTaskConfig",
     "CartPoleTrainingCfg",
     "CartPoleTrainingConfig",
-    "RobotRefCfg",
-    "RslRlObsGroupsCfg",
-    "RslRlRunnerCfg",
-    "RslRlRunnerParametersCfg",
-    "SharedWorldWorkerCfg",
     "load_cartpole_terrain_config",
     "load_cartpole_training_config",
     "parse_cartpole_training_config",

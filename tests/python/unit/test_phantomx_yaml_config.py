@@ -250,3 +250,25 @@ def test_uniform_command_invalid_ranges_and_mixtures_are_rejected(changes: dict[
     with pytest.raises(ConfigError) as error:
         parse_phantomx_training_config(document)
     assert error.value.path == "task.command"
+
+
+@pytest.mark.parametrize(
+    ("removed_line", "path"),
+    [
+        ("    standing_probability: 0.1\n", "task.command.standing_probability"),
+        ("    window_episodes: 512\n", "task.curriculum.window_episodes"),
+        ("    lin_vel_b: 0.05\n", "task.observation_noise.lin_vel_b"),
+        ("    static_friction_min: 0.7\n", "task.events.static_friction_min"),
+    ],
+)
+def test_phantomx_yaml_requires_all_subconfig_fields_despite_python_defaults(
+    removed_line: str,
+    path: str,
+) -> None:
+    """YAML loading still rejects omitted sub-config keys even though runtime configs have defaults."""
+
+    document = DEFAULT_PHANTOMX_TRAINING_CONFIG.read_text(encoding="utf-8").replace(removed_line, "")
+    with pytest.raises(ConfigError) as raised:
+        parse_phantomx_training_config(document, source=str(DEFAULT_PHANTOMX_TRAINING_CONFIG))
+    assert raised.value.code == "CONFIG_MISSING_FIELD"
+    assert raised.value.path == path
