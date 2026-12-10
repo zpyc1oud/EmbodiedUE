@@ -559,6 +559,7 @@ def test_batch_codec_fast_validation_and_session_adapter_isolation() -> None:
                 "available_state_schema": [],
                 "available_action_schema": [],
             }
+            self.input_requirements: tuple[Any, ...] = ()
             self.last_step_timing: dict[str, float] = {}
             self.last_reset_timing: dict[str, float] = {}
             self.sent_payloads: list[bytes] = []

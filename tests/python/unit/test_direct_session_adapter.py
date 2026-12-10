@@ -141,6 +141,7 @@ class _RawSession:
     def __init__(self) -> None:
         self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=2, terrain_config={}))
         self.config.worker.decimation = (1, 1)
+        self.input_requirements: tuple[Any, ...] = ()
         self.events: list[str] = []
         self.close_calls = 0
         self.step_payload: bytes | None = None

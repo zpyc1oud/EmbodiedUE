@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import ConfigError, DirectTask, ResolvedRunConfig, SessionConfig
+from uerl import ConfigError, DirectTask, ResolvedRunConfig, SessionConfig, UEWorkerSession
 from uerl.core.config import (
     DirectTaskConfig,
     LaunchMode,
@@ -246,7 +246,7 @@ def _patch_training_stack(
     import uerl.training.runner as runner_module
 
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", session_open or Mock(return_value=raw_session))
+    monkeypatch.setattr(UEWorkerSession, "open", session_open or Mock(return_value=raw_session))
     monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_factory or Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", runner_cls)
@@ -319,7 +319,7 @@ def test_run_training_preflights_missing_task_methods_before_opening_session(
     registry.create_task.return_value = DirectTask()
     open_session = Mock(side_effect=AssertionError("capability check must precede UE startup"))
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", open_session)
+    monkeypatch.setattr(UEWorkerSession, "open", open_session)
     config = _config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))
 
@@ -345,7 +345,7 @@ def test_run_evaluation_preflights_missing_task_methods_before_opening_session(
     registry.create_task.return_value = DirectTask()
     open_session = Mock(side_effect=AssertionError("capability check must precede UE startup"))
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", open_session)
+    monkeypatch.setattr(UEWorkerSession, "open", open_session)
 
     with pytest.raises(ConfigError) as raised:
         run_evaluation(_config(tmp_path / "run"), checkpoint=checkpoint, steps=1)
@@ -460,7 +460,7 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
     registry.create_task.return_value = Mock()
 
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", Mock(return_value=raw_session))
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
     monkeypatch.setattr(runner_module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup")))
 
     config = _config(tmp_path / "run")
@@ -577,7 +577,7 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
 
     direct_env_type = Mock(return_value=direct_env)
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", Mock(return_value=raw_session))
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
     monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_type)
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
@@ -643,7 +643,7 @@ def test_run_evaluation_marks_task_trace_incomplete_if_session_open_fails(
     registry.create_task.return_value = Mock()
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(
-        runner_module.UEWorkerSession,
+        UEWorkerSession,
         "open",
         Mock(side_effect=RuntimeError("Worker unavailable")),
     )
@@ -723,14 +723,13 @@ def test_run_training_rejects_missing_resume_before_opening_session(
     tmp_path: Path,
 ) -> None:
     """An explicit resume path must never silently start a fresh training run."""
-    import uerl.training.runner as runner_module
 
     config = build_run_config(
         CARTPOLE_TASK_ID,
         overrides={"runner.checkpoint": str(tmp_path / "missing.pt")},
     )
     open_session = Mock(side_effect=AssertionError("must not launch UE"))
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", open_session)
+    monkeypatch.setattr(UEWorkerSession, "open", open_session)
 
     with pytest.raises(FileNotFoundError, match=r"missing\.pt"):
         run_training(config)
@@ -765,7 +764,6 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
-    import uerl.training.runner as module
 
     config = _config(tmp_path / "run")
     path = tmp_path / "trace.yaml"
@@ -778,7 +776,7 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
         options["algorithm_class_name"] = "example:CustomPPO"
     config = replace(config, runner=replace(config.runner, parameters=options))
     opened = Mock()
-    monkeypatch.setattr(module.UEWorkerSession, "open", opened)
+    monkeypatch.setattr(UEWorkerSession, "open", opened)
     with pytest.raises((ValueError, FileExistsError)):
         run_training(config, debug_trace_path=path, debug_rollouts=0 if failure == "zero_rollouts" else 1)
     opened.assert_not_called()
@@ -799,7 +797,7 @@ def test_training_debug_marks_setup_failure_incomplete_and_closes_worker(
     registry = Mock()
     raw = Mock()
     monkeypatch.setattr(module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(module.UEWorkerSession, "open", Mock(return_value=raw))
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw))
     monkeypatch.setattr(module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup failed")))
     path = tmp_path / "trace.yaml"
     with pytest.raises(RuntimeError, match="env setup failed"):
@@ -985,7 +983,7 @@ reset:
     runner_inst.log_dir = str(run_dir / "rsl_rl")
 
     monkeypatch.setattr(module, "create_default_registry", _Registry)
-    monkeypatch.setattr(module.UEWorkerSession, "open", Mock(return_value=raw_session))
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
     monkeypatch.setattr(module, "UERLDirectEnv", fake_direct_env)
     monkeypatch.setattr(module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
     monkeypatch.setattr(module, "UERLOnPolicyRunner", Mock(return_value=runner_inst))

@@ -40,7 +40,7 @@ def test_python_runtime_constants_match_protocol_schema() -> None:
     for flag in schema["flags"]:
         assert getattr(frames, flag["py_name"]) == int(flag["mask"], 16)
     for err in schema["bridge_error_codes"]:
-        assert frames.BridgeErrorCode[err["py_name"]] == err["code"]
+        assert getattr(frames.BridgeErrorCode, err["py_name"]) == err["code"]
 
 
 def test_check_mode_fails_loudly_on_drift_and_passes_after_regeneration(tmp_path: Path) -> None:

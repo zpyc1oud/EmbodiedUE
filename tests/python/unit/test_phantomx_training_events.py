@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 import torch
 
+from uerl import UEWorkerSession
 from uerl.core.config.robot import RobotSpec, RobotTopology
 from uerl.core.mdp.lib.events import RecordingEventBridge
 from uerl.tasks.cartpole.config import CARTPOLE_TASK_ID
@@ -116,7 +117,7 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
 
     direct_env_type = Mock(return_value=direct_env)
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(runner_module.UEWorkerSession, "open", Mock(return_value=Mock()))
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_type)
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
