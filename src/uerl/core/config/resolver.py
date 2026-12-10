@@ -10,7 +10,7 @@ from dataclasses import fields, is_dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol, Union, get_args, get_origin, get_type_hints
+from typing import Any, Protocol, Union, cast, get_args, get_origin, get_type_hints
 
 from ...errors import BridgeProtocolError, ConfigError
 from ..codec.frames import PROTOCOL
@@ -27,6 +27,7 @@ from .models import (
     WorkerConfig,
 )
 from .snapshot import decode_worker_args
+from .terrain_spec import parse_terrain_config
 
 
 class ConfigRegistration(Protocol):
@@ -371,284 +372,19 @@ def _validate_boundary_values(config: ResolvedRunConfig) -> None:
         raise ConfigError("physics step must be finite", code="INVALID_WORKER_CONFIG", path="worker")
 
 
-def _finite_number(value: object) -> float | None:
-    """Return one finite JSON number as a float, excluding booleans."""
-
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        if not math.isfinite(value):
-            return None
-        return float(value)
-    except (OverflowError, ValueError):
-        return None
-
-
-def _finite_vector(value: object, length: int) -> tuple[float, ...] | None:
-    """Return a finite numeric JSON vector with an exact length."""
-
-    if not isinstance(value, (list, tuple)) or len(value) != length:
-        return None
-    result: list[float] = []
-    for item in value:
-        num = _finite_number(item)
-        if num is None:
-            return None
-        result.append(num)
-    return tuple(result)
-
-
-def _ordered_range(value: object) -> tuple[float, float] | None:
-    """Return an ordered finite two-number JSON range."""
-
-    pair = _finite_vector(value, 2)
-    if pair is None or pair[0] > pair[1]:
-        return None
-    return pair[0], pair[1]
-
-
 def _validate_terrain_config(terrain_config: Mapping[str, object]) -> None:
     """Validate the Python-owned terrain object before INIT projection."""
 
     if not terrain_config:
         return
-    required = {"num_levels", "cell_size", "border_width", "tiers"}
-    optional = {"physics_collision"}
-    keys = set(terrain_config)
-    if not required.issubset(keys) or not keys.issubset(required | optional):
+    try:
+        parse_terrain_config(cast(Mapping[str, object], to_jsonable(terrain_config)), path="worker.terrain_config")
+    except ConfigError as exc:
         raise ConfigError(
-            "terrain_config keys must be num_levels, cell_size, border_width, tiers"
-            " and optional physics_collision",
+            str(exc),
             code="INVALID_TERRAIN_CONFIG",
-            path="worker.terrain_config",
-        )
-    if "physics_collision" in terrain_config and type(terrain_config["physics_collision"]) is not bool:
-        raise ConfigError(
-            "terrain physics_collision must be a boolean",
-            code="INVALID_TERRAIN_CONFIG",
-            path="worker.terrain_config.physics_collision",
-        )
-    raw_num_levels = terrain_config["num_levels"]
-    cell_size = _finite_vector(terrain_config["cell_size"], 2)
-    border_width = _finite_number(terrain_config["border_width"])
-    raw_tiers = terrain_config["tiers"]
-    if type(raw_num_levels) is not int or not 1 <= raw_num_levels <= 65535:
-        raise ConfigError(
-            "terrain num_levels must be an integer in [1, 65535]",
-            code="INVALID_TERRAIN_CONFIG",
-            path="worker.terrain_config.num_levels",
-        )
-    if cell_size is None or any(value <= 0 for value in cell_size):
-        raise ConfigError(
-            "terrain cell_size must contain two finite positive numbers",
-            code="INVALID_TERRAIN_CONFIG",
-            path="worker.terrain_config.cell_size",
-        )
-    if border_width is None or border_width < 0:
-        raise ConfigError(
-            "terrain border_width must be finite and non-negative",
-            code="INVALID_TERRAIN_CONFIG",
-            path="worker.terrain_config.border_width",
-        )
-    if not isinstance(raw_tiers, (list, tuple)) or len(raw_tiers) != raw_num_levels:
-        raise ConfigError(
-            "terrain tiers must contain exactly num_levels entries",
-            code="INVALID_TERRAIN_CONFIG",
-            path="worker.terrain_config.tiers",
-        )
-    for expected_level, raw_tier in enumerate(raw_tiers):
-        path = f"worker.terrain_config.tiers[{expected_level}]"
-        if not isinstance(raw_tier, Mapping) or set(raw_tier) != {
-            "level",
-            "primitive",
-            "seed",
-            "platform_width",
-            "params",
-        }:
-            raise ConfigError("terrain tier keys are invalid", code="INVALID_TERRAIN_CONFIG", path=path)
-        tier = raw_tier
-        if type(tier["level"]) is not int or tier["level"] != expected_level:
-            raise ConfigError(
-                "terrain levels must be contiguous from zero",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.level",
-            )
-        primitive = tier["primitive"]
-        if primitive not in {"plane", "heightfield", "boxes"}:
-            raise ConfigError("unsupported terrain primitive", code="INVALID_TERRAIN_CONFIG", path=f"{path}.primitive")
-        seed = tier["seed"]
-        if (
-            not isinstance(seed, str)
-            or not seed
-            or (len(seed) > 1 and seed.startswith("0"))
-            or not seed.isascii()
-            or not seed.isdecimal()
-            or len(seed) > 20
-            or int(seed) > 2**64 - 1
-        ):
-            raise ConfigError(
-                "terrain seed must be a canonical unsigned 64-bit decimal string",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.seed",
-            )
-        platform_width = _finite_number(tier["platform_width"])
-        if platform_width is None or platform_width < 0:
-            raise ConfigError(
-                "terrain platform_width must be finite and non-negative",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.platform_width",
-            )
-        raw_params = tier["params"]
-        if not isinstance(raw_params, Mapping):
-            raise ConfigError(
-                "terrain tier params must be an object",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.params",
-            )
-        params = raw_params
-        if primitive == "plane" and params:
-            raise ConfigError("plane params must be empty", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
-        if primitive == "heightfield":
-            _validate_heightfield_params(params, path)
-        if primitive == "boxes":
-            _validate_boxes_params(params, path)
-
-
-def _validate_heightfield_params(params: Mapping[str, object], path: str) -> None:
-    required = {"noise_range", "noise_step", "horizontal_scale", "vertical_scale", "downsampled_scale"}
-    perlin = {"perlin_scale", "perlin_octaves", "perlin_persistence", "perlin_lacunarity"}
-    if not required.issubset(params) or not set(params).issubset(required | perlin):
-        raise ConfigError("heightfield params keys are invalid", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
-    noise_range = _ordered_range(params["noise_range"])
-    if noise_range is None:
-        raise ConfigError(
-            "heightfield noise_range must be an ordered finite pair",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params.noise_range",
-        )
-    scales: dict[str, float] = {}
-    for name in ("noise_step", "horizontal_scale", "vertical_scale"):
-        value = _finite_number(params[name])
-        if value is None or value <= 0:
-            raise ConfigError(
-                "heightfield scales must be finite and positive",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.params.{name}",
-            )
-        scales[name] = value
-    raw_downsampled_scale = params["downsampled_scale"]
-    downsampled_scale = (
-        scales["horizontal_scale"]
-        if raw_downsampled_scale is None
-        else _finite_number(raw_downsampled_scale)
-    )
-    if downsampled_scale is None or downsampled_scale < scales["horizontal_scale"]:
-        raise ConfigError(
-            "heightfield downsampled_scale must be null or no smaller than horizontal_scale",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params.downsampled_scale",
-        )
-    if set(params) & perlin:
-        _validate_perlin_params(params, path, "heightfield")
-
-
-def _validate_perlin_params(params: Mapping[str, object], path: str, primitive: str) -> None:
-    """Validate the optional continuous source shared by mesh and box terrain."""
-
-    perlin = {"perlin_scale", "perlin_octaves", "perlin_persistence", "perlin_lacunarity"}
-    if set(params) & perlin and (set(params) & perlin) != perlin:
-        raise ConfigError(
-            f"{primitive} Perlin parameters must be supplied together",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params",
-        )
-    if not set(params) & perlin:
-        return
-    perlin_scale = _finite_number(params["perlin_scale"])
-    raw_octaves = params["perlin_octaves"]
-    persistence = _finite_number(params["perlin_persistence"])
-    lacunarity = _finite_number(params["perlin_lacunarity"])
-    if perlin_scale is None or perlin_scale <= 0:
-        raise ConfigError(
-            f"{primitive} perlin_scale must be finite and positive",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params.perlin_scale",
-        )
-    if type(raw_octaves) is not int or not 1 <= raw_octaves <= 8:
-        raise ConfigError(
-            f"{primitive} perlin_octaves must be an integer in [1, 8]",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params.perlin_octaves",
-        )
-    if persistence is None or not 0.0 < persistence <= 1.0:
-        raise ConfigError(
-            f"{primitive} perlin_persistence must be in (0, 1]",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params.perlin_persistence",
-        )
-    if lacunarity is None or lacunarity <= 1.0:
-        raise ConfigError(
-            f"{primitive} perlin_lacunarity must be greater than 1",
-            code="INVALID_TERRAIN_CONFIG",
-            path=f"{path}.params.perlin_lacunarity",
-        )
-
-
-def _validate_boxes_params(params: Mapping[str, object], path: str) -> None:
-    if "explicit" in params:
-        raw_explicit = params["explicit"]
-        if set(params) != {"explicit"} or not isinstance(raw_explicit, (list, tuple)):
-            raise ConfigError("boxes explicit params are invalid", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
-        for index, raw_box in enumerate(raw_explicit):
-            if not isinstance(raw_box, Mapping) or set(raw_box) != {"pose", "extent"}:
-                raise ConfigError(
-                    "boxes explicit entry is invalid",
-                    code="INVALID_TERRAIN_CONFIG",
-                    path=f"{path}.params.explicit[{index}]",
-                )
-            box = raw_box
-            pose = _finite_vector(box["pose"], 4)
-            extent = _finite_vector(box["extent"], 3)
-            if pose is None or extent is None:
-                raise ConfigError(
-                    "boxes vectors are invalid",
-                    code="INVALID_TERRAIN_CONFIG",
-                    path=f"{path}.params.explicit[{index}]",
-                )
-            if any(item <= 0 for item in extent):
-                raise ConfigError(
-                    "boxes extent must be positive",
-                    code="INVALID_TERRAIN_CONFIG",
-                    path=f"{path}.params.explicit[{index}].extent",
-                )
-        return
-    required = {"grid_width", "grid_height_range", "holes"}
-    perlin = {"perlin_scale", "perlin_octaves", "perlin_persistence", "perlin_lacunarity"}
-    if "generator" in params:
-        random_grid = required | {"generator", "difficulty"}
-        if set(params) != random_grid or params["generator"] != "random_grid":
-            raise ConfigError(
-                "boxes random-grid params keys are invalid",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.params",
-            )
-        difficulty = _finite_number(params["difficulty"])
-        if difficulty is None or not 0.0 <= difficulty <= 1.0:
-            raise ConfigError(
-                "boxes difficulty must be in [0, 1]",
-                code="INVALID_TERRAIN_CONFIG",
-                path=f"{path}.params.difficulty",
-            )
-    elif not required.issubset(params) or not set(params).issubset(required | perlin):
-        raise ConfigError("boxes params keys are invalid", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
-    grid_width = _finite_number(params["grid_width"])
-    grid_height_range = _ordered_range(params["grid_height_range"])
-    holes = params["holes"]
-    if grid_width is None or grid_width <= 0 or grid_height_range is None or type(holes) is not bool:
-        raise ConfigError("boxes grid params are invalid", code="INVALID_TERRAIN_CONFIG", path=f"{path}.params")
-    if "generator" in params:
-        return
-    _validate_perlin_params(params, path, "boxes")
+            path=exc.path or "worker.terrain_config",
+        ) from exc
 
 
 def _validate_registered_binding(

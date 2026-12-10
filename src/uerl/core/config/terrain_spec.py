@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -73,7 +74,7 @@ class TerrainCfg:
     num_levels: int = spec_field(MISSING, gt=0, le=65535, integral=True)
     cell_size: tuple[float, float] = spec_field(MISSING, item_gt=0.0)
     border_width: float = spec_field(MISSING, ge=0.0, finite=True)
-    tiers: tuple[TerrainTierCfg, ...] = spec_field(MISSING, min_length=1)
+    tiers: tuple[TerrainTierCfg, ...] = spec_field(MISSING)
     # Default true keeps PhantomX walkable. CartPole sets false so the plane is
     # QueryOnly — the skeletal-mesh prismatic joint is the rail, and physics
     # collision on the plane freezes the cart (same reason the old track used
@@ -146,7 +147,9 @@ def _validate_heightfield_params(params: Mapping[str, Any], path: str) -> None:
         raise ConfigError("heightfield params keys are invalid", code="CONFIG_UNKNOWN_KEY", path=path)
     base = {key: params[key] for key in required}
     cfg = from_mapping(TerrainHeightfieldParamsCfg, base, path=path)
-    if cfg.downsampled_scale is not None and cfg.downsampled_scale < cfg.horizontal_scale:
+    if cfg.downsampled_scale is not None and (
+        not math.isfinite(cfg.downsampled_scale) or cfg.downsampled_scale < cfg.horizontal_scale
+    ):
         raise ConfigError(
             "heightfield downsampled_scale must be null or no smaller than horizontal_scale",
             code="CONFIG_OUT_OF_RANGE",
@@ -176,6 +179,20 @@ def _validate_boxes_params(params: Mapping[str, Any], path: str) -> None:
         raw_explicit = params["explicit"]
         if set(params) != {"explicit"} or not isinstance(raw_explicit, (list, tuple)):
             raise ConfigError("boxes explicit params are invalid", code="CONFIG_OUT_OF_RANGE", path=path)
+        for index, raw_box in enumerate(raw_explicit):
+            entry_path = f"{path}.explicit[{index}]"
+            if not isinstance(raw_box, Mapping) or set(raw_box) != {"pose", "extent"}:
+                raise ConfigError("boxes explicit entry is invalid", code="CONFIG_OUT_OF_RANGE", path=entry_path)
+            pose = _finite_vector(raw_box["pose"], 4)
+            extent = _finite_vector(raw_box["extent"], 3)
+            if pose is None or extent is None:
+                raise ConfigError("boxes vectors are invalid", code="CONFIG_OUT_OF_RANGE", path=entry_path)
+            if any(item <= 0 for item in extent):
+                raise ConfigError(
+                    "boxes extent must be positive",
+                    code="CONFIG_OUT_OF_RANGE",
+                    path=f"{entry_path}.extent",
+                )
         return
     if "generator" in params:
         from_mapping(TerrainBoxesRandomGridParamsCfg, dict(params), path=path)
@@ -187,6 +204,23 @@ def _validate_boxes_params(params: Mapping[str, Any], path: str) -> None:
     if set(params) & _PERLIN_KEYS:
         _validate_perlin_params(params, path)
 
+
+
+def _finite_vector(value: object, length: int) -> tuple[float, ...] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != length:
+        return None
+    out: list[float] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        try:
+            num = float(item)
+        except (OverflowError, ValueError):
+            return None
+        if not math.isfinite(num):
+            return None
+        out.append(num)
+    return tuple(out)
 
 __all__ = [
     "TerrainBoxesGridParamsCfg",
