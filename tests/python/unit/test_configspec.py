@@ -468,14 +468,14 @@ class _SampleMode(StrEnum):
 
 @configspec
 class StrictChildCfg:
-    mode: _SampleMode = spec_field(_SampleMode.FAST)
-    steps: int = spec_field(10, gt=0, integral=True)
+    mode: _SampleMode = spec_field(default=_SampleMode.FAST)
+    steps: int = spec_field(default=10, gt=0, integral=True)
 
 
 @configspec
 class MixedParentCfg:
     optional_flag: bool = True
-    child: StrictChildCfg = spec_field(MISSING, require_all=True)
+    child: StrictChildCfg = spec_field(default=MISSING, require_all=True)
 
 
 def test_field_level_require_all_and_strenum_round_trip() -> None:

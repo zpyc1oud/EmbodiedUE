@@ -53,10 +53,10 @@ PHANTOMX_COMMAND_FIELDS = (
 class PhantomXCurriculumConfig:
     """Configure automatic promotion from straight walking to turning."""
 
-    window_episodes: int = spec_field(512, gt=0, integral=True)
-    minimum_episodes: int = spec_field(128, gt=0, integral=True)
-    promotion_success_rate: float = spec_field(0.6, ge=0.0, le=1.0, finite=True)
-    velocity_error_threshold: float = spec_field(0.20, gt=0.0, finite=True)
+    window_episodes: int = spec_field(default=512, gt=0, integral=True)
+    minimum_episodes: int = spec_field(default=128, gt=0, integral=True)
+    promotion_success_rate: float = spec_field(default=0.6, ge=0.0, le=1.0, finite=True)
+    velocity_error_threshold: float = spec_field(default=0.20, gt=0.0, finite=True)
 
 
 class PhantomXCommandSampling(StrEnum):
@@ -68,47 +68,47 @@ class PhantomXCommandSampling(StrEnum):
 class PhantomXCommandConfig:
     """Configure episode-boundary command sampling owned by Python."""
 
-    sampling: PhantomXCommandSampling = spec_field(PhantomXCommandSampling.STAGED)
-    lateral_speed_min: float = spec_field(0.0, finite=True)
-    lateral_speed_max: float = spec_field(0.0, finite=True)
-    initial_speed_min: float = spec_field(0.4, finite=True)
-    initial_speed_max: float = spec_field(0.5, finite=True)
-    post_turn_speed_min: float = spec_field(0.4, ge=0.0, finite=True)
-    post_turn_speed_max: float = spec_field(0.5, finite=True)
-    heading_delta_min: float = spec_field(-math.pi, finite=True)
-    heading_delta_max: float = spec_field(math.pi, finite=True)
-    resampling_time_min_s: float = spec_field(5.0, gt=0.0, finite=True)
-    resampling_time_max_s: float = spec_field(10.0, gt=0.0, finite=True)
-    standing_probability: float = spec_field(0.1, ge=0.0, le=1.0, finite=True)
-    heading_command: bool = spec_field(True)
-    yaw_rate_min: float = spec_field(-0.5, finite=True)
-    yaw_rate_max: float = spec_field(0.5, finite=True)
-    turn_in_place_probability: float = spec_field(0.0, ge=0.0, le=1.0, finite=True)
+    sampling: PhantomXCommandSampling = spec_field(default=PhantomXCommandSampling.STAGED)
+    lateral_speed_min: float = spec_field(default=0.0, finite=True)
+    lateral_speed_max: float = spec_field(default=0.0, finite=True)
+    initial_speed_min: float = spec_field(default=0.4, finite=True)
+    initial_speed_max: float = spec_field(default=0.5, finite=True)
+    post_turn_speed_min: float = spec_field(default=0.4, ge=0.0, finite=True)
+    post_turn_speed_max: float = spec_field(default=0.5, finite=True)
+    heading_delta_min: float = spec_field(default=-math.pi, finite=True)
+    heading_delta_max: float = spec_field(default=math.pi, finite=True)
+    resampling_time_min_s: float = spec_field(default=5.0, gt=0.0, finite=True)
+    resampling_time_max_s: float = spec_field(default=10.0, gt=0.0, finite=True)
+    standing_probability: float = spec_field(default=0.1, ge=0.0, le=1.0, finite=True)
+    heading_command: bool = spec_field(default=True)
+    yaw_rate_min: float = spec_field(default=-0.5, finite=True)
+    yaw_rate_max: float = spec_field(default=0.5, finite=True)
+    turn_in_place_probability: float = spec_field(default=0.0, ge=0.0, le=1.0, finite=True)
 
 
 @configspec
 class PhantomXObservationNoiseConfig:
     """Training-only Gaussian noise on actor proprioception. Not part of the plan."""
 
-    lin_vel_b: float = spec_field(0.05, ge=0.0, finite=True)
-    ang_vel_b: float = spec_field(0.1, ge=0.0, finite=True)
-    gravity_b: float = spec_field(0.025, ge=0.0, finite=True)
-    joint_pos_rel: float = spec_field(0.01, ge=0.0, finite=True)
-    joint_vel: float = spec_field(0.05, ge=0.0, finite=True)
+    lin_vel_b: float = spec_field(default=0.05, ge=0.0, finite=True)
+    ang_vel_b: float = spec_field(default=0.1, ge=0.0, finite=True)
+    gravity_b: float = spec_field(default=0.025, ge=0.0, finite=True)
+    joint_pos_rel: float = spec_field(default=0.01, ge=0.0, finite=True)
+    joint_vel: float = spec_field(default=0.05, ge=0.0, finite=True)
 
 
 @configspec
 class PhantomXTrainingEventConfig:
     """Domain randomization applied by training, not by play or evaluation."""
 
-    static_friction_min: float = spec_field(0.7, ge=0.0, finite=True)
-    static_friction_max: float = spec_field(1.1, ge=0.0, finite=True)
-    dynamic_friction_min: float = spec_field(0.5, ge=0.0, finite=True)
-    dynamic_friction_max: float = spec_field(0.9, ge=0.0, finite=True)
-    push_velocity_min_mps: float = spec_field(-0.2, finite=True)
-    push_velocity_max_mps: float = spec_field(0.2, finite=True)
-    push_interval_min_s: float = spec_field(1.0, gt=0.0, finite=True)
-    push_interval_max_s: float = spec_field(1.5, gt=0.0, finite=True)
+    static_friction_min: float = spec_field(default=0.7, ge=0.0, finite=True)
+    static_friction_max: float = spec_field(default=1.1, ge=0.0, finite=True)
+    dynamic_friction_min: float = spec_field(default=0.5, ge=0.0, finite=True)
+    dynamic_friction_max: float = spec_field(default=0.9, ge=0.0, finite=True)
+    push_velocity_min_mps: float = spec_field(default=-0.2, finite=True)
+    push_velocity_max_mps: float = spec_field(default=0.2, finite=True)
+    push_interval_min_s: float = spec_field(default=1.0, gt=0.0, finite=True)
+    push_interval_max_s: float = spec_field(default=1.5, gt=0.0, finite=True)
 
 
 @dataclass(frozen=True, slots=True)
