@@ -882,18 +882,28 @@ def test_ac_py_unit_env_006_episode_reward_metrics_are_collected_before_sparse_r
     assert info["episode_metrics"]["Episode_Reward/track"] == -2.0
 
 
+class _TimedLifecycleTask(_LifecycleTask):
+    def __init__(self, *, max_seconds: float, terminate_threshold: float | None = None) -> None:
+        super().__init__(max_episode_steps=0)
+        self._max_seconds = max_seconds
+        self._terminate_threshold = terminate_threshold
+
+    def compute_terminations(self, context: StepContext) -> TerminationResult:
+        terminated = (
+            context.transition_state["state.value"].flatten() >= self._terminate_threshold
+            if self._terminate_threshold is not None
+            else torch.zeros_like(context.episode_steps, dtype=torch.bool)
+        )
+        return TerminationResult(terminated, time_out_seconds(context, max_seconds=self._max_seconds))
+
+
 def test_ac_py_unit_env_008_duration_timeout_preserves_surviving_slot_time() -> None:
     """Sparse reset restarts only one Slot's simulated-time episode clock."""
-
-    class TimeTask(_LifecycleTask):
-        def compute_terminations(self, context: StepContext) -> TerminationResult:
-            value = context.transition_state["state.value"].flatten()
-            return TerminationResult(value >= 1.0, time_out_seconds(context, max_seconds=0.03))
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2]))
     env = UERLDirectEnv(
         session,
-        TimeTask(max_episode_steps=0),
+        _TimedLifecycleTask(max_seconds=0.03, terminate_threshold=1.0),
         resolved_config=_resolved_config(0, physics_dt=0.01),
     )
     _, _, terminated, truncated, _ = env.step(torch.zeros(2, 1))
@@ -910,17 +920,10 @@ def test_ac_py_unit_env_008_duration_timeout_preserves_surviving_slot_time() -> 
 def test_ac_py_unit_env_009_twenty_second_timeout_hits_exact_solver_boundary() -> None:
     """A thousand 20 ms steps must time out at 20 s, not one frame late."""
 
-    class TimeTask(_LifecycleTask):
-        def compute_terminations(self, context: StepContext) -> TerminationResult:
-            return TerminationResult(
-                torch.zeros_like(context.episode_steps, dtype=torch.bool),
-                time_out_seconds(context, max_seconds=20.0),
-            )
-
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
     env = UERLDirectEnv(
         session,
-        TimeTask(max_episode_steps=0),
+        _TimedLifecycleTask(max_seconds=20.0),
         resolved_config=_resolved_config(0, physics_dt=0.005, decimation=(4, 4)),
     )
     for _ in range(999):
@@ -933,15 +936,8 @@ def test_ac_py_unit_env_009_twenty_second_timeout_hits_exact_solver_boundary() -
 def test_ac_py_unit_env_010_random_initial_length_staggers_simulated_time_timeouts() -> None:
     """RSL-RL's random initial episode length offsets the 20 s clock, not step counts."""
 
-    class TimeTask(_LifecycleTask):
-        def compute_terminations(self, context: StepContext) -> TerminationResult:
-            return TerminationResult(
-                torch.zeros_like(context.episode_steps, dtype=torch.bool),
-                time_out_seconds(context, max_seconds=20.0),
-            )
-
     slots = 64
-    task = TimeTask(max_episode_steps=0)
+    task = _TimedLifecycleTask(max_seconds=20.0)
     task.config = replace(task.config, max_episode_duration_s=20.0)
     env = UERLDirectEnv(
         _FakeDirectSession(_state([0.2] * slots), _post_reset([0.1] * slots)),

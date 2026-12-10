@@ -193,6 +193,66 @@ def test_rsl_rl_config_derives_generic_names_and_ignores_dynamic_iterations(tmp_
     print("[VERIFY] VC-005: task_neutral_names=PASS dynamic_iterations=IGNORED")
 
 
+def _make_recording_runner(
+    calls: dict[str, object],
+    order: list[str] | None = None,
+    load_kwargs: dict[str, object] | None = None,
+) -> type[object]:
+    """Build a fake RSL-RL runner class that records lifecycle calls."""
+
+    class _RecordingRunner:
+        def __init__(self, _env: object, _cfg: object, *, log_dir: str, device: str) -> None:
+            calls["log_dir"] = log_dir
+            calls["device"] = device
+
+        def learn(self, iterations: int, *, init_at_random_ep_len: bool = False) -> None:
+            calls["iterations"] = iterations
+            calls["init_at_random_ep_len"] = init_at_random_ep_len
+            if order is not None:
+                order.append("learn")
+
+        def load(self, path: str, **kwargs: object) -> None:
+            calls["loaded_checkpoint"] = path
+            for key, value in kwargs.items():
+                calls[key] = value
+            if load_kwargs is not None:
+                load_kwargs.update(kwargs)
+            if order is not None:
+                order.append("load")
+
+        def save(self, path: str) -> None:
+            if order is not None:
+                order.append("save")
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_bytes(b"checkpoint")
+
+    return _RecordingRunner
+
+
+def _patch_training_stack(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    registry: object,
+    raw_session: object,
+    vec_env: object,
+    runner_cls: object,
+    adapter_factory: object | None = None,
+    direct_env_factory: object | None = None,
+) -> None:
+    import uerl.training.runner as runner_module
+
+    monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
+    monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", Mock(return_value=raw_session))
+    monkeypatch.setattr(
+        runner_module, "UERLSessionAdapter", adapter_factory or (lambda *_args, **_kwargs: Mock())
+    )
+    monkeypatch.setattr(
+        runner_module, "UERLDirectEnv", direct_env_factory or Mock(return_value=Mock())
+    )
+    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
+    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", runner_cls)
+
+
 def test_run_training_uses_config_iterations_and_closes_wrapper(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -200,7 +260,6 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
 ) -> None:
     """Drive the generic lifecycle with seams and verify one iteration source."""
 
-    import uerl.training.runner as runner_module
 
     raw_session = Mock()
     task = Mock()
@@ -222,43 +281,14 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     checkpoint.parent.mkdir(parents=True)
     checkpoint.write_bytes(b"existing checkpoint")
 
-    class _Runner:
-        """Capture the RSL-RL calls without starting a real environment."""
-
-        def __init__(self, _env: object, _cfg: object, *, log_dir: str, device: str) -> None:
-            calls["log_dir"] = log_dir
-            calls["device"] = device
-
-        def learn(self, iterations: int, *, init_at_random_ep_len: bool = False) -> None:
-            calls["iterations"] = iterations
-            calls["init_at_random_ep_len"] = init_at_random_ep_len
-            order.append("learn")
-
-        def load(
-            self,
-            path: str,
-            *,
-            map_location: str,
-            restore_curriculum: bool,
-            skip_curriculum_terms: tuple[str, ...],
-        ) -> None:
-            calls["loaded_checkpoint"] = path
-            calls["map_location"] = map_location
-            calls["restore_curriculum"] = restore_curriculum
-            calls["skip_curriculum_terms"] = skip_curriculum_terms
-            order.append("load")
-
-        def save(self, path: str) -> None:
-            order.append("save")
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            Path(path).write_bytes(b"checkpoint")
-
-    monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(runner_module, "UERLSessionAdapter", lambda *_args, **_kwargs: Mock())
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", Mock(return_value=direct_env))
-    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
+    _patch_training_stack(
+        monkeypatch,
+        registry=registry,
+        raw_session=raw_session,
+        vec_env=vec_env,
+        direct_env_factory=Mock(return_value=direct_env),
+        runner_cls=_make_recording_runner(calls, order=order),
+    )
 
     result = run_training(_config(tmp_path / "run"))
 
@@ -337,7 +367,6 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
 ) -> None:
     """Keep UE/Task tensors on CPU while the RSL-RL runner targets CUDA."""
 
-    import uerl.training.runner as runner_module
 
     config = _config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, device="cuda:0", checkpoint=None))
@@ -350,23 +379,15 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
     direct_env_factory = Mock(return_value=direct_env)
     calls: dict[str, object] = {}
 
-    class _Runner:
-        def __init__(self, _env: object, _cfg: object, *, log_dir: str, device: str) -> None:
-            calls["device"] = device
-
-        def learn(self, _iterations: int, *, init_at_random_ep_len: bool = False) -> None:
-            del init_at_random_ep_len
-
-        def save(self, path: str) -> None:
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            Path(path).write_bytes(b"checkpoint")
-
-    monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(runner_module, "UERLSessionAdapter", adapter_factory)
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_factory)
-    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
+    _patch_training_stack(
+        monkeypatch,
+        registry=registry,
+        raw_session=raw_session,
+        vec_env=vec_env,
+        adapter_factory=adapter_factory,
+        direct_env_factory=direct_env_factory,
+        runner_cls=_make_recording_runner(calls),
+    )
 
     run_training(config)
 
@@ -399,7 +420,6 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
 ) -> None:
     """Disable automatic terrain promotion when a fixed level is requested."""
 
-    import uerl.training.runner as runner_module
 
     config = _config(tmp_path / "run")
     config = replace(
@@ -416,27 +436,15 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     vec_env = Mock()
     load_kwargs: dict[str, object] = {}
 
-    class _Runner:
-        def __init__(self, _env: object, _cfg: object, *, log_dir: str, device: str) -> None:
-            del log_dir, device
-
-        def load(self, _path: str, **kwargs: object) -> None:
-            load_kwargs.update(kwargs)
-
-        def learn(self, _iterations: int, *, init_at_random_ep_len: bool = False) -> None:
-            del init_at_random_ep_len
-
-        def save(self, path: str) -> None:
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            Path(path).write_bytes(b"checkpoint")
-
-    monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(runner_module, "UERLSessionAdapter", lambda *_args, **_kwargs: Mock())
     direct_env_factory = Mock(return_value=direct_env)
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_factory)
-    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
+    _patch_training_stack(
+        monkeypatch,
+        registry=registry,
+        raw_session=raw_session,
+        vec_env=vec_env,
+        direct_env_factory=direct_env_factory,
+        runner_cls=_make_recording_runner({}, load_kwargs=load_kwargs),
+    )
 
     run_training(config, terrain_level=3)
 
