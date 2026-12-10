@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
@@ -327,7 +327,9 @@ class DirectTask:
         else:
             runtime_capability = TaskCapability(CapabilityStatus.SUPPORTED)
 
-        custom_plan = hasattr(type(self), "observation_plan") or hasattr(type(self), "action_plan")
+        custom_plan = any(
+            attr in cls.__dict__ for cls in type(self).__mro__ for attr in ("observation_plan", "action_plan")
+        )
         if custom_plan:
             plan_capability = TaskCapability(
                 CapabilityStatus.UNKNOWN,
@@ -396,12 +398,14 @@ class DirectTask:
         self,
         reset_mask: torch.Tensor,
         post_reset_values: Mapping[str, torch.Tensor],
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """Notify task-owned managers after selected Slots enter post-reset state."""
 
+        extras: dict[str, Any] = {}
         if self._curriculum_manager is not None:
-            self._curriculum_manager.reset(reset_mask, post_reset_values)
-        self._commands.reset(reset_mask, post_reset_values)
+            extras.update(self._curriculum_manager.reset(reset_mask, post_reset_values))
+        extras.update(self._commands.reset(reset_mask, post_reset_values))
+        return extras
 
     def _refresh_schema_config(self) -> None:
         if self.robot_spec is None:

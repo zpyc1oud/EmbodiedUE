@@ -15,7 +15,7 @@ from uerl.core.mdp.prepare import prepare_term_params
 from uerl.core.mdp.terms import RewardCfg, RewTermCfg
 from uerl.errors import ConfigError
 
-from .base import ManagerBase
+from .base import ManagerBase, ResettableTerm
 
 # Episode metric keys match Isaac Lab's RewardManager extras prefix so training
 # dashboards and ticket-28 PhantomX metric migration stay character-stable.
@@ -269,31 +269,33 @@ class RewardManager(ManagerBase):
         }
         return finished
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
-        """Zero episode sums and reset any stateful reward terms for ``mask`` (or all when None)."""
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
+        """Return pre-reset episode reward logs, zero episode sums, and reset stateful terms."""
 
         if mask is None:
-            for sums in self._episode_sums.values():
-                sums.zero_()
+            extras: dict[str, Any] = {}
             if self._episode_sums:
                 full_mask = torch.ones_like(next(iter(self._episode_sums.values())), dtype=torch.bool)
+                extras = dict(self.episode_log(full_mask))
+                for sums in self._episode_sums.values():
+                    sums.zero_()
                 for term in self._terms:
-                    reset_fn = getattr(term.func, "reset", None)
-                    if callable(reset_fn):
-                        reset_fn(full_mask)
-            return
+                    if isinstance(term.func, ResettableTerm):
+                        term.func.reset(full_mask)
+            return extras
         if mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",
                 code="CONFIG_OUT_OF_RANGE",
                 path="mask",
             )
+        extras = dict(self.episode_log(mask))
         for sums in self._episode_sums.values():
             sums[mask] = 0.0
         for term in self._terms:
-            reset_fn = getattr(term.func, "reset", None)
-            if callable(reset_fn):
-                reset_fn(mask)
+            if isinstance(term.func, ResettableTerm):
+                term.func.reset(mask)
+        return extras
 
 
 def _prepare_term(name: str, term_cfg: RewTermCfg, spec: RobotSpec) -> _PreparedRewardTerm:

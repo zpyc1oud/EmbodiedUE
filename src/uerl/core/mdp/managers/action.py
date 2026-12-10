@@ -8,6 +8,8 @@ rather than recomputing it.
 
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 
 from uerl.core.config.robot import RobotSpec
@@ -112,13 +114,13 @@ class ActionManager(ManagerBase):
             )
         return self._commands
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
         """Zero cached ``action`` and ``prev_action`` buffers for ``mask`` (or all when None)."""
 
         if mask is None:
             self._action.zero_()
             self._prev_action.zero_()
-            return
+            return {}
         if mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",
@@ -129,10 +131,11 @@ class ActionManager(ManagerBase):
         if rows != int(self._action.shape[0]) or mask.device != self._action.device:
             self._action = torch.zeros((rows, self._plan.policy_width), device=mask.device, dtype=self._action.dtype)
             self._prev_action = torch.zeros_like(self._action)
-            return
+            return {}
         flat_mask = mask.reshape(-1)
         self._action[flat_mask] = 0.0
         self._prev_action[flat_mask] = 0.0
+        return {}
 
 
 __all__ = ["ActionManager"]

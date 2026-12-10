@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import Any
 
 import torch
 
@@ -22,6 +23,8 @@ from .robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from .robot_observation import ObservationShapeTable
 from .task import DirectTask, DirectTaskCfg
 from .types import PhysicalCommandBatch, StepContext, TerminationResult
+
+ManagerBasedTaskCfg = DirectTaskCfg
 
 
 class ManagerBasedTask(DirectTask):
@@ -243,14 +246,19 @@ class ManagerBasedTask(DirectTask):
         self,
         reset_mask: torch.Tensor,
         post_reset_values: Mapping[str, torch.Tensor],
-    ) -> None:
+    ) -> dict[str, Any]:
         """Notify task-owned managers after selected Slots enter post-reset state."""
 
-        super().on_reset(reset_mask, post_reset_values)
+        extras = dict(super().on_reset(reset_mask, post_reset_values) or {})
+        if self._actions is not None:
+            extras.update(self._actions.reset(reset_mask))
+        if self._observations is not None:
+            extras.update(self._observations.reset(reset_mask))
         if self._terminations is not None:
-            self._terminations.reset(reset_mask)
+            extras.update(self._terminations.reset(reset_mask))
         if self._rewards is not None:
-            self._rewards.reset(reset_mask)
+            extras.update(self._rewards.reset(reset_mask))
+        return extras
 
     @property
     def capabilities(self) -> TaskCapabilities:
@@ -370,4 +378,4 @@ class ManagerBasedTask(DirectTask):
         )
 
 
-__all__ = ["ManagerBasedTask"]
+__all__ = ["ManagerBasedTask", "ManagerBasedTaskCfg"]
