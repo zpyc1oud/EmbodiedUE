@@ -136,6 +136,7 @@ files = [
     "tests",
     "scripts/check_arch_boundaries.py",
     "scripts/check_docs.py",
+    "scripts/check_slop.py",
     "scripts/dev.py",
     "scripts/generate_feature_map.py",
     "scripts/generate_pr_evidence.py",
