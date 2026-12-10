@@ -6,7 +6,7 @@ import math
 import threading
 import time
 from collections.abc import Mapping
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from ...errors import BridgeProtocolError, SessionError
@@ -327,10 +327,8 @@ class SocketBridgeSession:
         self._pending_description = InitializeDescription(response)
         return self._pending_description
 
-    def _validate_initialize_description(self, response: dict[str, Any]) -> None:
-        """Validate the topology/config DTO returned by Initialize describe."""
-
-        required = {
+    _INITIALIZE_COMMON_FIELDS = frozenset(
+        {
             "phase",
             "selected_protocol",
             "build_identity",
@@ -341,63 +339,29 @@ class SocketBridgeSession:
             "topology",
             "seed_derivation_version",
         }
+    )
+
+    def _validate_initialize_common(
+        self,
+        response: dict[str, Any],
+        *,
+        phase: str,
+        extra_required: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
+        """Validate protocol, hashes, schemas, and topology shared by describe/commit."""
+
+        required = self._INITIALIZE_COMMON_FIELDS | extra_required
         if (
             set(response) - required - {"extensions"}
             or not required.issubset(response)
-            or response["phase"] != "describe"
+            or response.get("phase") != phase
         ):
-            raise self._protocol_failure("Initialize description contains invalid fields", code="DTO_INVALID")
+            raise self._protocol_failure(f"Initialize {phase} response contains invalid fields", code="DTO_INVALID")
         if response["selected_protocol"] != {
             "major": self._selected_protocol[0],
             "minor": self._selected_protocol[1],
         }:
-            raise self._protocol_failure("Initialize description protocol does not match Hello", code="DTO_INVALID")
-        worker_config = response["effective_worker_config"]
-        if not isinstance(worker_config, dict) or response["effective_worker_config_hash"] != sha256_json(
-            worker_config
-        ):
-            raise self._protocol_failure("Initialize description worker config hash mismatch", code="DTO_INVALID")
-        if (
-            not isinstance(response["available_state_schema"], list)
-            or not isinstance(response["available_action_schema"], list)
-            or not isinstance(response["topology"], dict)
-        ):
-            raise self._protocol_failure("Initialize description schema types are invalid", code="DTO_INVALID")
-        try:
-            RobotTopology.from_response(cast(Mapping[str, object], response["topology"]))
-        except (TypeError, ValueError) as exc:
-            raise self._protocol_failure("Initialize description topology is invalid", code="DTO_INVALID") from exc
-
-    def _validate_initialize_response(self, response: dict[str, Any]) -> None:
-        """Validate the required Initialize DTO before exposing it to Session."""
-
-        required = {
-            "phase",
-            "selected_protocol",
-            "build_identity",
-            "effective_worker_config",
-            "effective_worker_config_hash",
-            "available_state_schema",
-            "available_action_schema",
-            "topology",
-            "selected_schemas",
-            "layouts",
-            "seed_derivation_version",
-        }
-        if (
-            set(response) - required - {"extensions"}
-            or not required.issubset(response)
-            or response.get("phase") != "commit"
-        ):
-            raise self._protocol_failure(
-                "Initialize commit response contains invalid fields",
-                code="DTO_INVALID",
-            )
-        if response["selected_protocol"] != {
-            "major": self._selected_protocol[0],
-            "minor": self._selected_protocol[1],
-        }:
-            raise self._protocol_failure("Initialize protocol does not match Hello", code="DTO_INVALID")
+            raise self._protocol_failure(f"Initialize {phase} protocol does not match Hello", code="DTO_INVALID")
         if not isinstance(response["build_identity"], dict) or not isinstance(response["seed_derivation_version"], str):
             raise self._protocol_failure("Initialize identity fields have invalid types", code="DTO_INVALID")
         worker_config = response["effective_worker_config"]
@@ -405,6 +369,26 @@ class SocketBridgeSession:
             raise self._protocol_failure("effective_worker_config must be an object", code="DTO_INVALID")
         if response["effective_worker_config_hash"] != sha256_json(worker_config):
             raise self._protocol_failure("effective_worker_config_hash mismatch", code="DTO_INVALID")
+        if not isinstance(response["available_state_schema"], list) or not isinstance(
+            response["available_action_schema"], list
+        ):
+            raise self._protocol_failure("Initialize schemas must be arrays", code="DTO_INVALID")
+        self._validate_topology(response["topology"])
+        return worker_config
+
+    def _validate_initialize_description(self, response: dict[str, Any]) -> None:
+        """Validate the topology/config DTO returned by Initialize describe."""
+
+        self._validate_initialize_common(response, phase="describe")
+
+    def _validate_initialize_response(self, response: dict[str, Any]) -> None:
+        """Validate the required Initialize DTO before exposing it to Session."""
+
+        worker_config = self._validate_initialize_common(
+            response,
+            phase="commit",
+            extra_required=frozenset({"selected_schemas", "layouts"}),
+        )
         for key in ("num_slots", "physics_dt", "decimation", "world_map"):
             if key not in worker_config:
                 raise self._protocol_failure("effective_worker_config is incomplete", code="DTO_INVALID")
@@ -427,11 +411,6 @@ class SocketBridgeSession:
             or not worker_config["world_map"].startswith("/")
         ):
             raise self._protocol_failure("effective_worker_config has invalid values", code="DTO_INVALID")
-        if not isinstance(response["available_state_schema"], list) or not isinstance(
-            response["available_action_schema"], list
-        ):
-            raise self._protocol_failure("Initialize schemas must be arrays", code="DTO_INVALID")
-        self._validate_topology(response["topology"])
         selected_schemas = response["selected_schemas"]
         if not isinstance(selected_schemas, dict) or not all(
             isinstance(selected_schemas.get(key), str) and len(selected_schemas[key]) == 64

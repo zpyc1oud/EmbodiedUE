@@ -95,6 +95,13 @@ _NUMPY_DTYPES: dict[str, np.dtype[Any]] = {
     "uint64": np.dtype("<u8"),
 }
 
+# Wire matrix widths required by the UE SocketBridge event handler for each EventEffect kind.
+_EVENT_EFFECT_WIDTHS: dict[str, int] = {
+    "ground_friction": 2,
+    "terrain_tier_params": 1,
+    "root_push": 3,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class _FieldPlan:
@@ -133,6 +140,12 @@ class UERLSessionAdapter:
         self._session = session
         self._device = torch.device(device)
         self.num_slots = session.config.worker.slot_count
+        raw_decimation = getattr(session.config.worker, "decimation", (1, 1))
+        self._decimation_range: tuple[int, int] | None = (
+            (int(raw_decimation[0]), int(raw_decimation[1]))
+            if isinstance(raw_decimation, tuple) and len(raw_decimation) == 2
+            else None
+        )
         self._layouts: dict[str, Layout] = {}
         self._schema: SessionSchema | None = None
         self._initial_state: InitialState | None = None
@@ -275,20 +288,15 @@ class UERLSessionAdapter:
         """
 
         layout = self._layouts["step_action"]
-        configured_range = getattr(self._session.config.worker, "decimation", (1, 1))
-        if (
-            step_decimation is None
-            and isinstance(configured_range, tuple)
-            and len(configured_range) == 2
-            and configured_range[0] == configured_range[1]
-        ):
-            step_decimation = configured_range[0]
+        decimation_range = self._decimation_range
+        if decimation_range is None:
+            raise SessionError("step_decimation is missing or outside the configured range")
+        if step_decimation is None and decimation_range[0] == decimation_range[1]:
+            step_decimation = decimation_range[0]
         if (
             type(step_decimation) is not int
-            or not isinstance(configured_range, tuple)
-            or len(configured_range) != 2
-            or step_decimation < configured_range[0]
-            or step_decimation > configured_range[1]
+            or step_decimation < decimation_range[0]
+            or step_decimation > decimation_range[1]
         ):
             raise SessionError("step_decimation is missing or outside the configured range")
         encode_start = time.perf_counter()
@@ -319,7 +327,7 @@ class UERLSessionAdapter:
             raise SessionError("event values must be a full-batch matrix")
         if not bool(torch.isfinite(values).all()):
             raise SessionError("event values must be finite")
-        expected_width = {"ground_friction": 2, "terrain_tier_params": 1, "root_push": 3}.get(effect.kind)
+        expected_width = _EVENT_EFFECT_WIDTHS.get(effect.kind)
         if expected_width is None or values.shape[1] != expected_width:
             raise SessionError(f"event {effect.kind!r} has an unsupported value shape")
         selected = torch.nonzero(mask, as_tuple=False).flatten()
