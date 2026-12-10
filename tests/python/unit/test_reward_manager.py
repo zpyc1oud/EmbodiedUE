@@ -242,7 +242,7 @@ def test_reward_manager_resolves_entity_params_at_assemble() -> None:
         device="cpu",
     )
     assert entity.resolved
-    assert manager.term_names == ("torque",)
+    assert manager.active_terms == ["torque"]
 
 
 def test_phantomx_isaac_lab_signed_weights_sum_cleanly() -> None:
@@ -599,3 +599,32 @@ def test_debug_reward_capture_observes_actual_single_evaluation() -> None:
     manager.compute(_context(), _empty_terminations())
     assert calls == 2
     assert manager.debug_step_values is None
+
+
+def test_reward_manager_get_set_term_cfg_and_find_terms() -> None:
+    """RewardManager supports get_term_cfg/set_term_cfg and keeps cfg in sync with set_term_weight/param."""
+
+    spec = _tiny_spec()
+    cfg = RewardCfg(
+        terms={
+            "track_vel": RewTermCfg(func=_constant_term(2.0), weight=1.5),
+            "pen_torque": RewTermCfg(func=_constant_term(1.0), weight=-0.5),
+        }
+    )
+    manager = RewardManager(cfg, spec, batch_size=2, device="cpu")
+    assert manager.active_terms == ["track_vel", "pen_torque"]
+    assert manager.find_terms("track_.*") == ["track_vel"]
+    assert manager.get_term_cfg("track_vel").weight == pytest.approx(1.5)
+
+    manager.set_term_weight("track_vel", 3.0)
+    assert manager.get_term_cfg("track_vel").weight == pytest.approx(3.0)
+
+    replacement = RewTermCfg(func=_constant_term(4.0), weight=2.0)
+    manager.set_term_cfg("track_vel", replacement)
+    assert manager.get_term_cfg("track_vel") is replacement
+    assert manager.term_weight("track_vel") == pytest.approx(2.0)
+
+    with pytest.raises(ConfigError, match="unknown reward term"):
+        manager.get_term_cfg("missing")
+    with pytest.raises(ConfigError, match="unknown reward term"):
+        manager.set_term_cfg("missing", replacement)

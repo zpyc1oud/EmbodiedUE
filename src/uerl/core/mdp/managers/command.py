@@ -1,7 +1,8 @@
-"""Command manager and command-source protocols for MDP tasks."""
+"""Command manager, CommandTerm base class, and command-source protocols for MDP tasks."""
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -11,7 +12,29 @@ import torch
 
 from uerl.errors import ConfigError
 
-from .base import ManagerBase
+from .base import ManagerBase, ManagerTermBase
+
+
+class CommandTerm(ManagerTermBase):
+    """Abstract base class for stateful command generator terms (aligned with Isaac Lab)."""
+
+    @property
+    @abstractmethod
+    def command(self) -> torch.Tensor:
+        """Return the current command tensor."""
+
+    @abstractmethod
+    def compute(self, dt: float) -> None:
+        """Advance command timers and update commands for step duration ``dt``."""
+
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        """Reset per-environment command state for rows selected by ``mask``."""
+
+        del mask
+
+    def __call__(self, dt: float) -> torch.Tensor:
+        self.compute(dt)
+        return self.command
 
 
 class CommandSource(Protocol):
@@ -93,10 +116,22 @@ class CommandManager(ManagerBase):
         return next(iter(self._terms.values()))
 
     @property
-    def term_names(self) -> tuple[str, ...]:
+    def active_terms(self) -> list[str]:
         """Return registered command term names in registration order."""
 
-        return tuple(self._terms.keys())
+        return list(self._terms.keys())
+
+    def get_term(self, name: str) -> CommandSource:
+        """Return the command term registered under ``name``."""
+
+        term = self._terms.get(name)
+        if term is None:
+            raise ConfigError(
+                f"unknown command term {name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"commands.{name}",
+            )
+        return term
 
     def channels(self) -> Mapping[str, int]:
         """Return aggregated channel name → width mapping across all terms."""
@@ -175,6 +210,7 @@ class CommandManager(ManagerBase):
 __all__ = [
     "CommandManager",
     "CommandSource",
+    "CommandTerm",
     "CurriculumBindableCommandSource",
     "EmptyCommandSource",
 ]

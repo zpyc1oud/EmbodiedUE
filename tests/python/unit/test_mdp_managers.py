@@ -1,4 +1,4 @@
-"""Tests for the unified MDP ManagerBase hierarchy, CommandManager, and CurriculumManager."""
+"""Tests for the unified MDP ManagerBase/ManagerTermBase hierarchy, CommandManager, and CurriculumManager."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from uerl.core.mdp.managers import (
     ActionManager,
     CommandManager,
     CommandSource,
+    CommandTerm,
     CurriculumBindableCommandSource,
     CurriculumManager,
     CurriculumStep,
@@ -20,6 +21,7 @@ from uerl.core.mdp.managers import (
     EmptyCommandSource,
     EventManager,
     ManagerBase,
+    ManagerTermBase,
     ObservationManager,
     RewardManager,
     TerminationManager,
@@ -54,6 +56,28 @@ class _FakeBindableCommandSource:
         self.reset_calls.append((mask, post_reset_state))
 
 
+class _SimpleCommandTerm(CommandTerm):
+    """Minimal CommandTerm verifying ManagerTermBase contract."""
+
+    def __init__(self) -> None:
+        self._cmd = torch.zeros((2, 3), dtype=torch.float32)
+        self.elapsed = 0.0
+
+    @property
+    def command(self) -> torch.Tensor:
+        return self._cmd
+
+    def compute(self, dt: float) -> None:
+        self.elapsed += dt
+        self._cmd.fill_(self.elapsed)
+
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        if mask is None:
+            self._cmd.zero_()
+        else:
+            self._cmd[mask] = 0.0
+
+
 class _NoopCurriculumTerm(CurriculumTerm):
     """Minimal CurriculumTerm for ManagerBase introspection tests."""
 
@@ -80,7 +104,7 @@ class _NoopCurriculumTerm(CurriculumTerm):
 
 
 def test_all_mdp_managers_inherit_from_manager_base_and_define_reset() -> None:
-    """Every MDP manager shares the common ManagerBase contract including reset()."""
+    """Every MDP manager shares the common ManagerBase contract including active_terms, find_terms, and reset."""
 
     for manager_cls in (
         ActionManager,
@@ -93,6 +117,20 @@ def test_all_mdp_managers_inherit_from_manager_base_and_define_reset() -> None:
     ):
         assert issubclass(manager_cls, ManagerBase)
         assert callable(getattr(manager_cls, "reset", None))
+        assert callable(getattr(manager_cls, "find_terms", None))
+    assert issubclass(CommandTerm, ManagerTermBase)
+    assert issubclass(CurriculumTerm, ManagerTermBase)
+
+
+def test_command_term_callable_and_reset() -> None:
+    """CommandTerm satisfies ManagerTermBase __call__ and mask reset semantics."""
+
+    term = _SimpleCommandTerm()
+    out = term(0.5)
+    assert torch.allclose(out, torch.full((2, 3), 0.5))
+    term.reset(torch.tensor([True, False]))
+    assert torch.allclose(term.command[0], torch.zeros(3))
+    assert torch.allclose(term.command[1], torch.full((3,), 0.5))
 
 
 def test_curriculum_and_command_backward_compatible_reexports() -> None:
@@ -112,7 +150,8 @@ def test_command_manager_single_term_and_empty_behavior() -> None:
 
     empty = CommandManager()
     assert isinstance(empty.source, EmptyCommandSource)
-    assert empty.term_names == ()
+    assert empty.active_terms == []
+    assert empty.find_terms(".*") == []
     assert dict(empty.channels()) == {}
     assert dict(empty.current()) == {}
     assert empty.bind_curriculum(EmptyCommandSource()) is False
@@ -122,7 +161,10 @@ def test_command_manager_single_term_and_empty_behavior() -> None:
     source = _FakeBindableCommandSource()
     manager = CommandManager(source)
     assert manager.source is source
-    assert manager.term_names == ("command",)
+    assert manager.active_terms == ["command"]
+    assert manager.get_term("command") is source
+    with pytest.raises(ConfigError, match="unknown command term"):
+        manager.get_term("missing")
     assert dict(manager.channels()) == {"velocity": 3}
     assert torch.equal(manager.get_command("velocity"), torch.zeros((2, 3), dtype=torch.float32))
 
@@ -137,12 +179,14 @@ def test_command_manager_single_term_and_empty_behavior() -> None:
 
 
 def test_command_manager_multi_term_aggregation_and_conflict_rejection() -> None:
-    """CommandManager supports multiple named terms and rejects duplicate channel names."""
+    """CommandManager supports multiple named terms, find_terms, get_term, and rejects duplicate channels."""
 
     vel = _FakeBindableCommandSource("velocity", 3)
     goal = _FakeBindableCommandSource("goal_pos", 2)
     multi = CommandManager({"base_vel": vel, "goal": goal})
-    assert multi.term_names == ("base_vel", "goal")
+    assert multi.active_terms == ["base_vel", "goal"]
+    assert multi.find_terms("base_.*") == ["base_vel"]
+    assert multi.get_term("goal") is goal
     assert dict(multi.channels()) == {"velocity": 3, "goal_pos": 2}
     assert torch.equal(multi.get_command("goal_pos"), torch.zeros((2, 2), dtype=torch.float32))
     with pytest.raises(ConfigError, match="multiple terms"):
@@ -152,14 +196,18 @@ def test_command_manager_multi_term_aggregation_and_conflict_rejection() -> None
         CommandManager({"a": _FakeBindableCommandSource("velocity", 3), "b": _FakeBindableCommandSource("velocity", 3)})
 
 
-def test_curriculum_manager_term_names_reset_and_repr() -> None:
-    """CurriculumManager exposes term_names and optional-arg reset via ManagerBase."""
+def test_curriculum_manager_active_terms_find_get_reset_and_repr() -> None:
+    """CurriculumManager exposes active_terms, find_terms, get_term, and optional-arg reset via ManagerBase."""
 
     alpha = _NoopCurriculumTerm()
     beta = _NoopCurriculumTerm()
-    manager = CurriculumManager({"alpha": alpha, "beta": beta})
-    assert manager.term_names == ("alpha", "beta")
-    assert repr(manager) == "CurriculumManager(terms=['alpha', 'beta'])"
+    manager = CurriculumManager({"alpha_stage": alpha, "beta_stage": beta})
+    assert manager.active_terms == ["alpha_stage", "beta_stage"]
+    assert manager.find_terms("alpha_.*") == ["alpha_stage"]
+    assert manager.get_term("beta_stage") is beta
+    with pytest.raises(ConfigError, match="unknown curriculum term"):
+        manager.get_term("missing")
+    assert repr(manager) == "CurriculumManager(terms=['alpha_stage', 'beta_stage'])"
     manager.reset()
     assert alpha.reset_calls == 0
     manager.reset(torch.tensor([True, False]))

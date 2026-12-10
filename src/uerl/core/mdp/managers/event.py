@@ -68,24 +68,31 @@ class EventManager(ManagerBase):
                 code="CONFIG_OUT_OF_RANGE",
                 path="terms",
             )
+        self._spec = spec
         self._device = torch.device(device)
         self._batch_size = int(batch_size)
         self._generator = generator
         self._bridge: EventSessionBridge | None = None
+        self._term_cfgs: dict[str, EventTermCfg] = {}
         prepared: list[_PreparedEventTerm] = []
         seen: set[str] = set()
         for name, term_cfg in cfg.terms.items():
             prepared.append(self._prepare_term(name, term_cfg, spec, seen))
+            self._term_cfgs[name] = term_cfg
         self._terms = tuple(prepared)
-        by_mode: dict[str, list[_PreparedEventTerm]] = {mode: [] for mode in _VALID_MODES}
-        for term in self._terms:
-            by_mode[term.mode].append(term)
-        self._by_mode = {mode: tuple(terms) for mode, terms in by_mode.items()}
+        self._by_mode = self._group_by_mode(self._terms)
         self._interval_countdowns = {
             term.name: torch.zeros(self._batch_size, dtype=torch.float32, device=self._device)
             for term in self._by_mode["interval"]
         }
         self._resample_intervals(torch.ones(self._batch_size, dtype=torch.bool, device=self._device))
+
+    @staticmethod
+    def _group_by_mode(terms: tuple[_PreparedEventTerm, ...]) -> dict[str, tuple[_PreparedEventTerm, ...]]:
+        by_mode: dict[str, list[_PreparedEventTerm]] = {mode: [] for mode in _VALID_MODES}
+        for term in terms:
+            by_mode[term.mode].append(term)
+        return {mode: tuple(items) for mode, items in by_mode.items()}
 
     @staticmethod
     def _prepare_term(
@@ -152,10 +159,10 @@ class EventManager(ManagerBase):
         self._bridge = bridge
 
     @property
-    def term_names(self) -> tuple[str, ...]:
-        """Return active event term names in registration order."""
+    def active_terms(self) -> dict[str, list[str]]:
+        """Return active event term names grouped by mode (aligned with Isaac Lab)."""
 
-        return tuple(term.name for term in self._terms)
+        return {mode: [term.name for term in terms] for mode, terms in self._by_mode.items() if terms}
 
     @property
     def term_modes(self) -> dict[str, str]:
@@ -176,6 +183,45 @@ class EventManager(ManagerBase):
         if not self._interval_countdowns:
             return torch.zeros(self._batch_size, dtype=torch.float32, device=self._device)
         return torch.stack(tuple(self._interval_countdowns.values())).amin(dim=0)
+
+    def get_term_cfg(self, term_name: str) -> EventTermCfg:
+        """Return the configuration of ``term_name``."""
+
+        cfg = self._term_cfgs.get(term_name)
+        if cfg is None:
+            raise ConfigError(
+                f"unknown event term {term_name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{term_name}",
+            )
+        return cfg
+
+    def set_term_cfg(self, term_name: str, cfg: EventTermCfg) -> None:
+        """Replace the configuration of ``term_name`` and refresh its prepared runtime state."""
+
+        if term_name not in self._term_cfgs:
+            raise ConfigError(
+                f"unknown event term {term_name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{term_name}",
+            )
+        updated = self._prepare_term(term_name, cfg, self._spec, set())
+        self._term_cfgs[term_name] = cfg
+        self._terms = tuple(updated if term.name == term_name else term for term in self._terms)
+        self._by_mode = self._group_by_mode(self._terms)
+        if updated.mode == "interval":
+            if term_name not in self._interval_countdowns:
+                self._interval_countdowns[term_name] = torch.zeros(
+                    self._batch_size,
+                    dtype=torch.float32,
+                    device=self._device,
+                )
+            self._resample_interval(
+                updated,
+                torch.ones(self._batch_size, dtype=torch.bool, device=self._device),
+            )
+        else:
+            self._interval_countdowns.pop(term_name, None)
 
     def reset(self, mask: torch.Tensor | None = None) -> None:
         """Restart interval timers for Slots entering a new episode (all Slots when ``mask`` is None)."""

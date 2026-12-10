@@ -1,10 +1,11 @@
 """MDP manager implementations."""
 
 from .action import ActionManager
-from .base import ManagerBase
+from .base import ManagerBase, ManagerTermBase
 from .command import (
     CommandManager,
     CommandSource,
+    CommandTerm,
     CurriculumBindableCommandSource,
     EmptyCommandSource,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "ActionManager",
     "CommandManager",
     "CommandSource",
+    "CommandTerm",
     "CurriculumBindableCommandSource",
     "CurriculumManager",
     "CurriculumStep",
@@ -25,6 +27,7 @@ __all__ = [
     "EmptyCommandSource",
     "EventManager",
     "ManagerBase",
+    "ManagerTermBase",
     "ObservationManager",
     "RewardManager",
     "TerminationManager",

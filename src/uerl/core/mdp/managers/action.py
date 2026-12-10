@@ -15,7 +15,7 @@ from uerl.core.direct.types import PhysicalCommandBatch
 from uerl.core.mdp.compile_action import compile_action_plan
 from uerl.core.mdp.executor import ActionPlanExecutor
 from uerl.core.mdp.plan import ActionPlan
-from uerl.core.mdp.terms import ActionCfg
+from uerl.core.mdp.terms import ActionCfg, ActionTermCfg
 from uerl.errors import ConfigError
 
 from .base import ManagerBase
@@ -25,15 +25,21 @@ class ActionManager(ManagerBase):
     """Compile action terms once; separate control-step decode from physics apply."""
 
     def __init__(self, cfg: ActionCfg, spec: RobotSpec) -> None:
-        self._term_names: tuple[str, ...] = tuple(cfg.terms.keys())
+        self._term_names: list[str] = list(cfg.terms.keys())
+        self._term_cfgs: dict[str, ActionTermCfg] = dict(cfg.terms)
         self._plan = compile_action_plan(cfg, spec)
         self._executor = ActionPlanExecutor(self._plan)
-        self._raw = torch.zeros(1, self._plan.policy_width)
+        slice_widths = {op.output: op.width for op in self._plan.ops if op.op == "slice"}
+        self._action_term_dim: list[int] = [slice_widths[f"{name}.raw"] for name in self._term_names]
+        self._action = torch.zeros(1, self._plan.policy_width)
+        self._prev_action = torch.zeros(1, self._plan.policy_width)
         self._commands: PhysicalCommandBatch | None = None
 
     @property
-    def term_names(self) -> tuple[str, ...]:
-        return self._term_names
+    def active_terms(self) -> list[str]:
+        """Return ordered active action term names."""
+
+        return list(self._term_names)
 
     @property
     def plan(self) -> ActionPlan:
@@ -42,19 +48,56 @@ class ActionManager(ManagerBase):
         return self._plan
 
     @property
-    def policy_width(self) -> int:
+    def total_action_dim(self) -> int:
+        """Return total policy action width across all action terms."""
+
         return self._plan.policy_width
 
     @property
-    def previous_action(self) -> torch.Tensor:
-        """Raw policy output from the last ``process`` (pre clip/scale/offset)."""
+    def policy_width(self) -> int:
+        """Return total policy action width (alias for ``total_action_dim``)."""
 
-        return self._raw
+        return self._plan.policy_width
+
+    @property
+    def action_term_dim(self) -> list[int]:
+        """Return per-term action widths in ``active_terms`` order."""
+
+        return list(self._action_term_dim)
+
+    @property
+    def action(self) -> torch.Tensor:
+        """Raw policy output from the most recent ``process`` call (pre clip/scale/offset)."""
+
+        return self._action
+
+    @property
+    def prev_action(self) -> torch.Tensor:
+        """Raw policy output from the previous ``process`` call (zeros before second step or after reset)."""
+
+        return self._prev_action
+
+    def get_term(self, name: str) -> ActionTermCfg:
+        """Return the declarative ``ActionTermCfg`` for ``name``."""
+
+        term = self._term_cfgs.get(name)
+        if term is None:
+            raise ConfigError(
+                f"unknown action term {name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{name}",
+            )
+        return term
 
     def process(self, policy_actions: torch.Tensor) -> PhysicalCommandBatch:
         """Control-step decode: run the plan once and cache the command batch."""
 
-        self._raw = policy_actions.detach().clone()
+        detached = policy_actions.detach().clone()
+        if self._action.shape == detached.shape and self._action.device == detached.device:
+            self._prev_action = self._action.clone()
+        else:
+            self._prev_action = torch.zeros_like(detached)
+        self._action = detached
         self._commands = self._executor.execute(policy_actions)
         return self._commands
 
@@ -70,9 +113,26 @@ class ActionManager(ManagerBase):
         return self._commands
 
     def reset(self, mask: torch.Tensor | None = None) -> None:
-        """No-op reset hook kept for manager lifecycle uniformity."""
+        """Zero cached ``action`` and ``prev_action`` buffers for ``mask`` (or all when None)."""
 
-        del mask
+        if mask is None:
+            self._action.zero_()
+            self._prev_action.zero_()
+            return
+        if mask.dtype != torch.bool:
+            raise ConfigError(
+                "reset mask must be a boolean tensor",
+                code="CONFIG_OUT_OF_RANGE",
+                path="mask",
+            )
+        rows = int(mask.reshape(-1).shape[0])
+        if rows != int(self._action.shape[0]) or mask.device != self._action.device:
+            self._action = torch.zeros((rows, self._plan.policy_width), device=mask.device, dtype=self._action.dtype)
+            self._prev_action = torch.zeros_like(self._action)
+            return
+        flat_mask = mask.reshape(-1)
+        self._action[flat_mask] = 0.0
+        self._prev_action[flat_mask] = 0.0
 
 
 __all__ = ["ActionManager"]

@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from .base import ManagerBase
+from uerl.errors import ConfigError
+
+from .base import ManagerBase, ManagerTermBase
 
 if TYPE_CHECKING:
     from uerl.core.mdp.terms import CurriculumCfg
@@ -37,7 +39,7 @@ class CurriculumStep:
     command_velocity: torch.Tensor
 
 
-class CurriculumTerm:
+class CurriculumTerm(ManagerTermBase):
     """Implement one named curriculum behind the manager seam.
 
     Terms may adapt task-visible state and update their own stage only from the
@@ -55,6 +57,11 @@ class CurriculumTerm:
 
         del step
         return {}
+
+    def __call__(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
+        """Alias for ``update(step)`` satisfying ``ManagerTermBase``."""
+
+        return self.update(step)
 
     def reset(
         self,
@@ -95,16 +102,28 @@ class CurriculumManager(ManagerBase):
         self._terms = built
 
     @property
-    def term_names(self) -> tuple[str, ...]:
+    def active_terms(self) -> list[str]:
         """Return registered curriculum term names in execution order."""
 
-        return tuple(self._terms.keys())
+        return list(self._terms.keys())
 
     @property
     def terms(self) -> Mapping[str, CurriculumTerm]:
         """Return the registered terms (read-only view)."""
 
         return MappingProxyType(self._terms)
+
+    def get_term(self, name: str) -> CurriculumTerm:
+        """Return the curriculum term registered under ``name``."""
+
+        term = self._terms.get(name)
+        if term is None:
+            raise ConfigError(
+                f"unknown curriculum term {name!r}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=f"terms.{name}",
+            )
+        return term
 
     def terrain_levels(self) -> torch.Tensor | None:
         """Return levels from a registered ``TerrainLevelTerm``, if any."""
