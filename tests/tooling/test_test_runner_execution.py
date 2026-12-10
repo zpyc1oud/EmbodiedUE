@@ -316,11 +316,14 @@ def test_worker_cleanup_attempts_all_resources_and_preserves_primary(
     monkeypatch.setattr(worker_runner, "_stop_process", stopped)
     if primary_failure:
         primary = RuntimeError("original test failure")
-        with pytest.raises(RuntimeError) as raised:
+        def _raise_with_cleanup() -> None:
             try:
                 raise primary
             finally:
                 worker_runner._cleanup_run(env, session, process, reason="test", terminate_host=True)
+
+        with pytest.raises(RuntimeError, match="original test failure") as raised:
+            _raise_with_cleanup()
         assert raised.value is primary
         assert len(primary.__notes__) == 2
     else:

@@ -136,7 +136,7 @@ def test_e2e_session_launch_uses_selected_host(
 
     monkeypatch.setattr(UERLSession, "open", capture)
     callback = cast(Callable[..., None], settings[case])
-    with pytest.raises(_LaunchBoundaryReached):
+    def _invoke() -> None:
         if case == "test_phantomx_default_pose_settles_without_spurious_reset":
             callback(tmp_path, terrain_level=0)
         elif case == "test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values":
@@ -147,6 +147,9 @@ def test_e2e_session_launch_uses_selected_host(
             )
         else:
             callback(tmp_path)
+
+    with pytest.raises(_LaunchBoundaryReached):
+        _invoke()
 
 
 def test_e2e_training_child_uses_selected_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,9 +193,12 @@ def test_e2e_variant_children_use_selected_host(
     for callback in settings.values():
         if callable(callback) and getattr(callback, "__module__", None) == "<run_path>":
             monkeypatch.setitem(callback.__globals__, "run_owned_command", capture)
-    with pytest.raises(_LaunchBoundaryReached):
+    def _invoke_stage() -> None:
         if stage == "variant_train":
             callback = cast(Callable[..., None], settings["test_phantomx_composed_variant_trains_one_iteration"])
             callback(settings["PHANTOMX_TASK_ID"], tmp_path)
         else:
             cast(Callable[..., None], settings["test_phantomx_walk_export_produces_valid_uerlpol"])(tmp_path)
+
+    with pytest.raises(_LaunchBoundaryReached):
+        _invoke_stage()

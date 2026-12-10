@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import signal
@@ -440,19 +441,13 @@ def stop_owned_process(process: subprocess.Popen[bytes]) -> None:
         _stop_windows_process(process)
     else:
         # Every stage starts a new session. Its children inherit this group.
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
         # A parent may exit before a child that ignores SIGTERM.
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         process.wait(timeout=10)
 
 
@@ -866,10 +861,8 @@ class TestRun:
             with active_lock:
                 procs = list(active_processes.values())
             for proc in procs:
-                try:
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
                     stop_owned_process(proc)
-                except (OSError, subprocess.SubprocessError):
-                    pass
             renderer.finish()
             return 130
         finally:

@@ -63,7 +63,7 @@ def test_session_state_space_model_invariants() -> None:
         for tr in SESSION_TRANSITIONS:
             if tr.source != state:
                 continue
-            next_open = False if tr.closes_transport else True
+            next_open = not tr.closes_transport
             nxt = (tr.target, next_open)
             if nxt not in visited:
                 visited.add(nxt)

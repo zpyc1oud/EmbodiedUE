@@ -282,7 +282,7 @@ def test_control_frame_dt_source_is_stateless_and_scaled() -> None:
 def test_control_frame_dt_rejects_invalid_scale_at_compile(scale: float) -> None:
     """AC-020: scale must be finite and non-zero at Compile."""
 
-    with pytest.raises(ConfigError, match="control_frame_dt.*scale"):
+    with pytest.raises(ConfigError, match=r"control_frame_dt.*scale"):
         PlanExecutor(_control_frame_dt_plan(scale))
 
 

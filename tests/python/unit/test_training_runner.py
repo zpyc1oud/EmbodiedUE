@@ -73,7 +73,7 @@ def test_parse_config_options_uses_direct_path_value_syntax() -> None:
 def test_parse_config_options_rejects_non_contract_syntax(entries: list[str]) -> None:
     """Reject missing values, duplicates, equals syntax, and task flags."""
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"missing value|duplicate configuration path|expected --<dotted-path>"):
         parse_config_options(entries)
 
 
@@ -472,8 +472,8 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
     monkeypatch.setattr(runner_module, "UERLSessionAdapter", lambda *_args, **_kwargs: Mock())
     monkeypatch.setattr(runner_module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup")))
 
+    config = _config(tmp_path / "run")
     with pytest.raises(RuntimeError, match="env setup"):
-        config = _config(tmp_path / "run")
         run_training(replace(config, runner=replace(config.runner, checkpoint=None)))
 
     raw_session.close.assert_called_once_with("training_setup_failed")
@@ -744,7 +744,7 @@ def test_run_training_rejects_missing_resume_before_opening_session(
     open_session = Mock(side_effect=AssertionError("must not launch UE"))
     monkeypatch.setattr(cast(Any, runner_module).UERLSession, "open", open_session)
 
-    with pytest.raises(FileNotFoundError, match="missing.pt"):
+    with pytest.raises(FileNotFoundError, match=r"missing\.pt"):
         run_training(config)
 
     open_session.assert_not_called()

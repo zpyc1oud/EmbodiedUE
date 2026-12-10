@@ -232,7 +232,7 @@ def _coerce_value(annotation: Any, raw_value: str, path: str) -> Any:
         raise ConfigError("Expected a boolean", code="INVALID_TYPE", path=path)
     if annotation is int:
         try:
-            if isinstance(raw_value, bool) or isinstance(raw_value, float):
+            if isinstance(raw_value, (bool, float)):
                 raise ValueError
             value = int(raw_value)
             return value

@@ -73,7 +73,7 @@ def test_native_exchange_oracle_rejects_corrupted_physical_capture(tmp_path: Pat
 
     names = [f"robot.joint.{joint}.{quantity}" for joint in JOINTS
              for quantity in ("joint_position", "joint_velocity")]
-    widths = {name: 1 for name in names}
+    widths = dict.fromkeys(names, 1)
     widths.update({f"robot.body.{joint}.{quantity}": width for joint in JOINTS
                    for quantity, width in (("body_pose", 7), ("body_linear_velocity", 3),
                                            ("body_angular_velocity", 3))})

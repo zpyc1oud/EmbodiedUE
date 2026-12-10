@@ -97,7 +97,14 @@ line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "RUF100", "ARG"]
+select = [
+    "E", "F", "I", "UP", "B", "ARG",
+    "PIE", "C4", "SIM",
+    "PT011", "PT012", "PT017",
+    "RUF009", "RUF012", "RUF043", "RUF100",
+]
+# SIM300 flags `assert MODULE_CONSTANT == expected` in unit tests as Yoda conditions.
+ignore = ["SIM300"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["ARG"]
@@ -125,6 +132,7 @@ extraPaths = ["src", "."]
 executionEnvironments = [{ root = ".", extraPaths = ["src", "."] }]
 
 [tool.pytest.ini_options]
+addopts = ["--strict-markers", "--strict-config"]
 testpaths = [
     "tests/python/unit",
     "tests/python/integration",

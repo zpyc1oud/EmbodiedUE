@@ -75,7 +75,7 @@ def test_resolve_staged_executable_returns_real_binary_not_wrapper(tmp_path: Pat
 
     assert dev_exe == tmp_path.resolve() / "Windows" / "UERLHost" / "Binaries" / "Win64" / "UERLHost.exe"
     assert test_exe == tmp_path.resolve() / "Windows" / "UERLHost" / "Binaries" / "Win64" / "UERLHost-Win64-Test.exe"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unsupported config"):
         module.resolve_staged_executable(tmp_path, "Shipping")
 
 

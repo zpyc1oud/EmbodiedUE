@@ -148,13 +148,14 @@ class LocomotionMapping:
                     code="ARTIFACT_CONTROL_INTERFACE_INVALID",
                     path=f"control_interface.locomotion.{field_name}",
                 )
-        if self.lateral_index is not None:
-            if type(self.lateral_index) is not int or isinstance(self.lateral_index, bool) or self.lateral_index < 0:
-                raise ConfigError(
-                    "locomotion.lateral_index must be a non-negative integer or null",
-                    code="ARTIFACT_CONTROL_INTERFACE_INVALID",
-                    path="control_interface.locomotion.lateral_index",
-                )
+        if self.lateral_index is not None and (
+            type(self.lateral_index) is not int or isinstance(self.lateral_index, bool) or self.lateral_index < 0
+        ):
+            raise ConfigError(
+                "locomotion.lateral_index must be a non-negative integer or null",
+                code="ARTIFACT_CONTROL_INTERFACE_INVALID",
+                path="control_interface.locomotion.lateral_index",
+            )
         indices = [self.forward_index, self.yaw_rate_index]
         if self.lateral_index is not None:
             indices.append(self.lateral_index)
