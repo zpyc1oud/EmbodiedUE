@@ -59,5 +59,8 @@ jobs:
       - name: Run architecture boundary checks
         run: uv run --no-sync python scripts/check_arch_boundaries.py --strict
 
+      - name: Run anti-slop quality gates
+        run: uv run --no-sync python scripts/check_slop.py
+
       - name: Run Python test suite
         run: uv run --no-sync pytest -q

@@ -18,6 +18,7 @@ _EntryFn = Callable[[list[str] | None], int]
 _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     "check": {
         "boundaries": ("scripts.check_arch_boundaries", "Run static architectural boundary gates."),
+        "slop": ("scripts.check_slop", "Run ratcheted Python/C++ anti-slop quality gates."),
         "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
         "static": ("scripts.run_all_tests", "Run the full CI-equivalent static gate suite (--static-only)."),
         "feature-map": ("scripts.generate_feature_map", "Verify docs/feature-map.yaml matches the codebase."),
