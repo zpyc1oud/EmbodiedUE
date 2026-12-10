@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, cast
 
 import torch
 
 from uerl.core.direct.robot_observation import robot_observation_schema
 from uerl.core.mdp.managers.action import ActionManager
+from uerl.core.mdp.managers.command import (
+    CommandSource,
+    CurriculumBindableCommandSource,
+    EmptyCommandSource,
+)
 from uerl.core.mdp.managers.observation import ObservationManager
 from uerl.core.mdp.managers.reward import RewardManager
 from uerl.core.mdp.managers.termination import TerminationManager
@@ -31,35 +36,6 @@ if TYPE_CHECKING:
     from uerl.core.mdp.managers.event import EventManager
 
     from .curriculum import CurriculumStep
-
-
-class CommandSource(Protocol):
-    """Supplies named command channels for observation ``command`` ops."""
-
-    def current(self) -> Mapping[str, torch.Tensor]:
-        """Return the latest command tensors keyed by channel name."""
-
-    def channels(self) -> Mapping[str, int]:
-        """Return declared channel name → width (assemble-time contract)."""
-
-
-@runtime_checkable
-class CurriculumBindableCommandSource(Protocol):
-    """CommandSource that consumes curriculum latch channels."""
-
-    def bind_curriculum(self, source: CommandSource) -> None:
-        """Attach the curriculum manager's latch ``CommandSource``."""
-
-
-@dataclass(frozen=True, slots=True)
-class EmptyCommandSource:
-    """CartPole-style empty command source — no channels."""
-
-    def current(self) -> Mapping[str, torch.Tensor]:
-        return {}
-
-    def channels(self) -> Mapping[str, int]:
-        return {}
 
 
 @dataclass(frozen=True, slots=True)

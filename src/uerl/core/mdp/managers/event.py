@@ -13,6 +13,8 @@ from uerl.core.mdp.prepare import prepare_term_params
 from uerl.core.mdp.terms import EventCfg, EventTermCfg
 from uerl.errors import ConfigError
 
+from .base import ManagerBase
+
 EventMode = Literal["startup", "reset", "interval"]
 _VALID_MODES: frozenset[str] = frozenset({"startup", "reset", "interval"})
 
@@ -37,7 +39,7 @@ class _PreparedEventTerm:
         self.params = params
 
 
-class EventManager:
+class EventManager(ManagerBase):
     """Apply named event terms at startup, reset, or per-Slot intervals.
 
     Terms never write UE or Task state directly. Callers bind an
@@ -148,6 +150,12 @@ class EventManager:
         """Attach the Session-mediated sink used by ``apply``."""
 
         self._bridge = bridge
+
+    @property
+    def term_names(self) -> tuple[str, ...]:
+        """Return active event term names in registration order."""
+
+        return tuple(term.name for term in self._terms)
 
     @property
     def term_modes(self) -> dict[str, str]:

@@ -22,10 +22,12 @@ from uerl.core.mdp.terms import (
     UniformNoiseCfg,
 )
 
+from .base import ManagerBase
+
 _NoiseSlice = tuple[int, int, ObsNoiseCfg]
 
 
-class ObservationManager:
+class ObservationManager(ManagerBase):
     """Compile observation terms into a plan and evaluate it each control step."""
 
     def __init__(
@@ -38,6 +40,9 @@ class ObservationManager:
         command_channels: Mapping[str, int] | None = None,
         extra_field_widths: Mapping[str, int] | None = None,
     ) -> None:
+        self._term_names: tuple[str, ...] = tuple(
+            f"{group_name}.{term_name}" for group_name, group_cfg in cfg.groups.items() for term_name in group_cfg.terms
+        )
         self._runtime_plan = compile_observation_plan(
             cfg,
             spec,
@@ -61,6 +66,10 @@ class ObservationManager:
         self._executor = PlanExecutor(self._runtime_plan, command_channels=command_channels)
         self._noise_generator: torch.Generator | None = None
         self._noise_schedules = _build_noise_schedules(cfg, self._runtime_plan)
+
+    @property
+    def term_names(self) -> tuple[str, ...]:
+        return self._term_names
 
     @property
     def plan(self) -> ObservationPlan:
