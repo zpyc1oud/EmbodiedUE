@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import torch
 
@@ -235,6 +235,18 @@ class SessionSchema:
         }
 
 
+
+class TrainingDebugSink(Protocol):
+    """Consume observations without changing the environment or random state."""
+
+    def captures(self, step: int) -> bool:
+        """Return whether this zero-based control step is inside the capture window."""
+        ...
+
+    def record(self, stage: str, step: int, values: Mapping[str, object]) -> None:
+        """Synchronously copy and persist this event before its tensors can change."""
+        ...
+
 __all__ = [
     "InitialState",
     "PhysicalCommandBatch",
@@ -243,5 +255,6 @@ __all__ = [
     "StateBatch",
     "StepContext",
     "TerminationResult",
+    "TrainingDebugSink",
     "TransitionState",
 ]

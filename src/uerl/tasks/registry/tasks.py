@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Sequence
+from importlib import metadata
+
 from ...core.config.models import DirectTaskConfig, RslRlRunnerConfig, WorkerConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.curriculum import CurriculumManager
@@ -224,3 +228,65 @@ class TaskRegistry:
         """
 
         return tuple(sorted(self._registrations.values(), key=lambda item: (item.task_id, item.task_version)))
+
+
+def register_external_tasks(registry: TaskRegistry, names: Sequence[str]) -> None:
+    """Load one zero-argument TaskRegistration factory per entry-point name."""
+
+    if not names:
+        return
+    points = metadata.entry_points(group="uerl.tasks")
+    for name in names:
+        matches = [point for point in points if point.name == name]
+        if not matches:
+            raise RegistryError(
+                f"External Task entry point {name!r} not found in group 'uerl.tasks'; "
+                "install its package or correct UERL_TASK_PLUGINS",
+                code="EXTERNAL_TASK_NOT_FOUND",
+            )
+        if len(matches) != 1:
+            raise RegistryError(
+                f"External Task entry point {name!r} is declared by multiple installed packages; "
+                "use unique entry-point names",
+                code="DUPLICATE_ENTRY_POINT",
+            )
+        point = matches[0]
+        try:
+            factory = point.load()
+            if not callable(factory):
+                raise RegistryError("entry point must be a callable factory", code="INVALID_FACTORY")
+            registration = factory()
+            registry.register(registration)
+        except RegistryError as exc:
+            raise RegistryError(
+                f"External Task {name!r} ({point.value}), Task ID {exc.task_id!r}: {exc}",
+                code=exc.code,
+                task_id=exc.task_id,
+            ) from exc
+        except Exception as exc:
+            raise RegistryError(
+                f"External Task {name!r} ({point.value}) failed to load: {exc}; "
+                "check the installed package and its zero-argument registration factory",
+                code="EXTERNAL_TASK_LOAD_FAILED",
+            ) from exc
+
+
+def create_default_registry(*, external_tasks: Sequence[str] | None = None) -> TaskRegistry:
+    """Combine built-ins with enabled ``uerl.tasks`` entry-point factories.
+
+    ``None`` reads comma-separated entry-point names from UERL_TASK_PLUGINS;
+    an explicit sequence (including an empty one) overrides the environment.
+    Enabled factories execute trusted Python code in this process.
+    """
+
+    from ...tasks.cartpole.registration import register_cartpole
+    from ...tasks.phantomx.registration import register_phantomx
+
+    registry = TaskRegistry()
+    register_cartpole(registry)
+    register_phantomx(registry)
+    names = external_tasks
+    if names is None:
+        names = tuple(name.strip() for name in os.environ.get("UERL_TASK_PLUGINS", "").split(",") if name.strip())
+    register_external_tasks(registry, names)
+    return registry

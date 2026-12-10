@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 from ..errors import ConfigError
 from ..host import check_host
-from .host_flags import add_host_flags, resolve_host_flags
+from .flags import add_host_flags, resolve_host_flags
 
 
 def add_host_arguments(parser: argparse.ArgumentParser) -> None:

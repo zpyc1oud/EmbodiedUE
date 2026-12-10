@@ -15,7 +15,6 @@ from ..config.robot import RobotSpec
 from ..mdp.lib.events import RecordingEventBridge
 from ..mdp.managers.event import EventManager
 from .curriculum import CurriculumManager, CurriculumStep
-from .debug import TrainingDebugSink
 from .env_helpers import (
     clone_mapping as _clone_mapping,
 )
@@ -56,6 +55,7 @@ from .types import (
     StateBatch,
     StepContext,
     TerminationResult,
+    TrainingDebugSink,
     TransitionState,
 )
 

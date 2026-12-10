@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from tests.e2e.support.host import host_environment, resolve_test_host
-from uerl.cli.host_flags import add_host_flags
+from uerl.cli.flags import add_host_flags
 from uerl.errors import ConfigError
 from uerl.host import HostProfile
 
