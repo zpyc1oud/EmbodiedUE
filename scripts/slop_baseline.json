@@ -140,8 +140,6 @@
     "src/uerl/core/config/canonical.py": 1,
     "src/uerl/core/config/configspec.py": 5,
     "src/uerl/core/config/resolver.py": 1,
-    "src/uerl/core/config/training_spec.py": 1,
-    "src/uerl/core/direct/env.py": 1,
     "src/uerl/core/direct/task.py": 2,
     "src/uerl/core/inputs/contracts.py": 1,
     "src/uerl/core/mdp/lib/events.py": 1,

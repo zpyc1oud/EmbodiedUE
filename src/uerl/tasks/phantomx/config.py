@@ -4,23 +4,24 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
 from ...assets.robots import get_robot_asset
 from ...assets.robots.phantomx import PHANTOMX_ASSET_PATH, PHANTOMX_FEET, PHANTOMX_JOINTS
-from ...core.config.configspec import MISSING, configspec, from_mapping, spec_field, to_dict
-from ...core.config.models import DirectTaskConfig, RslRlRunnerConfig, WorkerConfig, validate_decimation_int32_range
+from ...core.config.configspec import MISSING, configspec, spec_field
+from ...core.config.models import DirectTaskConfig
 from ...core.config.paths import repository_config_root
-from ...core.config.robot import RobotConfig, RobotSpec, RobotTopology, merge_robot_spec
 from ...core.config.training_spec import (
-    RobotRefCfg,
-    RslRlRunnerCfg,
-    SharedWorldWorkerCfg,
+    TaskTrainingConfig,
+    TrainingDocumentHeaderCfg,
+    build_worker_and_runner,
     load_terrain_yaml,
     load_yaml_mapping,
-    validate_obs_group_names,
+    parse_task_with_reward_section,
+    parse_training_document,
+    read_training_yaml_text,
 )
 from ...errors import ConfigError
 
@@ -47,6 +48,28 @@ PHANTOMX_COMMAND_FIELDS = (
     "task.command.heading",
     "task.command.post_turn_linear_velocity",
 )
+
+DEFAULT_PHANTOMX_TRAINING_CONFIG = repository_config_root() / "phantomx" / "flat.yaml"
+DEFAULT_PHANTOMX_TERRAIN_CONFIG = repository_config_root() / "phantomx" / "terrain_continuous.yaml"
+DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG = repository_config_root() / "phantomx" / "terrain_discrete.yaml"
+
+_PHANTOMX_REWARD_FIELD_MAP: Mapping[str, str] = {
+    "track_lin_vel_xy": "track_lin_vel_xy_weight",
+    "track_ang_vel_z": "track_ang_vel_z_weight",
+    "lin_vel_z_l2": "lin_vel_z_l2_weight",
+    "ang_vel_xy_l2": "ang_vel_xy_l2_weight",
+    "flat_orientation_l2": "flat_orientation_l2_weight",
+    "action_rate_l2": "action_rate_l2_weight",
+    "dof_vel_l2": "dof_vel_l2_weight",
+    "dof_acc_l2": "dof_acc_l2_weight",
+    "gait_phase_contact": "gait_phase_contact_weight",
+}
+_PHANTOMX_RUNTIME_DEFAULTS: Mapping[str, object] = {
+    "state_requirements": (),
+    "action_schema": (),
+    "parameters": {},
+    "max_episode_steps": 0,
+}
 
 
 @configspec
@@ -111,38 +134,55 @@ class PhantomXTrainingEventConfig:
     push_interval_max_s: float = spec_field(default=1.5, gt=0.0, finite=True)
 
 
-@dataclass(frozen=True, slots=True)
+@configspec
+class PhantomXRewardCfg:
+    """Signed Isaac Lab velocity-tracking reward weights under ``task.reward``."""
+
+    track_lin_vel_xy: float = spec_field(default=MISSING, finite=True)
+    track_ang_vel_z: float = spec_field(default=MISSING, finite=True)
+    lin_vel_z_l2: float = spec_field(default=MISSING, finite=True)
+    ang_vel_xy_l2: float = spec_field(default=MISSING, finite=True)
+    flat_orientation_l2: float = spec_field(default=MISSING, finite=True)
+    action_rate_l2: float = spec_field(default=MISSING, finite=True)
+    dof_vel_l2: float = spec_field(default=MISSING, finite=True)
+    dof_acc_l2: float = spec_field(default=MISSING, finite=True)
+    gait_phase_contact: float = spec_field(default=MISSING, finite=True)
+
+
+@configspec
 class PhantomXTaskConfig(DirectTaskConfig):
-    """Hold walking reward, termination and action settings."""
+    """Single source of truth for PhantomX walking reward, termination, and action settings."""
 
     state_requirements: tuple[str, ...] = ()
     action_schema: tuple[str, ...] = ()
     max_episode_steps: int = 0
-    max_episode_duration_s: float | None = 20.0
-    reference_dt_s: float | None = 0.02
-    slot_fault_reward: float = -10.0
-    action_clip: float = 1.0
-    velocity_tracking_std: float = 0.25
-    yaw_rate_tracking_std: float = 0.5
-    gait_frequency_hz: float = 2.0
-    track_lin_vel_xy_weight: float = 1.5
-    track_ang_vel_z_weight: float = 0.75
-    lin_vel_z_l2_weight: float = -2.0
-    ang_vel_xy_l2_weight: float = -0.05
-    flat_orientation_l2_weight: float = -2.5
-    action_rate_l2_weight: float = -0.01
-    dof_vel_l2_weight: float = -0.0005
-    dof_acc_l2_weight: float = -2.5e-7
-    gait_phase_contact_weight: float = 1.0
-    heading_control_stiffness: float = 0.5
-    max_yaw_rate: float = 1.0
-    turn_start_distance: float = 0.5
-    turn_completion_tolerance: float = 0.1
-    command: PhantomXCommandConfig = field(default_factory=PhantomXCommandConfig)
-    curriculum: PhantomXCurriculumConfig = field(default_factory=PhantomXCurriculumConfig)
-    base_contact_force_threshold: float = 1.0
-    observation_noise: PhantomXObservationNoiseConfig = field(default_factory=PhantomXObservationNoiseConfig)
-    events: PhantomXTrainingEventConfig = field(default_factory=PhantomXTrainingEventConfig)
+    max_episode_duration_s: float | None = spec_field(default=20.0, gt=0.0, finite=True)
+    reference_dt_s: float | None = spec_field(default=0.02, gt=0.0, finite=True)
+    slot_fault_reward: float = spec_field(default=-10.0, finite=True)
+    action_clip: float = spec_field(default=1.0, gt=0.0, finite=True)
+    velocity_tracking_std: float = spec_field(default=0.25, gt=0.0, finite=True)
+    yaw_rate_tracking_std: float = spec_field(default=0.5, gt=0.0, finite=True)
+    gait_frequency_hz: float = spec_field(default=2.0, gt=0.0, finite=True)
+    track_lin_vel_xy_weight: float = spec_field(default=1.5, finite=True)
+    track_ang_vel_z_weight: float = spec_field(default=0.75, finite=True)
+    lin_vel_z_l2_weight: float = spec_field(default=-2.0, finite=True)
+    ang_vel_xy_l2_weight: float = spec_field(default=-0.05, finite=True)
+    flat_orientation_l2_weight: float = spec_field(default=-2.5, finite=True)
+    action_rate_l2_weight: float = spec_field(default=-0.01, finite=True)
+    dof_vel_l2_weight: float = spec_field(default=-0.0005, finite=True)
+    dof_acc_l2_weight: float = spec_field(default=-2.5e-7, finite=True)
+    gait_phase_contact_weight: float = spec_field(default=1.0, finite=True)
+    heading_control_stiffness: float = spec_field(default=0.5, gt=0.0, finite=True)
+    max_yaw_rate: float = spec_field(default=1.0, gt=0.0, finite=True)
+    turn_start_distance: float = spec_field(default=0.5, gt=0.0, finite=True)
+    turn_completion_tolerance: float = spec_field(default=0.1, gt=0.0, finite=True)
+    command: PhantomXCommandConfig = spec_field(default_factory=PhantomXCommandConfig, require_all=True)
+    curriculum: PhantomXCurriculumConfig = spec_field(default_factory=PhantomXCurriculumConfig, require_all=True)
+    base_contact_force_threshold: float = spec_field(default=1.0, gt=0.0, finite=True)
+    observation_noise: PhantomXObservationNoiseConfig = spec_field(
+        default_factory=PhantomXObservationNoiseConfig, require_all=True
+    )
+    events: PhantomXTrainingEventConfig = spec_field(default_factory=PhantomXTrainingEventConfig, require_all=True)
 
     @classmethod
     def from_direct(cls, config: DirectTaskConfig) -> PhantomXTaskConfig:
@@ -164,85 +204,18 @@ class PhantomXTaskConfig(DirectTaskConfig):
 
 
 @dataclass(frozen=True, slots=True)
-class PhantomXTrainingConfig:
+class PhantomXTrainingConfig(TaskTrainingConfig[PhantomXTaskConfig]):
     """Hold the asset-library PhantomX Robot and YAML task partitions."""
 
-    robot_asset_path: str
-    robot_config_path: Path
-    robot_config: RobotConfig
-    task: PhantomXTaskConfig
-    worker: WorkerConfig
-    runner: RslRlRunnerConfig
 
-    def resolve_robot_spec(self, topology: Mapping[str, object]) -> RobotSpec:
-        return merge_robot_spec(self.robot_config, RobotTopology.from_response(topology))
-
-
-DEFAULT_PHANTOMX_TRAINING_CONFIG = repository_config_root() / "phantomx" / "flat.yaml"
-DEFAULT_PHANTOMX_TERRAIN_CONFIG = repository_config_root() / "phantomx" / "terrain_continuous.yaml"
-DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG = repository_config_root() / "phantomx" / "terrain_discrete.yaml"
-
-
-@configspec
-class PhantomXRewardCfg:
-    """Signed Isaac Lab velocity-tracking reward weights under ``task.reward``."""
-
-    track_lin_vel_xy: float = spec_field(default=MISSING, finite=True)
-    track_ang_vel_z: float = spec_field(default=MISSING, finite=True)
-    lin_vel_z_l2: float = spec_field(default=MISSING, finite=True)
-    ang_vel_xy_l2: float = spec_field(default=MISSING, finite=True)
-    flat_orientation_l2: float = spec_field(default=MISSING, finite=True)
-    action_rate_l2: float = spec_field(default=MISSING, finite=True)
-    dof_vel_l2: float = spec_field(default=MISSING, finite=True)
-    dof_acc_l2: float = spec_field(default=MISSING, finite=True)
-    gait_phase_contact: float = spec_field(default=MISSING, finite=True)
-
-
-@configspec
-class PhantomXTaskCfg:
-    """YAML task partition for Direct PhantomX walking."""
-
-    max_episode_duration_s: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    reference_dt_s: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    slot_fault_reward: float = spec_field(default=MISSING, finite=True)
-    action_clip: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    velocity_tracking_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    yaw_rate_tracking_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    gait_frequency_hz: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    heading_control_stiffness: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    max_yaw_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    turn_start_distance: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    turn_completion_tolerance: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    command: PhantomXCommandConfig = spec_field(default=MISSING, require_all=True)
-    curriculum: PhantomXCurriculumConfig = spec_field(default=MISSING, require_all=True)
-    observation_noise: PhantomXObservationNoiseConfig = spec_field(default=MISSING, require_all=True)
-    events: PhantomXTrainingEventConfig = spec_field(default=MISSING, require_all=True)
-    base_contact_force_threshold: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    reward: PhantomXRewardCfg = MISSING
-
-
-@configspec
-class PhantomXTrainingCfg:
-    """Top-level PhantomX training YAML document."""
-
-    robot: RobotRefCfg = MISSING
-    task: PhantomXTaskCfg = MISSING
-    worker: SharedWorldWorkerCfg = MISSING
-    runner: RslRlRunnerCfg = MISSING
+PhantomXTrainingCfg = PhantomXTrainingConfig
 
 
 def load_phantomx_training_config(path: Path | None = None) -> PhantomXTrainingConfig:
     """Load training YAML through configspec and assemble runtime partitions."""
 
     config_path = DEFAULT_PHANTOMX_TRAINING_CONFIG if path is None else path
-    try:
-        text = config_path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise ConfigError(
-            f"PhantomX training config not found at {config_path}",
-            code="CONFIG_NOT_FOUND",
-            path=str(config_path),
-        ) from exc
+    text = read_training_yaml_text(config_path, label="PhantomX training config")
     return parse_phantomx_training_config(text, source=str(config_path))
 
 
@@ -268,82 +241,52 @@ def parse_phantomx_training_config(text: str, *, source: str = "<string>") -> Ph
     """Parse PhantomX training YAML with ``from_mapping`` validation."""
 
     document = load_yaml_mapping(text, source=source, label="PhantomX training config")
-    cfg = from_mapping(PhantomXTrainingCfg, document)
-    return _assemble_phantomx_training_config(cfg)
+    header, task = parse_training_document(
+        document,
+        parse_task=lambda raw: parse_task_with_reward_section(
+            raw,
+            task_cls=PhantomXTaskConfig,
+            reward_cls=PhantomXRewardCfg,
+            reward_field_map=_PHANTOMX_REWARD_FIELD_MAP,
+            runtime_defaults=_PHANTOMX_RUNTIME_DEFAULTS,
+            non_null_fields=("max_episode_duration_s", "reference_dt_s"),
+        ),
+    )
+    return _assemble_phantomx_training_config(header, task)
 
 
-def _assemble_phantomx_training_config(cfg: PhantomXTrainingCfg) -> PhantomXTrainingConfig:
+def _assemble_phantomx_training_config(
+    header: TrainingDocumentHeaderCfg,
+    task: PhantomXTaskConfig,
+) -> PhantomXTrainingConfig:
     """Apply PhantomX invariants and build runtime Worker/Task/runner objects."""
 
-    _validate_phantomx_invariants(cfg)
-    if cfg.robot.asset_path != PHANTOMX_ASSET_PATH:
+    _validate_phantomx_invariants(task)
+    if header.robot.asset_path != PHANTOMX_ASSET_PATH:
         raise ConfigError(
             f"robot.asset_path must equal {PHANTOMX_ASSET_PATH!r}",
             code="CONFIG_OUT_OF_RANGE",
             path="robot.asset_path",
         )
-    robot_asset = get_robot_asset(cfg.robot.asset)
-    if cfg.robot.asset_path != robot_asset.asset_path:
+    robot_asset = get_robot_asset(header.robot.asset)
+    if header.robot.asset_path != robot_asset.asset_path:
         raise ConfigError(
-            f"robot.asset_path must equal {robot_asset.asset_path!r} for {cfg.robot.asset!r}",
+            f"robot.asset_path must equal {robot_asset.asset_path!r} for {header.robot.asset!r}",
             code="CONFIG_OUT_OF_RANGE",
             path="robot.asset_path",
         )
     robot_config = robot_asset.to_robot_config()
-    validate_obs_group_names(cfg.runner.parameters.obs_groups)
-    validate_decimation_int32_range(cfg.worker.decimation)
-    environment_config = cfg.worker.layout.to_environment_config()
-
-    task_cfg = cfg.task
-    task = PhantomXTaskConfig(
-        max_episode_duration_s=task_cfg.max_episode_duration_s,
-        reference_dt_s=task_cfg.reference_dt_s,
-        slot_fault_reward=task_cfg.slot_fault_reward,
-        action_clip=task_cfg.action_clip,
-        velocity_tracking_std=task_cfg.velocity_tracking_std,
-        yaw_rate_tracking_std=task_cfg.yaw_rate_tracking_std,
-        heading_control_stiffness=task_cfg.heading_control_stiffness,
-        max_yaw_rate=task_cfg.max_yaw_rate,
-        turn_start_distance=task_cfg.turn_start_distance,
-        turn_completion_tolerance=task_cfg.turn_completion_tolerance,
-        command=task_cfg.command,
-        curriculum=task_cfg.curriculum,
-        base_contact_force_threshold=task_cfg.base_contact_force_threshold,
-        observation_noise=task_cfg.observation_noise,
-        events=task_cfg.events,
-        track_lin_vel_xy_weight=task_cfg.reward.track_lin_vel_xy,
-        track_ang_vel_z_weight=task_cfg.reward.track_ang_vel_z,
-        lin_vel_z_l2_weight=task_cfg.reward.lin_vel_z_l2,
-        ang_vel_xy_l2_weight=task_cfg.reward.ang_vel_xy_l2,
-        flat_orientation_l2_weight=task_cfg.reward.flat_orientation_l2,
-        action_rate_l2_weight=task_cfg.reward.action_rate_l2,
-        dof_vel_l2_weight=task_cfg.reward.dof_vel_l2,
-        dof_acc_l2_weight=task_cfg.reward.dof_acc_l2,
-        gait_phase_contact_weight=task_cfg.reward.gait_phase_contact,
-        gait_frequency_hz=task_cfg.gait_frequency_hz,
-    )
-    worker = WorkerConfig(
-        slot_count=cfg.worker.slot_count,
-        physics_dt=cfg.worker.physics_dt,
-        decimation=cfg.worker.decimation,
+    environment_config = header.worker.layout.to_environment_config()
+    worker, runner = build_worker_and_runner(
+        header=header,
         environment_id=PHANTOMX_ENVIRONMENT_ID,
         robot_id=PHANTOMX_ROBOT_ID,
+        robot_config=robot_config,
         environment_config=environment_config,
-        robot_asset_path=cfg.robot.asset_path,
-        robot_config_path=Path(cfg.robot.asset),
-        robot_semantics=robot_config,
-        robot_config={},
-        run_seed=cfg.worker.run_seed,
-    )
-    runner = RslRlRunnerConfig(
-        rollout_length=cfg.runner.rollout_length,
-        max_iterations=cfg.runner.max_iterations,
-        device=cfg.runner.device,
-        parameters=to_dict(cfg.runner.parameters),
     )
     return PhantomXTrainingConfig(
-        cfg.robot.asset_path,
-        Path(cfg.robot.asset),
+        header.robot.asset_path,
+        Path(header.robot.asset),
         robot_config,
         task,
         worker,
@@ -351,10 +294,10 @@ def _assemble_phantomx_training_config(cfg: PhantomXTrainingCfg) -> PhantomXTrai
     )
 
 
-def _validate_phantomx_invariants(cfg: PhantomXTrainingCfg) -> None:
+def _validate_phantomx_invariants(task: PhantomXTaskConfig) -> None:
     """Enforce command/curriculum cross-field rules after configspec parse."""
 
-    command = cfg.task.command
+    command = task.command
     if command.sampling is PhantomXCommandSampling.STAGED and command.initial_speed_min < 0.0:
         raise ConfigError(
             "Staged speed must be non-negative",
@@ -381,7 +324,7 @@ def _validate_phantomx_invariants(cfg: PhantomXTrainingCfg) -> None:
             code="CONFIG_OUT_OF_RANGE",
             path="task.command",
         )
-    events = cfg.task.events
+    events = task.events
     if (
         events.static_friction_min > events.static_friction_max
         or events.dynamic_friction_min > events.dynamic_friction_max
@@ -393,7 +336,7 @@ def _validate_phantomx_invariants(cfg: PhantomXTrainingCfg) -> None:
             code="CONFIG_OUT_OF_RANGE",
             path="task.events",
         )
-    curriculum = cfg.task.curriculum
+    curriculum = task.curriculum
     if curriculum.minimum_episodes > curriculum.window_episodes:
         raise ConfigError(
             "minimum_episodes must not exceed window_episodes",

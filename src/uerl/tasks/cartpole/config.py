@@ -10,22 +10,18 @@ from pathlib import Path
 from typing import cast
 
 from ...assets.robots import get_robot_asset
-from ...core.config.configspec import MISSING, configspec, from_mapping, spec_field, to_dict
-from ...core.config.models import DirectTaskConfig, RslRlRunnerConfig, WorkerConfig, validate_decimation_int32_range
+from ...core.config.configspec import MISSING, configspec, spec_field
+from ...core.config.models import DirectTaskConfig
 from ...core.config.paths import repository_config_root
-from ...core.config.robot import (
-    RobotConfig,
-    RobotSpec,
-    RobotTopology,
-    merge_robot_spec,
-)
 from ...core.config.training_spec import (
-    RobotRefCfg,
-    RslRlRunnerCfg,
-    SharedWorldWorkerCfg,
+    TaskTrainingConfig,
+    TrainingDocumentHeaderCfg,
+    build_worker_and_runner,
     load_terrain_yaml,
     load_yaml_mapping,
-    validate_obs_group_names,
+    parse_task_with_reward_section,
+    parse_training_document,
+    read_training_yaml_text,
 )
 from ...errors import ConfigError
 
@@ -41,23 +37,49 @@ CARTPOLE_TERRAIN_CONFIG_PATH = "cartpole/terrain_flat.yaml"
 DEFAULT_CARTPOLE_TERRAIN_CONFIG = repository_config_root() / "cartpole" / "terrain_flat.yaml"
 DEFAULT_CARTPOLE_TRAINING_CONFIG = repository_config_root() / "cartpole" / "flat.yaml"
 
+_CARTPOLE_REWARD_FIELD_MAP: Mapping[str, str] = {
+    "alive": "rew_scale_alive",
+    "terminated": "rew_scale_terminated",
+    "pole_position": "rew_scale_pole_pos",
+    "cart_velocity": "rew_scale_cart_vel",
+    "pole_velocity": "rew_scale_pole_vel",
+}
+_CARTPOLE_RUNTIME_DEFAULTS: Mapping[str, object] = {
+    "state_requirements": (),
+    "action_schema": (),
+    "parameters": {},
+    "max_episode_duration_s": None,
+    "reference_dt_s": None,
+}
 
-@dataclass(frozen=True, slots=True)
+
+@configspec
+class CartPoleRewardCfg:
+    """Reward scale partition under ``task.reward``."""
+
+    alive: float = spec_field(default=MISSING, finite=True)
+    terminated: float = spec_field(default=MISSING, finite=True)
+    pole_position: float = spec_field(default=MISSING, finite=True)
+    cart_velocity: float = spec_field(default=MISSING, finite=True)
+    pole_velocity: float = spec_field(default=MISSING, finite=True)
+
+
+@configspec
 class CartPoleTaskConfig(DirectTaskConfig):
-    """Store the typed Cart-Pole action, termination, timeout, and reward settings."""
+    """Single source of truth for Cart-Pole action, termination, timeout, and reward settings."""
 
     state_requirements: tuple[str, ...] = ()
     action_schema: tuple[str, ...] = ()
-    max_episode_steps: int = CARTPOLE_MAX_EPISODE_STEPS
-    slot_fault_reward: float = -2.0
-    max_cart_position: float = 3.0
-    pole_angle_limit: float = math.pi / 2
-    action_clip: float = 1.0
-    rew_scale_alive: float = 1.0
-    rew_scale_terminated: float = -2.0
-    rew_scale_pole_pos: float = -1.0
-    rew_scale_cart_vel: float = -0.01
-    rew_scale_pole_vel: float = -0.005
+    max_episode_steps: int = spec_field(default=CARTPOLE_MAX_EPISODE_STEPS, gt=0, integral=True)
+    slot_fault_reward: float = spec_field(default=-2.0, finite=True)
+    max_cart_position: float = spec_field(default=3.0, gt=0.0, finite=True)
+    pole_angle_limit: float = spec_field(default=math.pi / 2, gt=0.0, finite=True)
+    action_clip: float = spec_field(default=1.0, gt=0.0, finite=True)
+    rew_scale_alive: float = spec_field(default=1.0, finite=True)
+    rew_scale_terminated: float = spec_field(default=-2.0, finite=True)
+    rew_scale_pole_pos: float = spec_field(default=-1.0, finite=True)
+    rew_scale_cart_vel: float = spec_field(default=-0.01, finite=True)
+    rew_scale_pole_vel: float = spec_field(default=-0.005, finite=True)
 
     @classmethod
     def from_direct(cls, config: DirectTaskConfig) -> CartPoleTaskConfig:
@@ -73,66 +95,19 @@ class CartPoleTaskConfig(DirectTaskConfig):
 
 
 @dataclass(frozen=True, slots=True)
-class CartPoleTrainingConfig:
+class CartPoleTrainingConfig(TaskTrainingConfig[CartPoleTaskConfig]):
     """Hold the asset-library Cart-Pole Robot and YAML task partitions."""
 
-    robot_asset_path: str
-    robot_config_path: Path
-    robot_config: RobotConfig
-    task: CartPoleTaskConfig
-    worker: WorkerConfig
-    runner: RslRlRunnerConfig
 
-    def resolve_robot_spec(self, topology: Mapping[str, object]) -> RobotSpec:
-        """Bind the configured Robot semantics to one UE topology response."""
-        return merge_robot_spec(self.robot_config, RobotTopology.from_response(topology))
-
-
-@configspec
-class CartPoleRewardCfg:
-    """Reward scale partition under ``task.reward``."""
-
-    alive: float = spec_field(default=MISSING, finite=True)
-    terminated: float = spec_field(default=MISSING, finite=True)
-    pole_position: float = spec_field(default=MISSING, finite=True)
-    cart_velocity: float = spec_field(default=MISSING, finite=True)
-    pole_velocity: float = spec_field(default=MISSING, finite=True)
-
-
-@configspec
-class CartPoleTaskCfg:
-    """YAML task partition for Direct Cart-Pole."""
-
-    max_episode_steps: int = spec_field(default=MISSING, gt=0, integral=True)
-    slot_fault_reward: float = spec_field(default=MISSING, finite=True)
-    max_cart_position: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    pole_angle_limit: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    action_clip: float = spec_field(default=MISSING, gt=0.0, finite=True)
-    reward: CartPoleRewardCfg = MISSING
-
-
-@configspec
-class CartPoleTrainingCfg:
-    """Top-level Cart-Pole training YAML document."""
-
-    robot: RobotRefCfg = MISSING
-    task: CartPoleTaskCfg = MISSING
-    worker: SharedWorldWorkerCfg = MISSING
-    runner: RslRlRunnerCfg = MISSING
+CartPoleTaskCfg = CartPoleTaskConfig
+CartPoleTrainingCfg = CartPoleTrainingConfig
 
 
 def load_cartpole_training_config(path: Path | None = None) -> CartPoleTrainingConfig:
     """Load training YAML through configspec and assemble runtime partitions."""
 
     config_path = DEFAULT_CARTPOLE_TRAINING_CONFIG if path is None else path
-    try:
-        text = config_path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise ConfigError(
-            f"Cart-Pole training config not found at {config_path}",
-            code="CONFIG_NOT_FOUND",
-            path=str(config_path),
-        ) from exc
+    text = read_training_yaml_text(config_path, label="Cart-Pole training config")
     return parse_cartpole_training_config(text, source=str(config_path))
 
 
@@ -144,8 +119,17 @@ def parse_cartpole_training_config(
     """Parse Cart-Pole training YAML with ``from_mapping`` validation."""
 
     document = load_yaml_mapping(text, source=source, label="Cart-Pole training config")
-    cfg = from_mapping(CartPoleTrainingCfg, document)
-    return _assemble_cartpole_training_config(cfg)
+    header, task = parse_training_document(
+        document,
+        parse_task=lambda raw: parse_task_with_reward_section(
+            raw,
+            task_cls=CartPoleTaskConfig,
+            reward_cls=CartPoleRewardCfg,
+            reward_field_map=_CARTPOLE_REWARD_FIELD_MAP,
+            runtime_defaults=_CARTPOLE_RUNTIME_DEFAULTS,
+        ),
+    )
+    return _assemble_cartpole_training_config(header, task)
 
 
 def load_cartpole_terrain_config(path: Path | None = None) -> Mapping[str, object]:
@@ -157,20 +141,23 @@ def load_cartpole_terrain_config(path: Path | None = None) -> Mapping[str, objec
     )
 
 
-def _assemble_cartpole_training_config(cfg: CartPoleTrainingCfg) -> CartPoleTrainingConfig:
+def _assemble_cartpole_training_config(
+    header: TrainingDocumentHeaderCfg,
+    task: CartPoleTaskConfig,
+) -> CartPoleTrainingConfig:
     """Apply Cart-Pole invariants and build runtime Worker/Task/runner objects."""
 
-    _validate_cartpole_invariants(cfg)
-    if not cfg.robot.asset_path.startswith("/Game/"):
+    _validate_cartpole_invariants(header, task)
+    if not header.robot.asset_path.startswith("/Game/"):
         raise ConfigError(
             "robot.asset_path must be a UE object path under /Game/",
             code="CONFIG_OUT_OF_RANGE",
             path="robot.asset_path",
         )
-    robot_asset = get_robot_asset(cfg.robot.asset)
-    if cfg.robot.asset_path != robot_asset.asset_path:
+    robot_asset = get_robot_asset(header.robot.asset)
+    if header.robot.asset_path != robot_asset.asset_path:
         raise ConfigError(
-            f"robot.asset_path must equal {robot_asset.asset_path!r} for {cfg.robot.asset!r}",
+            f"robot.asset_path must equal {robot_asset.asset_path!r} for {header.robot.asset!r}",
             code="CONFIG_OUT_OF_RANGE",
             path="robot.asset_path",
         )
@@ -181,53 +168,27 @@ def _assemble_cartpole_training_config(cfg: CartPoleTrainingCfg) -> CartPoleTrai
             code="CONFIG_OUT_OF_RANGE",
             path="robot.actuators",
         )
-    validate_obs_group_names(cfg.runner.parameters.obs_groups)
-    validate_decimation_int32_range(cfg.worker.decimation)
 
     terrain_config = load_cartpole_terrain_config()
     environment_config = _shared_world_layout(
-        slot_count=cfg.worker.slot_count,
-        columns=int(cfg.worker.layout.columns),
+        slot_count=header.worker.slot_count,
+        columns=int(header.worker.layout.columns),
         terrain_config=terrain_config,
-        trace_start_z_m=cfg.worker.layout.trace_start_z_m,
-        trace_depth_m=cfg.worker.layout.trace_depth_m,
+        trace_start_z_m=header.worker.layout.trace_start_z_m,
+        trace_depth_m=header.worker.layout.trace_depth_m,
     )
-    task = CartPoleTaskConfig(
-        max_episode_steps=cfg.task.max_episode_steps,
-        slot_fault_reward=cfg.task.slot_fault_reward,
-        max_cart_position=cfg.task.max_cart_position,
-        pole_angle_limit=cfg.task.pole_angle_limit,
-        action_clip=cfg.task.action_clip,
-        rew_scale_alive=cfg.task.reward.alive,
-        rew_scale_terminated=cfg.task.reward.terminated,
-        rew_scale_pole_pos=cfg.task.reward.pole_position,
-        rew_scale_cart_vel=cfg.task.reward.cart_velocity,
-        rew_scale_pole_vel=cfg.task.reward.pole_velocity,
-    )
-    worker = WorkerConfig(
-        slot_count=cfg.worker.slot_count,
-        physics_dt=cfg.worker.physics_dt,
-        decimation=cfg.worker.decimation,
+    worker, runner = build_worker_and_runner(
+        header=header,
         environment_id=CARTPOLE_ENVIRONMENT_ID,
         robot_id=CARTPOLE_ROBOT_ID,
+        robot_config=robot_config,
         environment_config=environment_config,
-        robot_asset_path=cfg.robot.asset_path,
-        robot_config_path=Path(cfg.robot.asset),
-        robot_semantics=robot_config,
-        robot_config={},
-        run_seed=cfg.worker.run_seed,
         terrain_config=terrain_config,
         terrain_config_path=Path(CARTPOLE_TERRAIN_CONFIG_PATH),
     )
-    runner = RslRlRunnerConfig(
-        rollout_length=cfg.runner.rollout_length,
-        max_iterations=cfg.runner.max_iterations,
-        device=cfg.runner.device,
-        parameters=to_dict(cfg.runner.parameters),
-    )
     return CartPoleTrainingConfig(
-        robot_asset_path=cfg.robot.asset_path,
-        robot_config_path=Path(cfg.robot.asset),
+        robot_asset_path=header.robot.asset_path,
+        robot_config_path=Path(header.robot.asset),
         robot_config=robot_config,
         task=task,
         worker=worker,
@@ -286,28 +247,28 @@ def _shared_world_layout(
     }
 
 
-def _validate_cartpole_invariants(cfg: CartPoleTrainingCfg) -> None:
+def _validate_cartpole_invariants(header: TrainingDocumentHeaderCfg, task: CartPoleTaskConfig) -> None:
     """Enforce Cart-Pole fixed step baseline and shared-world columns integrity."""
 
-    if cfg.task.max_episode_steps != CARTPOLE_MAX_EPISODE_STEPS:
+    if task.max_episode_steps != CARTPOLE_MAX_EPISODE_STEPS:
         raise ConfigError(
             "Cart-Pole requires a five-second episode at 60 Hz",
             code="CONFIG_OUT_OF_RANGE",
             path="task.max_episode_steps",
         )
-    if not math.isclose(cfg.worker.physics_dt, CARTPOLE_PHYSICS_DT, rel_tol=0.0, abs_tol=1.0e-12):
+    if not math.isclose(header.worker.physics_dt, CARTPOLE_PHYSICS_DT, rel_tol=0.0, abs_tol=1.0e-12):
         raise ConfigError(
             "Cart-Pole requires physics_dt = 1/120",
             code="CONFIG_OUT_OF_RANGE",
             path="worker.physics_dt",
         )
-    if cfg.worker.decimation != (CARTPOLE_DECIMATION, CARTPOLE_DECIMATION):
+    if header.worker.decimation != (CARTPOLE_DECIMATION, CARTPOLE_DECIMATION):
         raise ConfigError(
             "Cart-Pole requires decimation = [2, 2]",
             code="CONFIG_OUT_OF_RANGE",
             path="worker.decimation",
         )
-    columns = cfg.worker.layout.columns
+    columns = header.worker.layout.columns
     if not float(columns).is_integer():
         raise ConfigError(
             "layout.columns must be an integer count",

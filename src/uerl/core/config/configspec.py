@@ -109,7 +109,7 @@ def spec_field(
     return field(default=default, metadata=metadata)
 
 
-@dataclass_transform(field_specifiers=(spec_field, field))
+@dataclass_transform(frozen_default=True, field_specifiers=(spec_field, field))
 def configspec(cls: type[T]) -> type[T]:
     """Turn a class into a frozen slots dataclass with mapping helpers.
 
