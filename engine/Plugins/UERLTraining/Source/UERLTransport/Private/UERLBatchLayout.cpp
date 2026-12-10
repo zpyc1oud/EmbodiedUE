@@ -320,17 +320,82 @@ TSharedRef<FJsonValue> UERLBatchLayout::FieldArray(const TArray<FUERLBatchFieldB
 	return true;
 }
 
+namespace
+{
+	bool ValidateSegmentPayload(
+		const UERLBatchLayout::FLayout& Layout,
+		const TArray<uint8>& Payload,
+		bool bSegmentValid,
+		const TCHAR* InvalidMessage,
+		FString& OutError)
+	{
+		if (!bSegmentValid || Payload.Num() != static_cast<int32>(Layout.PayloadLength))
+		{
+			OutError = InvalidMessage;
+			return false;
+		}
+		return HasZeroPadding(Layout, Payload, OutError);
+	}
+
+	bool EncodeFloat32Segment(
+		const UERLBatchLayout::FSegment& Segment,
+		FUERLMutableBatchView States,
+		const TBitArray<>& Included,
+		TArray<uint8>& OutPayload,
+		FString& OutError)
+	{
+		const int32 FieldWidth = Segment.ByteLength / (States.NumRows * 4);
+		for (int32 Row = 0; Row < States.NumRows; ++Row)
+		{
+			for (int32 Element = 0; Element < FieldWidth; ++Element)
+			{
+				const float Value = Included[Row] ? States.At(Row, Segment.BatchColumn + Element) : 0.0f;
+				if (!FMath::IsFinite(Value)) { OutError = TEXT("non-finite State reached BatchCodec"); return false; }
+				uint32 Bits = 0;
+				FMemory::Memcpy(&Bits, &Value, sizeof(float));
+				Put32LE(OutPayload.GetData() + Segment.Offset + (Row * FieldWidth + Element) * 4, Bits);
+			}
+		}
+		return true;
+	}
+
+	void EncodeSystemSegment(
+		const UERLBatchLayout::FSegment& Segment,
+		int32 NumRows,
+		FUERLFaultBatchView Faults,
+		const TArray<uint64>& Episodes,
+		const TBitArray<>& Included,
+		const TArray<int32>* ResetSlots,
+		TArray<uint8>& OutPayload)
+	{
+		if (Segment.Name == TEXT("system.state_valid"))
+		{
+			for (int32 Row = 0; Row < NumRows; ++Row) { OutPayload[Segment.Offset + Row] = Included[Row] && Faults.At(Row) == 0 ? 1 : 0; }
+		}
+		else if (Segment.Name == TEXT("system.slot_fault_code"))
+		{
+			for (int32 Row = 0; Row < NumRows; ++Row) { Put16LE(OutPayload.GetData() + Segment.Offset + Row * 2, Included[Row] ? Faults.At(Row) : 0); }
+		}
+		else if (Segment.Name == TEXT("system.reset_mask") && ResetSlots)
+		{
+			for (int32 Slot : *ResetSlots) { OutPayload[Segment.Offset + Slot / 8] |= static_cast<uint8>(1u << (Slot % 8)); }
+		}
+		else if (Segment.Name == TEXT("system.episode_index"))
+		{
+			for (int32 Row = 0; Row < NumRows; ++Row) { Put64LE(OutPayload.GetData() + Segment.Offset + Row * 8, Episodes[Row]); }
+		}
+	}
+}
+
 bool UERLBatchLayout::DecodeStepDecimation(
 	const FLayout& Layout, const TArray<uint8>& Payload, int32& OutDecimation, FString& OutError)
 {
 	const FSegment* Segment = Layout.Find(TEXT("step_decimation"));
-	if (!Segment || Segment->DType != TEXT("int32") || Segment->Shape != TArray<int32>({ 1 })
-		|| Payload.Num() != static_cast<int32>(Layout.PayloadLength))
+	const bool bValid = Segment && Segment->DType == TEXT("int32") && Segment->Shape == TArray<int32>({ 1 });
+	if (!ValidateSegmentPayload(Layout, Payload, bValid, TEXT("Step decimation segment or payload is invalid"), OutError))
 	{
-		OutError = TEXT("Step decimation segment or payload is invalid");
 		return false;
 	}
-	if (!HasZeroPadding(Layout, Payload, OutError)) { return false; }
 	const uint32 Bits = Get32LE(Payload.GetData() + Segment->Offset);
 	OutDecimation = static_cast<int32>(Bits);
 	if (OutDecimation <= 0)
@@ -345,12 +410,10 @@ bool UERLBatchLayout::DecodeResetMask(
 	const FLayout& Layout, const TArray<uint8>& Payload, int32 NumSlots, TArray<int32>& OutSlots, FString& OutError)
 {
 	const FSegment* Mask = Layout.Find(TEXT("system.reset_mask"));
-	if (!Mask || Payload.Num() != static_cast<int32>(Layout.PayloadLength))
+	if (!ValidateSegmentPayload(Layout, Payload, Mask != nullptr, TEXT("Reset payload length or layout is invalid"), OutError))
 	{
-		OutError = TEXT("Reset payload length or layout is invalid");
 		return false;
 	}
-	if (!HasZeroPadding(Layout, Payload, OutError)) { return false; }
 	// The final byte is only partially used when the Slot count is not a
 	// multiple of eight; accepting extra bits would acknowledge nonexistent Slots.
 	const int32 UsedBits = NumSlots % 8;
@@ -372,13 +435,11 @@ bool UERLBatchLayout::DecodeTerrainLevels(
 	TArray<uint16>& OutTerrainLevels, FString& OutError)
 {
 	const FSegment* Terrain = Layout.Find(TEXT("terrain_level"));
-	if (!Terrain || Terrain->DType != TEXT("uint16") || Terrain->Shape != TArray<int32>({ NumSlots })
-		|| Payload.Num() != static_cast<int32>(Layout.PayloadLength))
+	const bool bValid = Terrain && Terrain->DType == TEXT("uint16") && Terrain->Shape == TArray<int32>({ NumSlots });
+	if (!ValidateSegmentPayload(Layout, Payload, bValid, TEXT("Reset terrain-level segment or payload is invalid"), OutError))
 	{
-		OutError = TEXT("Reset terrain-level segment or payload is invalid");
 		return false;
 	}
-	if (!HasZeroPadding(Layout, Payload, OutError)) { return false; }
 	OutTerrainLevels.SetNum(NumSlots);
 	for (int32 Slot = 0; Slot < NumSlots; ++Slot)
 	{
@@ -397,13 +458,12 @@ bool UERLBatchLayout::DecodeResetValues(
 		OutValues.Reset();
 		return true;
 	}
-	if (Values->DType != TEXT("float32") || Values->Shape.Num() != 2 || Values->Shape[0] != NumSlots
-		|| Values->Shape[1] <= 0 || Payload.Num() != static_cast<int32>(Layout.PayloadLength))
+	const bool bValid = Values->DType == TEXT("float32") && Values->Shape.Num() == 2
+		&& Values->Shape[0] == NumSlots && Values->Shape[1] > 0;
+	if (!ValidateSegmentPayload(Layout, Payload, bValid, TEXT("Robot reset values segment or payload is invalid"), OutError))
 	{
-		OutError = TEXT("Robot reset values segment or payload is invalid");
 		return false;
 	}
-	if (!HasZeroPadding(Layout, Payload, OutError)) { return false; }
 	const int32 Width = Values->Shape[1];
 	OutValues.SetNumUninitialized(NumSlots * Width);
 	for (int32 Index = 0; Index < OutValues.Num(); ++Index)
@@ -447,34 +507,11 @@ bool UERLBatchLayout::EncodeState(
 	{
 		if (Segment.DType == TEXT("float32") && Segment.BatchColumn >= 0)
 		{
-			const int32 FieldWidth = Segment.ByteLength / (States.NumRows * 4);
-			for (int32 Row = 0; Row < States.NumRows; ++Row)
-			{
-				for (int32 Element = 0; Element < FieldWidth; ++Element)
-				{
-					const float Value = Included[Row] ? States.At(Row, Segment.BatchColumn + Element) : 0.0f;
-					if (!FMath::IsFinite(Value)) { OutError = TEXT("non-finite State reached BatchCodec"); return false; }
-					uint32 Bits = 0;
-					FMemory::Memcpy(&Bits, &Value, sizeof(float));
-					Put32LE(OutPayload.GetData() + Segment.Offset + (Row * FieldWidth + Element) * 4, Bits);
-				}
-			}
+			if (!EncodeFloat32Segment(Segment, States, Included, OutPayload, OutError)) { return false; }
 		}
-		else if (Segment.Name == TEXT("system.state_valid"))
+		else
 		{
-			for (int32 Row = 0; Row < States.NumRows; ++Row) { OutPayload[Segment.Offset + Row] = Included[Row] && Faults.At(Row) == 0 ? 1 : 0; }
-		}
-		else if (Segment.Name == TEXT("system.slot_fault_code"))
-		{
-			for (int32 Row = 0; Row < States.NumRows; ++Row) { Put16LE(OutPayload.GetData() + Segment.Offset + Row * 2, Included[Row] ? Faults.At(Row) : 0); }
-		}
-		else if (Segment.Name == TEXT("system.reset_mask") && ResetSlots)
-		{
-			for (int32 Slot : *ResetSlots) { OutPayload[Segment.Offset + Slot / 8] |= static_cast<uint8>(1u << (Slot % 8)); }
-		}
-		else if (Segment.Name == TEXT("system.episode_index"))
-		{
-			for (int32 Row = 0; Row < States.NumRows; ++Row) { Put64LE(OutPayload.GetData() + Segment.Offset + Row * 8, Episodes[Row]); }
+			EncodeSystemSegment(Segment, States.NumRows, Faults, Episodes, Included, ResetSlots, OutPayload);
 		}
 	}
 	return true;

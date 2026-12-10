@@ -383,15 +383,65 @@ private:
 		return Fail(TEXT("STATE_VIOLATION"), TEXT("message is not legal in the current protocol state"), Header.Sequence);
 	}
 
-	bool ProcessHello(const FFrameHeader& Header, const TArray<uint8>& Payload)
+	bool ParseControlJson(
+		const FFrameHeader& Header,
+		const TArray<uint8>& Payload,
+		EMessage Expected,
+		const TArray<FString>& Required,
+		const TArray<FString>& Optional,
+		TSharedPtr<FJsonObject>& OutJson)
 	{
 		FString Code, Error;
-		if (!ValidateEnvelope(Header, EMessage::Hello, 0, Code, Error)) { return Fail(Code, Error, Header.Sequence); }
-		TSharedPtr<FJsonObject> Json;
-		if (!UERLJson::ParseStrictObject(Payload, Json, Error)
-			|| !CheckKeys(Json, { TEXT("supported_protocols"), TEXT("client_name"), TEXT("client_version") }, { TEXT("extensions") }, Error))
+		if (!ValidateEnvelope(Header, Expected, 0, Code, Error)) { return Fail(Code, Error, Header.Sequence); }
+		if (!UERLJson::ParseStrictObject(Payload, OutJson, Error)
+			|| !CheckKeys(OutJson, Required, Optional, Error))
 		{
 			return Fail(TEXT("PAYLOAD_INVALID"), Error, Header.Sequence);
+		}
+		return true;
+	}
+
+	void AbortPendingInitialize()
+	{
+		FUERLBridgeRequest Abort;
+		Abort.Type = EUERLBridgeRequestType::AbortInitialize;
+		SubmitWorker(Abort);
+		bDescribePrepared = false;
+	}
+
+	bool BuildInitializeBaseResponse(
+		const TCHAR* Phase,
+		const FUERLWorkerProjection& Projection,
+		const TArray<FUERLFieldDescriptor>& AvailableStates,
+		const TArray<FUERLFieldDescriptor>& AvailableActions,
+		const FUERLRobotTopology& AvailableTopology,
+		TSharedPtr<FJsonObject>& OutResponse,
+		FString& OutError)
+	{
+		TSharedRef<FJsonObject> EffectiveConfig = WorkerConfigJson(Projection);
+		FString EffectiveHash;
+		if (!UERLJson::CanonicalSha256(EffectiveConfig, EffectiveHash, OutError)) { return false; }
+		TSharedRef<FJsonObject> ResponseJson = MakeShared<FJsonObject>();
+		ResponseJson->SetStringField(TEXT("phase"), Phase);
+		ResponseJson->SetObjectField(TEXT("selected_protocol"), ProtocolVersionJson());
+		ResponseJson->SetObjectField(TEXT("build_identity"), BuildIdentityJson());
+		ResponseJson->SetObjectField(TEXT("effective_worker_config"), EffectiveConfig);
+		ResponseJson->SetStringField(TEXT("effective_worker_config_hash"), EffectiveHash);
+		ResponseJson->SetField(TEXT("available_state_schema"), DescriptorArray(AvailableStates));
+		ResponseJson->SetField(TEXT("available_action_schema"), DescriptorArray(AvailableActions));
+		ResponseJson->SetObjectField(TEXT("topology"), TopologyJson(AvailableTopology));
+		ResponseJson->SetStringField(TEXT("seed_derivation_version"), TEXT("uerl.seed.v1"));
+		OutResponse = ResponseJson;
+		return true;
+	}
+
+	bool ProcessHello(const FFrameHeader& Header, const TArray<uint8>& Payload)
+	{
+		TSharedPtr<FJsonObject> Json;
+		if (!ParseControlJson(Header, Payload, EMessage::Hello,
+			{ TEXT("supported_protocols"), TEXT("client_name"), TEXT("client_version") }, { TEXT("extensions") }, Json))
+		{
+			return false;
 		}
 		const TArray<TSharedPtr<FJsonValue>>* Protocols = nullptr;
 		FString ClientName;
@@ -402,6 +452,7 @@ private:
 		{
 			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("Hello DTO types are invalid"), Header.Sequence);
 		}
+		FString Error;
 		bool bSupported = false;
 		for (const TSharedPtr<FJsonValue>& Value : *Protocols)
 		{
@@ -438,125 +489,67 @@ private:
 		return SendFrame(EMessage::Hello, Response, Header.Sequence, 0, SerializeJson(ResponseJson));
 	}
 
-	bool ProcessInitialize(const FFrameHeader& Header, const TArray<uint8>& Payload)
+	bool ProcessInitializeDescribe(const FFrameHeader& Header, const FUERLWorkerProjection& Projection)
 	{
-		FString Code, Error;
-		if (!ValidateEnvelope(Header, EMessage::Initialize, 0, Code, Error)) { return Fail(Code, Error, Header.Sequence); }
-		TSharedPtr<FJsonObject> Json;
-		if (!UERLJson::ParseStrictObject(Payload, Json, Error)
-			|| !CheckKeys(Json,
-				{ TEXT("task_id"), TEXT("task_version"), TEXT("worker_config"), TEXT("worker_config_hash"),
-				  TEXT("state_requirements"), TEXT("action_schema"), TEXT("phase") }, { TEXT("extensions") }, Error))
-		{
-			return Fail(TEXT("PAYLOAD_INVALID"), Error, Header.Sequence);
-		}
-		FString TaskId, TaskVersion, ConfigHash, Phase;
-		const TSharedPtr<FJsonObject>* WorkerConfig = nullptr;
-		const TArray<TSharedPtr<FJsonValue>>* StateRequirements = nullptr;
-		const TArray<TSharedPtr<FJsonValue>>* ActionSchema = nullptr;
-		if (!Json->TryGetStringField(TEXT("task_id"), TaskId) || TaskId.IsEmpty()
-			|| !Json->TryGetStringField(TEXT("task_version"), TaskVersion) || TaskVersion.IsEmpty()
-			|| !Json->TryGetObjectField(TEXT("worker_config"), WorkerConfig) || !WorkerConfig
-			|| !Json->TryGetStringField(TEXT("worker_config_hash"), ConfigHash) || !IsHex32(ConfigHash)
-			|| !Json->TryGetArrayField(TEXT("state_requirements"), StateRequirements) || !StateRequirements
-			|| !Json->TryGetArrayField(TEXT("action_schema"), ActionSchema) || !ActionSchema
-			|| !Json->TryGetStringField(TEXT("phase"), Phase))
-		{
-			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("Initialize DTO types are invalid"), Header.Sequence);
-		}
-		if (Phase != TEXT("describe") && Phase != TEXT("commit"))
-		{
-			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("Initialize phase must be describe or commit"), Header.Sequence);
-		}
-		const bool bDescribe = Phase == TEXT("describe");
-		FString ComputedHash;
-		if (!UERLJson::CanonicalSha256(*WorkerConfig, ComputedHash, Error) || ComputedHash != ConfigHash)
-		{
-			return Fail(TEXT("CONFIG_REJECTED"), TEXT("worker_config_hash mismatch"), Header.Sequence);
-		}
-
-		FUERLWorkerProjection Projection;
-		TArray<FUERLFieldDescriptor> RequestedStates;
-		TArray<FUERLFieldDescriptor> RequestedActions;
-		if (!ParseWorkerConfig(*WorkerConfig, Projection, Error)) { return Fail(TEXT("CONFIG_REJECTED"), Error, Header.Sequence); }
-		if (!bDescribe && (!ParseFields(*StateRequirements, RequestedStates, false, Error)
-			|| !ParseFields(*ActionSchema, RequestedActions, true, Error)))
-		{
-			return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
-		}
-
-		FUERLBridgeRequest Prepare;
-		if (bDescribe)
-		{
-			if (bDescribePrepared)
-			{
-				return Fail(TEXT("STATE_VIOLATION"), TEXT("Initialize describe was already completed"), Header.Sequence);
-			}
-			Prepare.Type = EUERLBridgeRequestType::PrepareInitialize;
-			Prepare.Sequence = Header.Sequence;
-			Prepare.Projection = Projection;
-			SubmitWorker(Prepare);
-			if (!Prepare.bOk) { return Fail(WorkerErrorCode(Prepare.ErrorCode), Prepare.ErrorMessage, Header.Sequence); }
-			bDescribePrepared = true;
-			PreparedProjection = Prepare.Projection;
-			if (!WorkerIdentityHash(PreparedProjection, PreparedIdentityHash, Error))
-			{
-				return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
-			}
-			PreparedActionFields = Prepare.AvailableActionFields;
-			PreparedStateFields = Prepare.AvailableStateFields;
-			PreparedTopology = Prepare.AvailableTopology;
-			TSharedRef<FJsonObject> EffectiveConfig = WorkerConfigJson(Prepare.Projection);
-			FString EffectiveHash;
-			if (!UERLJson::CanonicalSha256(EffectiveConfig, EffectiveHash, Error))
-			{
-				return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
-			}
-			TSharedRef<FJsonObject> ResponseJson = MakeShared<FJsonObject>();
-			ResponseJson->SetStringField(TEXT("phase"), TEXT("describe"));
-			ResponseJson->SetObjectField(TEXT("selected_protocol"), ProtocolVersionJson());
-			ResponseJson->SetObjectField(TEXT("build_identity"), BuildIdentityJson());
-			ResponseJson->SetObjectField(TEXT("effective_worker_config"), EffectiveConfig);
-			ResponseJson->SetStringField(TEXT("effective_worker_config_hash"), EffectiveHash);
-			ResponseJson->SetField(TEXT("available_state_schema"), DescriptorArray(PreparedStateFields));
-			ResponseJson->SetField(TEXT("available_action_schema"), DescriptorArray(PreparedActionFields));
-			ResponseJson->SetObjectField(TEXT("topology"), TopologyJson(PreparedTopology));
-			ResponseJson->SetStringField(TEXT("seed_derivation_version"), TEXT("uerl.seed.v1"));
-			++ExpectedSequence;
-			return SendFrame(EMessage::Initialize, Response, Header.Sequence, 0, SerializeJson(ResponseJson));
-		}
-
-		SelectedSchema = FUERLBatchSchema();
 		if (bDescribePrepared)
 		{
-			FString CommitIdentityHash;
-			if (!WorkerIdentityHash(Projection, CommitIdentityHash, Error)
-				|| CommitIdentityHash != PreparedIdentityHash)
-			{
-				return Fail(TEXT("CONFIG_REJECTED"), TEXT("Initialize commit does not match the described Worker"), Header.Sequence);
-			}
-			if (!PackRequestedFields(RequestedActions, SelectedSchema.ActionFields, SelectedSchema.ActionWidth, Error)
-				|| !PackRequestedFields(RequestedStates, SelectedSchema.StateFields, SelectedSchema.StateWidth, Error))
-			{
-				FUERLBridgeRequest Abort;
-				Abort.Type = EUERLBridgeRequestType::AbortInitialize;
-				SubmitWorker(Abort);
-				bDescribePrepared = false;
-				return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
-			}
+			return Fail(TEXT("STATE_VIOLATION"), TEXT("Initialize describe was already completed"), Header.Sequence);
 		}
-		else
+		FUERLBridgeRequest Prepare;
+		Prepare.Type = EUERLBridgeRequestType::PrepareInitialize;
+		Prepare.Sequence = Header.Sequence;
+		Prepare.Projection = Projection;
+		SubmitWorker(Prepare);
+		if (!Prepare.bOk) { return Fail(WorkerErrorCode(Prepare.ErrorCode), Prepare.ErrorMessage, Header.Sequence); }
+		bDescribePrepared = true;
+		PreparedProjection = Prepare.Projection;
+		FString Error;
+		if (!WorkerIdentityHash(PreparedProjection, PreparedIdentityHash, Error))
+		{
+			return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
+		}
+		PreparedActionFields = Prepare.AvailableActionFields;
+		PreparedStateFields = Prepare.AvailableStateFields;
+		PreparedTopology = Prepare.AvailableTopology;
+		TSharedPtr<FJsonObject> ResponseJson;
+		if (!BuildInitializeBaseResponse(TEXT("describe"), Prepare.Projection,
+			PreparedStateFields, PreparedActionFields, PreparedTopology, ResponseJson, Error))
+		{
+			return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
+		}
+		++ExpectedSequence;
+		return SendFrame(EMessage::Initialize, Response, Header.Sequence, 0, SerializeJson(ResponseJson.ToSharedRef()));
+	}
+
+	bool ProcessInitializeCommit(
+		const FFrameHeader& Header,
+		FUERLWorkerProjection& Projection,
+		const TArray<FUERLFieldDescriptor>& RequestedStates,
+		const TArray<FUERLFieldDescriptor>& RequestedActions)
+	{
+		if (!bDescribePrepared)
 		{
 			return Fail(TEXT("STATE_VIOLATION"), TEXT("Initialize commit requires a preceding describe"), Header.Sequence);
+		}
+		FString Error;
+		FString CommitIdentityHash;
+		if (!WorkerIdentityHash(Projection, CommitIdentityHash, Error) || CommitIdentityHash != PreparedIdentityHash)
+		{
+			return Fail(TEXT("CONFIG_REJECTED"), TEXT("Initialize commit does not match the described Worker"), Header.Sequence);
+		}
+		SelectedSchema = FUERLBatchSchema();
+		if (!PackRequestedFields(RequestedActions, SelectedSchema.ActionFields, SelectedSchema.ActionWidth, Error)
+			|| !PackRequestedFields(RequestedStates, SelectedSchema.StateFields, SelectedSchema.StateWidth, Error))
+		{
+			AbortPendingInitialize();
+			return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
 		}
 		SelectedSchema.ResetWidth = Projection.RobotConfig.ResetBindings.Num();
 		Projection.ActionWidth = SelectedSchema.ActionWidth;
 		Projection.StateWidth = SelectedSchema.StateWidth;
 		if (!Compile(Projection.NumSlots, SelectedSchema, Layouts, Error))
 		{
-			FUERLBridgeRequest Abort;
-			Abort.Type = EUERLBridgeRequestType::AbortInitialize;
-			SubmitWorker(Abort);
+			AbortPendingInitialize();
 			return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
 		}
 
@@ -577,21 +570,12 @@ private:
 		EffectiveProjection.ActionWidth = SelectedSchema.ActionWidth;
 		EffectiveProjection.StateWidth = SelectedSchema.StateWidth;
 
-		TSharedRef<FJsonObject> EffectiveConfig = WorkerConfigJson(EffectiveProjection);
-		FString EffectiveHash;
-		if (!UERLJson::CanonicalSha256(EffectiveConfig, EffectiveHash, Error)) { return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence); }
-		TSharedRef<FJsonObject> ResponseJson = MakeShared<FJsonObject>();
-		ResponseJson->SetStringField(TEXT("phase"), TEXT("commit"));
-		ResponseJson->SetObjectField(TEXT("selected_protocol"), ProtocolVersionJson());
-		ResponseJson->SetObjectField(TEXT("build_identity"), BuildIdentityJson());
-		ResponseJson->SetObjectField(TEXT("effective_worker_config"), EffectiveConfig);
-		ResponseJson->SetStringField(TEXT("effective_worker_config_hash"), EffectiveHash);
-		const TArray<FUERLFieldDescriptor>& AvailableActions = Commit.AvailableActionFields;
-		const TArray<FUERLFieldDescriptor>& AvailableStates = Commit.AvailableStateFields;
-		const FUERLRobotTopology& AvailableTopology = Commit.AvailableTopology;
-		ResponseJson->SetField(TEXT("available_state_schema"), DescriptorArray(AvailableStates));
-		ResponseJson->SetField(TEXT("available_action_schema"), DescriptorArray(AvailableActions));
-		ResponseJson->SetObjectField(TEXT("topology"), TopologyJson(AvailableTopology));
+		TSharedPtr<FJsonObject> ResponseJson;
+		if (!BuildInitializeBaseResponse(TEXT("commit"), EffectiveProjection,
+			Commit.AvailableStateFields, Commit.AvailableActionFields, Commit.AvailableTopology, ResponseJson, Error))
+		{
+			return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
+		}
 		TSharedRef<FJsonObject> Selected = MakeShared<FJsonObject>();
 		Selected->SetField(TEXT("state"), FieldArray(SelectedSchema.StateFields));
 		Selected->SetField(TEXT("action"), FieldArray(SelectedSchema.ActionFields));
@@ -610,7 +594,6 @@ private:
 			LayoutValues.Add(MakeShared<FJsonValueObject>(Layout->ToJson()));
 		}
 		ResponseJson->SetArrayField(TEXT("layouts"), LayoutValues);
-		ResponseJson->SetStringField(TEXT("seed_derivation_version"), TEXT("uerl.seed.v1"));
 
 		TArray<uint8> InitialPayload;
 		if (!EncodeState(Layouts.InitialState, { States.GetData(), Projection.NumSlots, Projection.StateWidth },
@@ -621,21 +604,80 @@ private:
 		State = ESessionState::WaitingReady;
 		++ExpectedSequence;
 		bDescribePrepared = false;
-		return SendFrame(EMessage::Initialize, Response | MoreFrames, Header.Sequence, 0, SerializeJson(ResponseJson))
+		return SendFrame(EMessage::Initialize, Response | MoreFrames, Header.Sequence, 0, SerializeJson(ResponseJson.ToSharedRef()))
 			&& SendFrame(EMessage::InitialState, Response, Header.Sequence, Layouts.InitialState.LayoutId, InitialPayload);
+	}
+
+	static bool ExtractInitializeFields(
+		const TSharedPtr<FJsonObject>& Json,
+		FString& OutConfigHash,
+		FString& OutPhase,
+		const TSharedPtr<FJsonObject>*& OutWorkerConfig,
+		const TArray<TSharedPtr<FJsonValue>>*& OutStateRequirements,
+		const TArray<TSharedPtr<FJsonValue>>*& OutActionSchema)
+	{
+		FString TaskId, TaskVersion;
+		return Json->TryGetStringField(TEXT("task_id"), TaskId) && !TaskId.IsEmpty()
+			&& Json->TryGetStringField(TEXT("task_version"), TaskVersion) && !TaskVersion.IsEmpty()
+			&& Json->TryGetObjectField(TEXT("worker_config"), OutWorkerConfig) && OutWorkerConfig
+			&& Json->TryGetStringField(TEXT("worker_config_hash"), OutConfigHash) && IsHex32(OutConfigHash)
+			&& Json->TryGetArrayField(TEXT("state_requirements"), OutStateRequirements) && OutStateRequirements
+			&& Json->TryGetArrayField(TEXT("action_schema"), OutActionSchema) && OutActionSchema
+			&& Json->TryGetStringField(TEXT("phase"), OutPhase);
+	}
+
+	bool ProcessInitialize(const FFrameHeader& Header, const TArray<uint8>& Payload)
+	{
+		TSharedPtr<FJsonObject> Json;
+		if (!ParseControlJson(Header, Payload, EMessage::Initialize,
+			{ TEXT("task_id"), TEXT("task_version"), TEXT("worker_config"), TEXT("worker_config_hash"),
+			  TEXT("state_requirements"), TEXT("action_schema"), TEXT("phase") }, { TEXT("extensions") }, Json))
+		{
+			return false;
+		}
+		FString ConfigHash, Phase;
+		const TSharedPtr<FJsonObject>* WorkerConfig = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* StateRequirements = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* ActionSchema = nullptr;
+		if (!ExtractInitializeFields(Json, ConfigHash, Phase, WorkerConfig, StateRequirements, ActionSchema))
+		{
+			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("Initialize DTO types are invalid"), Header.Sequence);
+		}
+		if (Phase != TEXT("describe") && Phase != TEXT("commit"))
+		{
+			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("Initialize phase must be describe or commit"), Header.Sequence);
+		}
+		FString Error, ComputedHash;
+		if (!UERLJson::CanonicalSha256(*WorkerConfig, ComputedHash, Error) || ComputedHash != ConfigHash)
+		{
+			return Fail(TEXT("CONFIG_REJECTED"), TEXT("worker_config_hash mismatch"), Header.Sequence);
+		}
+		FUERLWorkerProjection Projection;
+		if (!ParseWorkerConfig(*WorkerConfig, Projection, Error)) { return Fail(TEXT("CONFIG_REJECTED"), Error, Header.Sequence); }
+		if (Phase == TEXT("describe")) { return ProcessInitializeDescribe(Header, Projection); }
+
+		TArray<FUERLFieldDescriptor> RequestedStates;
+		TArray<FUERLFieldDescriptor> RequestedActions;
+		if (!ParseFields(*StateRequirements, RequestedStates, false, Error)
+			|| !ParseFields(*ActionSchema, RequestedActions, true, Error))
+		{
+			return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
+		}
+		return ProcessInitializeCommit(Header, Projection, RequestedStates, RequestedActions);
 	}
 
 	bool ProcessReady(const FFrameHeader& Header, const TArray<uint8>& Payload)
 	{
-		FString Code, Error;
-		if (!ValidateEnvelope(Header, EMessage::Ready, 0, Code, Error)) { return Fail(Code, Error, Header.Sequence); }
 		TSharedPtr<FJsonObject> Json;
-		FString ManifestHash;
-		if (!UERLJson::ParseStrictObject(Payload, Json, Error)
-			|| !CheckKeys(Json, { TEXT("manifest_hash") }, { TEXT("extensions") }, Error)
-			|| !Json->TryGetStringField(TEXT("manifest_hash"), ManifestHash) || !IsHex32(ManifestHash))
+		if (!ParseControlJson(Header, Payload, EMessage::Ready,
+			{ TEXT("manifest_hash") }, { TEXT("extensions") }, Json))
 		{
-			return Fail(TEXT("PAYLOAD_INVALID"), Error.IsEmpty() ? TEXT("invalid manifest_hash") : Error, Header.Sequence);
+			return false;
+		}
+		FString ManifestHash;
+		if (!Json->TryGetStringField(TEXT("manifest_hash"), ManifestHash) || !IsHex32(ManifestHash))
+		{
+			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("invalid manifest_hash"), Header.Sequence);
 		}
 		FUERLBridgeRequest RequestDto;
 		RequestDto.Type = EUERLBridgeRequestType::Ready;
@@ -709,6 +751,13 @@ private:
 		return bSent;
 	}
 
+	void WritePerformanceRecord(const TSharedRef<FJsonObject>& Record)
+	{
+		TArray<uint8> Line = SerializeJson(Record);
+		Line.Add(static_cast<uint8>('\n'));
+		PerformanceLog->Serialize(Line.GetData(), Line.Num());
+	}
+
 	void WriteStepTiming(
 		uint64 Sequence,
 		const FUERLStepTiming& Timing,
@@ -736,9 +785,7 @@ private:
 		Record->SetNumberField(TEXT("response_encode_s"), ResponseEncodeSeconds);
 		Record->SetNumberField(TEXT("response_send_s"), ResponseSendSeconds);
 		Record->SetNumberField(TEXT("server_total_s"), ServerTotalSeconds);
-		TArray<uint8> Line = SerializeJson(Record);
-		Line.Add(static_cast<uint8>('\n'));
-		PerformanceLog->Serialize(Line.GetData(), Line.Num());
+		WritePerformanceRecord(Record);
 	}
 
 	void WriteResetTiming(
@@ -771,9 +818,7 @@ private:
 		Record->SetNumberField(TEXT("response_encode_s"), ResponseEncodeSeconds);
 		Record->SetNumberField(TEXT("response_send_s"), ResponseSendSeconds);
 		Record->SetNumberField(TEXT("server_total_s"), ServerTotalSeconds);
-		TArray<uint8> Line = SerializeJson(Record);
-		Line.Add(static_cast<uint8>('\n'));
-		PerformanceLog->Serialize(Line.GetData(), Line.Num());
+		WritePerformanceRecord(Record);
 	}
 
 	bool ProcessReset(const FFrameHeader& Header, const TArray<uint8>& Payload)
@@ -883,15 +928,16 @@ private:
 
 	bool ProcessShutdown(const FFrameHeader& Header, const TArray<uint8>& Payload)
 	{
-		FString Code, Error;
-		if (!ValidateEnvelope(Header, EMessage::Shutdown, 0, Code, Error)) { return Fail(Code, Error, Header.Sequence); }
 		TSharedPtr<FJsonObject> Json;
-		FString Reason;
-		if (!UERLJson::ParseStrictObject(Payload, Json, Error)
-			|| !CheckKeys(Json, { TEXT("reason") }, { TEXT("extensions") }, Error)
-			|| !Json->TryGetStringField(TEXT("reason"), Reason) || Reason.IsEmpty())
+		if (!ParseControlJson(Header, Payload, EMessage::Shutdown,
+			{ TEXT("reason") }, { TEXT("extensions") }, Json))
 		{
-			return Fail(TEXT("PAYLOAD_INVALID"), Error.IsEmpty() ? TEXT("Shutdown reason is required") : Error, Header.Sequence);
+			return false;
+		}
+		FString Reason;
+		if (!Json->TryGetStringField(TEXT("reason"), Reason) || Reason.IsEmpty())
+		{
+			return Fail(TEXT("PAYLOAD_INVALID"), TEXT("Shutdown reason is required"), Header.Sequence);
 		}
 		State = ESessionState::Closing;
 		FUERLBridgeRequest RequestDto;
