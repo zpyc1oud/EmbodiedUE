@@ -12,12 +12,13 @@ import pytest
 import torch
 
 from tests.python.builders import build_step_context, build_tiny_robot_spec
-from uerl.core.direct.types import StepContext
+from tests.python.unit.robot_shape_fixtures import scalar_robot_observation_shapes
+from uerl.core.config.entity import RobotEntityCfg
+from uerl.core.direct.types import StepContext, TerminationResult
 from uerl.core.mdp.lib import terminations as term_lib
 from uerl.core.mdp.managers import (
     ActionManager,
     CommandManager,
-    CommandTerm,
     CurriculumManager,
     CurriculumStep,
     CurriculumTerm,
@@ -71,27 +72,26 @@ class _StatefulRewardTerm:
         self.reset_calls.append(mask)
 
 
-class _DummyCommandTerm(CommandTerm):
+class _DummyCommandSource:
+    """Minimal CommandSource implementing channels/current/reset."""
+
     def __init__(self) -> None:
+        self._channels = {"velocity": 2}
         self._cmd = torch.ones((3, 2), dtype=torch.float32)
 
-    @property
-    def command(self) -> torch.Tensor:
-        return self._cmd
+    def channels(self) -> Mapping[str, int]:
+        return self._channels
 
-    def compute(self, dt: float) -> None:
-        self._cmd.add_(dt)
+    def current(self) -> Mapping[str, torch.Tensor]:
+        return {"velocity": self._cmd}
 
     def reset(
         self,
-        mask: torch.Tensor | None = None,
-        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+        mask: torch.Tensor,
+        post_reset_state: Mapping[str, torch.Tensor],
     ) -> None:
         del post_reset_state
-        if mask is None:
-            self._cmd.zero_()
-        else:
-            self._cmd[mask] = 0.0
+        self._cmd[mask] = 0.0
 
 
 class _DummyCurriculumTerm(CurriculumTerm):
@@ -129,7 +129,14 @@ class _DummyRecorderTerm(RecorderTerm[object, object, object]):
 def _make_action_manager() -> ManagerBase:
     spec = build_tiny_robot_spec()
     return ActionManager(
-        ActionCfg(terms={"joint_pos": ActionTermCfg(kind="joint_position", asset_name="robot")}),
+        ActionCfg(
+            terms={
+                "joint_pos": ActionTermCfg(
+                    entity=RobotEntityCfg(joint_names="j0"),
+                    scale=1.0,
+                )
+            }
+        ),
         spec,
     )
 
@@ -140,11 +147,18 @@ def _make_observation_manager() -> ManagerBase:
         ObservationCfg(
             groups={
                 "policy": ObsGroupCfg(
-                    terms={"jpos": ObsTermCfg(func="joint_pos")},
+                    terms={
+                        "j0": ObsTermCfg(
+                            op="select",
+                            params={"field": "robot.joint.j0.joint_position"},
+                        )
+                    }
                 )
             }
         ),
         spec,
+        policy_width=1,
+        observation_shapes=scalar_robot_observation_shapes(),
     )
 
 
@@ -173,14 +187,19 @@ def _make_termination_manager() -> ManagerBase:
 
 def _make_event_manager() -> ManagerBase:
     spec = build_tiny_robot_spec()
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(0)
     return EventManager(
         EventCfg(terms={"noop": EventTermCfg(func=lambda *_a, **_kw: None, mode="reset")}),
         spec,
+        batch_size=3,
+        device="cpu",
+        generator=generator,
     )
 
 
 def _make_command_manager() -> ManagerBase:
-    return CommandManager({"vel": _DummyCommandTerm()})
+    return CommandManager({"vel": _DummyCommandSource()})
 
 
 def _make_curriculum_manager() -> ManagerBase:
@@ -213,9 +232,13 @@ def test_manager_base_surface_and_cold_start_reset_contract(
     del label
     manager = factory()
     assert isinstance(manager, ManagerBase)
-    assert isinstance(manager.active_terms, list)
-    assert manager.active_terms, "Contract fixtures should register at least one active term"
-    assert manager.find_terms(".*") == manager.active_terms
+    active = manager.active_terms
+    assert active, "Contract fixtures should register at least one active term"
+    if isinstance(active, list):
+        assert manager.find_terms(".*") == active
+    else:
+        expected_flat = [name for names in active.values() for name in names]
+        assert manager.find_terms(".*") == expected_flat
 
     # Cold-start resets (before any compute/step call) must never raise.
     manager.reset(None)
@@ -234,7 +257,9 @@ def test_config_backed_managers_expose_isaac_lab_get_term_cfg() -> None:
     ):
         get_term_cfg = getattr(manager, "get_term_cfg", None)
         assert callable(get_term_cfg)
-        assert get_term_cfg(manager.active_terms[0]) is not None
+        active = manager.active_terms
+        assert isinstance(active, list)
+        assert get_term_cfg(active[0]) is not None
 
 
 def test_termination_manager_reset_isolates_returned_result_and_handles_cold_start() -> None:
@@ -285,7 +310,12 @@ def test_reward_manager_reset_isolates_returned_reward_tensor() -> None:
         device="cpu",
     )
     ctx = build_step_context(episode_steps=torch.tensor([0, 1, 2]))
-    rewards = manager.compute(ctx)
+    terminations = TerminationResult(
+        terminated=torch.zeros(3, dtype=torch.bool),
+        truncated=torch.zeros(3, dtype=torch.bool),
+        reason={},
+    )
+    rewards = manager.compute(ctx, terminations)
     snap = rewards.clone()
 
     manager.reset(torch.tensor([True, True, True], dtype=torch.bool))
