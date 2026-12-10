@@ -54,9 +54,9 @@ class _FieldConstraints:
 
 
 def spec_field(
-    default: Any = MISSING,
+    default: Any = DC_MISSING,
     *,
-    default_factory: Any = MISSING,
+    default_factory: Any = DC_MISSING,
     gt: float | None = None,
     ge: float | None = None,
     lt: float | None = None,
@@ -102,8 +102,10 @@ def spec_field(
         require_all=require_all,
     )
     metadata = {_CONSTRAINTS_KEY: constraints}
-    if default_factory is not MISSING:
+    if default_factory is not DC_MISSING and default_factory is not MISSING:
         return field(default_factory=default_factory, metadata=metadata)
+    if default is DC_MISSING:
+        return field(default=MISSING, metadata=metadata)
     return field(default=default, metadata=metadata)
 
 

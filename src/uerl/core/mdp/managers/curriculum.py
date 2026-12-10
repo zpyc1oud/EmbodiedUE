@@ -90,6 +90,7 @@ class CurriculumManager(ManagerBase):
     def __init__(self, terms: Mapping[str, CurriculumTerm] | CurriculumCfg) -> None:
         from uerl.core.mdp.terms import CurriculumCfg as _CurriculumCfg
 
+        built: dict[str, CurriculumTerm]
         if isinstance(terms, _CurriculumCfg):
             built = {name: term_cfg.term_class(**dict(term_cfg.params)) for name, term_cfg in terms.terms.items()}
         else:

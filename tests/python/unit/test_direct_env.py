@@ -869,7 +869,7 @@ def test_ac_py_unit_env_006_episode_reward_metrics_are_collected_before_sparse_r
             self.episode_total[context.slot_ids] += reward
             return reward
 
-        def episode_reward_log(self, reset_mask: torch.Tensor) -> Mapping[str, float]:
+        def episode_reward_log(self, reset_mask: torch.Tensor) -> dict[str, float]:
             assert torch.equal(reset_mask, torch.tensor([True, False]))
             return {"Episode_Reward/track": float(self.episode_total[reset_mask].sum())}
 

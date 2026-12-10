@@ -14,6 +14,7 @@ from ..core.config.robot import RobotSpec
 from ..core.direct.capabilities import CapabilityStatus
 from ..core.direct.curriculum import CurriculumManager
 from ..core.direct.env import UERLDirectEnv
+from ..core.direct.manager_task import ManagerBasedTask
 from ..core.direct.profiling import StageProfiler
 from ..core.direct.task import DirectTask
 from ..core.inputs import ResolvedInput
@@ -236,12 +237,15 @@ def run_training(
         runner.resolved_config = config
         if debug_recorder is not None:
             runner.alg.configure_debug(debug_recorder)
-            try:
-                plans: dict[str, object] = {
-                    "observations": task.observation_plan.to_json(),
-                    "actions": task.action_plan.to_json(),
-                }
-            except RuntimeError:
+            if isinstance(task, ManagerBasedTask):
+                try:
+                    plans: dict[str, object] = {
+                        "observations": task.observation_plan.to_json(),
+                        "actions": task.action_plan.to_json(),
+                    }
+                except RuntimeError:
+                    plans = {"observations": None, "actions": None}
+            else:
                 plans = {"observations": None, "actions": None}
             plans["schema"] = task.schema.as_request()
             if task.robot_spec is not None:
@@ -396,7 +400,7 @@ def run_evaluation(
         capabilities = task.capabilities
         capabilities.require("evaluate")
         print(f"[CAPABILITY] {capabilities.format()}")
-        if trace_recorder is not None:
+        if trace_recorder is not None and isinstance(task, ManagerBasedTask):
             trace_recorder.set_deployment_state_fields(tuple(task.observation_plan.state_requirements))
         vec_env = UERLVecEnvWrapper(direct_env, cfg=config)
         runner_device = resolve_runner_device(config.runner.device)
@@ -414,7 +418,7 @@ def run_evaluation(
                 map_location=runner_device,
                 restore_curriculum=False,
             )
-        if trace_recorder is not None:
+        if trace_recorder is not None and isinstance(task, ManagerBasedTask):
             trace_recorder.set_policy_fingerprint(_export_policy_onnx_sha1(task=task, runner=runner, config=config))
         policy = runner.get_inference_policy(device=runner_device)
         observations = vec_env.get_observations().to(runner_device)
@@ -497,8 +501,13 @@ def _maybe_write_export_contract(
             return None
         plan_task = clean_task
 
-    observation_plan = getattr(plan_task, "observation_plan", None)
-    action_plan = getattr(plan_task, "action_plan", None)
+    if not isinstance(plan_task, ManagerBasedTask):
+        return None
+    try:
+        observation_plan = plan_task.observation_plan
+        action_plan = plan_task.action_plan
+    except RuntimeError:
+        return None
     if not isinstance(observation_plan, ObservationPlan) or not isinstance(action_plan, ActionPlan):
         return None
     control_interface = plan_task.control_interface
@@ -542,7 +551,7 @@ def _maybe_write_export_contract(
 
 def _export_policy_onnx_sha1(
     *,
-    task: DirectTask,
+    task: ManagerBasedTask,
     runner: UERLOnPolicyRunner,
     config: ResolvedRunConfig,
 ) -> str:

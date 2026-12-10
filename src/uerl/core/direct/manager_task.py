@@ -237,7 +237,7 @@ class ManagerBasedTask(DirectTask):
 
         if self._rewards is None:
             return {}
-        return self._rewards.episode_log(reset_mask)
+        return dict(self._rewards.episode_log(reset_mask))
 
     def on_reset(
         self,

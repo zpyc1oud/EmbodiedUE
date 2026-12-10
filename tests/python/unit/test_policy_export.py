@@ -171,7 +171,7 @@ def _timing() -> ArtifactTiming:
     return ArtifactTiming(1.0 / 60.0, 1, 1)
 
 
-def _bound_manager_task() -> DirectTask:
+def _bound_manager_task() -> ManagerBasedTask:
     """Create a real Manager Task whose capability can safely authorize export."""
 
     from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
