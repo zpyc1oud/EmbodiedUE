@@ -387,8 +387,8 @@ def test_phantomx_command_sources_inherit_command_term_and_resize() -> None:
     from uerl.tasks.phantomx.commands import PhantomXPursuitCommandSource
     from uerl.tasks.phantomx.registration import create_phantomx_pursuit_task, create_phantomx_task
 
-    walk = create_phantomx_task(PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES)
-    pursuit = create_phantomx_pursuit_task(PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES)
+    walk = create_phantomx_task(PhantomXTaskConfig())
+    pursuit = create_phantomx_pursuit_task(PhantomXTaskConfig())
 
     assert isinstance(walk.command_source, CommandTerm)
     assert isinstance(pursuit.command_source, CommandTerm)
