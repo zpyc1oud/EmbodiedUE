@@ -12,6 +12,7 @@ from .command import (
 from .curriculum import CurriculumManager, CurriculumStep, CurriculumTerm, TerrainCurriculum
 from .event import EventManager
 from .observation import ObservationManager
+from .recorder import RecorderManager, RecorderTerm
 from .reward import RewardManager
 from .termination import TerminationManager
 
@@ -29,6 +30,8 @@ __all__ = [
     "ManagerBase",
     "ManagerTermBase",
     "ObservationManager",
+    "RecorderManager",
+    "RecorderTerm",
     "RewardManager",
     "TerminationManager",
     "TerrainCurriculum",

@@ -23,6 +23,8 @@ from uerl.core.mdp.managers import (
     ManagerBase,
     ManagerTermBase,
     ObservationManager,
+    RecorderManager,
+    RecorderTerm,
     RewardManager,
     TerminationManager,
     TerrainCurriculum,
@@ -112,6 +114,7 @@ def test_all_mdp_managers_inherit_from_manager_base_and_define_reset() -> None:
         CurriculumManager,
         EventManager,
         ObservationManager,
+        RecorderManager,
         RewardManager,
         TerminationManager,
     ):
@@ -120,6 +123,7 @@ def test_all_mdp_managers_inherit_from_manager_base_and_define_reset() -> None:
         assert callable(getattr(manager_cls, "find_terms", None))
     assert issubclass(CommandTerm, ManagerTermBase)
     assert issubclass(CurriculumTerm, ManagerTermBase)
+    assert issubclass(RecorderTerm, ManagerTermBase)
 
 
 def test_command_term_callable_and_reset() -> None:
@@ -213,3 +217,74 @@ def test_curriculum_manager_active_terms_find_get_reset_and_repr() -> None:
     manager.reset(torch.tensor([True, False]))
     assert alpha.reset_calls == 1
     assert beta.reset_calls == 1
+
+
+class _CountingRecorderTerm(RecorderTerm):
+    """Minimal RecorderTerm tracking lifecycle hook order."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def record_pre_step(self, data: object = None) -> None:
+        del data
+        self.events.append("pre_step")
+
+    def record_post_step(self, data: object = None) -> None:
+        del data
+        self.events.append("post_step")
+
+    def record_pre_reset(self, mask: torch.Tensor, data: object = None) -> None:
+        del mask, data
+        self.events.append("pre_reset")
+
+    def record_post_reset(self, mask: torch.Tensor, data: object = None) -> None:
+        del mask, data
+        self.events.append("post_reset")
+
+    def record_step_end(self, data: object = None) -> None:
+        del data
+        self.events.append("step_end")
+
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        del mask
+        self.events.append("reset")
+
+    def close(self) -> None:
+        self.events.append("close")
+
+
+def test_recorder_manager_lifecycle_find_and_get_term() -> None:
+    """RecorderManager dispatches step/reset/close hooks and exposes active_terms, find_terms, and get_term."""
+
+    empty = RecorderManager()
+    assert empty.active_terms == []
+    assert empty.has_terms is False
+    empty.record_pre_step()
+    empty.close()
+
+    term = _CountingRecorderTerm()
+    manager = RecorderManager({"step_logger": term})
+    assert manager.active_terms == ["step_logger"]
+    assert manager.has_terms is True
+    assert manager.find_terms("step_.*") == ["step_logger"]
+    assert manager.get_term("step_logger") is term
+    with pytest.raises(ConfigError, match="unknown recorder term"):
+        manager.get_term("missing")
+
+    mask = torch.tensor([True, False])
+    manager.record_pre_step()
+    manager.record_post_step()
+    manager.record_pre_reset(mask)
+    manager.record_post_reset(mask)
+    manager.record_step_end()
+    manager.reset(mask)
+    manager.close()
+    assert term.events == [
+        "pre_step",
+        "post_step",
+        "pre_reset",
+        "post_reset",
+        "step_end",
+        "reset",
+        "close",
+    ]

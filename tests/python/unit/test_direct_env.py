@@ -1440,3 +1440,54 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
     broken.write_text(yaml.safe_dump_all(records), encoding="utf-8")
     with pytest.raises(ValueError, match="stored policy actions"):
         audit_training_trace(broken)
+
+
+def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
+    """UERLDirectEnv dispatches RecorderManager hooks in order and exposes step_dt/max_episode_length."""
+
+    from uerl.core.mdp.managers import RecorderManager, RecorderTerm
+
+    events: list[str] = []
+
+    class _HookRecorder(RecorderTerm):
+        def record_pre_step(self, data: object = None) -> None:
+            assert data is not None
+            events.append("pre_step")
+
+        def record_post_step(self, data: object = None) -> None:
+            assert data is not None
+            events.append("post_step")
+
+        def record_pre_reset(self, mask: torch.Tensor, data: object = None) -> None:
+            del mask, data
+            events.append("pre_reset")
+
+        def record_post_reset(self, mask: torch.Tensor, data: object = None) -> None:
+            del mask, data
+            events.append("post_reset")
+
+        def record_step_end(self, data: object = None) -> None:
+            assert data is not None
+            events.append("step_end")
+
+        def close(self) -> None:
+            events.append("close")
+
+    session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
+    task = _LifecycleTask(max_episode_steps=25)
+    recorder = RecorderManager({"hooks": _HookRecorder()})
+    env = UERLDirectEnv(session, task, recorder_manager=recorder)
+
+    assert env.recorder_manager is recorder
+    assert env.step_dt == pytest.approx(env.min_control_dt)
+    assert env.max_episode_length == 25
+    assert env.max_episode_length_s is None
+    # Initial reset() during __init__ triggers pre_reset -> post_reset.
+    assert events == ["pre_reset", "post_reset"]
+
+    events.clear()
+    env.step(torch.zeros(2, 1))
+    assert events == ["pre_step", "post_step", "pre_reset", "post_reset", "step_end"]
+
+    env.close()
+    assert events[-1] == "close"
