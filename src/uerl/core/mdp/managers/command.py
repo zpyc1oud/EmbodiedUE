@@ -255,9 +255,10 @@ class CommandManager(ManagerBase):
         if mask is None:
             return
         for term in self._terms.values():
-            if isinstance(term, CommandTerm) or (
-                post_reset_state is not None and isinstance(term, ResettableCommandSource)
-            ):
+            if isinstance(term, CommandTerm):
+                term.reset(mask, post_reset_state)
+                continue
+            if post_reset_state is not None and isinstance(term, ResettableCommandSource):
                 term.reset(mask, post_reset_state)
 
 

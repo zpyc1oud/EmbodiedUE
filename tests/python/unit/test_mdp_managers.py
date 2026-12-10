@@ -73,7 +73,12 @@ class _SimpleCommandTerm(CommandTerm):
         self.elapsed += dt
         self._cmd.fill_(self.elapsed)
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def reset(
+        self,
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+    ) -> None:
+        del post_reset_state
         if mask is None:
             self._cmd.zero_()
         else:
