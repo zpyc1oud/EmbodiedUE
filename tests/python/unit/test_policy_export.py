@@ -13,23 +13,33 @@ import torch
 from rsl_rl.models.mlp_model import MLPModel
 from tensordict import TensorDict
 
-from tests.python.builders import build_tiny_mlp_onnx
+from tests.python.builders import (
+    build_sample_action_plan as _action_plan,
+)
+from tests.python.builders import (
+    build_sample_observation_plan as _observation_plan,
+)
+from tests.python.builders import (
+    build_sample_policy_metadata as _metadata,
+)
+from tests.python.builders import (
+    build_sample_robot_runtime as _robot_runtime,
+)
+from tests.python.builders import (
+    build_tiny_mlp_onnx,
+)
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import InputField, InputSpec, ResolvedInput
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from uerl.core.mdp.terms import ObservationCfg
 from uerl.errors import ConfigError
 from uerl.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
-    ArtifactMetadata,
     ArtifactTiming,
     ControlChannelSpec,
     ControlInterface,
     LocomotionMapping,
     PolicyArtifact,
-    RobotRuntime,
-    RobotRuntimeActuator,
 )
 from uerl.training.configuration import build_run_config
 from uerl.training.export import _export_policy_artifact, export_policy, export_policy_offline
@@ -156,66 +166,16 @@ def _make_onnx(input_width: int, output_width: int) -> bytes:
     return build_tiny_mlp_onnx(input_width, output_width)
 
 
-def _observation_plan(policy_width: int, *, sentinel_output: str = "joint") -> ObservationPlan:
-    return ObservationPlan(
-        state_requirements=("robot.joint.left_c1.joint_position",),
-        ops=(
-            PlanOp(
-                op="select",
-                inputs=(),
-                output=sentinel_output,
-                width=policy_width,
-                params={"field": "robot.joint.left_c1.joint_position"},
-            ),
-        ),
-        groups={"policy": (sentinel_output,)},
-        group_widths={"policy": policy_width},
-        plan_version=PLAN_VERSION,
-    )
 
 
-def _action_plan(policy_width: int) -> ActionPlan:
-    return ActionPlan(
-        ops=(
-            PlanOp(op="policy_action", inputs=(), output="raw", width=policy_width),
-            PlanOp(
-                op="clip",
-                inputs=("raw",),
-                output="cmd",
-                width=policy_width,
-                params={"low": -1.0, "high": 1.0},
-            ),
-        ),
-        command_fields=("cmd",),
-        policy_width=policy_width,
-        plan_version=PLAN_VERSION,
-    )
 
 
-def _metadata() -> ArtifactMetadata:
-    return ArtifactMetadata(
-        run_hash="a" * 64,
-        git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},
-    )
 
 
 def _timing() -> ArtifactTiming:
     return ArtifactTiming(1.0 / 60.0, 1, 1)
 
 
-def _robot_runtime(*, actuator_count: int) -> RobotRuntime:
-    return RobotRuntime(
-        actuators=tuple(
-            RobotRuntimeActuator(
-                joint=f"joint_{index}",
-                stiffness=25.0,
-                damping=0.5,
-                effort_limit=10.0,
-                default_position=0.0,
-            )
-            for index in range(actuator_count)
-        )
-    )
 
 
 def _bound_manager_task() -> DirectTask:

@@ -173,65 +173,31 @@ def test_resolve_rejects_non_canonical_terrain_seed() -> None:
         RunConfigResolver(_Registry()).resolve("example", {"worker.terrain_config": json.dumps(terrain)})
 
 
-def test_resolve_rejects_unknown_path_at_input_boundary() -> None:
-    """Reject a point path that is not part of the typed configuration."""
+@pytest.mark.parametrize(
+    ("path", "value", "expected_code", "expected_path"),
+    [
+        ("worker.unknown", "1", "UNKNOWN_OVERRIDE_PATH", "worker.unknown"),
+        ("worker.slot_count", "0", "INVALID_WORKER_CONFIG", "worker.slot_count"),
+        ("session.map_path", "/Game/Maps/Training.Training", "INVALID_MAP_PATH", "session.map_path"),
+        ("runner.max_iterations", "0", "INVALID_RUNNER_CONFIG", "runner.max_iterations"),
+        ("task.max_episode_steps", "-1", "INVALID_TASK_CONFIG", "task.max_episode_steps"),
+        ("task.slot_fault_reward", "nan", "INVALID_TYPE", None),
+    ],
+)
+def test_resolve_rejects_invalid_boundary_overrides(
+    path: str,
+    value: str,
+    expected_code: str,
+    expected_path: str | None,
+) -> None:
+    """Reject unknown paths, invalid types, and out-of-range partition values."""
 
     with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(_Registry()).resolve("example", {"worker.unknown": "1"})
+        RunConfigResolver(_Registry()).resolve("example", {path: value})
 
-    assert raised.value.code == "UNKNOWN_OVERRIDE_PATH"
-    assert raised.value.path == "worker.unknown"
-
-
-def test_resolve_rejects_invalid_cross_partition_value() -> None:
-    """Reject a Worker value that violates a boundary constraint."""
-
-    with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(_Registry()).resolve("example", {"worker.slot_count": "0"})
-
-    assert raised.value.code == "INVALID_WORKER_CONFIG"
-    assert raised.value.path == "worker.slot_count"
-
-
-def test_resolve_rejects_map_object_path_instead_of_world_package() -> None:
-    """Require a UE World long package name at the external config boundary."""
-
-    with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(_Registry()).resolve(
-            "example", {"session.map_path": "/Game/Maps/Training.Training"}
-        )
-
-    assert raised.value.code == "INVALID_MAP_PATH"
-    assert raised.value.path == "session.map_path"
-
-
-def test_resolve_rejects_non_positive_runner_iterations() -> None:
-    """Reject an unset or non-positive generic Runner iteration budget."""
-
-    with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(_Registry()).resolve("example", {"runner.max_iterations": "0"})
-
-    assert raised.value.code == "INVALID_RUNNER_CONFIG"
-    assert raised.value.path == "runner.max_iterations"
-
-
-def test_resolve_rejects_invalid_task_timeout() -> None:
-    """Reject a negative task timeout at the Config input boundary."""
-
-    with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(_Registry()).resolve("example", {"task.max_episode_steps": "-1"})
-
-    assert raised.value.code == "INVALID_TASK_CONFIG"
-    assert raised.value.path == "task.max_episode_steps"
-
-
-def test_resolve_rejects_non_finite_fault_reward() -> None:
-    """Reject a non-finite slot fault reward at the Config input boundary."""
-
-    with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(_Registry()).resolve("example", {"task.slot_fault_reward": "nan"})
-
-    assert raised.value.code == "INVALID_TYPE"
+    assert raised.value.code == expected_code
+    if expected_path is not None:
+        assert raised.value.path == expected_path
 
 
 def test_same_resolved_input_has_same_hash() -> None:
