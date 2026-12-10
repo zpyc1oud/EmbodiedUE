@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import torch
 
+from tests.parity.helpers import command_channels_from_layout as _command_channels_from_layout
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
 from uerl.core.mdp.plan import ObservationPlan
 from uerl.errors import ConfigError
@@ -81,17 +82,6 @@ def _raw_state_from_layout(
     return mapping
 
 
-def _command_channels_from_layout(layout: list[dict[str, object]] | None) -> dict[str, int] | None:
-    if layout is None:
-        return None
-    channels: dict[str, int] = {}
-    for entry in layout:
-        name = entry["name"]
-        width = entry["width"]
-        assert isinstance(name, str)
-        assert isinstance(width, int) and width > 0
-        channels[name] = width
-    return channels
 
 
 @pytest.mark.parametrize("case_path", _operator_case_files(), ids=lambda path: f"{path.parent.name}/{path.stem}")

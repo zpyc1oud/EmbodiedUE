@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import socket
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import free_port as _free_port
 from uerl import ResolvedRunConfig, UERLSession
 from uerl.core.codec import Layout, sha256_json
 from uerl.core.config.canonical import canonical_json, sha256_hex
@@ -22,14 +22,6 @@ from uerl.core.direct import (
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.training import build_launch_overrides, build_run_config
-
-
-def _free_port() -> int:
-    """Reserve one local TCP port for a Worker launch."""
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 def _resolved_config(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import socket
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +11,7 @@ import numpy as np
 import pytest
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import free_port as _free_port
 from uerl import ResolvedRunConfig, UERLSession
 from uerl.core.codec import BridgeProtocolError, Layout, sha256_json
 from uerl.core.config.canonical import canonical_json, sha256_hex, to_jsonable
@@ -32,12 +32,6 @@ pytestmark = pytest.mark.heavy_memory
 TRAIN_MAP = "/Engine/Maps/Entry"
 
 
-def _free_port() -> int:
-    """Reserve one local TCP port for the terrain Worker."""
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 def _resolved_config(

@@ -9,29 +9,15 @@ action-plan command-field order, matching UE's packed physical vector.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
 
+from tests.parity.helpers import flatten_command_targets as _flatten_command_targets
 from uerl.policy.artifact import PolicyArtifact
 from uerl.policy.reference import ReferencePolicyRunner
-
-
-def _flatten_command_targets(
-    result: Mapping[str, torch.Tensor],
-    command_fields: Sequence[str],
-) -> list[float]:
-    """Flatten physical command fields in the action-plan declaration order."""
-
-    values: list[float] = []
-    for name in command_fields:
-        flat = result[name].detach().cpu().reshape(-1).to(dtype=torch.float32)
-        values.extend(float(x) for x in flat.tolist())
-    return values
-
 
 _CASES_ROOT = Path(__file__).resolve().parent / "cases" / "deploy"
 _REPO = Path(__file__).resolve().parents[2]

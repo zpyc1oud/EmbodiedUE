@@ -9,11 +9,17 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from uerl.core.config import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
 from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from uerl.policy.artifact import ArtifactMetadata, RobotRuntime, RobotRuntimeActuator
-from uerl.tasks.phantomx.config import PHANTOMX_JOINTS, load_phantomx_training_config
+from uerl.tasks.phantomx.config import (
+    PHANTOMX_COMMAND_FIELDS,
+    PHANTOMX_JOINTS,
+    load_phantomx_training_config,
+)
+from uerl.tasks.phantomx.pursuit import PHANTOMX_PURSUIT_TARGET_FIELD
 
 _IDENTITY_FRAME: dict[str, list[float]] = {
     "position_metres": [0.0, 0.0, 0.0],
@@ -326,3 +332,120 @@ def build_sample_policy_metadata() -> ArtifactMetadata:
         run_hash="a" * 64,
         git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},
     )
+
+
+def build_tiny_robot_spec(*, include_contact_force: bool = False) -> RobotSpec:
+    """Build a minimal 1-joint (base -> hip -> link) RobotSpec for manager unit tests."""
+    contact_block = "  - type: contact_force\n    body: base\n" if include_contact_force else ""
+    config = parse_robot_config(
+        f"""
+actuators:
+  - joint: hip
+    stiffness: 1.0
+    damping: 0.1
+    effort_limit: 1.0
+    default_pos: 0.0
+    action_scale: 1.0
+observations:
+  - type: joint_position
+    joint: hip
+  - type: body_pose
+    body: base
+{contact_block}reset:
+  distributions:
+    - type: joint_position
+      joint: hip
+      distribution:
+        type: constant
+        lower: 0.0
+        upper: 0.0
+        stream_id: reset.hip
+"""
+    )
+    return merge_robot_spec(config, build_chain_topology(("base", "link"), ("hip",)))
+
+
+def build_phantomx_state(
+    spec: RobotSpec,
+    shapes: ObservationShapeTable,
+    *,
+    num_envs: int = 1,
+    joint_position: torch.Tensor | None = None,
+    joint_velocity: torch.Tensor | None = None,
+    pose: torch.Tensor | None = None,
+    linear_velocity: torch.Tensor | None = None,
+    angular_velocity: torch.Tensor | None = None,
+    ground_clearance: torch.Tensor | None = None,
+    terrain_height: torch.Tensor | None = None,
+    contact: torch.Tensor | None = None,
+    contact_force: torch.Tensor | None = None,
+    initial_command: torch.Tensor | None = None,
+    heading_command: torch.Tensor | None = None,
+    post_turn_command: torch.Tensor | None = None,
+    pursuit_target: torch.Tensor | None = None,
+    keep_scalar_dims: bool = False,
+) -> dict[str, torch.Tensor]:
+    """Build a valid PhantomX raw_state dict matching ``robot_observation_schema``."""
+    terrain_shape = shapes.shape_for(ObsType.TERRAIN_HEIGHT)
+    jp = (
+        torch.tensor([a.default_pos for a in spec.actuators]).repeat(num_envs, 1)
+        if joint_position is None
+        else joint_position
+    )
+    jv = torch.zeros(num_envs, len(spec.actuators)) if joint_velocity is None else joint_velocity
+    body_pose = (
+        torch.tensor([[0.0, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]]).repeat(num_envs, 1)
+        if pose is None
+        else pose
+    )
+    lin_vel = torch.zeros(num_envs, 3) if linear_velocity is None else linear_velocity
+    ang_vel = torch.zeros(num_envs, 3) if angular_velocity is None else angular_velocity
+    clearance = (
+        torch.full((num_envs, 1) if keep_scalar_dims else (num_envs,), 0.18)
+        if ground_clearance is None
+        else ground_clearance
+    )
+    terrain = torch.zeros(num_envs, *terrain_shape) if terrain_height is None else terrain_height
+    ct = torch.zeros(num_envs, 6) if contact is None else contact
+    cf = torch.zeros(num_envs, 7) if contact_force is None else contact_force
+
+    values: dict[str, torch.Tensor] = {}
+    pos_col = vel_col = ct_col = cf_col = 0
+    for descriptor in robot_observation_schema(spec, shapes):
+        name = str(descriptor["name"])
+        semantic = descriptor["semantic"]
+        if semantic == "joint_position":
+            values[name] = jp[:, pos_col : pos_col + 1] if keep_scalar_dims else jp[:, pos_col]
+            pos_col += 1
+        elif semantic == "joint_velocity":
+            values[name] = jv[:, vel_col : vel_col + 1] if keep_scalar_dims else jv[:, vel_col]
+            vel_col += 1
+        elif semantic == "body_pose":
+            values[name] = body_pose
+        elif semantic == "body_linear_velocity":
+            values[name] = lin_vel
+        elif semantic == "body_angular_velocity":
+            values[name] = ang_vel
+        elif semantic == "ground_clearance":
+            values[name] = clearance
+        elif semantic == "terrain_height":
+            values[name] = terrain
+        elif semantic == "contact":
+            values[name] = ct[:, ct_col : ct_col + 1] if keep_scalar_dims else ct[:, ct_col]
+            ct_col += 1
+        elif semantic == "contact_force":
+            values[name] = cf[:, cf_col : cf_col + 1] if keep_scalar_dims else cf[:, cf_col]
+            cf_col += 1
+
+    values[PHANTOMX_COMMAND_FIELDS[0]] = (
+        torch.tensor([[0.5, 0.0]]).repeat(num_envs, 1) if initial_command is None else initial_command
+    )
+    values[PHANTOMX_COMMAND_FIELDS[1]] = (
+        torch.zeros(num_envs, 1) if heading_command is None else heading_command
+    )
+    values[PHANTOMX_COMMAND_FIELDS[2]] = (
+        values[PHANTOMX_COMMAND_FIELDS[0]].clone() if post_turn_command is None else post_turn_command
+    )
+    if pursuit_target is not None:
+        values[PHANTOMX_PURSUIT_TARGET_FIELD] = pursuit_target
+    return values

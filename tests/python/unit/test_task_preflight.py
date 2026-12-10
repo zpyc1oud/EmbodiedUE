@@ -20,7 +20,8 @@ def test_override_report_contains_actual_timing_and_actuators() -> None:
     report, _ = _task_report(TASK, overrides={"worker.physics_dt": "0.005", "worker.decimation": "[2, 6]"})
     assert report["control_interval_s"] == [0.01, 0.03]
     assert report["actuator_count"] == 18
-    assert len(report["actuator_joints"]) == 18  # type: ignore[arg-type]
+    joints = report["actuator_joints"]
+    assert isinstance(joints, list) and len(joints) == 18
     assert report["pending_host_checks"]
 
 

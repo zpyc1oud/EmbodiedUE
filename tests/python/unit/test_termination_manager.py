@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 import torch
 
-from tests.python.builders import build_step_context
+from tests.python.builders import build_step_context, build_tiny_robot_spec
 from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.config.robot import RobotSpec
 from uerl.core.direct.types import StepContext
 from uerl.core.mdp.lib import terminations as term_lib
 from uerl.core.mdp.managers import TerminationManager
@@ -23,63 +23,7 @@ def _context(
 
 
 def _tiny_spec() -> RobotSpec:
-    config = parse_robot_config(
-        """
-actuators:
-  - joint: hip
-    stiffness: 1.0
-    damping: 0.1
-    effort_limit: 1.0
-    default_pos: 0.0
-    action_scale: 1.0
-observations:
-  - type: joint_position
-    joint: hip
-  - type: body_pose
-    body: base
-  - type: contact_force
-    body: base
-reset:
-  distributions:
-    - type: joint_position
-      joint: hip
-      distribution:
-        type: constant
-        lower: 0.0
-        upper: 0.0
-        stream_id: reset.hip
-"""
-    )
-    frame = {
-        "position_metres": [0.0, 0.0, 0.0],
-        "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
-    }
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": "/Game/Test/SK_Test",
-            "body_names": ["base", "link"],
-            "body_motion_types": ["simulated", "simulated"],
-            "root_body_index": 0,
-            "fixed_base": False,
-            "joints": [
-                {
-                    "name": "hip",
-                    "parent_body_index": 0,
-                    "child_body_index": 1,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": frame,
-                    "parent_frame": frame,
-                }
-            ],
-        }
-    )
-    return merge_robot_spec(config, topology)
+    return build_tiny_robot_spec(include_contact_force=True)
 
 
 def test_ac_py_unit_donemgr_001_timeout_and_failure_masks_per_row() -> None:

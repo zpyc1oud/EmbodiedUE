@@ -33,10 +33,14 @@ NUM_STEPS = 200
 SEED = 0
 
 
-def _free_port() -> int:
+def free_port() -> int:
+    """Reserve one local TCP port for a Worker launch."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
+
+
+_free_port = free_port
 
 
 def _launch(
