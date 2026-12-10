@@ -5,9 +5,10 @@ from __future__ import annotations
 import pytest
 import torch
 
+from tests.python.builders import build_step_context
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext
+from uerl.core.direct.types import StepContext
 from uerl.core.mdp.lib import terminations as term_lib
 from uerl.core.mdp.managers import TerminationManager
 from uerl.core.mdp.terms import DoneTermCfg, TerminationCfg
@@ -18,17 +19,7 @@ def _context(
     steps: torch.Tensor,
     transition_state: dict[str, torch.Tensor] | None = None,
 ) -> StepContext:
-    rows = steps.shape[0]
-    return StepContext(
-        raw_state={},
-        previous_policy_actions=torch.zeros(rows, 1),
-        policy_actions=torch.zeros(rows, 1),
-        physical_command=PhysicalCommandBatch({}),
-        transition_state=transition_state or {},
-        state_valid=torch.ones(rows, dtype=torch.bool),
-        slot_fault_code=torch.zeros(rows, dtype=torch.uint16),
-        episode_steps=steps,
-    )
+    return build_step_context(episode_steps=steps, transition_state=transition_state)
 
 
 def _tiny_spec() -> RobotSpec:

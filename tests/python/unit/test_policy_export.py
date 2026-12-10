@@ -7,14 +7,13 @@ from pathlib import Path
 from typing import cast
 
 import numpy as np
-import onnx
 import onnxruntime as ort
 import pytest
 import torch
-from onnx import TensorProto, helper
 from rsl_rl.models.mlp_model import MLPModel
 from tensordict import TensorDict
 
+from tests.python.builders import build_tiny_mlp_onnx
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import InputField, InputSpec, ResolvedInput
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
@@ -154,33 +153,7 @@ def test_ac_py_unit_export_007_deterministic_reference_rejects_fixed_noise(tmp_p
 
 
 def _make_onnx(input_width: int, output_width: int) -> bytes:
-    """Build a minimal real 2-layer MLP ONNX model (MatMul+Add twice)."""
-
-    hidden = max(input_width, output_width)
-    w1 = np.eye(input_width, hidden, dtype=np.float32)
-    b1 = np.zeros((hidden,), dtype=np.float32)
-    w2 = np.eye(hidden, output_width, dtype=np.float32)
-    b2 = np.zeros((output_width,), dtype=np.float32)
-    graph = helper.make_graph(
-        [
-            helper.make_node("MatMul", ["X", "W1"], ["H"]),
-            helper.make_node("Add", ["H", "B1"], ["H1"]),
-            helper.make_node("MatMul", ["H1", "W2"], ["Z"]),
-            helper.make_node("Add", ["Z", "B2"], ["Y"]),
-        ],
-        "tiny_mlp",
-        [helper.make_tensor_value_info("X", TensorProto.FLOAT, ["N", input_width])],
-        [helper.make_tensor_value_info("Y", TensorProto.FLOAT, ["N", output_width])],
-        [
-            helper.make_tensor("W1", TensorProto.FLOAT, list(w1.shape), w1.flatten().tolist()),
-            helper.make_tensor("B1", TensorProto.FLOAT, list(b1.shape), b1.tolist()),
-            helper.make_tensor("W2", TensorProto.FLOAT, list(w2.shape), w2.flatten().tolist()),
-            helper.make_tensor("B2", TensorProto.FLOAT, list(b2.shape), b2.tolist()),
-        ],
-    )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
-    onnx.checker.check_model(model)
-    return bytes(model.SerializeToString())
+    return build_tiny_mlp_onnx(input_width, output_width)
 
 
 def _observation_plan(policy_width: int, *, sentinel_output: str = "joint") -> ObservationPlan:
