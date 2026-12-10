@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from uerl.core.config import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
 from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
 from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
@@ -17,9 +17,9 @@ from uerl.policy.artifact import ArtifactMetadata, RobotRuntime, RobotRuntimeAct
 from uerl.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_JOINTS,
-    PHANTOMX_PURSUIT_TARGET_FIELD,
     load_phantomx_training_config,
 )
+from uerl.tasks.phantomx.pursuit import PHANTOMX_PURSUIT_TARGET_FIELD
 
 _IDENTITY_FRAME: dict[str, list[float]] = {
     "position_metres": [0.0, 0.0, 0.0],
@@ -386,7 +386,7 @@ def build_phantomx_state(
     keep_scalar_dims: bool = False,
 ) -> dict[str, torch.Tensor]:
     """Build a valid PhantomX raw_state dict matching ``robot_observation_schema``."""
-    terrain_shape = shapes.get("terrain_height", (9,))
+    terrain_shape = shapes.shape_for(ObsType.TERRAIN_HEIGHT)
     jp = (
         torch.tensor([a.default_pos for a in spec.actuators]).repeat(num_envs, 1)
         if joint_position is None
