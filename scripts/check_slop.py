@@ -23,7 +23,6 @@ import argparse
 import ast
 import json
 import re
-import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -33,7 +32,9 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE_PATH = REPO_ROOT / "scripts" / "slop_baseline.json"
-LIZARD_SPEC = "lizard==1.26.1"
+PY_TARGET_DIR = "src/uerl"
+CPP_TARGET_DIR = "engine/Plugins"
+CPP_SUFFIXES = (".h", ".hpp", ".cpp", ".cc")
 
 DEFAULT_PY_CCN = 15
 DEFAULT_CPP_CCN = 20
@@ -66,10 +67,6 @@ def _rel(repo_root: Path, path_str: str) -> str:
 
 
 def _lizard_cmd() -> list[str]:
-    if shutil.which("lizard"):
-        return ["lizard"]
-    if shutil.which("uvx"):
-        return ["uvx", "--from", LIZARD_SPEC, "lizard"]
     return [sys.executable, "-m", "lizard"]
 
 
@@ -87,7 +84,7 @@ def _measure_py_complexity(repo_root: Path) -> dict[str, int]:
             f"lint.mccabe.max-complexity = {DEFAULT_PY_CCN}",
             "--output-format",
             "json",
-            "src/",
+            PY_TARGET_DIR,
         ],
         cwd=repo_root,
         capture_output=True,
@@ -112,26 +109,26 @@ def _measure_py_complexity(repo_root: Path) -> dict[str, int]:
 def _measure_cpp_complexity(repo_root: Path) -> dict[str, int]:
     """Return {rel_path::func_name: ccn} for C++ production functions > DEFAULT_CPP_CCN."""
 
-    plugins_dir = repo_root / "engine" / "Plugins"
-    if not plugins_dir.is_dir():
+    files = _sorted_source_files(repo_root, CPP_TARGET_DIR, CPP_SUFFIXES, exclude_dir="Tests")
+    if not files:
         return {}
     res = subprocess.run(
         [
             *_lizard_cmd(),
             "-l",
             "cpp",
-            "-x",
-            "*/Tests/*",
             "-C",
             str(DEFAULT_CPP_CCN),
             "-w",
-            "engine/Plugins/",
+            *files,
         ],
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=False,
     )
+    if res.returncode not in (0, 1):
+        raise RuntimeError(f"lizard C++ complexity failed ({res.returncode}): {res.stderr.strip()}")
     measured: dict[str, int] = {}
     for line in res.stdout.splitlines():
         match = _LIZARD_WARN_RE.match(line.strip())
@@ -177,10 +174,12 @@ def _measure_duplicates(
         return {}, 0.0
     cmd = [*_lizard_cmd(), "-l", lang, "-Eduplicate", *files]
     res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+    if res.returncode not in (0, 1):
+        raise RuntimeError(f"lizard duplicate check ({lang}) failed ({res.returncode}): {res.stderr.strip()}")
 
     counts: Counter[str] = Counter()
     in_block = False
-    rate = 0.0
+    rate: float | None = None
     for line in res.stdout.splitlines():
         stripped = line.strip()
         if stripped == "Duplicate block:":
@@ -196,6 +195,10 @@ def _measure_duplicates(
         rate_match = _LIZARD_DUP_RATE_RE.search(stripped)
         if rate_match:
             rate = float(rate_match.group(1))
+    if rate is None:
+        raise RuntimeError(
+            f"lizard duplicate check ({lang}) produced no summary rate line (stderr={res.stderr.strip()!r})"
+        )
     return dict(sorted(counts.items())), rate
 
 
@@ -245,13 +248,13 @@ def collect_measurements(repo_root: Path, lang: str) -> dict[str, Any]:
     if lang in ("all", "python"):
         data["py_complexity"] = _measure_py_complexity(repo_root)
         data["py_reflection"] = _measure_py_reflection(repo_root)
-        py_blocks, py_rate = _measure_duplicates(repo_root, "python", "src/uerl", suffixes=(".py",))
+        py_blocks, py_rate = _measure_duplicates(repo_root, "python", PY_TARGET_DIR, suffixes=(".py",))
         dup_blocks.update(py_blocks)
         dup_rates["python"] = py_rate
     if lang in ("all", "cpp"):
         data["cpp_complexity"] = _measure_cpp_complexity(repo_root)
         cpp_blocks, cpp_rate = _measure_duplicates(
-            repo_root, "cpp", "engine/Plugins", suffixes=(".h", ".hpp", ".cpp", ".cc"), exclude_dir="Tests"
+            repo_root, "cpp", CPP_TARGET_DIR, suffixes=CPP_SUFFIXES, exclude_dir="Tests"
         )
         dup_blocks.update(cpp_blocks)
         dup_rates["cpp"] = cpp_rate

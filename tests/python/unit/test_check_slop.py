@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts import check_slop
 from scripts.check_slop import evaluate_slop, tighten_baseline
 
 
@@ -82,3 +88,40 @@ def test_tighten_baseline_only_ratchets_downward_and_removes_cleared_entries() -
         "engine/Plugins/A/Foo.cpp": 5,
     }
     assert tightened["py_reflection"] == {}
+
+
+def test_measure_cpp_complexity_raises_on_lizard_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Non-warning lizard exit codes must fail loudly rather than silently passing."""
+
+    cpp_file = tmp_path / "engine" / "Plugins" / "A" / "Foo.cpp"
+    cpp_file.parent.mkdir(parents=True)
+    cpp_file.write_text("int foo() { return 0; }\n", encoding="utf-8")
+
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=["lizard"], returncode=2, stdout="", stderr="boom")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match=r"lizard C\+\+ complexity failed"):
+        check_slop._measure_cpp_complexity(tmp_path)
+
+
+def test_measure_duplicates_raises_on_error_or_missing_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Duplicate measurement must raise when lizard crashes or omits the summary rate."""
+
+    py_file = tmp_path / "src" / "uerl" / "a.py"
+    py_file.parent.mkdir(parents=True)
+    py_file.write_text("x = 1\n", encoding="utf-8")
+
+    def fake_crash(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=["lizard"], returncode=2, stdout="", stderr="crash")
+
+    monkeypatch.setattr(subprocess, "run", fake_crash)
+    with pytest.raises(RuntimeError, match="lizard duplicate check"):
+        check_slop._measure_duplicates(tmp_path, "python", "src/uerl", suffixes=(".py",))
+
+    def fake_empty(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=["lizard"], returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_empty)
+    with pytest.raises(RuntimeError, match="produced no summary rate line"):
+        check_slop._measure_duplicates(tmp_path, "python", "src/uerl", suffixes=(".py",))
