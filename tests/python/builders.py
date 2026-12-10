@@ -11,6 +11,8 @@ import torch
 
 from uerl.core.config import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
+from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
+from uerl.policy.artifact import ArtifactMetadata, RobotRuntime, RobotRuntimeActuator
 from uerl.tasks.phantomx.config import PHANTOMX_JOINTS, load_phantomx_training_config
 
 _IDENTITY_FRAME: dict[str, list[float]] = {
@@ -262,3 +264,65 @@ def build_tiny_mlp_onnx(input_width: int, output_width: int) -> bytes:
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
     onnx.checker.check_model(model)
     return bytes(model.SerializeToString())
+
+
+def build_sample_observation_plan(policy_width: int, *, sentinel_output: str = "joint") -> ObservationPlan:
+    """Build a minimal 1-op ObservationPlan for policy artifact/export tests."""
+    return ObservationPlan(
+        state_requirements=("robot.joint.left_c1.joint_position",),
+        ops=(
+            PlanOp(
+                op="select",
+                inputs=(),
+                output=sentinel_output,
+                width=policy_width,
+                params={"field": "robot.joint.left_c1.joint_position"},
+            ),
+        ),
+        groups={"policy": (sentinel_output,)},
+        group_widths={"policy": policy_width},
+        plan_version=PLAN_VERSION,
+    )
+
+
+def build_sample_action_plan(policy_width: int) -> ActionPlan:
+    """Build a minimal policy_action -> clip ActionPlan for artifact/export tests."""
+    return ActionPlan(
+        ops=(
+            PlanOp(op="policy_action", inputs=(), output="raw", width=policy_width),
+            PlanOp(
+                op="clip",
+                inputs=("raw",),
+                output="cmd",
+                width=policy_width,
+                params={"low": -1.0, "high": 1.0},
+            ),
+        ),
+        command_fields=("cmd",),
+        policy_width=policy_width,
+        plan_version=PLAN_VERSION,
+    )
+
+
+def build_sample_robot_runtime(*, actuator_count: int = 2) -> RobotRuntime:
+    """Build a minimal RobotRuntime with uniform synthetic actuators."""
+    return RobotRuntime(
+        actuators=tuple(
+            RobotRuntimeActuator(
+                joint=f"joint_{index}",
+                stiffness=25.0,
+                damping=0.5,
+                effort_limit=10.0,
+                default_position=0.0,
+            )
+            for index in range(actuator_count)
+        )
+    )
+
+
+def build_sample_policy_metadata() -> ArtifactMetadata:
+    """Build deterministic ArtifactMetadata for offline policy tests."""
+    return ArtifactMetadata(
+        run_hash="a" * 64,
+        git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},
+    )
