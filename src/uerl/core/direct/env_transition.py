@@ -9,11 +9,28 @@ from typing import Any, TypeVar
 import torch
 
 from .env_helpers import clone_mapping, clone_observations, compact_context, expand_mapping
+from .env_ledger import DirectEnvLedger
 from .profiling import StageProfiler
 from .task import DirectTask
 from .types import PhysicalCommandBatch, StateBatch, StepContext, TerminationResult, TransitionState
 
 _StateBatchT = TypeVar("_StateBatchT", bound=StateBatch)
+
+
+@dataclass(frozen=True, slots=True)
+class StepTransition:
+    """Immutable bundle of inputs and physical outputs for one step transition."""
+
+    step_decimation: int
+    transition_dt: float
+    episode_elapsed_s: torch.Tensor
+    previous_state: StateBatch
+    previous_task_state: StateBatch
+    policy_actions: torch.Tensor
+    physical_command: PhysicalCommandBatch
+    command_velocity: torch.Tensor | None
+    transition: TransitionState
+    scored_state: StateBatch
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +45,27 @@ class ScoredStep:
     truncated: torch.Tensor
     rewards: torch.Tensor
     metrics: Mapping[str, torch.Tensor | float]
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalSnapshot:
+    """Pre-reset terminal raw state and observation snapshot."""
+
+    raw_state: dict[str, torch.Tensor]
+    observation: dict[str, torch.Tensor]
+
+
+@dataclass(frozen=True, slots=True)
+class StepResetOutcome:
+    """Merged post-reset state produced at the end of one step."""
+
+    reset_mask: torch.Tensor
+    any_reset: bool
+    post_reset: StateBatch | None
+    next_values: dict[str, torch.Tensor]
+    next_state_valid: torch.Tensor
+    next_fault_code: torch.Tensor
+    next_episode_index: torch.Tensor
 
 
 def validate_step_actions(
@@ -49,42 +87,33 @@ def validate_step_actions(
 
 
 def score_step_transition(
-    *,
     task: DirectTask,
-    num_envs: int,
-    device: torch.device,
-    all_slot_ids: torch.Tensor,
-    previous_policy_actions: torch.Tensor,
-    episode_length_buf: torch.Tensor,
-    transition: TransitionState,
-    previous_task_state: StateBatch,
-    scored_state: StateBatch,
-    physical_command: PhysicalCommandBatch,
-    policy_actions: torch.Tensor,
-    transition_dt: float,
-    episode_elapsed_s: torch.Tensor,
+    ledger: DirectEnvLedger,
+    step: StepTransition,
 ) -> ScoredStep:
     """Compute terminations, rewards, and metrics while isolating faulted rows."""
 
-    task_valid = transition.state_valid & transition.slot_fault_code.eq(0)
+    device = ledger.device
+    num_envs = ledger.num_envs
+    task_valid = step.transition.state_valid & step.transition.slot_fault_code.eq(0)
     all_valid = bool(task_valid.all())
     valid_terminations: TerminationResult | None = None
     metrics: Mapping[str, torch.Tensor | float] = {}
 
     if all_valid:
-        valid_ids = all_slot_ids
+        valid_ids = ledger.all_slot_ids
         valid_context = StepContext(
-            raw_state=previous_task_state.values,
-            previous_policy_actions=previous_policy_actions,
-            policy_actions=policy_actions,
-            physical_command=physical_command,
-            transition_state=scored_state.values,
-            state_valid=scored_state.state_valid,
-            slot_fault_code=scored_state.slot_fault_code,
-            episode_steps=episode_length_buf,
-            transition_dt=transition_dt,
+            raw_state=step.previous_task_state.values,
+            previous_policy_actions=ledger.previous_policy_actions,
+            policy_actions=step.policy_actions,
+            physical_command=step.physical_command,
+            transition_state=step.scored_state.values,
+            state_valid=step.scored_state.state_valid,
+            slot_fault_code=step.scored_state.slot_fault_code,
+            episode_steps=ledger.episode_length_buf,
+            transition_dt=step.transition_dt,
             slot_ids=valid_ids,
-            episode_elapsed_s=episode_elapsed_s,
+            episode_elapsed_s=step.episode_elapsed_s,
             _all_slots_contiguous=True,
         )
         valid_terminations = task.compute_terminations(valid_context)
@@ -104,14 +133,14 @@ def score_step_transition(
         rewards = torch.full((num_envs,), task.slot_fault_reward, dtype=torch.float32, device=device)
         if valid_ids.numel():
             valid_context = compact_context(
-                previous_task_state,
-                scored_state,
-                physical_command,
-                previous_policy_actions,
-                policy_actions,
-                transition_dt,
-                episode_length_buf,
-                episode_elapsed_s,
+                step.previous_task_state,
+                step.scored_state,
+                step.physical_command,
+                ledger.previous_policy_actions,
+                step.policy_actions,
+                step.transition_dt,
+                ledger.episode_length_buf,
+                step.episode_elapsed_s,
                 valid_ids,
             )
             valid_terminations = task.compute_terminations(valid_context)
@@ -139,52 +168,42 @@ def score_step_transition(
 
 
 def capture_terminal_snapshots(
-    *,
     task: DirectTask,
+    step: StepTransition,
+    scored: ScoredStep,
+    *,
     last_observations: Mapping[str, torch.Tensor],
-    transition: TransitionState,
-    scored_state: StateBatch,
-    task_valid: torch.Tensor,
-    all_valid: bool,
-    policy_actions: torch.Tensor,
     next_action_interval_dt: torch.Tensor,
-    episode_elapsed_s: torch.Tensor,
-) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+) -> TerminalSnapshot:
     """Capture terminal raw state and observations with faulted-row backfill."""
 
-    terminal_raw_state = clone_mapping(transition.values)
+    terminal_raw_state = clone_mapping(step.transition.values)
     terminal_observation = clone_observations(
         task.build_observations(
-            scored_state.values,
-            task_valid,
-            policy_actions,
+            step.scored_state.values,
+            scored.task_valid,
+            step.policy_actions,
             next_action_interval_dt,
-            episode_elapsed_s,
+            step.episode_elapsed_s,
         )
     )
-    if not all_valid:
-        invalid = ~task_valid
+    if not scored.all_valid:
+        invalid = ~scored.task_valid
         for name, value in terminal_observation.items():
             value[invalid] = last_observations[name][invalid]
-    return terminal_raw_state, terminal_observation
+    return TerminalSnapshot(raw_state=terminal_raw_state, observation=terminal_observation)
 
 
 def build_step_info(
-    *,
-    num_envs: int,
-    device: torch.device,
-    profiler: StageProfiler | None,
-    terrain_enabled: bool,
-    terrain_levels: torch.Tensor,
-    action_interval_dt: torch.Tensor,
+    ledger: DirectEnvLedger,
+    step: StepTransition,
     scored: ScoredStep,
+    *,
+    terminal: TerminalSnapshot,
+    reset: StepResetOutcome,
     metrics: Mapping[str, torch.Tensor | float],
-    terminal_observation: Mapping[str, torch.Tensor],
-    terminal_raw_state: Mapping[str, torch.Tensor],
-    transition: TransitionState,
-    next_episode_index: torch.Tensor,
     terminal_episode_length: torch.Tensor,
-    transition_dt: float,
+    profiler: StageProfiler | None,
 ) -> tuple[Mapping[str, Any], dict[str, Any]]:
     """Assemble termination reasons and Gymnasium step ``info`` dictionary."""
 
@@ -192,29 +211,29 @@ def build_step_info(
     if scored.valid_terminations is not None:
         reason = (
             {
-                name: value.to(device=device) if isinstance(value, torch.Tensor) else value
+                name: value.to(device=ledger.device) if isinstance(value, torch.Tensor) else value
                 for name, value in scored.valid_terminations.reason.items()
             }
             if scored.all_valid
-            else expand_mapping(scored.valid_terminations.reason, scored.valid_ids, num_envs, device)
+            else expand_mapping(scored.valid_terminations.reason, scored.valid_ids, ledger.num_envs, ledger.device)
         )
     final_metrics: Mapping[str, torch.Tensor | float] = (
         {**metrics, **profiler.commit_step()} if profiler is not None else metrics
     )
     info: dict[str, Any] = {
-        "terminal_observation": terminal_observation,
-        "terminal_raw_state": terminal_raw_state,
+        "terminal_observation": terminal.observation,
+        "terminal_raw_state": terminal.raw_state,
         "terminal_observation_valid": scored.task_valid.clone(),
         "termination_reason": reason,
-        "slot_fault_code": transition.slot_fault_code.clone(),
-        "episode_index": next_episode_index.clone(),
+        "slot_fault_code": step.transition.slot_fault_code.clone(),
+        "episode_index": reset.next_episode_index.clone(),
         "terminal_episode_length": terminal_episode_length,
         "episode_metrics": final_metrics,
-        "transition_dt": transition_dt,
-        "action_interval_dt": action_interval_dt.clone(),
+        "transition_dt": step.transition_dt,
+        "action_interval_dt": ledger.action_interval_dt.clone(),
     }
-    if terrain_enabled:
-        info["terrain_level"] = terrain_levels.clone()
+    if ledger.terrain_enabled:
+        info["terrain_level"] = ledger.terrain_levels.clone()
     return reason, info
 
 
@@ -242,6 +261,9 @@ def move_state_batch(state: _StateBatchT, *, device: torch.device, clone_local: 
 
 __all__ = [
     "ScoredStep",
+    "StepResetOutcome",
+    "StepTransition",
+    "TerminalSnapshot",
     "build_step_info",
     "capture_terminal_snapshots",
     "move_state_batch",

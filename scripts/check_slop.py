@@ -59,6 +59,55 @@ class SlopViolation:
     fix: str
 
 
+@dataclass(frozen=True, slots=True)
+class _RatchetSpec:
+    """Declarative specification for one anti-slop ratchet section."""
+
+    section: str
+    rule: str
+    default_cap: int
+    fix: str
+    lang_scoped: bool = False
+
+
+_RATCHET_SPECS: tuple[_RatchetSpec, ...] = (
+    _RatchetSpec(
+        section="py_complexity",
+        rule="PY_COMPLEXITY_RATCHET",
+        default_cap=DEFAULT_PY_CCN,
+        fix=(
+            f"Extract cohesive helpers or table-driven dispatch so McCabe complexity <= {DEFAULT_PY_CCN} "
+            "(or <= ratcheted baseline for legacy functions)."
+        ),
+    ),
+    _RatchetSpec(
+        section="cpp_complexity",
+        rule="CPP_COMPLEXITY_RATCHET",
+        default_cap=DEFAULT_CPP_CCN,
+        fix=(
+            f"Split helper functions or early-return guards so C++ CCN <= {DEFAULT_CPP_CCN} "
+            "(or <= ratcheted baseline for legacy functions)."
+        ),
+    ),
+    _RatchetSpec(
+        section="py_reflection",
+        rule="PY_REFLECTION_RATCHET",
+        default_cap=DEFAULT_PY_REFLECTION,
+        fix=(
+            "Replace getattr/hasattr/setattr duck-typing with an explicit "
+            "@runtime_checkable Protocol or typed attribute."
+        ),
+    ),
+    _RatchetSpec(
+        section="duplicate_blocks",
+        rule="DUPLICATE_BLOCK_RATCHET",
+        default_cap=DEFAULT_DUPLICATE_BLOCKS,
+        fix="Extract shared helpers instead of duplicating code blocks (run `lizard -Eduplicate` to inspect).",
+        lang_scoped=True,
+    ),
+)
+
+
 def _rel(repo_root: Path, path_str: str) -> str:
     p = Path(path_str)
     if p.is_absolute():
@@ -306,62 +355,21 @@ def evaluate_slop(
 
     violations: list[SlopViolation] = []
     tightenable: list[str] = []
-
-    if "py_complexity" in measurements:
+    for spec in _RATCHET_SPECS:
+        if spec.section not in measurements:
+            continue
+        sec_base: dict[str, int] = baseline.get(spec.section, {})
+        scope_keys = _duplicate_scope_keys(sec_base, lang) if spec.lang_scoped else None
         v, t = _check_int_ratchet(
-            rule="PY_COMPLEXITY_RATCHET",
-            measured=measurements["py_complexity"],
-            baseline=baseline.get("py_complexity", {}),
-            default_cap=DEFAULT_PY_CCN,
-            fix=(
-                f"Extract cohesive helpers or table-driven dispatch so McCabe complexity <= {DEFAULT_PY_CCN} "
-                "(or <= ratcheted baseline for legacy functions)."
-            ),
+            rule=spec.rule,
+            measured=measurements[spec.section],
+            baseline=sec_base,
+            default_cap=spec.default_cap,
+            fix=spec.fix,
+            scope_keys=scope_keys,
         )
         violations.extend(v)
         tightenable.extend(t)
-
-    if "cpp_complexity" in measurements:
-        v, t = _check_int_ratchet(
-            rule="CPP_COMPLEXITY_RATCHET",
-            measured=measurements["cpp_complexity"],
-            baseline=baseline.get("cpp_complexity", {}),
-            default_cap=DEFAULT_CPP_CCN,
-            fix=(
-                f"Split helper functions or early-return guards so C++ CCN <= {DEFAULT_CPP_CCN} "
-                "(or <= ratcheted baseline for legacy functions)."
-            ),
-        )
-        violations.extend(v)
-        tightenable.extend(t)
-
-    if "py_reflection" in measurements:
-        v, t = _check_int_ratchet(
-            rule="PY_REFLECTION_RATCHET",
-            measured=measurements["py_reflection"],
-            baseline=baseline.get("py_reflection", {}),
-            default_cap=DEFAULT_PY_REFLECTION,
-            fix=(
-                "Replace getattr/hasattr/setattr duck-typing with an explicit "
-                "@runtime_checkable Protocol or typed attribute."
-            ),
-        )
-        violations.extend(v)
-        tightenable.extend(t)
-
-    if "duplicate_blocks" in measurements:
-        dup_base: dict[str, int] = baseline.get("duplicate_blocks", {})
-        v, t = _check_int_ratchet(
-            rule="DUPLICATE_BLOCK_RATCHET",
-            measured=measurements["duplicate_blocks"],
-            baseline=dup_base,
-            default_cap=DEFAULT_DUPLICATE_BLOCKS,
-            fix="Extract shared helpers instead of duplicating code blocks (run `lizard -Eduplicate` to inspect).",
-            scope_keys=_duplicate_scope_keys(dup_base, lang),
-        )
-        violations.extend(v)
-        tightenable.extend(t)
-
     return violations, tightenable
 
 
@@ -369,26 +377,21 @@ def tighten_baseline(measurements: dict[str, Any], baseline: dict[str, Any], *, 
     """Return a copy of baseline with improved entries ratcheted downward (never increased)."""
 
     updated: dict[str, Any] = json.loads(json.dumps(baseline))
-    for section, default_cap in (
-        ("py_complexity", DEFAULT_PY_CCN),
-        ("cpp_complexity", DEFAULT_CPP_CCN),
-        ("py_reflection", DEFAULT_PY_REFLECTION),
-        ("duplicate_blocks", DEFAULT_DUPLICATE_BLOCKS),
-    ):
-        if section not in measurements:
+    for spec in _RATCHET_SPECS:
+        if spec.section not in measurements:
             continue
-        sec_base: dict[str, int] = dict(updated.get(section, {}))
-        sec_meas: dict[str, int] = measurements[section]
-        scope_keys = _duplicate_scope_keys(sec_base, lang) if section == "duplicate_blocks" else None
+        sec_base: dict[str, int] = dict(updated.get(spec.section, {}))
+        sec_meas: dict[str, int] = measurements[spec.section]
+        scope_keys = _duplicate_scope_keys(sec_base, lang) if spec.lang_scoped else None
         new_sec: dict[str, int] = {}
         for target, old_cap in sorted(sec_base.items()):
             if scope_keys is not None and target not in scope_keys:
                 new_sec[target] = old_cap
                 continue
             actual = sec_meas.get(target, 0)
-            if actual > default_cap:
+            if actual > spec.default_cap:
                 new_sec[target] = min(old_cap, actual)
-        updated[section] = new_sec
+        updated[spec.section] = new_sec
     return updated
 
 

@@ -28,6 +28,10 @@ from .env_helpers import (
 from .env_helpers import planar_command
 from .env_ledger import DirectEnvLedger
 from .env_transition import (
+    ScoredStep,
+    StepResetOutcome,
+    StepTransition,
+    TerminalSnapshot,
     build_step_info,
     capture_terminal_snapshots,
     move_state_batch,
@@ -329,55 +333,37 @@ class UERLDirectEnv:
             transition.slot_fault_code,
             transition.episode_index,
         )
-
-        with self._stage("reward_term"):
-            scored = score_step_transition(
-                task=self.task,
-                num_envs=self.num_envs,
-                device=self.device,
-                all_slot_ids=self._ledger.all_slot_ids,
-                previous_policy_actions=self._ledger.previous_policy_actions,
-                episode_length_buf=self._ledger.episode_length_buf,
-                transition=transition,
-                previous_task_state=previous_task_state,
-                scored_state=scored_state,
-                physical_command=physical_command,
-                policy_actions=policy_actions,
-                transition_dt=transition_dt,
-                episode_elapsed_s=episode_elapsed_s,
-            )
-
-        self._ledger.episode_return += scored.rewards
-        self._record_post_step(
+        step = StepTransition(
             step_decimation=step_decimation,
             transition_dt=transition_dt,
-            valid_ids=scored.valid_ids,
+            episode_elapsed_s=episode_elapsed_s,
+            previous_state=previous_state,
+            previous_task_state=previous_task_state,
+            policy_actions=policy_actions,
             physical_command=physical_command,
             command_velocity=command_velocity,
-            previous_task_state=previous_task_state,
-            scored_state=scored_state,
             transition=transition,
-            rewards=scored.rewards,
-            terminated=scored.terminated,
-            truncated=scored.truncated,
+            scored_state=scored_state,
         )
+
+        with self._stage("reward_term"):
+            scored = score_step_transition(self.task, self._ledger, step)
+
+        self._ledger.episode_return += scored.rewards
+        self._record_post_step(step, scored)
 
         next_action_interval_dt = torch.full((self.num_envs,), transition_dt, dtype=torch.float32, device=self.device)
         if self._include_terminal_info:
             with self._stage("terminal_obs"):
-                terminal_raw_state, terminal_observation = capture_terminal_snapshots(
-                    task=self.task,
+                terminal = capture_terminal_snapshots(
+                    self.task,
+                    step,
+                    scored,
                     last_observations=self._last_observations,
-                    transition=transition,
-                    scored_state=scored_state,
-                    task_valid=scored.task_valid,
-                    all_valid=scored.all_valid,
-                    policy_actions=policy_actions,
                     next_action_interval_dt=next_action_interval_dt,
-                    episode_elapsed_s=episode_elapsed_s,
                 )
         else:
-            terminal_raw_state, terminal_observation = {}, {}
+            terminal = TerminalSnapshot(raw_state={}, observation={})
 
         reset_mask = scored.terminated | scored.truncated
         any_reset = bool(reset_mask.any())
@@ -405,24 +391,28 @@ class UERLDirectEnv:
 
         if any_reset and self._recorder_manager.has_terms:
             self._recorder_manager.record_pre_reset(reset_mask, transition)
-        post_reset, next_values, next_state_valid, next_fault_code, next_episode_index = self._apply_step_resets(
-            transition=transition,
+        reset = self._apply_step_resets(
+            step,
             reset_mask=reset_mask,
             any_reset=any_reset,
-            transition_dt=transition_dt,
             next_policy_actions=next_policy_actions,
             next_action_interval_dt=next_action_interval_dt,
         )
         if any_reset and self._recorder_manager.has_terms:
-            self._recorder_manager.record_post_reset(reset_mask, post_reset)
+            self._recorder_manager.record_post_reset(reset_mask, reset.post_reset)
 
-        self.task.refresh_command(next_values, dt=None if any_reset else transition_dt)
+        self.task.refresh_command(reset.next_values, dt=None if any_reset else transition_dt)
         if self.event_manager is not None:
             self.event_manager.apply("interval", dt=transition_dt)
             self._flush_event_effects()
 
         self._current_state = (
-            TransitionState(next_values, next_state_valid, next_fault_code, next_episode_index)
+            TransitionState(
+                reset.next_values,
+                reset.next_state_valid,
+                reset.next_fault_code,
+                reset.next_episode_index,
+            )
             if any_reset
             else transition
         )
@@ -431,8 +421,8 @@ class UERLDirectEnv:
         with self._stage("build_obs"):
             observations = dict(
                 self.task.build_observations(
-                    self._task_values(next_values),
-                    next_state_valid,
+                    self._task_values(reset.next_values),
+                    reset.next_state_valid,
                     self._ledger.previous_policy_actions,
                     self._ledger.action_interval_dt,
                     self._ledger.episode_elapsed_s(),
@@ -440,41 +430,22 @@ class UERLDirectEnv:
             )
         self._last_observations = _clone_observations(observations)
         reason, info = build_step_info(
-            num_envs=self.num_envs,
-            device=self.device,
-            profiler=self._profiler,
-            terrain_enabled=self._ledger.terrain_enabled,
-            terrain_levels=self._ledger.terrain_levels,
-            action_interval_dt=self._ledger.action_interval_dt,
-            scored=scored,
+            self._ledger,
+            step,
+            scored,
+            terminal=terminal,
+            reset=reset,
             metrics=metrics,
-            terminal_observation=terminal_observation,
-            terminal_raw_state=terminal_raw_state,
-            transition=transition,
-            next_episode_index=next_episode_index,
             terminal_episode_length=terminal_episode_length,
-            transition_dt=transition_dt,
+            profiler=self._profiler,
         )
         self._record_step_end(
-            step_decimation=step_decimation,
-            transition_dt=transition_dt,
-            episode_elapsed_s=episode_elapsed_s,
-            previous_state=previous_state,
-            policy_actions=policy_actions,
-            physical_command=physical_command,
-            transition=transition,
-            terminal_observation=terminal_observation,
-            rewards=scored.rewards,
-            terminated=scored.terminated,
-            truncated=scored.truncated,
+            step,
+            scored,
+            terminal=terminal,
+            reset=reset,
             reason=reason,
             terminal_episode_length=terminal_episode_length,
-            post_reset=post_reset,
-            reset_mask=reset_mask,
-            next_values=next_values,
-            next_state_valid=next_state_valid,
-            next_fault_code=next_fault_code,
-            next_episode_index=next_episode_index,
             observations=observations,
         )
         return observations, scored.rewards, scored.terminated, scored.truncated, info
@@ -516,67 +487,40 @@ class UERLDirectEnv:
             )
         )
 
-    def _record_post_step(
-        self,
-        *,
-        step_decimation: int,
-        transition_dt: float,
-        valid_ids: torch.Tensor,
-        physical_command: PhysicalCommandBatch,
-        command_velocity: torch.Tensor | None,
-        previous_task_state: StateBatch,
-        scored_state: StateBatch,
-        transition: TransitionState,
-        rewards: torch.Tensor,
-        terminated: torch.Tensor,
-        truncated: torch.Tensor,
-    ) -> None:
+    def _record_post_step(self, step: StepTransition, scored: ScoredStep) -> None:
         if not self._recorder_manager.has_terms:
             return
         self._recorder_manager.record_post_step(
             StepPostRecord(
                 num_envs=self.num_envs,
                 physics_dt=self._ledger.physics_dt,
-                step_decimation=step_decimation,
-                transition_dt=transition_dt,
-                valid_slot_ids=valid_ids,
+                step_decimation=step.step_decimation,
+                transition_dt=step.transition_dt,
+                valid_slot_ids=scored.valid_ids,
                 slot_fault_reward=self.task.slot_fault_reward,
-                physical_command=physical_command,
-                command_velocity=command_velocity,
-                previous_task_state=previous_task_state,
-                scored_state=scored_state,
-                transition=transition,
+                physical_command=step.physical_command,
+                command_velocity=step.command_velocity,
+                previous_task_state=step.previous_task_state,
+                scored_state=step.scored_state,
+                transition=step.transition,
                 episode_length_buf=self._ledger.episode_length_buf,
                 episode_solver_steps=self._ledger.episode_solver_steps,
                 weighted_reward_terms_compact=self.task.debug_reward_terms(),
-                rewards=rewards,
-                terminated=terminated,
-                truncated=truncated,
+                rewards=scored.rewards,
+                terminated=scored.terminated,
+                truncated=scored.truncated,
             )
         )
 
     def _record_step_end(
         self,
+        step: StepTransition,
+        scored: ScoredStep,
         *,
-        step_decimation: int,
-        transition_dt: float,
-        episode_elapsed_s: torch.Tensor,
-        previous_state: StateBatch,
-        policy_actions: torch.Tensor,
-        physical_command: PhysicalCommandBatch,
-        transition: TransitionState,
-        terminal_observation: Mapping[str, torch.Tensor],
-        rewards: torch.Tensor,
-        terminated: torch.Tensor,
-        truncated: torch.Tensor,
+        terminal: TerminalSnapshot,
+        reset: StepResetOutcome,
         reason: Mapping[str, Any],
         terminal_episode_length: torch.Tensor,
-        post_reset: StateBatch | None,
-        reset_mask: torch.Tensor,
-        next_values: Mapping[str, torch.Tensor],
-        next_state_valid: torch.Tensor,
-        next_fault_code: torch.Tensor,
-        next_episode_index: torch.Tensor,
         observations: Mapping[str, torch.Tensor],
     ) -> None:
         if not self._recorder_manager.has_terms:
@@ -585,25 +529,25 @@ class UERLDirectEnv:
             StepEndRecord(
                 num_envs=self.num_envs,
                 physics_dt=self._ledger.physics_dt,
-                step_decimation=step_decimation,
-                transition_dt=transition_dt,
-                episode_elapsed_s=episode_elapsed_s,
-                previous_state=previous_state,
-                policy_actions=policy_actions,
-                physical_command=physical_command,
-                transition=transition,
-                terminal_observation=terminal_observation,
-                rewards=rewards,
-                terminated=terminated,
-                truncated=truncated,
+                step_decimation=step.step_decimation,
+                transition_dt=step.transition_dt,
+                episode_elapsed_s=step.episode_elapsed_s,
+                previous_state=step.previous_state,
+                policy_actions=step.policy_actions,
+                physical_command=step.physical_command,
+                transition=step.transition,
+                terminal_observation=terminal.observation,
+                rewards=scored.rewards,
+                terminated=scored.terminated,
+                truncated=scored.truncated,
                 reason=reason,
                 terminal_episode_length=terminal_episode_length,
-                post_reset=post_reset,
-                reset_mask=reset_mask,
-                next_values=next_values,
-                next_state_valid=next_state_valid,
-                next_fault_code=next_fault_code,
-                next_episode_index=next_episode_index,
+                post_reset=reset.post_reset,
+                reset_mask=reset.reset_mask,
+                next_values=reset.next_values,
+                next_state_valid=reset.next_state_valid,
+                next_fault_code=reset.next_fault_code,
+                next_episode_index=reset.next_episode_index,
                 episode_length_buf=self._ledger.episode_length_buf,
                 episode_solver_steps=self._ledger.episode_solver_steps,
                 previous_policy_actions=self._ledger.previous_policy_actions,
@@ -614,29 +558,25 @@ class UERLDirectEnv:
 
     def _apply_step_resets(
         self,
+        step: StepTransition,
         *,
-        transition: TransitionState,
         reset_mask: torch.Tensor,
         any_reset: bool,
-        transition_dt: float,
         next_policy_actions: torch.Tensor,
         next_action_interval_dt: torch.Tensor,
-    ) -> tuple[
-        StateBatch | None,
-        dict[str, torch.Tensor],
-        torch.Tensor,
-        torch.Tensor,
-        torch.Tensor,
-    ]:
+    ) -> StepResetOutcome:
         """Merge post-reset rows strictly for masked slots without touching surviving slots."""
 
+        transition = step.transition
         if not any_reset:
-            return (
-                None,
-                dict(transition.values),
-                transition.state_valid,
-                transition.slot_fault_code,
-                transition.episode_index,
+            return StepResetOutcome(
+                reset_mask=reset_mask,
+                any_reset=False,
+                post_reset=None,
+                next_values=dict(transition.values),
+                next_state_valid=transition.state_valid,
+                next_fault_code=transition.slot_fault_code,
+                next_episode_index=transition.episode_index,
             )
 
         next_values = (
@@ -660,14 +600,22 @@ class UERLDirectEnv:
         next_state_valid[reset_mask] = post_reset_state.state_valid[reset_mask]
         next_fault_code = _merge_metadata_rows(next_fault_code, post_reset_state.slot_fault_code, reset_mask)
         next_episode_index = _merge_metadata_rows(next_episode_index, post_reset_state.episode_index, reset_mask)
-        self.task.refresh_command(next_values, dt=transition_dt)
+        self.task.refresh_command(next_values, dt=step.transition_dt)
         self.task.on_reset(reset_mask, post_reset_state.values)
         self._ledger.reset_masked(
             reset_mask,
             next_policy_actions=next_policy_actions,
             next_action_interval_dt=next_action_interval_dt,
         )
-        return post_reset_state, next_values, next_state_valid, next_fault_code, next_episode_index
+        return StepResetOutcome(
+            reset_mask=reset_mask,
+            any_reset=True,
+            post_reset=post_reset_state,
+            next_values=next_values,
+            next_state_valid=next_state_valid,
+            next_fault_code=next_fault_code,
+            next_episode_index=next_episode_index,
+        )
 
     def close(self, reason: str = "direct_env_close") -> None:
         """Close the typed Session and attached recorders exactly once."""
