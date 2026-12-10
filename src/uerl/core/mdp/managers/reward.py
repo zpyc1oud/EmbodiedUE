@@ -14,6 +14,8 @@ from uerl.core.mdp.prepare import prepare_term_params
 from uerl.core.mdp.terms import RewardCfg, RewTermCfg
 from uerl.errors import ConfigError
 
+from .base import ManagerBase
+
 # Episode metric keys match Isaac Lab's RewardManager extras prefix so training
 # dashboards and ticket-28 PhantomX metric migration stay character-stable.
 _EPISODE_REWARD_PREFIX = "Episode_Reward/"
@@ -42,7 +44,7 @@ class _PreparedRewardTerm:
         self.time_mode = time_mode
 
 
-class RewardManager:
+class RewardManager(ManagerBase):
     """Combine named reward terms as ``weight × value``.
 
     Transition terms apply once. Rate terms scale from their reference interval

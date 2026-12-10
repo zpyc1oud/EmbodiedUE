@@ -14,8 +14,10 @@ from uerl.core.mdp.prepare import prepare_term_params
 from uerl.core.mdp.terms import TerminationCfg
 from uerl.errors import ConfigError
 
+from .base import ManagerBase
 
-class TerminationManager:
+
+class TerminationManager(ManagerBase):
     """Evaluate parameterized termination terms via the existing combiner."""
 
     def __init__(self, cfg: TerminationCfg, spec: RobotSpec) -> None:

@@ -18,15 +18,22 @@ from uerl.core.mdp.plan import ActionPlan
 from uerl.core.mdp.terms import ActionCfg
 from uerl.errors import ConfigError
 
+from .base import ManagerBase
 
-class ActionManager:
+
+class ActionManager(ManagerBase):
     """Compile action terms once; separate control-step decode from physics apply."""
 
     def __init__(self, cfg: ActionCfg, spec: RobotSpec) -> None:
+        self._term_names: tuple[str, ...] = tuple(cfg.terms.keys())
         self._plan = compile_action_plan(cfg, spec)
         self._executor = ActionPlanExecutor(self._plan)
         self._raw = torch.zeros(1, self._plan.policy_width)
         self._commands: PhysicalCommandBatch | None = None
+
+    @property
+    def term_names(self) -> tuple[str, ...]:
+        return self._term_names
 
     @property
     def plan(self) -> ActionPlan:
@@ -61,6 +68,11 @@ class ActionManager:
                 path="applied",
             )
         return self._commands
+
+    def reset(self, mask: torch.Tensor | None = None) -> None:
+        """No-op reset hook kept for manager lifecycle uniformity."""
+
+        del mask
 
 
 __all__ = ["ActionManager"]

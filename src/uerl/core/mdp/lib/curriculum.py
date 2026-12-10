@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 import torch
 
-from uerl.core.direct.curriculum import CurriculumStep, CurriculumTerm, TerrainCurriculum
+from uerl.core.mdp.managers.curriculum import CurriculumStep, CurriculumTerm, TerrainCurriculum
 from uerl.errors import ConfigError
 
 _STATE_FIELDS = {
