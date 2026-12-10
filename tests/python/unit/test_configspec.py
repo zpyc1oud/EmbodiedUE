@@ -49,7 +49,7 @@ class Level1Cfg:
 class RequiredInnerCfg:
     """Nested required leaf used for missing-field path checks."""
 
-    value: float = spec_field(MISSING, gt=0.0, finite=True)
+    value: float = spec_field(default=MISSING, gt=0.0, finite=True)
 
 
 @configspec
@@ -63,8 +63,8 @@ class RequiredOuterCfg:
 class SampleCfg:
     """Representative constrained fields from the ticket sample."""
 
-    learning_rate: float = spec_field(MISSING, gt=0.0, finite=True)
-    num_steps: int = spec_field(MISSING, gt=0, integral=True)
+    learning_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    num_steps: int = spec_field(default=MISSING, gt=0, integral=True)
     clip: tuple[float, float] | None = None
 
 
@@ -72,17 +72,17 @@ class SampleCfg:
 class BoundCfg:
     """Single-bound fields used to pin inclusive/exclusive boundary semantics."""
 
-    gt_value: float = spec_field(0.0, gt=0.0)
-    ge_value: float = spec_field(0.0, ge=0.0)
-    lt_value: float = spec_field(0.0, lt=1.0)
-    le_value: float = spec_field(0.0, le=1.0)
+    gt_value: float = spec_field(default=0.0, gt=0.0)
+    ge_value: float = spec_field(default=0.0, ge=0.0)
+    lt_value: float = spec_field(default=0.0, lt=1.0)
+    le_value: float = spec_field(default=0.0, le=1.0)
 
 
 @configspec
 class OptionalCfg:
     """Optional field used to distinguish explicit None from MISSING."""
 
-    rate: float = spec_field(MISSING, gt=0.0, finite=True)
+    rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
     label: str | None = None
 
 
@@ -305,10 +305,10 @@ def test_config_not_mapping_at_root_and_nested() -> None:
 class LiteralCfg:
     """Literal and sequence constraints used by training YAML migrations."""
 
-    mode: Literal["train", "eval"] = spec_field(MISSING)
-    name: str = spec_field(MISSING, min_length=1)
-    dims: tuple[int, ...] = spec_field(MISSING, min_length=1, item_gt=0)
-    optional_null: Literal[None] = spec_field(MISSING)
+    mode: Literal["train", "eval"] = spec_field(default=MISSING)
+    name: str = spec_field(default=MISSING, min_length=1)
+    dims: tuple[int, ...] = spec_field(default=MISSING, min_length=1, item_gt=0)
+    optional_null: Literal[None] = spec_field(default=MISSING)
 
 
 def test_literal_min_length_and_item_gt_constraints() -> None:
@@ -366,7 +366,7 @@ def test_literal_min_length_and_item_gt_constraints() -> None:
 class OrderedRangeCfg:
     """Ordered pair constraint for nested range tuples."""
 
-    span: tuple[float, float] = spec_field(MISSING, ordered=True)
+    span: tuple[float, float] = spec_field(default=MISSING, ordered=True)
 
 
 def test_ordered_tuple_requires_lower_not_greater_than_upper() -> None:

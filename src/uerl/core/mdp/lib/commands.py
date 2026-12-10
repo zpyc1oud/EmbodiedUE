@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import torch
 
 from uerl.core.config.configspec import configspec
-from uerl.core.mdp.managers.command import CommandTerm
+from uerl.core.mdp.managers.command import CommandTerm, normalize_command_reset_mask
 from uerl.errors import ConfigError
 
 
@@ -152,17 +152,7 @@ class UniformVelocityCommand(CommandTerm):
     ) -> None:
         """Resample commands for Slots selected by boolean ``mask``."""
 
-        reset_mask = (
-            torch.ones(self.batch_size, dtype=torch.bool, device=self.device)
-            if mask is None
-            else mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-        )
-        if int(reset_mask.shape[0]) != self.batch_size:
-            raise ConfigError(
-                f"reset_mask length {reset_mask.shape[0]} != batch_size {self.batch_size}",
-                code="CONFIG_OUT_OF_RANGE",
-                path="reset_mask",
-            )
+        reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
         if post_reset_state is None:
             self._sampled[reset_mask] = False
@@ -326,17 +316,7 @@ class Pose2dCommand(CommandTerm):
         mask: torch.Tensor | None = None,
         post_reset_state: Mapping[str, torch.Tensor] | None = None,
     ) -> None:
-        reset_mask = (
-            torch.ones(self.batch_size, dtype=torch.bool, device=self.device)
-            if mask is None
-            else mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-        )
-        if int(reset_mask.shape[0]) != self.batch_size:
-            raise ConfigError(
-                f"reset_mask length {reset_mask.shape[0]} != batch_size {self.batch_size}",
-                code="CONFIG_OUT_OF_RANGE",
-                path="reset_mask",
-            )
+        reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
         if post_reset_state is None:
             self._sampled[reset_mask] = False

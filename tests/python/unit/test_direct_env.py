@@ -1445,11 +1445,12 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
 def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
     """UERLDirectEnv dispatches RecorderManager hooks in order and exposes step_dt/max_episode_length."""
 
+    from uerl.core.direct.recorders import StepEndRecord, StepPostRecord, StepPreRecord
     from uerl.core.mdp.managers import RecorderManager, RecorderTerm
 
     events: list[str] = []
 
-    class _HookRecorder(RecorderTerm):
+    class _HookRecorder(RecorderTerm[StepPreRecord, StepPostRecord, StepEndRecord]):
         def record_pre_step(self, data: object = None) -> None:
             assert data is not None
             events.append("pre_step")

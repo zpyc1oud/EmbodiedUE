@@ -77,7 +77,7 @@ class ActionManager(ManagerBase):
 
         return self._prev_action
 
-    def get_term(self, name: str) -> ActionTermCfg:
+    def get_term_cfg(self, name: str) -> ActionTermCfg:
         """Return the declarative ``ActionTermCfg`` for ``name``."""
 
         term = self._term_cfgs.get(name)

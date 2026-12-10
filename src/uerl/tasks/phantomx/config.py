@@ -187,36 +187,36 @@ DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG = repository_config_root() / "phantomx"
 class PhantomXRewardCfg:
     """Signed Isaac Lab velocity-tracking reward weights under ``task.reward``."""
 
-    track_lin_vel_xy: float = spec_field(MISSING, finite=True)
-    track_ang_vel_z: float = spec_field(MISSING, finite=True)
-    lin_vel_z_l2: float = spec_field(MISSING, finite=True)
-    ang_vel_xy_l2: float = spec_field(MISSING, finite=True)
-    flat_orientation_l2: float = spec_field(MISSING, finite=True)
-    action_rate_l2: float = spec_field(MISSING, finite=True)
-    dof_vel_l2: float = spec_field(MISSING, finite=True)
-    dof_acc_l2: float = spec_field(MISSING, finite=True)
-    gait_phase_contact: float = spec_field(MISSING, finite=True)
+    track_lin_vel_xy: float = spec_field(default=MISSING, finite=True)
+    track_ang_vel_z: float = spec_field(default=MISSING, finite=True)
+    lin_vel_z_l2: float = spec_field(default=MISSING, finite=True)
+    ang_vel_xy_l2: float = spec_field(default=MISSING, finite=True)
+    flat_orientation_l2: float = spec_field(default=MISSING, finite=True)
+    action_rate_l2: float = spec_field(default=MISSING, finite=True)
+    dof_vel_l2: float = spec_field(default=MISSING, finite=True)
+    dof_acc_l2: float = spec_field(default=MISSING, finite=True)
+    gait_phase_contact: float = spec_field(default=MISSING, finite=True)
 
 
 @configspec
 class PhantomXTaskCfg:
     """YAML task partition for Direct PhantomX walking."""
 
-    max_episode_duration_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    reference_dt_s: float = spec_field(MISSING, gt=0.0, finite=True)
-    slot_fault_reward: float = spec_field(MISSING, finite=True)
-    action_clip: float = spec_field(MISSING, gt=0.0, finite=True)
-    velocity_tracking_std: float = spec_field(MISSING, gt=0.0, finite=True)
-    yaw_rate_tracking_std: float = spec_field(MISSING, gt=0.0, finite=True)
-    gait_frequency_hz: float = spec_field(MISSING, gt=0.0, finite=True)
-    heading_control_stiffness: float = spec_field(MISSING, gt=0.0, finite=True)
-    max_yaw_rate: float = spec_field(MISSING, gt=0.0, finite=True)
-    turn_start_distance: float = spec_field(MISSING, gt=0.0, finite=True)
-    turn_completion_tolerance: float = spec_field(MISSING, gt=0.0, finite=True)
-    command: PhantomXCommandConfig = spec_field(MISSING, require_all=True)
-    curriculum: PhantomXCurriculumConfig = spec_field(MISSING, require_all=True)
-    observation_noise: PhantomXObservationNoiseConfig = spec_field(MISSING, require_all=True)
-    events: PhantomXTrainingEventConfig = spec_field(MISSING, require_all=True)
+    max_episode_duration_s: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    reference_dt_s: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    slot_fault_reward: float = spec_field(default=MISSING, finite=True)
+    action_clip: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    velocity_tracking_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    yaw_rate_tracking_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    gait_frequency_hz: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    heading_control_stiffness: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    max_yaw_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    turn_start_distance: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    turn_completion_tolerance: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    command: PhantomXCommandConfig = spec_field(default=MISSING, require_all=True)
+    curriculum: PhantomXCurriculumConfig = spec_field(default=MISSING, require_all=True)
+    observation_noise: PhantomXObservationNoiseConfig = spec_field(default=MISSING, require_all=True)
+    events: PhantomXTrainingEventConfig = spec_field(default=MISSING, require_all=True)
     base_contact_force_threshold: float = spec_field(default=MISSING, gt=0.0, finite=True)
     reward: PhantomXRewardCfg = MISSING
 

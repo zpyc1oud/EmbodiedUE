@@ -168,16 +168,18 @@ class TerminationManager(ManagerBase):
 
         if mask is None:
             if self._terminated_buf is not None:
-                self._terminated_buf = torch.zeros_like(self._terminated_buf)
+                self._terminated_buf.zero_()
             if self._truncated_buf is not None:
-                self._truncated_buf = torch.zeros_like(self._truncated_buf)
-            self._term_dones = {name: torch.zeros_like(val) for name, val in self._term_dones.items()}
-            if self._terminated_buf is not None:
-                full_mask = torch.ones_like(self._terminated_buf, dtype=torch.bool)
-                for func in self._funcs:
-                    reset_fn = getattr(func, "reset", None)
-                    if callable(reset_fn):
-                        reset_fn(full_mask)
+                self._truncated_buf.zero_()
+            for val in self._term_dones.values():
+                val.zero_()
+            full_mask = (
+                torch.ones_like(self._terminated_buf, dtype=torch.bool) if self._terminated_buf is not None else None
+            )
+            for func in self._funcs:
+                reset_fn = getattr(func, "reset", None)
+                if callable(reset_fn):
+                    reset_fn(full_mask)
             return
         if mask.dtype != torch.bool:
             raise ConfigError(
@@ -186,16 +188,12 @@ class TerminationManager(ManagerBase):
                 path="mask",
             )
         if self._terminated_buf is not None and self._terminated_buf.shape == mask.shape:
-            self._terminated_buf = self._terminated_buf.clone()
             self._terminated_buf[mask] = False
         if self._truncated_buf is not None and self._truncated_buf.shape == mask.shape:
-            self._truncated_buf = self._truncated_buf.clone()
             self._truncated_buf[mask] = False
-        for name, val in list(self._term_dones.items()):
+        for val in self._term_dones.values():
             if val.shape == mask.shape:
-                updated = val.clone()
-                updated[mask] = False
-                self._term_dones[name] = updated
+                val[mask] = False
         for func in self._funcs:
             reset_fn = getattr(func, "reset", None)
             if callable(reset_fn):

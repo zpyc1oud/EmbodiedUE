@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 import torch
 
@@ -12,31 +12,35 @@ from uerl.errors import ConfigError
 
 from .base import ManagerBase, ManagerTermBase
 
+TPre = TypeVar("TPre")
+TPost = TypeVar("TPost")
+TEnd = TypeVar("TEnd")
 
-class RecorderTerm(ManagerTermBase):
+
+class RecorderTerm(ManagerTermBase, Generic[TPre, TPost, TEnd]):
     """Base class for pluggable environment step/reset recorder terms."""
 
-    def record_pre_step(self, data: Any = None) -> None:
+    def record_pre_step(self, data: TPre | None = None) -> None:
         """Hook invoked after action preprocessing and before physics stepping."""
 
         del data
 
-    def record_post_step(self, data: Any = None) -> None:
+    def record_post_step(self, data: TPost | None = None) -> None:
         """Hook invoked after transition scoring and before resets."""
 
         del data
 
-    def record_pre_reset(self, mask: torch.Tensor, data: Any = None) -> None:
+    def record_pre_reset(self, mask: torch.Tensor, data: object = None) -> None:
         """Hook invoked before resetting slots selected by ``mask``."""
 
         del mask, data
 
-    def record_post_reset(self, mask: torch.Tensor, data: Any = None) -> None:
+    def record_post_reset(self, mask: torch.Tensor, data: object = None) -> None:
         """Hook invoked after resetting slots selected by ``mask``."""
 
         del mask, data
 
-    def record_step_end(self, data: Any = None) -> None:
+    def record_step_end(self, data: TEnd | None = None) -> None:
         """Hook invoked at the end of ``step()`` once next observations are ready."""
 
         del data
@@ -53,11 +57,11 @@ class RecorderTerm(ManagerTermBase):
         del args, kwargs
 
 
-class RecorderManager(ManagerBase):
+class RecorderManager(ManagerBase, Generic[TPre, TPost, TEnd]):
     """Coordinate named :class:`RecorderTerm` hooks across environment step/reset lifecycles."""
 
-    def __init__(self, terms: Mapping[str, RecorderTerm] | None = None) -> None:
-        normalized: dict[str, RecorderTerm] = {}
+    def __init__(self, terms: Mapping[str, RecorderTerm[TPre, TPost, TEnd]] | None = None) -> None:
+        normalized: dict[str, RecorderTerm[TPre, TPost, TEnd]] = {}
         if terms is not None:
             for name, term in terms.items():
                 if not name:
@@ -78,7 +82,7 @@ class RecorderManager(ManagerBase):
         return list(self._terms.keys())
 
     @property
-    def terms(self) -> Mapping[str, RecorderTerm]:
+    def terms(self) -> Mapping[str, RecorderTerm[TPre, TPost, TEnd]]:
         """Return a read-only view of registered recorder terms."""
 
         return MappingProxyType(self._terms)
@@ -89,7 +93,7 @@ class RecorderManager(ManagerBase):
 
         return bool(self._terms)
 
-    def get_term(self, name: str) -> RecorderTerm:
+    def get_term(self, name: str) -> RecorderTerm[TPre, TPost, TEnd]:
         """Return the recorder term registered under ``name``."""
 
         term = self._terms.get(name)
@@ -101,31 +105,31 @@ class RecorderManager(ManagerBase):
             )
         return term
 
-    def record_pre_step(self, data: Any = None) -> None:
+    def record_pre_step(self, data: TPre | None = None) -> None:
         """Notify all recorder terms before physics stepping."""
 
         for term in self._terms.values():
             term.record_pre_step(data)
 
-    def record_post_step(self, data: Any = None) -> None:
+    def record_post_step(self, data: TPost | None = None) -> None:
         """Notify all recorder terms after transition scoring."""
 
         for term in self._terms.values():
             term.record_post_step(data)
 
-    def record_pre_reset(self, mask: torch.Tensor, data: Any = None) -> None:
+    def record_pre_reset(self, mask: torch.Tensor, data: object = None) -> None:
         """Notify all recorder terms before resetting selected slots."""
 
         for term in self._terms.values():
             term.record_pre_reset(mask, data)
 
-    def record_post_reset(self, mask: torch.Tensor, data: Any = None) -> None:
+    def record_post_reset(self, mask: torch.Tensor, data: object = None) -> None:
         """Notify all recorder terms after resetting selected slots."""
 
         for term in self._terms.values():
             term.record_post_reset(mask, data)
 
-    def record_step_end(self, data: Any = None) -> None:
+    def record_step_end(self, data: TEnd | None = None) -> None:
         """Notify all recorder terms at the end of a completed control step."""
 
         for term in self._terms.values():

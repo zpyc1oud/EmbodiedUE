@@ -18,21 +18,21 @@ from .yaml_loader import load_unique_yaml
 class RobotRefCfg:
     """UE asset path plus built-in Python Robot asset declaration key."""
 
-    asset: str = spec_field(MISSING, min_length=1)
-    asset_path: str = spec_field(MISSING, min_length=1)
+    asset: str = spec_field(default=MISSING, min_length=1)
+    asset_path: str = spec_field(default=MISSING, min_length=1)
 
 
 @configspec
 class SharedWorldLayoutCfg:
     """Shared-world Slot grid layout scalars."""
 
-    spacing_x_m: float = spec_field(MISSING, gt=0.0, finite=True)
-    spacing_y_m: float = spec_field(MISSING, gt=0.0, finite=True)
-    columns: float = spec_field(MISSING, ge=1.0, le=65536.0, finite=True)
-    origin_x_m: float = spec_field(MISSING, finite=True)
-    origin_y_m: float = spec_field(MISSING, finite=True)
-    trace_start_z_m: float = spec_field(10.0, finite=True)
-    trace_depth_m: float = spec_field(20.0, gt=0.0, finite=True)
+    spacing_x_m: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    spacing_y_m: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    columns: float = spec_field(default=MISSING, ge=1.0, le=65536.0, finite=True)
+    origin_x_m: float = spec_field(default=MISSING, finite=True)
+    origin_y_m: float = spec_field(default=MISSING, finite=True)
+    trace_start_z_m: float = spec_field(default=10.0, finite=True)
+    trace_depth_m: float = spec_field(default=20.0, gt=0.0, finite=True)
 
     def to_environment_config(self) -> dict[str, float]:
         """Project validated layout scalars into UE environment scalar keys."""
@@ -58,9 +58,9 @@ class SharedWorldLayoutCfg:
 class SharedWorldWorkerCfg:
     """YAML worker partition projected into ``WorkerConfig`` for shared worlds."""
 
-    slot_count: int = spec_field(MISSING, gt=0, le=65536, integral=True)
-    physics_dt: float = spec_field(MISSING, gt=0.0, le=1.0, finite=True)
-    decimation: tuple[int, int] = spec_field(MISSING, item_gt=0, ordered=True)
+    slot_count: int = spec_field(default=MISSING, gt=0, le=65536, integral=True)
+    physics_dt: float = spec_field(default=MISSING, gt=0.0, le=1.0, finite=True)
+    decimation: tuple[int, int] = spec_field(default=MISSING, item_gt=0, ordered=True)
     layout: SharedWorldLayoutCfg = MISSING
     run_seed: int = spec_field(default=0, ge=0, le=2**64 - 1, integral=True)
 
@@ -69,28 +69,28 @@ class SharedWorldWorkerCfg:
 class RslRlObsGroupsCfg:
     """Actor/critic observation group names for RSL-RL."""
 
-    actor: tuple[str, ...] = spec_field(MISSING, min_length=1)
-    critic: tuple[str, ...] = spec_field(MISSING, min_length=1)
+    actor: tuple[str, ...] = spec_field(default=MISSING, min_length=1)
+    critic: tuple[str, ...] = spec_field(default=MISSING, min_length=1)
 
 
 @configspec
 class RslRlRunnerParametersCfg:
     """Strict runner.parameters partition shared by training YAML loaders."""
 
-    experiment_name: str = spec_field(MISSING, min_length=1)
-    run_name: str = spec_field(MISSING, min_length=1)
-    hidden_dims: tuple[int, ...] = spec_field(MISSING, min_length=1, item_gt=0)
-    activation: str = spec_field(MISSING, min_length=1)
-    learning_rate: float = spec_field(MISSING, gt=0.0, finite=True)
-    gamma: float = spec_field(MISSING, ge=0.0, le=1.0, finite=True)
-    lam: float = spec_field(MISSING, ge=0.0, le=1.0, finite=True)
-    init_std: float = spec_field(MISSING, gt=0.0, finite=True)
-    save_interval: int = spec_field(50, gt=0, integral=True)
-    num_learning_epochs: int = spec_field(5, gt=0, integral=True)
-    num_mini_batches: int = spec_field(4, gt=0, integral=True)
-    clip_param: float = spec_field(0.2, gt=0.0, finite=True)
-    entropy_coef: float = spec_field(0.001, finite=True)
-    desired_kl: float = spec_field(0.01, gt=0.0, finite=True)
+    experiment_name: str = spec_field(default=MISSING, min_length=1)
+    run_name: str = spec_field(default=MISSING, min_length=1)
+    hidden_dims: tuple[int, ...] = spec_field(default=MISSING, min_length=1, item_gt=0)
+    activation: str = spec_field(default=MISSING, min_length=1)
+    learning_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    gamma: float = spec_field(default=MISSING, ge=0.0, le=1.0, finite=True)
+    lam: float = spec_field(default=MISSING, ge=0.0, le=1.0, finite=True)
+    init_std: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    save_interval: int = spec_field(default=50, gt=0, integral=True)
+    num_learning_epochs: int = spec_field(default=5, gt=0, integral=True)
+    num_mini_batches: int = spec_field(default=4, gt=0, integral=True)
+    clip_param: float = spec_field(default=0.2, gt=0.0, finite=True)
+    entropy_coef: float = spec_field(default=0.001, finite=True)
+    desired_kl: float = spec_field(default=0.01, gt=0.0, finite=True)
     obs_normalization: bool = True
     obs_groups: RslRlObsGroupsCfg = spec_field(
         default_factory=lambda: RslRlObsGroupsCfg(actor=("policy",), critic=("critic",))
@@ -107,9 +107,9 @@ class RslRlRunnerParametersCfg:
 class RslRlRunnerCfg:
     """YAML runner partition assembled into ``RslRlRunnerConfig``."""
 
-    rollout_length: int = spec_field(MISSING, gt=0, integral=True)
-    max_iterations: int = spec_field(MISSING, gt=0, integral=True)
-    device: str = spec_field(MISSING, min_length=1)
+    rollout_length: int = spec_field(default=MISSING, gt=0, integral=True)
+    max_iterations: int = spec_field(default=MISSING, gt=0, integral=True)
+    device: str = spec_field(default=MISSING, min_length=1)
     parameters: RslRlRunnerParametersCfg = MISSING
 
 

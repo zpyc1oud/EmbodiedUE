@@ -105,7 +105,7 @@ class UERLDirectEnv:
         return self.task.max_episode_duration_s
 
     @property
-    def recorder_manager(self) -> RecorderManager:
+    def recorder_manager(self) -> RecorderManager[StepPreRecord, StepPostRecord, StepEndRecord]:
         """Return the active ``RecorderManager`` coordinating step/reset recorders."""
 
         return self._recorder_manager
@@ -124,7 +124,7 @@ class UERLDirectEnv:
         step_trace_callback: Callable[[Mapping[str, object]], None] | None = None,
         training_debug: TrainingDebugSink | None = None,
         include_terminal_info: bool = True,
-        recorder_manager: RecorderManager | None = None,
+        recorder_manager: RecorderManager[StepPreRecord, StepPostRecord, StepEndRecord] | None = None,
     ) -> None:
         """Create, initialize, ready, and fully reset one typed environment."""
 
@@ -198,11 +198,13 @@ class UERLDirectEnv:
     @staticmethod
     def _build_recorder_manager(
         *,
-        recorder_manager: RecorderManager | None,
+        recorder_manager: RecorderManager[StepPreRecord, StepPostRecord, StepEndRecord] | None,
         step_trace_callback: Callable[[Mapping[str, object]], None] | None,
         training_debug: TrainingDebugSink | None,
-    ) -> RecorderManager:
-        terms: dict[str, RecorderTerm] = {} if recorder_manager is None else dict(recorder_manager.terms)
+    ) -> RecorderManager[StepPreRecord, StepPostRecord, StepEndRecord]:
+        terms: dict[str, RecorderTerm[StepPreRecord, StepPostRecord, StepEndRecord]] = (
+            {} if recorder_manager is None else dict(recorder_manager.terms)
+        )
         if step_trace_callback is not None:
             terms["policy_step_trace"] = PolicyStepTraceRecorderTerm(step_trace_callback)
         if training_debug is not None:
@@ -350,35 +352,8 @@ class UERLDirectEnv:
             physical_command = self.task.preprocess_actions(policy_actions, previous_task_state.values)
         published_velocity = self.task.published_velocity()
         command_velocity = None if published_velocity is None else published_velocity.clone()
-        if self._recorder_manager.has_terms:
-            self._recorder_manager.record_pre_step(
-                StepPreRecord(
-                    num_envs=self.num_envs,
-                    physics_dt=self._physics_dt,
-                    previous_state=previous_state,
-                    episode_length_buf=self.episode_length_buf,
-                    episode_solver_steps=self.episode_solver_steps,
-                    action_interval_dt=self._action_interval_dt,
-                    last_observations=self._last_observations,
-                    previous_policy_actions=self._previous_policy_actions,
-                    policy_actions=policy_actions,
-                    commands=self.task.command_source.current(),
-                    task=self.task,
-                )
-            )
-
-        with self._stage("step_roundtrip"):
-            transition = self.session.step(physical_command, step_decimation=step_decimation)
-            move_start = perf_counter()
-            transition = self._move_state(transition)
-            state_move_s = perf_counter() - move_start
-            if self._profiler is not None:
-                self._profiler.record_step_details(
-                    {
-                        **self.session.last_step_timing,
-                        "client_state_move": state_move_s,
-                    }
-                )
+        self._record_pre_step(previous_state=previous_state, policy_actions=policy_actions)
+        transition = self._execute_session_step(physical_command, step_decimation)
 
         self.episode_length_buf += 1
         self.episode_solver_steps += step_decimation
@@ -420,28 +395,19 @@ class UERLDirectEnv:
             )
 
         self._episode_return += rewards
-        if self._recorder_manager.has_terms:
-            self._recorder_manager.record_post_step(
-                StepPostRecord(
-                    num_envs=self.num_envs,
-                    physics_dt=self._physics_dt,
-                    step_decimation=step_decimation,
-                    transition_dt=transition_dt,
-                    valid_slot_ids=valid_ids,
-                    slot_fault_reward=self.task.slot_fault_reward,
-                    physical_command=physical_command,
-                    command_velocity=command_velocity,
-                    previous_task_state=previous_task_state,
-                    scored_state=scored_state,
-                    transition=transition,
-                    episode_length_buf=self.episode_length_buf,
-                    episode_solver_steps=self.episode_solver_steps,
-                    weighted_reward_terms_compact=self.task.debug_reward_terms(),
-                    rewards=rewards,
-                    terminated=terminated,
-                    truncated=truncated,
-                )
-            )
+        self._record_post_step(
+            step_decimation=step_decimation,
+            transition_dt=transition_dt,
+            valid_ids=valid_ids,
+            physical_command=physical_command,
+            command_velocity=command_velocity,
+            previous_task_state=previous_task_state,
+            scored_state=scored_state,
+            transition=transition,
+            rewards=rewards,
+            terminated=terminated,
+            truncated=truncated,
+        )
 
         next_action_interval_dt = torch.full((self.num_envs,), transition_dt, dtype=torch.float32, device=self.device)
         terminal_raw_state, terminal_observation = self._capture_terminal_snapshots(
@@ -513,6 +479,77 @@ class UERLDirectEnv:
                 )
             )
         self._last_observations = _clone_observations(observations)
+        reason, info = self._build_step_info(
+            valid_terminations=valid_terminations,
+            all_valid=all_valid,
+            valid_ids=valid_ids,
+            metrics=metrics,
+            terminal_observation=terminal_observation,
+            terminal_raw_state=terminal_raw_state,
+            task_valid=task_valid,
+            transition=transition,
+            next_episode_index=next_episode_index,
+            terminal_episode_length=terminal_episode_length,
+            transition_dt=transition_dt,
+        )
+        self._record_step_end(
+            step_decimation=step_decimation,
+            transition_dt=transition_dt,
+            episode_elapsed_s=episode_elapsed_s,
+            previous_state=previous_state,
+            policy_actions=policy_actions,
+            physical_command=physical_command,
+            transition=transition,
+            terminal_observation=terminal_observation,
+            rewards=rewards,
+            terminated=terminated,
+            truncated=truncated,
+            reason=reason,
+            terminal_episode_length=terminal_episode_length,
+            post_reset=post_reset,
+            reset_mask=reset_mask,
+            next_values=next_values,
+            next_state_valid=next_state_valid,
+            next_fault_code=next_fault_code,
+            next_episode_index=next_episode_index,
+            observations=observations,
+        )
+        return observations, rewards, terminated, truncated, info
+
+    def _execute_session_step(
+        self,
+        physical_command: PhysicalCommandBatch,
+        step_decimation: int,
+    ) -> TransitionState:
+        with self._stage("step_roundtrip"):
+            transition = self.session.step(physical_command, step_decimation=step_decimation)
+            move_start = perf_counter()
+            transition = self._move_state(transition)
+            state_move_s = perf_counter() - move_start
+            if self._profiler is not None:
+                self._profiler.record_step_details(
+                    {
+                        **self.session.last_step_timing,
+                        "client_state_move": state_move_s,
+                    }
+                )
+            return transition
+
+    def _build_step_info(
+        self,
+        *,
+        valid_terminations: TerminationResult | None,
+        all_valid: bool,
+        valid_ids: torch.Tensor,
+        metrics: Mapping[str, torch.Tensor | float],
+        terminal_observation: Mapping[str, torch.Tensor],
+        terminal_raw_state: Mapping[str, torch.Tensor],
+        task_valid: torch.Tensor,
+        transition: TransitionState,
+        next_episode_index: torch.Tensor,
+        terminal_episode_length: torch.Tensor,
+        transition_dt: float,
+    ) -> tuple[Mapping[str, Any], dict[str, Any]]:
         reason: Mapping[str, Any] = {}
         if valid_terminations is not None:
             reason = (
@@ -523,8 +560,9 @@ class UERLDirectEnv:
                 if all_valid
                 else _expand_mapping(valid_terminations.reason, valid_ids, self.num_envs, self.device)
             )
-        if self._profiler is not None:
-            metrics = {**metrics, **self._profiler.commit_step()}
+        final_metrics: Mapping[str, torch.Tensor | float] = (
+            {**metrics, **self._profiler.commit_step()} if self._profiler is not None else metrics
+        )
         info: dict[str, Any] = {
             "terminal_observation": terminal_observation,
             "terminal_raw_state": terminal_raw_state,
@@ -533,44 +571,128 @@ class UERLDirectEnv:
             "slot_fault_code": transition.slot_fault_code.clone(),
             "episode_index": next_episode_index.clone(),
             "terminal_episode_length": terminal_episode_length,
-            "episode_metrics": metrics,
+            "episode_metrics": final_metrics,
             "transition_dt": transition_dt,
             "action_interval_dt": self._action_interval_dt.clone(),
         }
         if self._terrain_enabled:
             info["terrain_level"] = self._terrain_levels.clone()
-        if self._recorder_manager.has_terms:
-            self._recorder_manager.record_step_end(
-                StepEndRecord(
-                    num_envs=self.num_envs,
-                    physics_dt=self._physics_dt,
-                    step_decimation=step_decimation,
-                    transition_dt=transition_dt,
-                    episode_elapsed_s=episode_elapsed_s,
-                    previous_state=previous_state,
-                    policy_actions=policy_actions,
-                    physical_command=physical_command,
-                    transition=transition,
-                    terminal_observation=terminal_observation,
-                    rewards=rewards,
-                    terminated=terminated,
-                    truncated=truncated,
-                    reason=reason,
-                    terminal_episode_length=terminal_episode_length,
-                    post_reset=post_reset,
-                    reset_mask=reset_mask,
-                    next_values=next_values,
-                    next_state_valid=next_state_valid,
-                    next_fault_code=next_fault_code,
-                    next_episode_index=next_episode_index,
-                    episode_length_buf=self.episode_length_buf,
-                    episode_solver_steps=self.episode_solver_steps,
-                    previous_policy_actions=self._previous_policy_actions,
-                    commands=self.task.command_source.current(),
-                    observations=observations,
-                )
+        return reason, info
+
+    def _record_pre_step(self, *, previous_state: StateBatch, policy_actions: torch.Tensor) -> None:
+        if not self._recorder_manager.has_terms:
+            return
+        self._recorder_manager.record_pre_step(
+            StepPreRecord(
+                num_envs=self.num_envs,
+                physics_dt=self._physics_dt,
+                previous_state=previous_state,
+                episode_length_buf=self.episode_length_buf,
+                episode_solver_steps=self.episode_solver_steps,
+                action_interval_dt=self._action_interval_dt,
+                last_observations=self._last_observations,
+                previous_policy_actions=self._previous_policy_actions,
+                policy_actions=policy_actions,
+                commands=self.task.command_source.current(),
+                task=self.task,
             )
-        return observations, rewards, terminated, truncated, info
+        )
+
+    def _record_post_step(
+        self,
+        *,
+        step_decimation: int,
+        transition_dt: float,
+        valid_ids: torch.Tensor,
+        physical_command: PhysicalCommandBatch,
+        command_velocity: torch.Tensor | None,
+        previous_task_state: StateBatch,
+        scored_state: StateBatch,
+        transition: TransitionState,
+        rewards: torch.Tensor,
+        terminated: torch.Tensor,
+        truncated: torch.Tensor,
+    ) -> None:
+        if not self._recorder_manager.has_terms:
+            return
+        self._recorder_manager.record_post_step(
+            StepPostRecord(
+                num_envs=self.num_envs,
+                physics_dt=self._physics_dt,
+                step_decimation=step_decimation,
+                transition_dt=transition_dt,
+                valid_slot_ids=valid_ids,
+                slot_fault_reward=self.task.slot_fault_reward,
+                physical_command=physical_command,
+                command_velocity=command_velocity,
+                previous_task_state=previous_task_state,
+                scored_state=scored_state,
+                transition=transition,
+                episode_length_buf=self.episode_length_buf,
+                episode_solver_steps=self.episode_solver_steps,
+                weighted_reward_terms_compact=self.task.debug_reward_terms(),
+                rewards=rewards,
+                terminated=terminated,
+                truncated=truncated,
+            )
+        )
+
+    def _record_step_end(
+        self,
+        *,
+        step_decimation: int,
+        transition_dt: float,
+        episode_elapsed_s: torch.Tensor,
+        previous_state: StateBatch,
+        policy_actions: torch.Tensor,
+        physical_command: PhysicalCommandBatch,
+        transition: TransitionState,
+        terminal_observation: Mapping[str, torch.Tensor],
+        rewards: torch.Tensor,
+        terminated: torch.Tensor,
+        truncated: torch.Tensor,
+        reason: Mapping[str, Any],
+        terminal_episode_length: torch.Tensor,
+        post_reset: StateBatch | None,
+        reset_mask: torch.Tensor,
+        next_values: Mapping[str, torch.Tensor],
+        next_state_valid: torch.Tensor,
+        next_fault_code: torch.Tensor,
+        next_episode_index: torch.Tensor,
+        observations: Mapping[str, torch.Tensor],
+    ) -> None:
+        if not self._recorder_manager.has_terms:
+            return
+        self._recorder_manager.record_step_end(
+            StepEndRecord(
+                num_envs=self.num_envs,
+                physics_dt=self._physics_dt,
+                step_decimation=step_decimation,
+                transition_dt=transition_dt,
+                episode_elapsed_s=episode_elapsed_s,
+                previous_state=previous_state,
+                policy_actions=policy_actions,
+                physical_command=physical_command,
+                transition=transition,
+                terminal_observation=terminal_observation,
+                rewards=rewards,
+                terminated=terminated,
+                truncated=truncated,
+                reason=reason,
+                terminal_episode_length=terminal_episode_length,
+                post_reset=post_reset,
+                reset_mask=reset_mask,
+                next_values=next_values,
+                next_state_valid=next_state_valid,
+                next_fault_code=next_fault_code,
+                next_episode_index=next_episode_index,
+                episode_length_buf=self.episode_length_buf,
+                episode_solver_steps=self.episode_solver_steps,
+                previous_policy_actions=self._previous_policy_actions,
+                commands=self.task.command_source.current(),
+                observations=observations,
+            )
+        )
 
     def _capture_terminal_snapshots(
         self,

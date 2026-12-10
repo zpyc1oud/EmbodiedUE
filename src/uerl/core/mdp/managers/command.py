@@ -27,10 +27,14 @@ class CommandTerm(ManagerTermBase):
     def compute(self, dt: float) -> None:
         """Advance command timers and update commands for step duration ``dt``."""
 
-    def reset(self, mask: torch.Tensor | None = None) -> None:
+    def reset(
+        self,
+        mask: torch.Tensor | None = None,
+        post_reset_state: Mapping[str, torch.Tensor] | None = None,
+    ) -> None:
         """Reset per-environment command state for rows selected by ``mask``."""
 
-        del mask
+        del mask, post_reset_state
 
     def __call__(self, dt: float) -> torch.Tensor:
         self.compute(dt)
@@ -53,6 +57,59 @@ class CurriculumBindableCommandSource(Protocol):
 
     def bind_curriculum(self, source: CommandSource) -> None:
         """Attach the curriculum manager's latch ``CommandSource``."""
+
+
+@runtime_checkable
+class CurriculumManagerBindable(Protocol):
+    """CommandSource that accepts a CurriculumManager reference."""
+
+    def bind_curriculum_manager(self, manager: object) -> None:
+        """Attach the task's curriculum manager."""
+
+
+@runtime_checkable
+class ControlDtAwareCommandSource(Protocol):
+    """CommandSource that records control interval duration before updating."""
+
+    def note_control_dt(self, dt: float) -> None:
+        """Record the control interval duration ``dt``."""
+
+
+@runtime_checkable
+class StatefulCommandSource(Protocol):
+    """CommandSource that refreshes its output from current environment state."""
+
+    def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:
+        """Refresh command values from ``raw_state``."""
+
+
+@runtime_checkable
+class ResettableCommandSource(Protocol):
+    """Legacy CommandSource implementing a two-argument reset hook."""
+
+    def reset(self, mask: torch.Tensor, post_reset_state: Mapping[str, torch.Tensor]) -> None:
+        """Reset command state for rows selected by ``mask``."""
+
+
+def normalize_command_reset_mask(
+    mask: torch.Tensor | None,
+    batch_size: int,
+    device: str | torch.device,
+) -> torch.Tensor:
+    """Normalize and validate a command reset mask to shape ``(batch_size,)`` bool."""
+
+    reset_mask = (
+        torch.ones(batch_size, dtype=torch.bool, device=device)
+        if mask is None
+        else mask.to(device=device, dtype=torch.bool).reshape(-1)
+    )
+    if int(reset_mask.shape[0]) != batch_size:
+        raise ConfigError(
+            f"reset_mask length {reset_mask.shape[0]} != batch_size {batch_size}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="reset_mask",
+        )
+    return reset_mask
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,9 +225,8 @@ class CommandManager(ManagerBase):
         """Attach a CurriculumManager to any command term that accepts one."""
 
         for term in self._terms.values():
-            bind = getattr(term, "bind_curriculum_manager", None)
-            if callable(bind):
-                bind(manager)
+            if isinstance(term, CurriculumManagerBindable):
+                term.bind_curriculum_manager(manager)
 
     def refresh(
         self,
@@ -182,12 +238,12 @@ class CommandManager(ManagerBase):
 
         for term in self._terms.values():
             if dt is not None:
-                note_dt = getattr(term, "note_control_dt", None)
-                if callable(note_dt):
-                    note_dt(dt)
-            update = getattr(term, "update", None)
-            if callable(update):
-                update(raw_state)
+                if isinstance(term, CommandTerm):
+                    term.compute(dt)
+                elif isinstance(term, ControlDtAwareCommandSource):
+                    term.note_control_dt(dt)
+            if isinstance(term, StatefulCommandSource):
+                term.update(raw_state)
 
     def reset(
         self,
@@ -199,18 +255,21 @@ class CommandManager(ManagerBase):
         if mask is None:
             return
         for term in self._terms.values():
-            reset_fn = getattr(term, "reset", None)
-            if callable(reset_fn):
-                if post_reset_state is None:
-                    reset_fn(mask)
-                else:
-                    reset_fn(mask, post_reset_state)
+            if isinstance(term, CommandTerm) or (
+                post_reset_state is not None and isinstance(term, ResettableCommandSource)
+            ):
+                term.reset(mask, post_reset_state)
 
 
 __all__ = [
     "CommandManager",
     "CommandSource",
     "CommandTerm",
+    "ControlDtAwareCommandSource",
     "CurriculumBindableCommandSource",
+    "CurriculumManagerBindable",
     "EmptyCommandSource",
+    "ResettableCommandSource",
+    "StatefulCommandSource",
+    "normalize_command_reset_mask",
 ]

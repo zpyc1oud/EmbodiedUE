@@ -94,7 +94,7 @@ class StepEndRecord:
     observations: Mapping[str, torch.Tensor]
 
 
-class PolicyStepTraceRecorderTerm(RecorderTerm):
+class PolicyStepTraceRecorderTerm(RecorderTerm[StepPreRecord, StepPostRecord, StepEndRecord]):
     """Record single-Slot deployment step traces via a callback."""
 
     def __init__(self, callback: Callable[[Mapping[str, object]], None]) -> None:
@@ -104,8 +104,8 @@ class PolicyStepTraceRecorderTerm(RecorderTerm):
         self._input_episode_elapsed_s = 0.0
         self._input_observation_dt_s = 0.0
 
-    def record_pre_step(self, data: Any = None) -> None:
-        if not isinstance(data, StepPreRecord):
+    def record_pre_step(self, data: StepPreRecord | None = None) -> None:
+        if data is None:
             return
         self._input_episode_step = int(data.episode_length_buf[0].item())
         self._input_episode_elapsed_s = float(data.episode_solver_steps[0].item()) * data.physics_dt
@@ -119,8 +119,8 @@ class PolicyStepTraceRecorderTerm(RecorderTerm):
             "commands": _trace_tensor_mapping(data.commands, 0),
         }
 
-    def record_step_end(self, data: Any = None) -> None:
-        if not isinstance(data, StepEndRecord) or self._trace_input is None:
+    def record_step_end(self, data: StepEndRecord | None = None) -> None:
+        if data is None or self._trace_input is None:
             return
         trace_input = self._trace_input
         self._trace_input = None
@@ -170,7 +170,7 @@ class PolicyStepTraceRecorderTerm(RecorderTerm):
         )
 
 
-class TrainingDebugRecorderTerm(RecorderTerm):
+class TrainingDebugRecorderTerm(RecorderTerm[StepPreRecord, StepPostRecord, StepEndRecord]):
     """Record bounded all-Slot training debug windows via a :class:`TrainingDebugSink`."""
 
     def __init__(self, sink: TrainingDebugSink) -> None:
@@ -178,8 +178,8 @@ class TrainingDebugRecorderTerm(RecorderTerm):
         self._control_step = 0
         self._active = False
 
-    def record_pre_step(self, data: Any = None) -> None:
-        if not isinstance(data, StepPreRecord):
+    def record_pre_step(self, data: StepPreRecord | None = None) -> None:
+        if data is None:
             return
         self._active = bool(self._sink.captures(self._control_step))
         data.task.capture_reward_terms(self._active)
@@ -204,8 +204,8 @@ class TrainingDebugRecorderTerm(RecorderTerm):
             },
         )
 
-    def record_post_step(self, data: Any = None) -> None:
-        if not isinstance(data, StepPostRecord) or not self._active:
+    def record_post_step(self, data: StepPostRecord | None = None) -> None:
+        if data is None or not self._active:
             return
         self._sink.record(
             "environment_transition",
@@ -234,8 +234,8 @@ class TrainingDebugRecorderTerm(RecorderTerm):
             },
         )
 
-    def record_step_end(self, data: Any = None) -> None:
-        if not isinstance(data, StepEndRecord):
+    def record_step_end(self, data: StepEndRecord | None = None) -> None:
+        if data is None:
             return
         if self._active:
             self._sink.record(

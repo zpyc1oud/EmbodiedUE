@@ -232,9 +232,9 @@ def test_action_manager_isaac_lab_introspection_prev_action_and_reset() -> None:
     assert manager.find_terms("k.*") == ["knee"]
     assert manager.total_action_dim == 2
     assert manager.action_term_dim == [1, 1]
-    assert manager.get_term("hip") is hip_cfg
+    assert manager.get_term_cfg("hip") is hip_cfg
     with pytest.raises(ConfigError, match="unknown action term"):
-        manager.get_term("missing")
+        manager.get_term_cfg("missing")
 
     first = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
     second = torch.tensor([[5.0, 6.0], [7.0, 8.0]])

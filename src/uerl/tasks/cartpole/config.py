@@ -92,22 +92,22 @@ class CartPoleTrainingConfig:
 class CartPoleRewardCfg:
     """Reward scale partition under ``task.reward``."""
 
-    alive: float = spec_field(MISSING, finite=True)
-    terminated: float = spec_field(MISSING, finite=True)
-    pole_position: float = spec_field(MISSING, finite=True)
-    cart_velocity: float = spec_field(MISSING, finite=True)
-    pole_velocity: float = spec_field(MISSING, finite=True)
+    alive: float = spec_field(default=MISSING, finite=True)
+    terminated: float = spec_field(default=MISSING, finite=True)
+    pole_position: float = spec_field(default=MISSING, finite=True)
+    cart_velocity: float = spec_field(default=MISSING, finite=True)
+    pole_velocity: float = spec_field(default=MISSING, finite=True)
 
 
 @configspec
 class CartPoleTaskCfg:
     """YAML task partition for Direct Cart-Pole."""
 
-    max_episode_steps: int = spec_field(MISSING, gt=0, integral=True)
-    slot_fault_reward: float = spec_field(MISSING, finite=True)
-    max_cart_position: float = spec_field(MISSING, gt=0.0, finite=True)
-    pole_angle_limit: float = spec_field(MISSING, gt=0.0, finite=True)
-    action_clip: float = spec_field(MISSING, gt=0.0, finite=True)
+    max_episode_steps: int = spec_field(default=MISSING, gt=0, integral=True)
+    slot_fault_reward: float = spec_field(default=MISSING, finite=True)
+    max_cart_position: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    pole_angle_limit: float = spec_field(default=MISSING, gt=0.0, finite=True)
+    action_clip: float = spec_field(default=MISSING, gt=0.0, finite=True)
     reward: CartPoleRewardCfg = MISSING
 
 

@@ -219,7 +219,7 @@ def test_curriculum_manager_active_terms_find_get_reset_and_repr() -> None:
     assert beta.reset_calls == 1
 
 
-class _CountingRecorderTerm(RecorderTerm):
+class _CountingRecorderTerm(RecorderTerm[object, object, object]):
     """Minimal RecorderTerm tracking lifecycle hook order."""
 
     def __init__(self) -> None:
@@ -256,7 +256,7 @@ class _CountingRecorderTerm(RecorderTerm):
 def test_recorder_manager_lifecycle_find_and_get_term() -> None:
     """RecorderManager dispatches step/reset/close hooks and exposes active_terms, find_terms, and get_term."""
 
-    empty = RecorderManager()
+    empty: RecorderManager[object, object, object] = RecorderManager()
     assert empty.active_terms == []
     assert empty.has_terms is False
     empty.record_pre_step()

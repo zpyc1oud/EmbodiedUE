@@ -54,8 +54,8 @@ class _FieldConstraints:
 
 
 def spec_field(
-    default: Any = DC_MISSING,
     *,
+    default: Any = DC_MISSING,
     default_factory: Any = DC_MISSING,
     gt: float | None = None,
     ge: float | None = None,

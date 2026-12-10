@@ -6,11 +6,12 @@ import math
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
 
 import torch
 
 from uerl.core.direct.task import CommandSource
-from uerl.core.mdp.managers.command import CommandTerm
+from uerl.core.mdp.managers.command import CommandTerm, normalize_command_reset_mask
 from uerl.errors import ConfigError
 from uerl.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
@@ -66,6 +67,26 @@ def velocity_command_from_latches(
     return torch.cat((linear, yaw_rate.unsqueeze(1)), dim=1)
 
 
+@runtime_checkable
+class _CommandCurriculumProtocol(Protocol):
+    """Typed contract for the PhantomX command curriculum term."""
+
+    @property
+    def turn_enabled(self) -> torch.Tensor: ...
+
+    @property
+    def command_config(self) -> PhantomXCommandConfig: ...
+
+    @property
+    def run_seed(self) -> int: ...
+
+
+@runtime_checkable
+class _CurriculumManagerLike(Protocol):
+    @property
+    def terms(self) -> Mapping[str, object]: ...
+
+
 @dataclass(slots=True)
 class PhantomXVelocityCommandSource(CommandTerm):
     """Publish ``velocity`` from episode latches owned by this command term."""
@@ -75,7 +96,7 @@ class PhantomXVelocityCommandSource(CommandTerm):
     device: str | torch.device = "cpu"
     run_seed: int = 0
     _latch_source: CommandSource | None = None
-    _curriculum_term: object | None = None
+    _curriculum_term: _CommandCurriculumProtocol | None = None
     _velocity: torch.Tensor = field(init=False, repr=False)
     _sampled: torch.Tensor = field(init=False, repr=False)
     _initial_linear: torch.Tensor = field(init=False, repr=False)
@@ -142,14 +163,18 @@ class PhantomXVelocityCommandSource(CommandTerm):
 
         from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
 
-        terms = getattr(manager, "terms", {})
-        for term in terms.values():
+        if not isinstance(manager, _CurriculumManagerLike):
+            return
+        for term in manager.terms.values():
             if isinstance(term, PhantomXCommandCurriculum):
                 self._curriculum_term = term
                 return
 
     def bind_curriculum_term(self, term: object) -> None:
-        self._curriculum_term = term
+        if isinstance(term, _CommandCurriculumProtocol):
+            self._curriculum_term = term
+        else:
+            self._curriculum_term = None
 
     def channels(self) -> Mapping[str, int]:
         return {"velocity": 3}
@@ -222,17 +247,7 @@ class PhantomXVelocityCommandSource(CommandTerm):
     ) -> None:
         """Sample episode latches for selected Slots, then publish velocity."""
 
-        reset_mask = (
-            torch.ones(self.batch_size, dtype=torch.bool, device=self.device)
-            if mask is None
-            else mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-        )
-        if int(reset_mask.shape[0]) != self.batch_size:
-            raise ConfigError(
-                "command reset requires one row per Slot",
-                code="CONFIG_OUT_OF_RANGE",
-                path="reset_mask",
-            )
+        reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
         if post_reset_state is None:
             self._sampled[reset_mask] = False
@@ -392,23 +407,19 @@ class PhantomXVelocityCommandSource(CommandTerm):
         }
 
     def _turn_flags(self) -> torch.Tensor:
-        term = self._curriculum_term
-        flags = getattr(term, "turn_enabled", None)
-        if isinstance(flags, torch.Tensor):
-            return flags.to(device=self.device, dtype=torch.bool)
+        if self._curriculum_term is not None:
+            return self._curriculum_term.turn_enabled.to(device=self.device, dtype=torch.bool)
         return torch.zeros(self.batch_size, dtype=torch.bool, device=self.device)
 
     def _ranges(self) -> PhantomXCommandConfig:
-        term = self._curriculum_term
-        ranges = getattr(term, "command_config", None)
-        if isinstance(ranges, PhantomXCommandConfig):
-            return ranges
+        if self._curriculum_term is not None:
+            return self._curriculum_term.command_config
         return self.config.command
 
     def _seed(self) -> int:
-        term = self._curriculum_term
-        seed = getattr(term, "run_seed", None)
-        return self.run_seed if seed is None else int(seed)
+        if self._curriculum_term is not None:
+            return int(self._curriculum_term.run_seed)
+        return self.run_seed
 
 
 @dataclass(slots=True)
