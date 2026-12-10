@@ -95,9 +95,23 @@ def test_command_manager_default_and_delegation() -> None:
     assert repr(manager) == "CommandManager(terms=['velocity'])"
 
 
+class _NoopCurriculumTerm(CurriculumTerm):
+    """Minimal CurriculumTerm for ManagerBase introspection tests."""
+
+    def update(self, step: CurriculumStep) -> dict[str, float]:
+        del step
+        return {}
+
+    def state_dict(self) -> dict[str, object]:
+        return {}
+
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        del state
+
+
 def test_curriculum_manager_term_names_and_repr() -> None:
     """CurriculumManager exposes term_names in registration order via ManagerBase."""
 
-    manager = CurriculumManager({})
-    assert manager.term_names == ()
-    assert repr(manager) == "CurriculumManager(terms=[])"
+    manager = CurriculumManager({"alpha": _NoopCurriculumTerm(), "beta": _NoopCurriculumTerm()})
+    assert manager.term_names == ("alpha", "beta")
+    assert repr(manager) == "CurriculumManager(terms=['alpha', 'beta'])"

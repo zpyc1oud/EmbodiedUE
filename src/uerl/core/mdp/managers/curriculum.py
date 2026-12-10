@@ -95,6 +95,12 @@ class CurriculumManager(ManagerBase):
         self._terms = built
 
     @property
+    def term_names(self) -> tuple[str, ...]:
+        """Return registered curriculum term names in execution order."""
+
+        return tuple(self._terms.keys())
+
+    @property
     def terms(self) -> Mapping[str, CurriculumTerm]:
         """Return the registered terms (read-only view)."""
 
