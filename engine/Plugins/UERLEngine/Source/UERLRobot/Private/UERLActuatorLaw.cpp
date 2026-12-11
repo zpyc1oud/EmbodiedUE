@@ -8,10 +8,15 @@ namespace UERLRobot
 		double Position,
 		double Velocity)
 	{
-		const double EffortTarget = Config.Stiffness == 0.0 && Config.Damping > 0.0 ? Target : 0.0;
-		const double RawEffort = Config.Stiffness * (Target - Position)
-			- Config.Damping * Velocity
-			+ EffortTarget;
+		double RawEffort = -Config.Damping * Velocity;
+		if (Config.Mode == EUERLActuatorLawMode::Position)
+		{
+			RawEffort += Config.Stiffness * (Target - Position);
+		}
+		else if (Config.Mode == EUERLActuatorLawMode::Effort)
+		{
+			RawEffort += Target;
+		}
 		return FMath::Clamp(RawEffort, -Config.EffortLimit, Config.EffortLimit);
 	}
 }

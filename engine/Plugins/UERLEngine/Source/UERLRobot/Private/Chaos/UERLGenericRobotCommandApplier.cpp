@@ -83,6 +83,14 @@ namespace
 		}
 	};
 
+	UERLRobot::FUERLActuatorLawConfig MakeActuatorLawConfig(const FUERLActuatorConfig& Actuator)
+	{
+		const UERLRobot::EUERLActuatorLawMode Mode = Actuator.TargetMode == TEXT("effort")
+			? UERLRobot::EUERLActuatorLawMode::Effort
+			: UERLRobot::EUERLActuatorLawMode::Position;
+		return { Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit, Mode };
+	}
+
 	bool IsDynamicBody(const Chaos::FRigidBodyHandle_Internal& Body)
 	{
 		const Chaos::EObjectStateType State = Body.ObjectState();
@@ -503,8 +511,7 @@ bool ApplyGenericRobotActuatorForces(
 				- ParentInstance->GetUnrealWorldVelocityAtPoint(ParentFrame.GetLocation());
 			Velocity = static_cast<float>(FVector::DotProduct(RelLinVel, AxisWorld) / 100.0);
 		}
-		const UERLRobot::FUERLActuatorLawConfig Law = {
-			Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit };
+		const UERLRobot::FUERLActuatorLawConfig Law = MakeActuatorLawConfig(Actuator);
 		if (TorqueScale <= 0.0f)
 		{
 			continue;
@@ -641,7 +648,7 @@ public:
 			SolverActuator.ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
 			SolverActuator.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
 			SolverActuator.Coordinate = Joint->Coordinate;
-			SolverActuator.Law = { Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit };
+			SolverActuator.Law = MakeActuatorLawConfig(Actuator);
 			SolverActuator.TargetIndex = Actuator.Index;
 		}
 		return true;

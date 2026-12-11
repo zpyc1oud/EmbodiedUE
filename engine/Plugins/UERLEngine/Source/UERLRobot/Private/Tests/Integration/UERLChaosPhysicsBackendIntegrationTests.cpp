@@ -515,6 +515,7 @@ bool FUERLChaosBackendPartialReadPreservationTest::RunTest(const FString& Parame
 	const FVector Slot1After = State.BodyPosMeters[State.BodyOffset(1, Model.RootBodyIndex)];
 	TestTrue(TEXT("Slot 0 X is -3.0m"), FMath::IsNearlyEqual(Slot0After.X, -3.0, 0.25));
 	TestTrue(TEXT("Slot 1 sentinel preserved across partial read"), Slot1After.Equals(Slot1Sentinel, 1.0e-6));
+	TestEqual(TEXT("Slot 0 updated frame matches latest solver frame"), State.SlotUpdatedFrame[0], State.SolverFrame);
 	return true;
 }
 

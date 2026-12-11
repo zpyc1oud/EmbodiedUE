@@ -102,7 +102,7 @@ public:
 	FUERLRobotCommandSlotView MakeCommandView(FUERLChaosSlotCache& Slot) const;
 
 private:
-	void ApplySlotCollisionGroup(FUERLChaosSlotCache& Slot) const;
+	void ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const;
 	void RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const;
 
 	bool bBound = false;

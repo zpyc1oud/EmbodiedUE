@@ -255,7 +255,7 @@ bool FUERLChaosSlotRegistry::Bind(
 
 		Cache.Lease.CaptureAndApply(
 			World, *Binding.Component, CachedModel.BodyNames, CachedModel.Iterations, Binding.bClaimedAuthoredActor);
-		ApplySlotCollisionGroup(Cache);
+		ApplySlotCollisionGroup(World, Cache);
 		RefreshPermittedGroundComponents(Cache);
 
 		if (CachedModel.bEnableSolverStepCallback && !CachedModel.Actuators.IsEmpty())
@@ -358,7 +358,7 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 			if (CachedModel.SlotCollisionIsolation.IsValidIndex(SlotIdx))
 			{
 				SlotCaches[SlotIdx].CollisionIsolation = CachedModel.SlotCollisionIsolation[SlotIdx];
-				ApplySlotCollisionGroup(SlotCaches[SlotIdx]);
+				ApplySlotCollisionGroup(World, SlotCaches[SlotIdx]);
 			}
 		}
 	}
@@ -378,26 +378,34 @@ FUERLRobotCommandSlotView FUERLChaosSlotRegistry::MakeCommandView(FUERLChaosSlot
 	return View;
 }
 
-void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(FUERLChaosSlotCache& Slot) const
+void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const
 {
 	if (Slot.CollisionIsolation.Mode != EUERLCollisionIsolationMode::SharedWorldGroup)
 	{
 		return;
 	}
-	const int32 GroupValue = Slot.CollisionIsolation.CollisionGroup;
-	for (FBodyInstance* Body : Slot.BodyInstances)
+	FPhysScene* Scene = World.GetPhysicsScene();
+	if (!Scene)
 	{
-		FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr;
-		Chaos::FGeometryParticle* ParticleBase = Handle ? Handle->GetParticle_LowLevel() : nullptr;
-		if (!ParticleBase)
-		{
-			continue;
-		}
-		if (Chaos::FPBDRigidParticle* Particle = ParticleBase->CastToRigidParticle())
-		{
-			Particle->SetCollisionGroup(GroupValue);
-		}
+		return;
 	}
+	const int32 GroupValue = Slot.CollisionIsolation.CollisionGroup;
+	FPhysicsCommand::ExecuteWrite(Scene, [&]()
+	{
+		for (FBodyInstance* Body : Slot.BodyInstances)
+		{
+			FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr;
+			Chaos::FGeometryParticle* ParticleBase = Handle ? Handle->GetParticle_LowLevel() : nullptr;
+			if (!ParticleBase)
+			{
+				continue;
+			}
+			if (Chaos::FPBDRigidParticle* Particle = ParticleBase->CastToRigidParticle())
+			{
+				Particle->SetCollisionGroup(GroupValue);
+			}
+		}
+	});
 }
 
 void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const

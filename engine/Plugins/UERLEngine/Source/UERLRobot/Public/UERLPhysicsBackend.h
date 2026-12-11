@@ -46,7 +46,10 @@ public:
 		const FUERLSlotResetBatch& Batch,
 		FString& OutError) = 0;
 
-	/** Advance the underlying solver by NumSubsteps synchronous substeps (headless training). */
+	/**
+	 * Enqueue NumSubsteps solver advances before the host engine frame ticks
+	 * (used by UERLStepPipeline single-frame headless substepping; flushed by EndFrame).
+	 */
 	virtual bool StepSubsteps(
 		int32 NumSubsteps,
 		double DtSeconds,

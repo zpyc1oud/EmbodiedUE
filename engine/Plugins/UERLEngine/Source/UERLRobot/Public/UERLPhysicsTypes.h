@@ -131,6 +131,8 @@ struct UERLROBOT_API FUERLPhysicsState
 	TArray<FVector> BodyAngVelRad;
 	/** Per-slot root transform finiteness flag (1 = valid, 0 = NaN/Inf). */
 	TArray<uint8> RootTransformValid;
+	/** Solver frame at which each slot was last refreshed (-1 = never refreshed). */
+	TArray<int32> SlotUpdatedFrame;
 
 	/** Joint positions in radians (revolute) or metres (prismatic). */
 	TArray<float> JointPos;
@@ -160,6 +162,7 @@ struct UERLROBOT_API FUERLPhysicsState
 		BodyLinVelMeters.SetNumZeroed(TotalBodies);
 		BodyAngVelRad.SetNumZeroed(TotalBodies);
 		RootTransformValid.Init(1, FMath::Max(0, NumSlots));
+		SlotUpdatedFrame.Init(-1, FMath::Max(0, NumSlots));
 		JointPos.SetNumZeroed(TotalJoints);
 		JointVel.SetNumZeroed(TotalJoints);
 	}

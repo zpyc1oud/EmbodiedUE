@@ -283,6 +283,7 @@ bool ReadChaosBatchState(
 				OutState.BodyAngVelRad[Offset] = Body->GetUnrealWorldAngularVelocityInRadians_AssumesLocked();
 			}
 			OutState.RootTransformValid[SlotIdx] = bRootValid ? 1 : 0;
+			OutState.SlotUpdatedFrame[SlotIdx] = OutState.SolverFrame;
 
 			for (int32 JointIdx = 0; JointIdx < Model.JointsPerSlot; ++JointIdx)
 			{
