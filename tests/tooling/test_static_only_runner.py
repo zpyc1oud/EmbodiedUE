@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -9,13 +10,43 @@ import pytest
 from scripts import run_all_tests
 from scripts.test_runner_support import TestRun
 
+REPO = Path(__file__).resolve().parents[2]
+
 
 def test_static_only_commands_mirror_ci_gates() -> None:
     stages = run_all_tests.static_only_commands("python")
     names = [name for name, _ in stages]
-    assert names == ["Arch Boundaries", "Docs", "Ruff", "Ruff format", "Mypy", "Python"]
+    assert names == [
+        "Arch Boundaries",
+        "Docs",
+        "Policy Zoo",
+        "Protocol Codegen",
+        "Anti-Slop",
+        "Ruff",
+        "Ruff format",
+        "Mypy",
+        "Python",
+    ]
     assert stages[0][1] == ["python", "scripts/check_arch_boundaries.py", "--strict"]
     assert stages[1][1] == ["python", "scripts/check_docs.py"]
+    assert stages[2][1] == ["python", "scripts/validate_policy_zoo.py"]
+    assert stages[3][1] == ["python", "scripts/generate_protocol.py", "--check"]
+    assert stages[4][1] == ["python", "scripts/check_slop.py"]
+
+
+def test_static_only_covers_every_gate_in_static_checks_workflow() -> None:
+    workflow = (REPO / ".github/workflows/static-checks.yml").read_text(encoding="utf-8")
+    ci_commands = re.findall(r"uv run --no-sync (.+)", workflow)
+    assert ci_commands, "Expected static-checks.yml to run uv gates"
+
+    normalized_stages = {
+        tuple(arg for arg in cmd[1:] if arg != "-m") for _, cmd in run_all_tests.static_only_commands("python")
+    }
+    for raw_cmd in ci_commands:
+        tokens = tuple(raw_cmd.strip().split())
+        if tokens[0] == "python":
+            tokens = tokens[1:]
+        assert tokens in normalized_stages, f"CI gate missing from static_only_commands(): {raw_cmd}"
 
 
 def test_static_only_executes_stages_and_stops_on_first_failure(

@@ -18,27 +18,36 @@ def _parser() -> argparse.ArgumentParser:
         description="Train one registered UE-RL Task with RSL-RL PPO.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Everyday flags: --num-envs, --seed, --device, --max-iterations. "
-            "Other config uses repeated --<dotted-path> <value> entries."
+            "Examples:\n"
+            "  uerl train --task cartpole --num-envs 64 --max-iterations 200\n"
+            "  uerl train --task cartpole --resume latest --max-iterations 400\n"
+            "  uerl train --task cartpole --presentation viewport --num-envs 4\n\n"
+            "Additional typed config overrides use repeated --<dotted-path> <value> entries."
         ),
     )
-    parser.add_argument("--task", required=True, help="Registered Task ID.")
-    parser.add_argument(
-        "--debug-trace", type=Path, help="Stream every Slot's control-step and PPO evidence to a new YAML file."
-    )
-    parser.add_argument(
-        "--debug-rollouts",
+
+    training = parser.add_argument_group("Training")
+    training.add_argument("--task", required=True, help="Registered Task ID.")
+    add_common_flags(training, TRAIN_FLAGS)
+    training.add_argument(
+        "--terrain-level",
         type=int,
-        default=2,
-        help="Capture this many initial full rollouts (default: 2). Does not stop training.",
+        help="Fix every training Slot to this zero-based terrain level and disable terrain curriculum.",
     )
-    add_common_flags(parser, TRAIN_FLAGS)
-    parser.add_argument(
+    training.add_argument(
+        "--num-workers",
+        type=int,
+        default=1,
+        help="Number of parallel UE Worker processes to split Slots across (default: 1).",
+    )
+
+    run_group = parser.add_argument_group("Run & continuation")
+    run_group.add_argument(
         "--run-dir",
         type=Path,
         help="Output directory for this Run; defaults to a new task-scoped timestamped directory.",
     )
-    parser.add_argument(
+    run_group.add_argument(
         "--resume",
         help=(
             "Continue from a checkpoint with its complete Run configuration, a Run directory, or 'latest'. "
@@ -46,34 +55,36 @@ def _parser() -> argparse.ArgumentParser:
             "when training stopped before the final file was written."
         ),
     )
-    parser.add_argument(
+    run_group.add_argument(
         "--run-name",
         help="Readable name used in the default Run directory.",
     )
-    add_host_flags(parser)
-    parser.add_argument(
+
+    host_group = parser.add_argument_group("UE host & display")
+    add_host_flags(host_group)
+    host_group.add_argument(
         "--map",
         dest="map_name",
         help="UE World long package name; continuation preserves the recorded map.",
     )
-    parser.add_argument(
+    host_group.add_argument(
         "--presentation",
         choices=("none", "viewport", "gameplay"),
         default="none",
         help="Worker presentation: 'none' launches headless; 'viewport' opens a UE5 window.",
     )
-    parser.add_argument("--res-x", type=int, default=640, help="Viewport width in pixels (viewport only).")
-    parser.add_argument("--res-y", type=int, default=360, help="Viewport height in pixels (viewport only).")
-    parser.add_argument(
-        "--terrain-level",
-        type=int,
-        help="Fix every training Slot to this zero-based terrain level and disable terrain curriculum.",
+    host_group.add_argument("--res-x", type=int, default=640, help="Viewport width in pixels (viewport only).")
+    host_group.add_argument("--res-y", type=int, default=360, help="Viewport height in pixels (viewport only).")
+
+    debug_group = parser.add_argument_group("Debugging")
+    debug_group.add_argument(
+        "--debug-trace", type=Path, help="Stream every Slot's control-step and PPO evidence to a new YAML file."
     )
-    parser.add_argument(
-        "--num-workers",
+    debug_group.add_argument(
+        "--debug-rollouts",
         type=int,
-        default=1,
-        help="Number of parallel UE Worker processes to split Slots across (default: 1).",
+        default=2,
+        help="Capture this many initial full rollouts (default: 2). Does not stop training.",
     )
     return parser
 

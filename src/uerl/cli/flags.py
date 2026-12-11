@@ -24,7 +24,7 @@ PLAY_FLAGS = ("seed", "device")
 EXPORT_FLAGS = ("device",)
 
 
-def add_common_flags(parser: argparse.ArgumentParser, names: tuple[str, ...]) -> None:
+def add_common_flags(parser: argparse._ActionsContainer, names: tuple[str, ...]) -> None:
     """Add the everyday flags selected by one command."""
 
     for name in names:
@@ -56,7 +56,7 @@ def apply_common_flags(
     return merged
 
 
-def add_host_flags(parser: argparse.ArgumentParser) -> None:
+def add_host_flags(parser: argparse._ActionsContainer) -> None:
     """Add machine profile flags shared across host checks and runtime commands."""
     parser.add_argument("--host-profile", type=Path, help="TOML profile; else UERL_HOST_PROFILE or ~/.uerl/host.toml.")
     parser.add_argument("--ue-executable", type=Path, help="Override the profile's UnrealEditor-Cmd.exe path.")

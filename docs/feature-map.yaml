@@ -21,9 +21,13 @@ dev_cli:
     - boundaries
     - slop
     - docs
+    - protocol
+    - policy-zoo
     - static
     - feature-map
     - state-chart
+    gen:
+    - protocol
     test:
     - all
     - e2e
