@@ -66,6 +66,8 @@ struct FUERLChaosSlotCache
 	TWeakObjectPtr<AActor> Owner;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
 	TArray<FBodyInstance*> BodyInstances;
+	TArray<float> InitialMassScales;
+	TArray<FVector> InitialComNudgesCm;
 	TArray<FConstraintInstance*> Constraints;
 	TArray<int32> ConstraintIndices;
 	TArray<float> CachedTargets;

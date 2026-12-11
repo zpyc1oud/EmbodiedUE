@@ -324,9 +324,17 @@ bool FUERLChaosSlotRegistry::Bind(
 		Cache.CollisionIsolation = ResolveSlotCollisionIsolation(CachedModel, SlotIdx, Binding);
 
 		Cache.BodyInstances.SetNumZeroed(CachedModel.BodiesPerSlot);
+		Cache.InitialMassScales.Init(1.0f, CachedModel.BodiesPerSlot);
+		Cache.InitialComNudgesCm.Init(FVector::ZeroVector, CachedModel.BodiesPerSlot);
 		for (int32 BodyIdx = 0; BodyIdx < CachedModel.BodiesPerSlot; ++BodyIdx)
 		{
-			Cache.BodyInstances[BodyIdx] = Binding.Component->GetBodyInstance(CachedModel.BodyNames[BodyIdx]);
+			FBodyInstance* Body = Binding.Component->GetBodyInstance(CachedModel.BodyNames[BodyIdx]);
+			Cache.BodyInstances[BodyIdx] = Body;
+			if (Body)
+			{
+				Cache.InitialMassScales[BodyIdx] = Body->MassScale;
+				Cache.InitialComNudgesCm[BodyIdx] = Body->COMNudge;
+			}
 		}
 		Cache.Constraints.SetNumZeroed(CachedModel.JointsPerSlot);
 		for (int32 JointIdx = 0; JointIdx < CachedModel.JointsPerSlot; ++JointIdx)
@@ -352,8 +360,10 @@ bool FUERLChaosSlotRegistry::Bind(
 		RefreshPermittedGroundComponents(Cache);
 	}
 
+	const bool bHasInitialMassOverrides = !CachedModel.BodyMassScales.IsEmpty()
+		|| !CachedModel.BodyComOffsetsMeters.IsEmpty();
 	if (!ValidateActuatorOverrides(CachedModel, OutError)
-		|| !ApplyMassProperties(CachedModel, OutError)
+		|| (bHasInitialMassOverrides && !ApplyMassProperties(CachedModel, OutError))
 		|| !SimCallbackHost.Register(World, CachedModel, SlotCaches, OutError))
 	{
 		Unbind();
@@ -540,18 +550,10 @@ bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model,
 				continue;
 			}
 			const int32 FlatIdx = SlotIdx * Model.BodiesPerSlot + BodyIdx;
-			const FName BodyName = Model.BodyNames.IsValidIndex(BodyIdx) ? Model.BodyNames[BodyIdx] : NAME_None;
-			float DefaultScale = 1.0f;
-			FVector DefaultComCm = FVector::ZeroVector;
-			for (const FUERLChaosSlotLease::FSavedBodyMass& Saved : Slot.Lease.SavedMasses)
-			{
-				if (Saved.BodyName == BodyName)
-				{
-					DefaultScale = Saved.MassScale;
-					DefaultComCm = Saved.COMNudge;
-					break;
-				}
-			}
+			const float DefaultScale = Slot.InitialMassScales.IsValidIndex(BodyIdx)
+				? Slot.InitialMassScales[BodyIdx] : 1.0f;
+			const FVector DefaultComCm = Slot.InitialComNudgesCm.IsValidIndex(BodyIdx)
+				? Slot.InitialComNudgesCm[BodyIdx] : FVector::ZeroVector;
 			const float TargetScale = bHasScale ? Model.BodyMassScales[FlatIdx] : DefaultScale;
 			const FVector TargetComCm = bHasCom
 				? (Model.BodyComOffsetsMeters[FlatIdx] * UERLPhysicsUnits::MetersToCm)
