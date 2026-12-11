@@ -1,8 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 
-#include "Chaos/Defines.h"
-#include "Chaos/PhysicalMaterials.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -565,24 +563,31 @@ bool FUERLEnvironmentPoolSharedGroundFrictionTest::RunTest(const FString& Parame
 	});
 	TestEqual(TEXT("both Slot robots spawned on the shared ground"), Robots.Num(), 2);
 	UPhysicalMaterial* GroundMaterial = Ground->GetBodyInstance()->GetSimplePhysicalMaterial();
-	const Chaos::FChaosPhysicsMaterial* GroundChaos = GroundMaterial->GetPhysicsMaterial().Get();
+	TestNotNull(TEXT("shared ground exposes a neutralized physical material"), GroundMaterial);
+	if (GroundMaterial)
+	{
+		TestEqual(TEXT("shared ground uses Multiply combine mode"),
+			GroundMaterial->FrictionCombineMode, TEnumAsByte<EFrictionCombineMode::Type>(EFrictionCombineMode::Multiply));
+		TestTrue(TEXT("shared ground overrides friction combine mode"), GroundMaterial->bOverrideFrictionCombineMode);
+		TestTrue(TEXT("shared ground dynamic friction is neutralized to 1.0"),
+			FMath::IsNearlyEqual(static_cast<double>(GroundMaterial->Friction), 1.0, 1.0e-5));
+		TestTrue(TEXT("shared ground static friction is neutralized to 1.0"),
+			FMath::IsNearlyEqual(static_cast<double>(GroundMaterial->StaticFriction), 1.0, 1.0e-5));
+	}
 	for (int32 SlotId = 0; SlotId < Robots.Num() && SlotId < 2; ++SlotId)
 	{
 		UPhysicalMaterial* RobotMaterial = Robots[SlotId]->GetPhysicsMaterialOverride();
 		TestNotNull(TEXT("each Slot robot carries its own friction material"), RobotMaterial);
-		if (!RobotMaterial || !GroundChaos)
+		if (!RobotMaterial || !GroundMaterial)
 		{
 			continue;
 		}
-		const Chaos::FChaosPhysicsMaterial* RobotChaos = RobotMaterial->GetPhysicsMaterial().Get();
-		// Same combination as FPBDCollisionConstraints::UpdateConstraintMaterialProperties.
-		const Chaos::FChaosPhysicsMaterial::ECombineMode Mode = Chaos::FChaosPhysicsMaterial::ChooseCombineMode(
-			RobotChaos->FrictionCombineMode, GroundChaos->FrictionCombineMode);
-		const double Dynamic = Chaos::FChaosPhysicsMaterial::CombineHelper(
-			RobotChaos->Friction, GroundChaos->Friction, Mode);
-		const double Static = Chaos::FChaosPhysicsMaterial::CombineHelper(
-			FMath::Max(RobotChaos->Friction, RobotChaos->StaticFriction),
-			FMath::Max(GroundChaos->Friction, GroundChaos->StaticFriction), Mode);
+		TestEqual(TEXT("Slot robot uses Multiply combine mode"),
+			RobotMaterial->FrictionCombineMode, TEnumAsByte<EFrictionCombineMode::Type>(EFrictionCombineMode::Multiply));
+		TestTrue(TEXT("Slot robot overrides friction combine mode"), RobotMaterial->bOverrideFrictionCombineMode);
+		const double Dynamic = static_cast<double>(RobotMaterial->Friction) * static_cast<double>(GroundMaterial->Friction);
+		const double Static = static_cast<double>(FMath::Max(RobotMaterial->Friction, RobotMaterial->StaticFriction))
+			* static_cast<double>(FMath::Max(GroundMaterial->Friction, GroundMaterial->StaticFriction));
 		AddInfo(FString::Printf(TEXT("[VERIFY] Slot %d contact friction static=%.4f dynamic=%.4f"), SlotId, Static, Dynamic));
 		TestTrue(TEXT("contact static friction equals the declared Slot value"),
 			FMath::IsNearlyEqual(Static, SlotFriction[SlotId].X, 1.0e-5));
