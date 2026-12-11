@@ -204,7 +204,8 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 	FUERLSolverClockSnapshot ClockBefore;
 	TestTrue(TEXT("ReadStepClock before stepping succeeds"), Backend->ReadStepClock(ClockBefore, Error));
 	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(4, 0.005, Error));
-	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+	World->Tick(ELevelTick::LEVELTICK_All, 0.034f);
+	++GFrameCounter;
 	FUERLSolverClockSnapshot ClockAfter;
 	TestTrue(TEXT("ReadStepClock after stepping succeeds"), Backend->ReadStepClock(ClockAfter, Error));
 	TestTrue(TEXT("Solver clock advances after StepSubsteps"),
