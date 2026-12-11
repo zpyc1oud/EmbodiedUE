@@ -49,6 +49,10 @@ public:
 
 	bool ReadCompletedClock(FUERLSolverClockSnapshot& OutClock) const;
 
+	void ReadLatestJointTorques(
+		TConstArrayView<int32> SlotIndices,
+		TArray<float>& OutJointAppliedTorque) const;
+
 	bool ConsumeContacts(
 		TConstArrayView<int32> SlotIndices,
 		double FallbackStepSeconds,

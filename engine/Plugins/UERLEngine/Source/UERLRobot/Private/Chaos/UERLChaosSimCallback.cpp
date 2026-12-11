@@ -31,7 +31,12 @@ namespace
 	struct FSimDriveActuator
 	{
 		int32 SlotIdx = 0;
+		int32 FlatJointIndex = INDEX_NONE;
 		Chaos::FJointConstraintPhysicsProxy* JointProxy = nullptr;
+		FPhysicsActorHandle Child = nullptr;
+		FPhysicsActorHandle Parent = nullptr;
+		FTransform ChildRefFrame = FTransform::Identity;
+		FTransform ParentRefFrame = FTransform::Identity;
 		EUERLJointCoordinate Coordinate = EUERLJointCoordinate::None;
 		bool bTwist = false;
 		double Stiffness = 0.0;
@@ -43,6 +48,7 @@ namespace
 	struct FSimEffortActuator
 	{
 		int32 SlotIdx = 0;
+		int32 FlatJointIndex = INDEX_NONE;
 		FPhysicsActorHandle Child = nullptr;
 		FPhysicsActorHandle Parent = nullptr;
 		bool bParentSimulated = false;
@@ -58,6 +64,7 @@ namespace
 	{
 		int32 NumSlots = 0;
 		int32 BodiesPerSlot = 0;
+		int32 JointsPerSlot = 0;
 		int32 TargetsPerSlot = 0;
 		int32 BaseSolverFrame = 0;
 		double BaseSolverTime = 0.0;
@@ -79,6 +86,7 @@ namespace
 		{
 			NumSlots = 0;
 			BodiesPerSlot = 0;
+			JointsPerSlot = 0;
 			TargetsPerSlot = 0;
 			BaseSolverFrame = 0;
 			BaseSolverTime = 0.0;
@@ -102,8 +110,10 @@ namespace
 		double StepDt = 0.0;
 		int32 NumSlots = 0;
 		int32 BodiesPerSlot = 0;
+		int32 JointsPerSlot = 0;
 		TArray<FVector> BodyImpulses;
 		TArray<uint8> bBodyAnyContact;
+		TArray<float> JointAppliedTorque;
 
 		void Reset()
 		{
@@ -112,8 +122,10 @@ namespace
 			StepDt = 0.0;
 			NumSlots = 0;
 			BodiesPerSlot = 0;
+			JointsPerSlot = 0;
 			BodyImpulses.Reset();
 			bBodyAnyContact.Reset();
+			JointAppliedTorque.Reset();
 		}
 	};
 
@@ -185,17 +197,52 @@ namespace
 		HandlePT.SetSettings(Settings);
 	}
 
-	void ApplyEffortActuatorPT(const FSimEffortActuator& Actuator, float Target, float TorqueScale)
+	float ComputeDriveAppliedTorquePT(const FSimDriveActuator& Drive, float Target, float TorqueScale)
+	{
+		if (TorqueScale <= 0.0f || !FMath::IsFinite(Target) || !Drive.Child || !Drive.Parent)
+		{
+			return 0.0f;
+		}
+		Chaos::FRigidBodyHandle_Internal* Child = Drive.Child->GetPhysicsThreadAPI();
+		Chaos::FRigidBodyHandle_Internal* Parent = Drive.Parent->GetPhysicsThreadAPI();
+		if (!Child || !Parent)
+		{
+			return 0.0f;
+		}
+		const FTransform ChildFrame = ComposeGenericConstraintFrameWorld(
+			Drive.ChildRefFrame, FTransform(Child->R(), Child->X()));
+		const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
+			Drive.ParentRefFrame, FTransform(Parent->R(), Parent->X()));
+		const FVector AxisWorld = ChildFrame.TransformVectorNoScale(
+			GenericJointCoordinateAxis(Drive.Coordinate)).GetSafeNormal();
+		if (AxisWorld.IsNearlyZero())
+		{
+			return 0.0f;
+		}
+		const float Position = static_cast<float>(MeasureGenericJointPosition(ChildFrame, ParentFrame, Drive.Coordinate));
+		const float Velocity = static_cast<float>(FVector::DotProduct(Child->W() - Parent->W(), AxisWorld));
+		const UERLRobot::FUERLActuatorLawConfig Law{
+			Drive.Stiffness, Drive.Damping, Drive.EffortLimit, UERLRobot::EUERLActuatorLawMode::Position
+		};
+		double Effort = UERLRobot::ComputeUnifiedActuatorEffort(Law, Target, Position, Velocity);
+		if (TorqueScale != 1.0f)
+		{
+			Effort *= static_cast<double>(TorqueScale);
+		}
+		return static_cast<float>(Effort);
+	}
+
+	float ApplyEffortActuatorPT(const FSimEffortActuator& Actuator, float Target, float TorqueScale)
 	{
 		if (TorqueScale <= 0.0f || !Actuator.Child || !Actuator.Parent)
 		{
-			return;
+			return 0.0f;
 		}
 		Chaos::FRigidBodyHandle_Internal* Child = Actuator.Child->GetPhysicsThreadAPI();
 		Chaos::FRigidBodyHandle_Internal* Parent = Actuator.Parent->GetPhysicsThreadAPI();
 		if (!Child || !Parent)
 		{
-			return;
+			return 0.0f;
 		}
 		const FTransform ChildFrame = ComposeGenericConstraintFrameWorld(
 			Actuator.ChildRefFrame, FTransform(Child->R(), Child->X()));
@@ -205,7 +252,7 @@ namespace
 			GenericJointCoordinateAxis(Actuator.Coordinate)).GetSafeNormal();
 		if (AxisWorld.IsNearlyZero())
 		{
-			return;
+			return 0.0f;
 		}
 		const float Position = static_cast<float>(MeasureGenericJointPosition(
 			ChildFrame, ParentFrame, Actuator.Coordinate));
@@ -246,6 +293,7 @@ namespace
 				FChaosEngineInterface::AddTorque_AssumesLocked(Actuator.Parent, -Vector, true, false, true);
 			}
 		}
+		return static_cast<float>(Effort);
 	}
 
 	bool AccumulateBodyCollisionsPT(
@@ -307,7 +355,9 @@ namespace
 			{
 				NumSlots = Input.NumSlots;
 				BodiesPerSlot = Input.BodiesPerSlot;
+				JointsPerSlot = Input.JointsPerSlot;
 				TargetsPerSlot = Input.TargetsPerSlot;
+				LatestJointTorques.SetNumZeroed(FMath::Max(0, NumSlots * JointsPerSlot));
 				if (!bClockInitialized)
 				{
 					BaseSolverFrame = Input.BaseSolverFrame;
@@ -378,6 +428,10 @@ namespace
 							HandlePT->SetAngularDrivePositionTarget(
 								FQuat(GenericJointCoordinateAxis(Drive.Coordinate), Target));
 						}
+						if (LatestJointTorques.IsValidIndex(Drive.FlatJointIndex))
+						{
+							LatestJointTorques[Drive.FlatJointIndex] = ComputeDriveAppliedTorquePT(Drive, Target, TorqueScale);
+						}
 					}
 				}
 			}
@@ -394,6 +448,10 @@ namespace
 			{
 				ConsumeInputPT(*Input);
 			}
+			for (float& Torque : LatestJointTorques)
+			{
+				Torque = 0.0f;
+			}
 			ApplyDrivesPT();
 			for (const FSimEffortActuator& Actuator : EffortActuators)
 			{
@@ -401,7 +459,11 @@ namespace
 					? SlotTorqueScales[Actuator.SlotIdx] : 1.0f;
 				if (TorqueScale > 0.0f && Targets.IsValidIndex(Actuator.FlatTargetIndex))
 				{
-					ApplyEffortActuatorPT(Actuator, Targets[Actuator.FlatTargetIndex], TorqueScale);
+					const float Applied = ApplyEffortActuatorPT(Actuator, Targets[Actuator.FlatTargetIndex], TorqueScale);
+					if (LatestJointTorques.IsValidIndex(Actuator.FlatJointIndex))
+					{
+						LatestJointTorques[Actuator.FlatJointIndex] = Applied;
+					}
 				}
 			}
 		}
@@ -430,6 +492,8 @@ namespace
 			Output.StepDt = StepDt;
 			Output.NumSlots = NumSlots;
 			Output.BodiesPerSlot = BodiesPerSlot;
+			Output.JointsPerSlot = JointsPerSlot;
+			Output.JointAppliedTorque = LatestJointTorques;
 
 			const int32 TotalBodies = NumSlots * BodiesPerSlot;
 			Output.BodyImpulses.SetNumZeroed(TotalBodies);
@@ -470,6 +534,7 @@ namespace
 
 		int32 NumSlots = 0;
 		int32 BodiesPerSlot = 0;
+		int32 JointsPerSlot = 0;
 		int32 TargetsPerSlot = 0;
 		int32 BaseSolverFrame = 0;
 		double BaseSolverTime = 0.0;
@@ -484,9 +549,26 @@ namespace
 		TArray<float> LastAppliedDriveTargets;
 		TArray<float> Targets;
 		TArray<float> SlotTorqueScales;
+		TArray<float> LatestJointTorques;
 		bool bDriveParamsDirty = false;
 		bool bTargetsDirty = false;
 	};
+
+	double ResolveActuatorOverride(TConstArrayView<float> Overrides, int32 FlatIndex, double Fallback)
+	{
+		return Overrides.IsValidIndex(FlatIndex) ? static_cast<double>(Overrides[FlatIndex]) : Fallback;
+	}
+
+	Chaos::FJointConstraintPhysicsProxy* ResolveJointProxy(FConstraintInstance& Constraint)
+	{
+		const FPhysicsConstraintHandle& HandleRef = Constraint.ConstraintHandle;
+		if (!HandleRef.IsValid() || !HandleRef.Constraint->IsType(Chaos::EConstraintType::JointConstraintType))
+		{
+			return nullptr;
+		}
+		Chaos::FJointConstraint* JointConstraint = static_cast<Chaos::FJointConstraint*>(HandleRef.Constraint);
+		return JointConstraint ? JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+	}
 
 	bool AppendSlotActuators(
 		int32 SlotIdx,
@@ -511,17 +593,19 @@ namespace
 				return false;
 			}
 			const int32 FlatTargetIndex = SlotIdx * TargetsPerSlot + Actuator.Index;
+			const int32 FlatJointIndex = SlotIdx * Model.JointsPerSlot + Actuator.JointIndex;
+			const double EffStiffness = ResolveActuatorOverride(Model.ActuatorStiffness, FlatTargetIndex, Actuator.Stiffness);
+			const double EffDamping = ResolveActuatorOverride(Model.ActuatorDamping, FlatTargetIndex, Actuator.Damping);
+			const double EffLimit = ResolveActuatorOverride(Model.ActuatorEffortLimit, FlatTargetIndex, Actuator.EffortLimit);
+			FBodyInstance* ChildBody = Slot.BodyInstances.IsValidIndex(Joint->ChildBodyIndex)
+				? Slot.BodyInstances[Joint->ChildBodyIndex] : nullptr;
+			FBodyInstance* ParentBody = Slot.BodyInstances.IsValidIndex(Joint->ParentBodyIndex)
+				? Slot.BodyInstances[Joint->ParentBodyIndex] : nullptr;
+			FPhysicsActorHandle ChildHandle = ChildBody ? ChildBody->GetPhysicsActorHandle() : nullptr;
+			FPhysicsActorHandle ParentHandle = ParentBody ? ParentBody->GetPhysicsActorHandle() : nullptr;
 			if (IsGenericRobotDriveActuator(Actuator))
 			{
-				const FPhysicsConstraintHandle& HandleRef = Constraint->ConstraintHandle;
-				Chaos::FJointConstraintPhysicsProxy* JointProxy = nullptr;
-				if (HandleRef.IsValid() && HandleRef.Constraint->IsType(Chaos::EConstraintType::JointConstraintType))
-				{
-					Chaos::FJointConstraint* JointConstraint =
-						static_cast<Chaos::FJointConstraint*>(HandleRef.Constraint);
-					JointProxy = JointConstraint
-						? JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
-				}
+				Chaos::FJointConstraintPhysicsProxy* JointProxy = ResolveJointProxy(*Constraint);
 				if (!JointProxy)
 				{
 					OutError = FString::Printf(
@@ -531,21 +615,20 @@ namespace
 				}
 				FSimDriveActuator& Drive = OutDrives.AddDefaulted_GetRef();
 				Drive.SlotIdx = SlotIdx;
+				Drive.FlatJointIndex = FlatJointIndex;
 				Drive.JointProxy = JointProxy;
+				Drive.Child = ChildHandle;
+				Drive.Parent = ParentHandle;
+				Drive.ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
+				Drive.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
 				Drive.Coordinate = Joint->Coordinate;
 				Drive.bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
-				Drive.Stiffness = Actuator.Stiffness;
-				Drive.Damping = Actuator.Damping;
-				Drive.EffortLimit = Actuator.EffortLimit;
+				Drive.Stiffness = EffStiffness;
+				Drive.Damping = EffDamping;
+				Drive.EffortLimit = EffLimit;
 				Drive.FlatTargetIndex = FlatTargetIndex;
 				continue;
 			}
-			FBodyInstance* ChildBody = Slot.BodyInstances.IsValidIndex(Joint->ChildBodyIndex)
-				? Slot.BodyInstances[Joint->ChildBodyIndex] : nullptr;
-			FBodyInstance* ParentBody = Slot.BodyInstances.IsValidIndex(Joint->ParentBodyIndex)
-				? Slot.BodyInstances[Joint->ParentBodyIndex] : nullptr;
-			FPhysicsActorHandle ChildHandle = ChildBody ? ChildBody->GetPhysicsActorHandle() : nullptr;
-			FPhysicsActorHandle ParentHandle = ParentBody ? ParentBody->GetPhysicsActorHandle() : nullptr;
 			if (!ChildHandle || !ParentHandle)
 			{
 				OutError = FString::Printf(
@@ -555,6 +638,7 @@ namespace
 			}
 			FSimEffortActuator& Effort = OutEfforts.AddDefaulted_GetRef();
 			Effort.SlotIdx = SlotIdx;
+			Effort.FlatJointIndex = FlatJointIndex;
 			Effort.Child = ChildHandle;
 			Effort.Parent = ParentHandle;
 			Effort.bParentSimulated = Model.Topology.BodyMotionTypes.IsValidIndex(Joint->ParentBodyIndex)
@@ -564,6 +648,9 @@ namespace
 			Effort.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
 			Effort.Coordinate = Joint->Coordinate;
 			Effort.Law = MakeActuatorLawConfig(Actuator);
+			Effort.Law.Stiffness = EffStiffness;
+			Effort.Law.Damping = EffDamping;
+			Effort.Law.EffortLimit = EffLimit;
 			Effort.FlatTargetIndex = FlatTargetIndex;
 		}
 		return true;
@@ -603,6 +690,7 @@ public:
 
 	int32 NumSlots = 0;
 	int32 BodiesPerSlot = 0;
+	int32 JointsPerSlot = 0;
 	int32 TargetsPerSlot = 0;
 
 	// Mutable GT cache drained by either ReadCompletedClock or ConsumeContacts.
@@ -614,8 +702,9 @@ public:
 	mutable TArray<FVector> LatestImpulses;
 	mutable TArray<uint8> LatestAnyContact;
 	mutable double LatestContactDt = 0.0;
+	mutable TArray<float> LatestJointTorques;
 
-	void ResetContactBuffers(int32 InNumSlots, int32 InBodiesPerSlot)
+	void ResetContactBuffers(int32 InNumSlots, int32 InBodiesPerSlot, int32 InJointsPerSlot)
 	{
 		const int32 Total = FMath::Max(0, InNumSlots * InBodiesPerSlot);
 		PendingImpulses.SetNumZeroed(Total);
@@ -624,6 +713,7 @@ public:
 		LatestImpulses.SetNumZeroed(Total);
 		LatestAnyContact.SetNumZeroed(Total);
 		LatestContactDt = 0.0;
+		LatestJointTorques.SetNumZeroed(FMath::Max(0, InNumSlots * InJointsPerSlot));
 	}
 
 	bool PopulateTopologyInput(
@@ -637,6 +727,7 @@ public:
 		const int32 TargetsCount = Model.Actuators.Num();
 		Input.NumSlots = Model.NumSlots;
 		Input.BodiesPerSlot = Model.BodiesPerSlot;
+		Input.JointsPerSlot = Model.JointsPerSlot;
 		Input.TargetsPerSlot = TargetsCount;
 		Input.BaseSolverFrame = Solver.GetCurrentFrame();
 		Input.BaseSolverTime = static_cast<double>(Solver.GetSolverTime());
@@ -710,6 +801,13 @@ public:
 					PendingAnyContact[Idx] |= Output->bBodyAnyContact[Idx];
 				}
 			}
+			const int32 ExpectedJoints = NumSlots * JointsPerSlot;
+			if (ExpectedJoints > 0
+				&& Output->JointsPerSlot == JointsPerSlot
+				&& Output->JointAppliedTorque.Num() == ExpectedJoints)
+			{
+				LatestJointTorques = Output->JointAppliedTorque;
+			}
 		}
 	}
 };
@@ -741,10 +839,11 @@ bool FUERLChaosSimCallbackHost::Register(
 	Impl->World = &World;
 	Impl->NumSlots = Model.NumSlots;
 	Impl->BodiesPerSlot = Model.BodiesPerSlot;
+	Impl->JointsPerSlot = Model.JointsPerSlot;
 	Impl->TargetsPerSlot = Model.Actuators.Num();
 	Impl->bHasCompletedClock = false;
 	Impl->CachedClock = FUERLSolverClockSnapshot();
-	Impl->ResetContactBuffers(Model.NumSlots, Model.BodiesPerSlot);
+	Impl->ResetContactBuffers(Model.NumSlots, Model.BodiesPerSlot, Model.JointsPerSlot);
 
 	Impl->Callback = Solver->CreateAndRegisterSimCallbackObject_External<FUERLChaosSimCallback>();
 	FSimInput* Input = Impl->Callback->GetProducerInputData_External();
@@ -878,6 +977,14 @@ void FUERLChaosSimCallbackHost::MarkSlotsReset(TConstArrayView<int32> ResetSlotI
 				Impl->LatestAnyContact[Off] = 0;
 			}
 		}
+		const int32 JointBase = SlotIdx * Impl->JointsPerSlot;
+		for (int32 JointIdx = 0; JointIdx < Impl->JointsPerSlot; ++JointIdx)
+		{
+			if (Impl->LatestJointTorques.IsValidIndex(JointBase + JointIdx))
+			{
+				Impl->LatestJointTorques[JointBase + JointIdx] = 0.0f;
+			}
+		}
 	}
 	FSimInput* Input = Impl->Callback->GetProducerInputData_External();
 	for (const int32 SlotIdx : ResetSlotIndices)
@@ -899,6 +1006,33 @@ bool FUERLChaosSimCallbackHost::ReadCompletedClock(FUERLSolverClockSnapshot& Out
 	}
 	OutClock = Impl->CachedClock;
 	return true;
+}
+
+void FUERLChaosSimCallbackHost::ReadLatestJointTorques(
+	TConstArrayView<int32> SlotIndices,
+	TArray<float>& OutJointAppliedTorque) const
+{
+	if (!IsRegistered() || Impl->JointsPerSlot <= 0)
+	{
+		return;
+	}
+	Impl->DrainOutputs();
+	for (const int32 SlotIdx : SlotIndices)
+	{
+		if (SlotIdx < 0 || SlotIdx >= Impl->NumSlots)
+		{
+			continue;
+		}
+		const int32 Base = SlotIdx * Impl->JointsPerSlot;
+		for (int32 JointIdx = 0; JointIdx < Impl->JointsPerSlot; ++JointIdx)
+		{
+			const int32 Off = Base + JointIdx;
+			if (Impl->LatestJointTorques.IsValidIndex(Off) && OutJointAppliedTorque.IsValidIndex(Off))
+			{
+				OutJointAppliedTorque[Off] = Impl->LatestJointTorques[Off];
+			}
+		}
+	}
 }
 
 bool FUERLChaosSimCallbackHost::ConsumeContacts(

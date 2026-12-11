@@ -808,4 +808,161 @@ bool FUERLChaosBackendSingleLockResetVelocityTest::RunTest(const FString& Parame
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendPerSlotMassAndRestitutionTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.PerSlotMassRestitutionAndLeaseRestore",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendPerSlotMassAndRestitutionTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Slot0;
+	FCartPoleFixture Slot1;
+	FString Error;
+	if (!World
+		|| !SpawnCartPoleFixture(*World, FVector(-300.0, 0.0, 200.0), Slot0, Error)
+		|| !SpawnCartPoleFixture(*World, FVector(300.0, 0.0, 200.0), Slot1, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	FBodyInstance* Pole0 = Slot0.Mesh->GetBodyInstance(FName(TEXT("pole")));
+	FBodyInstance* Pole1 = Slot1.Mesh->GetBodyInstance(FName(TEXT("pole")));
+	if (!TestNotNull(TEXT("Slot 0 pole body exists"), Pole0) || !TestNotNull(TEXT("Slot 1 pole body exists"), Pole1))
+	{
+		return false;
+	}
+	const float OrigMass0 = Pole0->GetBodyMass();
+	const float OrigScale0 = Pole0->MassScale;
+	const FVector OrigCom0 = Pole0->COMNudge;
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Slot0, Slot1 }, Plan, nullptr, true, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const int32 PoleIdx = Model.BodyNames.IndexOfByKey(FName(TEXT("pole")));
+	if (!TestTrue(TEXT("pole body index is valid"), PoleIdx != INDEX_NONE))
+	{
+		return false;
+	}
+	Model.BodyMassScales.Init(1.0f, Model.NumSlots * Model.BodiesPerSlot);
+	Model.BodyMassScales[0 * Model.BodiesPerSlot + PoleIdx] = 2.0f;
+	Model.BodyMassScales[1 * Model.BodiesPerSlot + PoleIdx] = 0.5f;
+	Model.BodyComOffsetsMeters.Init(FVector::ZeroVector, Model.NumSlots * Model.BodiesPerSlot);
+	Model.BodyComOffsetsMeters[0 * Model.BodiesPerSlot + PoleIdx] = FVector(0.05, 0.0, 0.0);
+
+	TestTrue(TEXT("NotifyModelChanged(Mass) applies per-slot mass and COM overrides"),
+		Backend->NotifyModelChanged(EUERLPhysicsModelFlags::Mass, Model, Error));
+	TestTrue(TEXT("Slot 0 pole mass roughly doubles"),
+		FMath::IsNearlyEqual(Pole0->GetBodyMass(), OrigMass0 * 2.0f, OrigMass0 * 0.1f));
+	TestTrue(TEXT("Slot 1 pole mass roughly halves"),
+		FMath::IsNearlyEqual(Pole1->GetBodyMass(), OrigMass0 * 0.5f, OrigMass0 * 0.1f));
+	TestTrue(TEXT("Slot 0 pole COM nudge converted to cm"),
+		Pole0->COMNudge.Equals(FVector(5.0, 0.0, 0.0), 1.0e-3));
+
+	// Restitution override via SetSlotFriction reuses per-slot material.
+	TestTrue(TEXT("SetSlotFriction with restitution succeeds"),
+		Backend->SetSlotFriction({ 0 }, { 0.9f }, { 0.45f }, Error, { 0.35f }));
+	UPhysicalMaterial* Mat0 = Pole0->GetSimplePhysicalMaterial();
+	TestTrue(TEXT("Slot 0 restitution matches 0.35"),
+		Mat0 && FMath::IsNearlyEqual(Mat0->Restitution, 0.35f, 1.0e-4f));
+
+	// UnbindSlots restores authored actor mass scale & COM nudge.
+	Backend->UnbindSlots();
+	TestTrue(TEXT("UnbindSlots restores authored MassScale"),
+		FMath::IsNearlyEqual(Pole0->MassScale, OrigScale0, 1.0e-4f));
+	TestTrue(TEXT("UnbindSlots restores authored COMNudge"),
+		Pole0->COMNudge.Equals(OrigCom0, 1.0e-3));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendPerSlotActuatorGainsAndTorqueReadbackTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.PerSlotActuatorGainsAndTorqueReadback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendPerSlotActuatorGainsAndTorqueReadbackTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Slot0;
+	FCartPoleFixture Slot1;
+	FString Error;
+	if (!World
+		|| !SpawnCartPoleFixture(*World, FVector(-300.0, 0.0, 200.0), Slot0, Error)
+		|| !SpawnCartPoleFixture(*World, FVector(300.0, 0.0, 200.0), Slot1, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Slot0, Slot1 }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	if (!TestTrue(TEXT("CartPole has at least one joint"), Model.JointsPerSlot > 0))
+	{
+		return false;
+	}
+	const FUERLJointTopology& Joint0 = Model.Topology.Joints[0];
+	FUERLActuatorConfig Act;
+	Act.Index = 0;
+	Act.JointIndex = 0;
+	Act.JointName = Joint0.Name;
+	Act.CoordinateType = (Joint0.Coordinate == EUERLJointCoordinate::LinearX
+		|| Joint0.Coordinate == EUERLJointCoordinate::LinearY
+		|| Joint0.Coordinate == EUERLJointCoordinate::LinearZ)
+		? TEXT("prismatic") : TEXT("revolute");
+	Act.TargetMode = TEXT("position");
+	Act.Stiffness = 20.0;
+	Act.Damping = 1.0;
+	Act.EffortLimit = 100.0;
+	Model.Actuators = { Act };
+	// Per-slot stiffness override: Slot 0 = 60.0, Slot 1 = 10.0.
+	Model.ActuatorStiffness = { 60.0f, 10.0f };
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 2;
+	Control.TargetsPerSlot = 1;
+	Control.JointTargets = { 0.5f, 0.5f };
+	TestTrue(TEXT("WriteControl publishes targets"), Backend->WriteControl(Control, Error));
+	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
+
+	FUERLPhysicsState State;
+	TestTrue(TEXT("ReadBatchState succeeds"), Backend->ReadBatchState({ 0, 1 }, State, Error));
+	const float Torque0 = State.JointAppliedTorque[State.JointOffset(0, 0)];
+	const float Torque1 = State.JointAppliedTorque[State.JointOffset(1, 0)];
+	TestTrue(TEXT("Slot 0 applied joint effort is non-zero"), FMath::Abs(Torque0) > 1.0f);
+	TestTrue(TEXT("Slot 1 applied joint effort is non-zero"), FMath::Abs(Torque1) > 0.1f);
+	TestTrue(TEXT("Higher per-slot stiffness produces larger applied effort"),
+		FMath::Abs(Torque0) > FMath::Abs(Torque1) * 1.5f);
+	return true;
+}
+
 #endif

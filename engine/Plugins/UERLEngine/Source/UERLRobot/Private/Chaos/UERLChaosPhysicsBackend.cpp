@@ -467,14 +467,17 @@ namespace
 			TConstArrayView<int32> SlotIndices,
 			TConstArrayView<float> StaticFrictions,
 			TConstArrayView<float> DynamicFrictions,
-			FString& OutError) override
+			FString& OutError,
+			TConstArrayView<float> Restitutions = {}) override
 		{
 			if (!Registry.IsBound())
 			{
 				OutError = TEXT("Chaos backend SetSlotFriction called before BindSlots");
 				return false;
 			}
-			if (SlotIndices.Num() != StaticFrictions.Num() || SlotIndices.Num() != DynamicFrictions.Num())
+			if (SlotIndices.Num() != StaticFrictions.Num()
+				|| SlotIndices.Num() != DynamicFrictions.Num()
+				|| (!Restitutions.IsEmpty() && Restitutions.Num() != SlotIndices.Num()))
 			{
 				OutError = TEXT("Chaos backend SetSlotFriction array lengths do not match");
 				return false;
@@ -571,7 +574,12 @@ namespace
 				OutError = TEXT("Chaos physics backend has no valid UWorld");
 				return false;
 			}
-			return ReadChaosBatchState(*World, Registry, SlotIndices, OutState, OutError);
+			if (!ReadChaosBatchState(*World, Registry, SlotIndices, OutState, OutError))
+			{
+				return false;
+			}
+			Registry.SimCallback().ReadLatestJointTorques(SlotIndices, OutState.JointAppliedTorque);
+			return true;
 		}
 
 		bool ReadBatchContacts(

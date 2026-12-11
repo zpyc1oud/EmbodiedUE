@@ -22,7 +22,8 @@ enum class EUERLPhysicsModelFlags : uint32
 	Actuators = 1u << 0,
 	Solver = 1u << 1,
 	Collision = 1u << 2,
-	All = Actuators | Solver | Collision,
+	Mass = 1u << 3,
+	All = Actuators | Solver | Collision | Mass,
 };
 ENUM_CLASS_FLAGS(EUERLPhysicsModelFlags);
 
@@ -90,6 +91,15 @@ struct UERLROBOT_API FUERLPhysicsModel
 	/** Full actuator configs for backend drive / solver-step command evaluation. */
 	TArray<FUERLActuatorConfig> Actuators;
 
+	/** Optional per-slot DR overrides [Slot * BodiesPerSlot + Body]; empty uses authored defaults. */
+	TArray<float> BodyMassScales;
+	TArray<FVector> BodyComOffsetsMeters;
+
+	/** Optional per-slot actuator DR overrides [Slot * Actuators.Num() + Act]; empty uses Actuators[Act]. */
+	TArray<float> ActuatorStiffness;
+	TArray<float> ActuatorDamping;
+	TArray<float> ActuatorEffortLimit;
+
 	FUERLSolverIterationSpec Iterations;
 };
 
@@ -137,6 +147,8 @@ struct UERLROBOT_API FUERLPhysicsState
 	TArray<float> JointPos;
 	/** Joint velocities in rad/s (revolute) or m/s (prismatic). */
 	TArray<float> JointVel;
+	/** Last applied actuator effort per joint in N*m (revolute) or N (prismatic). */
+	TArray<float> JointAppliedTorque;
 
 	/** Atomic solver clock captured inside the same read lock. */
 	int32 SolverFrame = 0;
@@ -147,7 +159,8 @@ struct UERLROBOT_API FUERLPhysicsState
 	{
 		if (NumSlots == InNumSlots && BodiesPerSlot == InBodiesPerSlot && JointsPerSlot == InJointsPerSlot
 			&& BodyPosMeters.Num() == InNumSlots * InBodiesPerSlot
-			&& JointPos.Num() == InNumSlots * InJointsPerSlot)
+			&& JointPos.Num() == InNumSlots * InJointsPerSlot
+			&& JointAppliedTorque.Num() == InNumSlots * InJointsPerSlot)
 		{
 			return;
 		}
@@ -164,6 +177,7 @@ struct UERLROBOT_API FUERLPhysicsState
 		SlotUpdatedFrame.Init(-1, FMath::Max(0, NumSlots));
 		JointPos.SetNumZeroed(TotalJoints);
 		JointVel.SetNumZeroed(TotalJoints);
+		JointAppliedTorque.SetNumZeroed(TotalJoints);
 	}
 
 	FORCEINLINE int32 BodyOffset(int32 SlotIdx, int32 BodyIdx) const

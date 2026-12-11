@@ -29,8 +29,16 @@ struct FUERLChaosSlotLease
 
 	bool bActive = false;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
+	struct FSavedBodyMass
+	{
+		FName BodyName = NAME_None;
+		float MassScale = 1.0f;
+		FVector COMNudge = FVector::ZeroVector;
+	};
+
 	TArray<TPair<FName, uint8>> SavedSleepTypes;
 	TArray<FSavedBodyIterations> SavedIterations;
+	TArray<FSavedBodyMass> SavedMasses;
 
 	/** First-time bind: capture original settings when bSaveOriginal is true, then apply floor. */
 	void CaptureAndApply(
@@ -103,6 +111,7 @@ public:
 
 private:
 	void ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const;
+	bool ApplyMassProperties(const FUERLPhysicsModel& Model, FString& OutError);
 	void RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const;
 
 	bool bBound = false;

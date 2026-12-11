@@ -47,12 +47,13 @@ public:
 		TConstArrayView<FVector> WorldVelocityDeltasMetersPerSec,
 		FString& OutError) = 0;
 
-	/** Update static and dynamic friction for each listed slot, reusing a per-slot material. */
+	/** Update static/dynamic friction (and optional restitution) per slot, reusing a per-slot material. */
 	virtual bool SetSlotFriction(
 		TConstArrayView<int32> SlotIndices,
 		TConstArrayView<float> StaticFrictions,
 		TConstArrayView<float> DynamicFrictions,
-		FString& OutError) = 0;
+		FString& OutError,
+		TConstArrayView<float> Restitutions = {}) = 0;
 
 	/** Atomically validate and reset one or more slots' body states and contact history. */
 	virtual bool ResetSlots(
