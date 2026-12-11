@@ -61,7 +61,7 @@ _COMMANDS: dict[str, CommandEntry] = {name: _make_lazy_command(name) for name in
 
 
 def _package_version() -> str:
-    for dist_name in ("embodied-ue", "uerl"):
+    for dist_name in ("ue-rl-engine", "embodied-ue", "uerl"):
         try:
             return importlib.metadata.version(dist_name)
         except importlib.metadata.PackageNotFoundError:

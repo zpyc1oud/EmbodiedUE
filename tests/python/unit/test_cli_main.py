@@ -333,3 +333,10 @@ def test_export_missing_robot_runtime_reports_yaml_input(
     output = capsys.readouterr().err
     assert "--robot-runtime must point to an existing YAML file" in output
     assert "existing YAML or JSON file" not in output
+
+
+def test_unified_version_matches_installed_package_metadata(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--version"]) == 0
+    output = capsys.readouterr().out.strip()
+    assert output.startswith("uerl ")
+    assert output != "uerl 0.0.0-dev"
