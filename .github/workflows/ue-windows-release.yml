@@ -36,7 +36,8 @@ jobs:
 
       - name: Clean stale untracked source files
         shell: pwsh
-        run: git clean -fd engine/Source engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
+        run: |
+          git clean -fd engine/Source engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue artifacts/ci-ue-run, engine/Saved/Logs
 
       - name: Set up uv
