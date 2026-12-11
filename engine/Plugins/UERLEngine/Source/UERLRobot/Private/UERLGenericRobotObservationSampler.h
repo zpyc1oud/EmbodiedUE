@@ -14,6 +14,8 @@ struct FBodyInstance;
 struct FConstraintInstance;
 struct FGenericRobotContactState;
 struct FUERLBatchFieldBinding;
+struct FUERLPhysicsContacts;
+struct FUERLPhysicsState;
 
 /**
  * Slot-local inputs for one observation sample. The provider fills this view from
@@ -46,6 +48,9 @@ struct FUERLRobotObservationSlotView
 	TArray<uint8>* GroundClearanceHitValid = nullptr;
 	bool* OutRootTransformChecked = nullptr;
 	bool* OutRootTransformValid = nullptr;
+	int32 SlotIndex = INDEX_NONE;
+	const FUERLPhysicsState* PhysicsState = nullptr;
+	const FUERLPhysicsContacts* PhysicsContacts = nullptr;
 };
 
 /** Recover the observed world transform for one body, rebasing the root when needed. */

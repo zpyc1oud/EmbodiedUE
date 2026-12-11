@@ -1,5 +1,4 @@
 #include "UERLGenericRobotProvider.h"
-#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLBatchBinding.h"
 #include "UERLInputProvider.h"
@@ -9,6 +8,7 @@
 #include "UERLGenericRobotObservationSampler.h"
 #include "UERLGenericRobotResetApplier.h"
 #include "UERLGenericRobotStateFields.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLRobotLog.h"
 #include "UERLRobotObservationPlan.h"
 
@@ -20,9 +20,6 @@
 #include "HAL/PlatformMisc.h"
 #include "Misc/App.h"
 #include "Misc/ScopeLock.h"
-#include "PhysicalMaterials/PhysicalMaterial.h"
-#include "Physics/Experimental/PhysInterface_Chaos.h"
-#include "PhysicsEngine/BodyInstance.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <limits>
@@ -45,9 +42,6 @@ namespace
 			TUniquePtr<FGenericRobotContactState> ContactState;
 			TArray<int32> BoneIndices;
 			TArray<int32> ConstraintIndices;
-			TArray<FBodyInstance*> BodyInstances;
-			TArray<FConstraintInstance*> Constraints;
-			TArray<float> LastAppliedDriveTargets;
 			TArray<AActor*> ResolvedTerrainQueryActors;
 			FVector Origin = FVector::ZeroVector;
 			FQuat GroundRotation = FQuat::Identity;
@@ -64,7 +58,6 @@ namespace
 			mutable bool bLastRootTransformValid = true;
 			TArray<FUERLGenericRobotCanonicalBody> CanonicalBodies;
 			TArray<float> Targets;
-			TUniquePtr<FUERLGenericRobotSolverStepCommands> SolverStepCommands;
 			mutable TArray<FHitResult> SupportTraceHits;
 			mutable TArray<FHitResult> TerrainTraceHits;
 			mutable TArray<float> TerrainHeightValues;
@@ -86,10 +79,8 @@ namespace
 			TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
 			FTransform ClaimedRelativeTransform = FTransform::Identity;
 			bool bClaimedSimulatePhysics = false;
-			TArray<TPair<FName, uint8>> ClaimedSleepTypes;
 			TArray<TPair<int32, bool>> ClaimedProjection;
 			TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
-			TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;
 			TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
 		};
 
@@ -206,8 +197,6 @@ namespace
 				Slot.ContactState = MoveTemp(Item.ContactState);
 				Slot.BoneIndices = MoveTemp(Item.BoneIndices);
 				Slot.ConstraintIndices = MoveTemp(Item.ConstraintIndices);
-				Slot.BodyInstances = MoveTemp(Item.BodyInstances);
-				Slot.Constraints = MoveTemp(Item.Constraints);
 				Slot.Origin = Item.Origin;
 				Slot.GroundRotation = Item.GroundRotation;
 				Slot.CollisionProfile = Item.CollisionProfile;
@@ -228,7 +217,6 @@ namespace
 				Slot.bTerrainBoundsValid = Item.bTerrainBoundsValid;
 				Slot.CanonicalBodies = MoveTemp(Item.CanonicalBodies);
 				Slot.Targets = MoveTemp(Item.Targets);
-				Slot.LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), Actuators.Num());
 				Slot.TerrainHeightValues.SetNumUninitialized(UERLTerrainHeightScanWidth);
 				Slot.TerrainHeightWorldHits.SetNumZeroed(UERLTerrainHeightScanWidth);
 				Slot.TerrainHeightHitValid.SetNumZeroed(UERLTerrainHeightScanWidth);
@@ -248,24 +236,17 @@ namespace
 				Slot.bClaimedSimulatePhysics = Item.bClaimedSimulatePhysics;
 				Slot.ClaimedAttachParent = Item.ClaimedAttachParent;
 				Slot.ClaimedRelativeTransform = Item.ClaimedRelativeTransform;
-				Slot.ClaimedSleepTypes = MoveTemp(Item.ClaimedSleepTypes);
 				Slot.ClaimedProjection = MoveTemp(Item.ClaimedProjection);
 				Slot.ClaimedAngularDrives = MoveTemp(Item.ClaimedAngularDrives);
-				Slot.ClaimedIterations = MoveTemp(Item.ClaimedIterations);
 				Slot.ClaimedPhysMaterialOverride = MoveTemp(Item.ClaimedPhysMaterialOverride);
 			}
-			if (bSolverStepCommands && !Actuators.IsEmpty())
+			PhysicsBackend = CreateUERLChaosPhysicsBackend(&World);
+			TArray<FUERLSlotRuntimeBinding> Bindings;
+			BuildPhysicsModelAndBindings(Bindings);
+			if (!PhysicsBackend->BindSlots(PhysicsModel, Bindings, OutError))
 			{
-				for (FSlot& Slot : Slots)
-				{
-					Slot.SolverStepCommands = MakeUnique<FUERLGenericRobotSolverStepCommands>();
-					if (!Slot.SolverStepCommands->Register(
-						World, MakeCommandSlotView(Slot), Topology, Actuators, OutError))
-					{
-						DestroySlots();
-						return false;
-					}
-				}
+				DestroySlots();
+				return false;
 			}
 			return true;
 		}
@@ -288,6 +269,12 @@ namespace
 				OutError = TEXT("generic SkeletalMesh Robot could not read robot.actuator.target");
 				return false;
 			}
+			const int32 TargetsPerSlot = Actuators.Num();
+			CachedPhysicsControl.NumSlots = Slots.Num();
+			CachedPhysicsControl.TargetsPerSlot = TargetsPerSlot;
+			CachedPhysicsControl.JointTargets.SetNumUninitialized(Slots.Num() * TargetsPerSlot);
+			CachedPhysicsControl.SlotTorqueScale.Init(CurrentTorqueScale, Slots.Num());
+			CachedPhysicsControl.DirtySlotIndices.Reset();
 			for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
 			{
 				FSlot& Slot = Slots[SlotId];
@@ -296,16 +283,17 @@ namespace
 					OutError = TEXT("generic SkeletalMesh Robot could not read robot.actuator.target");
 					return false;
 				}
-				if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
+				if (Slot.Targets.Num() != TargetsPerSlot)
 				{
-					Slot.SolverStepCommands->PublishTargets(Slot.Targets, CurrentTorqueScale);
-				}
-				else if (!ApplyGenericRobotActuatorForces(MakeCommandSlotView(Slot), Topology, Actuators, OutError, CurrentTorqueScale))
-				{
+					OutError = TEXT("generic SkeletalMesh Robot actuator target width mismatch");
 					return false;
 				}
+				FMemory::Memcpy(
+					CachedPhysicsControl.JointTargets.GetData() + SlotId * TargetsPerSlot,
+					Slot.Targets.GetData(),
+					static_cast<SIZE_T>(TargetsPerSlot) * sizeof(float));
 			}
-			return true;
+			return PhysicsBackend.IsValid() && PhysicsBackend->WriteControl(CachedPhysicsControl, OutError);
 		}
 
 		virtual bool SetTorqueScale(float Scale, FString& OutError) override
@@ -318,21 +306,22 @@ namespace
 			}
 			const float Clamped = FMath::Clamp(Scale, 0.0f, 2.0f);
 			CurrentTorqueScale = Clamped;
-			for (FSlot& Slot : Slots)
+			if (PhysicsBackend.IsValid() && !Slots.IsEmpty())
 			{
-				if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
+				const int32 TargetsPerSlot = Actuators.Num();
+				CachedPhysicsControl.NumSlots = Slots.Num();
+				CachedPhysicsControl.TargetsPerSlot = TargetsPerSlot;
+				CachedPhysicsControl.JointTargets.SetNumUninitialized(Slots.Num() * TargetsPerSlot);
+				CachedPhysicsControl.SlotTorqueScale.Init(CurrentTorqueScale, Slots.Num());
+				CachedPhysicsControl.DirtySlotIndices.Reset();
+				for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
 				{
-					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
+					FMemory::Memcpy(
+						CachedPhysicsControl.JointTargets.GetData() + SlotId * TargetsPerSlot,
+						Slots[SlotId].Targets.GetData(),
+						static_cast<SIZE_T>(FMath::Min(TargetsPerSlot, Slots[SlotId].Targets.Num())) * sizeof(float));
 				}
-				else if (Slot.Component.IsValid())
-				{
-					ConfigureGenericRobotRevoluteAngularDrives(
-						*Slot.Component.Get(), Slot.ConstraintIndices, DriveActuators, CurrentTorqueScale);
-				}
-				for (float& CachedTarget : Slot.LastAppliedDriveTargets)
-				{
-					CachedTarget = std::numeric_limits<float>::quiet_NaN();
-				}
+				return PhysicsBackend->WriteControl(CachedPhysicsControl, OutError);
 			}
 			return true;
 		}
@@ -384,40 +373,23 @@ namespace
 					return false;
 				}
 			}
-			const bool bNeedSolverStep = bSolverStepCommands && !NewActuators.IsEmpty();
 			for (FSlot& Slot : Slots)
 			{
-				UWorld* World = Slot.Component->GetWorld();
 				Slot.Targets.SetNum(NewActuators.Num());
 				for (int32 Index = 0; Index < NewActuators.Num(); ++Index)
 				{
 					Slot.Targets[Index] = NewActuators[Index].TargetMode == TEXT("position")
 						? static_cast<float>(NewActuators[Index].DefaultPosition) : 0.0f;
 				}
-				Slot.LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), NewActuators.Num());
-				if (bNeedSolverStep)
-				{
-					if (!Slot.SolverStepCommands)
-					{
-						Slot.SolverStepCommands = MakeUnique<FUERLGenericRobotSolverStepCommands>();
-					}
-					if (!Slot.SolverStepCommands->UpdateActuators(
-						*World, MakeCommandSlotView(Slot), Topology, NewActuators, OutError))
-					{
-						return false;
-					}
-					Slot.SolverStepCommands->SetTorqueScale(CurrentTorqueScale);
-				}
-				else
-				{
-					if (Slot.SolverStepCommands)
-					{
-						Slot.SolverStepCommands->UpdateActuators(
-							*World, MakeCommandSlotView(Slot), Topology, NewActuators, OutError);
-					}
-					ConfigureGenericRobotRevoluteAngularDrives(
-						*Slot.Component.Get(), Slot.ConstraintIndices, NewDriveActuators, CurrentTorqueScale);
-				}
+			}
+			PhysicsModel.RawActuators.Reset(NewActuators.Num());
+			PhysicsModel.RawActuators.Append(NewActuators.GetData(), NewActuators.Num());
+			PhysicsModel.bEnableSolverStepCallback = bSolverStepCommands && !NewActuators.IsEmpty();
+			RebuildModelActuatorSpecs(PhysicsModel);
+			if (PhysicsBackend.IsValid()
+				&& !PhysicsBackend->NotifyModelChanged(EUERLPhysicsModelFlags::Actuators, PhysicsModel, OutError))
+			{
+				return false;
 			}
 
 			Plan = MoveTemp(NewPlan);
@@ -444,94 +416,40 @@ namespace
 			checkf(
 				FMath::IsFinite(SolverStepSeconds) && SolverStepSeconds > 0.0,
 				TEXT("generic Robot contact sample requires a positive solver-step dt"));
-			auto SampleSlot = [this, SolverStepSeconds](int32 SlotId)
+			if (!PhysicsBackend.IsValid() || Slots.IsEmpty())
+			{
+				return;
+			}
+			TArray<int32, TInlineAllocator<64>> AllSlotIds;
+			AllSlotIds.Reserve(Slots.Num());
+			for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
+			{
+				AllSlotIds.Add(SlotId);
+			}
+			FString ContactError;
+			if (!PhysicsBackend->ReadBatchContacts(AllSlotIds, SolverStepSeconds, CachedPhysicsContacts, ContactError))
+			{
+				UE_LOG(LogUERLRobot, Warning, TEXT("generic Robot ReadBatchContacts failed: %s"), *ContactError);
+				return;
+			}
+			for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
 			{
 				FSlot& Slot = Slots[SlotId];
-				checkf(Slot.ContactState.IsValid(), TEXT("generic Robot contact state is missing"));
+				if (!Slot.ContactState.IsValid())
+				{
+					continue;
+				}
 				Slot.ContactState->BeginPhysicsSample();
-				const FTransform RootCanonical = Slot.CanonicalBodies.IsValidIndex(Topology.RootBodyIndex)
-					? Slot.CanonicalBodies[Topology.RootBodyIndex].SlotTransform
-					: FTransform::Identity;
-				SampleGenericRobotSlotPhysicsContacts(
-					*Slot.Component.Get(),
-					*Slot.Owner.Get(),
-					Topology,
-					Slot.BodyInstances,
-					Slot.CollisionProfile,
-					Slot.GroundRotation,
-					RootCanonical,
-					ContactSupportBodyIndices,
-					ContactForceBodyIndices,
-					*Slot.ContactState,
-					Slot.CollisionProfile.Scope(),
-					SolverStepSeconds,
-					Slot.SupportTraceHits,
-					Slot.TerrainQueryPurpose,
-					Slot.GroundTraceChannel);
-			};
-			UWorld* World = !Slots.IsEmpty() && Slots[0].Component.IsValid()
-				? Slots[0].Component->GetWorld() : nullptr;
-			if (Slots.Num() >= 4 && World && World->GetPhysicsScene())
-			{
-				const int32 NumChunks = FMath::Min<int32>(
-					Slots.Num(),
-					FMath::Max<int32>(1, FPlatformMisc::NumberOfWorkerThreadsToSpawn()));
-				const int32 ChunkSize = FMath::DivideAndRoundUp(Slots.Num(), NumChunks);
-				ParallelFor(NumChunks, [&](int32 ChunkIndex)
+				for (int32 BodyIdx = 0; BodyIdx < Topology.BodyNames.Num(); ++BodyIdx)
 				{
-					const int32 Start = ChunkIndex * ChunkSize;
-					const int32 End = FMath::Min(Start + ChunkSize, Slots.Num());
-					if (Start >= End)
+					const int32 Offset = CachedPhysicsContacts.BodyOffset(SlotId, BodyIdx);
+					Slot.ContactState->RecordContactForce(
+						BodyIdx,
+						static_cast<float>(CachedPhysicsContacts.NetForceNewtons[Offset].Size()));
+					if (CachedPhysicsContacts.bGroundSupported[Offset] != 0)
 					{
-						return;
+						Slot.ContactState->MarkSupport(BodyIdx);
 					}
-					const int32 Count = End - Start;
-					TArray<TArray<FGenericRobotSupportProbeInput, TInlineAllocator<16>>, TInlineAllocator<32>> ChunkInputs;
-					ChunkInputs.SetNum(Count);
-					ExecuteUERLChaosPhysicsRead(World, [&]()
-					{
-						for (int32 LocalIdx = 0; LocalIdx < Count; ++LocalIdx)
-						{
-							FSlot& Slot = Slots[Start + LocalIdx];
-							checkf(Slot.ContactState.IsValid(), TEXT("generic Robot contact state is missing"));
-							Slot.ContactState->BeginPhysicsSample();
-							const FTransform RootCanonical = Slot.CanonicalBodies.IsValidIndex(Topology.RootBodyIndex)
-								? Slot.CanonicalBodies[Topology.RootBodyIndex].SlotTransform
-								: FTransform::Identity;
-							ReadGenericRobotSlotPhysicsContacts_AssumesLocked(
-								*Slot.Component.Get(),
-								Topology,
-								Slot.BodyInstances,
-								RootCanonical,
-								ContactSupportBodyIndices,
-								ContactForceBodyIndices,
-								*Slot.ContactState,
-								Slot.CollisionProfile.Scope(),
-								SolverStepSeconds,
-								ChunkInputs[LocalIdx]);
-						}
-					});
-					for (int32 LocalIdx = 0; LocalIdx < Count; ++LocalIdx)
-					{
-						FSlot& Slot = Slots[Start + LocalIdx];
-						ResolveGenericRobotSlotSupportContacts(
-							*Slot.Component.Get(),
-							*Slot.Owner.Get(),
-							Slot.CollisionProfile,
-							Slot.GroundRotation,
-							ChunkInputs[LocalIdx],
-							*Slot.ContactState,
-							Slot.SupportTraceHits,
-							Slot.TerrainQueryPurpose,
-							Slot.GroundTraceChannel);
-					}
-				});
-			}
-			else
-			{
-				for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
-				{
-					SampleSlot(SlotId);
 				}
 			}
 		}
@@ -606,15 +524,31 @@ namespace
 					{
 						Valid = 0;
 					}
-					for (float& CachedTarget : Slot.LastAppliedDriveTargets)
-					{
-						CachedTarget = std::numeric_limits<float>::quiet_NaN();
-					}
 					Slot.bHasRootTransformCheck = false;
 					Slot.bLastRootTransformValid = true;
-					if (Slot.SolverStepCommands)
+				}
+				if (PhysicsBackend.IsValid() && !Reset.Rows.IsEmpty())
+				{
+					FUERLSlotResetBatch BackendBatch;
+					BackendBatch.Entries.Reserve(Reset.Rows.Num());
+					for (const FUERLResetRow& Row : Reset.Rows)
 					{
-						Slot.SolverStepCommands->PublishTargets(Slot.Targets);
+						if (!Slots.IsValidIndex(Row.SlotId))
+						{
+							continue;
+						}
+						FUERLSlotResetEntry& Entry = BackendBatch.Entries.AddDefaulted_GetRef();
+						Entry.SlotIndex = Row.SlotId;
+						Entry.InitialActuatorTargets = Slots[Row.SlotId].Targets;
+					}
+					if (!BackendBatch.Entries.IsEmpty())
+					{
+						FString BackendResetError;
+						if (!PhysicsBackend->ResetSlots(BackendBatch, BackendResetError))
+						{
+							OutError = MoveTemp(BackendResetError);
+							return false;
+						}
 					}
 				}
 			}
@@ -653,11 +587,11 @@ namespace
 
 		virtual bool ReadSolverStepClock(int32& OutCompletedSteps, double& OutSolverTime, double& OutLastDt) const override
 		{
-			if (Slots.IsEmpty() || !Slots[0].SolverStepCommands || !Slots[0].SolverStepCommands->HasActiveCallback())
+			if (!PhysicsBackend.IsValid())
 			{
 				return false;
 			}
-			return Slots[0].SolverStepCommands->ReadCompletedClock(OutCompletedSteps, OutSolverTime, OutLastDt);
+			return PhysicsBackend->ReadCompletedCallbackClock(OutCompletedSteps, OutSolverTime, OutLastDt);
 		}
 
 		virtual void ClearContactState() override
@@ -696,12 +630,34 @@ namespace
 			}
 		}
 
+		void RefreshBatchPhysicsState(const TArray<int32>& SlotIds) const
+		{
+			if (!PhysicsBackend.IsValid() || SlotIds.IsEmpty())
+			{
+				return;
+			}
+			FString StateError;
+			if (!PhysicsBackend->ReadBatchState(SlotIds, CachedPhysicsState, StateError))
+			{
+				return;
+			}
+			for (const int32 SlotId : SlotIds)
+			{
+				if (Slots.IsValidIndex(SlotId) && CachedPhysicsState.RootTransformValid.IsValidIndex(SlotId))
+				{
+					Slots[SlotId].bHasRootTransformCheck = true;
+					Slots[SlotId].bLastRootTransformValid = CachedPhysicsState.RootTransformValid[SlotId] != 0;
+				}
+			}
+		}
+
 		virtual bool TryCollectState(
 			const TArray<int32>& SlotIds,
 			FUERLNamedStateWriter& Writer,
 			FString& OutError) const override
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UERL_GenericRobot_CollectState);
+			RefreshBatchPhysicsState(SlotIds);
 			TArray<const FUERLBatchFieldBinding*, TInlineAllocator<64>> PlanBindings;
 			PlanBindings.SetNumZeroed(Plan.Num());
 			for (int32 PlanIndex = 0; PlanIndex < Plan.Num(); ++PlanIndex)
@@ -825,17 +781,10 @@ namespace
 				OutReason = TEXT("generic Robot component transform is non-finite");
 				return EUERLSlotFaultCode::PhysicsStateInvalid;
 			}
-			if (bFloatingRoot && Slot->BodyInstances.IsValidIndex(Topology.RootBodyIndex)
-				&& Slot->BodyInstances[Topology.RootBodyIndex])
+			if (bFloatingRoot && Slot->bHasRootTransformCheck && !Slot->bLastRootTransformValid)
 			{
-				const bool bRootValid = Slot->bHasRootTransformCheck
-					? Slot->bLastRootTransformValid
-					: !Slot->BodyInstances[Topology.RootBodyIndex]->GetUnrealWorldTransform().ContainsNaN();
-				if (!bRootValid)
-				{
-					OutReason = TEXT("generic Robot component transform is non-finite");
-					return EUERLSlotFaultCode::PhysicsStateInvalid;
-				}
+				OutReason = TEXT("generic Robot component transform is non-finite");
+				return EUERLSlotFaultCode::PhysicsStateInvalid;
 			}
 			if (Slot->bTerrainBoundary)
 			{
@@ -847,13 +796,15 @@ namespace
 
 		virtual void DestroySlots() override
 		{
+			if (PhysicsBackend.IsValid())
+			{
+				PhysicsBackend->UnbindSlots();
+				PhysicsBackend.Reset();
+			}
 			TArray<FUERLGenericRobotSpawnedSlot> Spawned;
 			Spawned.Reserve(Slots.Num());
 			for (FSlot& Slot : Slots)
 			{
-				// The solver callback holds this Slot's physics handles; release it
-				// in the same frame and before the bodies are destroyed.
-				Slot.SolverStepCommands.Reset();
 				FUERLGenericRobotSpawnedSlot& Item = Spawned.AddDefaulted_GetRef();
 				Item.Owner = Slot.Owner;
 				Item.Component = Slot.Component;
@@ -872,10 +823,8 @@ namespace
 				Item.bClaimedSimulatePhysics = Slot.bClaimedSimulatePhysics;
 				Item.ClaimedAttachParent = Slot.ClaimedAttachParent;
 				Item.ClaimedRelativeTransform = Slot.ClaimedRelativeTransform;
-				Item.ClaimedSleepTypes = MoveTemp(Slot.ClaimedSleepTypes);
 				Item.ClaimedProjection = MoveTemp(Slot.ClaimedProjection);
 				Item.ClaimedAngularDrives = MoveTemp(Slot.ClaimedAngularDrives);
-				Item.ClaimedIterations = MoveTemp(Slot.ClaimedIterations);
 				Item.ClaimedPhysMaterialOverride = MoveTemp(Slot.ClaimedPhysMaterialOverride);
 			}
 			Slots.Reset();
@@ -901,29 +850,13 @@ namespace
 			}
 			for (int32 Row = 0; Row < Event.SlotIds.Num(); ++Row)
 			{
-				USkeletalMeshComponent* Component = Slots[Event.SlotIds[Row]].Component.Get();
-				const FBodyInstance* RootBody = FindUERLChaosBody(Component, RootBodyName);
-				UPhysicalMaterial* Material = NewObject<UPhysicalMaterial>(
-					Component, NAME_None, RF_Transient, RootBody ? RootBody->GetSimplePhysicalMaterial() : nullptr);
-				Material->StaticFriction = static_cast<float>(Event.Values[Row].X);
-				Material->Friction = static_cast<float>(Event.Values[Row].Y);
-				Material->FrictionCombineMode = EFrictionCombineMode::Multiply;
-				Material->bOverrideFrictionCombineMode = true;
-				Component->SetPhysMaterialOverride(Material);
+				ApplyUERLRobotFrictionMaterial(
+					*Slots[Event.SlotIds[Row]].Component.Get(),
+					RootBodyName,
+					static_cast<float>(Event.Values[Row].X),
+					static_cast<float>(Event.Values[Row].Y));
 			}
 			return true;
-		}
-
-		FUERLRobotCommandSlotView MakeCommandSlotView(FSlot& Slot) const
-		{
-			FUERLRobotCommandSlotView View;
-			View.Component = Slot.Component.Get();
-			View.ConstraintIndices = &Slot.ConstraintIndices;
-			View.Targets = &Slot.Targets;
-			View.BodyInstances = &Slot.BodyInstances;
-			View.Constraints = &Slot.Constraints;
-			View.LastAppliedDriveTargets = &Slot.LastAppliedDriveTargets;
-			return View;
 		}
 
 		FUERLRobotObservationSlotView MakeObservationSlotView(const FSlot& Slot) const
@@ -932,8 +865,9 @@ namespace
 			View.Component = Slot.Component.Get();
 			View.Owner = Slot.Owner.Get();
 			View.ConstraintIndices = &Slot.ConstraintIndices;
-			View.BodyInstances = &Slot.BodyInstances;
-			View.Constraints = &Slot.Constraints;
+			View.SlotIndex = static_cast<int32>(&Slot - Slots.GetData());
+			View.PhysicsState = (CachedPhysicsState.NumSlots == Slots.Num()) ? &CachedPhysicsState : nullptr;
+			View.PhysicsContacts = (CachedPhysicsContacts.NumSlots == Slots.Num()) ? &CachedPhysicsContacts : nullptr;
 			View.Origin = Slot.Origin;
 			View.GroundRotation = Slot.GroundRotation;
 			View.ObservationRotation = Slot.bWorldUpObservationFrame
@@ -975,6 +909,113 @@ namespace
 			return ObserveGenericRobotBodyWorldTransform(
 				MakeObservationSlotView(Slot), Topology, BodyIndex);
 		}
+
+		static void RebuildModelActuatorSpecs(FUERLPhysicsModel& Model)
+		{
+			Model.Actuators.Reset(Model.RawActuators.Num());
+			for (int32 Idx = 0; Idx < Model.RawActuators.Num(); ++Idx)
+			{
+				const FUERLActuatorConfig& Src = Model.RawActuators[Idx];
+				FUERLPhysicsActuatorSpec& Spec = Model.Actuators.AddDefaulted_GetRef();
+				Spec.JointIndex = Src.JointIndex;
+				Spec.TargetIndex = Idx;
+				Spec.Mode = IsGenericRobotDriveActuator(Src)
+					? EUERLActuatorBackendMode::ImplicitJointDrive
+					: EUERLActuatorBackendMode::ExplicitSolverStepEffort;
+				Spec.Law.Stiffness = Src.Stiffness;
+				Spec.Law.Damping = Src.Damping;
+				Spec.Law.EffortLimit = Src.EffortLimit;
+			}
+		}
+
+		void BuildPhysicsModelAndBindings(TArray<FUERLSlotRuntimeBinding>& OutBindings)
+		{
+			PhysicsModel = FUERLPhysicsModel();
+			PhysicsModel.NumSlots = Slots.Num();
+			PhysicsModel.BodiesPerSlot = Topology.BodyNames.Num();
+			PhysicsModel.JointsPerSlot = Topology.Joints.Num();
+			PhysicsModel.RootBodyIndex = Topology.RootBodyIndex;
+			PhysicsModel.BodyNames = Topology.BodyNames;
+			PhysicsModel.Topology = Topology;
+			PhysicsModel.RawActuators = Actuators;
+			PhysicsModel.bEnableSolverStepCallback = bSolverStepCommands && !Actuators.IsEmpty();
+			RebuildModelActuatorSpecs(PhysicsModel);
+
+			PhysicsModel.JointParentBody.Reserve(Topology.Joints.Num());
+			PhysicsModel.JointChildBody.Reserve(Topology.Joints.Num());
+			PhysicsModel.JointCoordinate.Reserve(Topology.Joints.Num());
+			PhysicsModel.JointIsPrismatic.Reserve(Topology.Joints.Num());
+			PhysicsModel.JointChildRefFrame.Reserve(Topology.Joints.Num());
+			PhysicsModel.JointParentRefFrame.Reserve(Topology.Joints.Num());
+			for (int32 JointIdx = 0; JointIdx < Topology.Joints.Num(); ++JointIdx)
+			{
+				const FUERLJointTopology& Joint = Topology.Joints[JointIdx];
+				PhysicsModel.JointParentBody.Add(Joint.ParentBodyIndex);
+				PhysicsModel.JointChildBody.Add(Joint.ChildBodyIndex);
+				PhysicsModel.JointCoordinate.Add(Joint.Coordinate);
+				PhysicsModel.JointIsPrismatic.Add(!IsGenericAngularCoordinate(Joint.Coordinate));
+				PhysicsModel.JointChildRefFrame.Add(FTransform::Identity);
+				PhysicsModel.JointParentRefFrame.Add(FTransform::Identity);
+			}
+
+			OutBindings.Reset(Slots.Num());
+			PhysicsModel.SlotOriginCm.Reserve(Slots.Num());
+			PhysicsModel.SlotGroundRotation.Reserve(Slots.Num());
+			PhysicsModel.SlotRootCanonicalTransform.Reserve(Slots.Num());
+			PhysicsModel.SlotCollisionProfiles.Reserve(Slots.Num());
+			for (const FSlot& Slot : Slots)
+			{
+				PhysicsModel.SlotOriginCm.Add(Slot.Origin);
+				PhysicsModel.SlotGroundRotation.Add(Slot.GroundRotation);
+				PhysicsModel.SlotRootCanonicalTransform.Add(
+					Slot.CanonicalBodies.IsValidIndex(Topology.RootBodyIndex)
+						? Slot.CanonicalBodies[Topology.RootBodyIndex].SlotTransform
+						: FTransform::Identity);
+				PhysicsModel.SlotCollisionProfiles.Add(Slot.CollisionProfile);
+
+				FUERLSlotRuntimeBinding& Binding = OutBindings.AddDefaulted_GetRef();
+				Binding.Owner = Slot.Owner.Get();
+				Binding.Component = Slot.Component.Get();
+				Binding.ConstraintIndices = Slot.ConstraintIndices;
+				Binding.TerrainQueryActors = Slot.TerrainQueryActors;
+				Binding.TerrainQueryPurpose = Slot.TerrainQueryPurpose;
+				Binding.GroundTraceChannel = Slot.GroundTraceChannel;
+				Binding.bClaimedAuthoredActor = bClaimAuthoredActor;
+			}
+		}
+
+		bool QuerySlotTerrainProbe(
+			int32 SlotId,
+			const FVector& StartMeters,
+			const FVector& EndMeters,
+			FVector& OutHitMeters,
+			FString& OutError) const
+		{
+			if (!PhysicsBackend.IsValid())
+			{
+				OutError = TEXT("generic Robot has no active physics backend for terrain probe");
+				return false;
+			}
+			FUERLTerrainQueryBatchRequest Request;
+			Request.SlotIndices.Add(SlotId);
+			Request.RaysPerSlot.Add(1);
+			Request.ProbeStartsMeters.Add(StartMeters);
+			Request.ProbeEndsMeters.Add(EndMeters);
+			FUERLTerrainQueryBatchResult Result;
+			if (!PhysicsBackend->QueryBatchTerrain(Request, Result, OutError)
+				|| Result.HitValid.IsEmpty() || Result.HitValid[0] == 0)
+			{
+				return false;
+			}
+			OutHitMeters = Result.HitPointMeters[0];
+			return true;
+		}
+
+		TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
+		FUERLPhysicsModel PhysicsModel;
+		mutable FUERLPhysicsState CachedPhysicsState;
+		mutable FUERLPhysicsContacts CachedPhysicsContacts;
+		FUERLPhysicsControl CachedPhysicsControl;
 
 		FString AssetPath;
 		FUERLRobotTopology Topology;

@@ -1,33 +1,16 @@
 #include "UERLEnvironmentPool.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLPhysicsSnapshot.h"
 #include <limits>
 
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
-#include "PhysicalMaterials/PhysicalMaterial.h"
-#include "UObject/UObjectGlobals.h"
 
 namespace
 {
-	/**
-	 * Make a ground surface pass the Robot's friction through unchanged: Chaos
-	 * combines two materials with the larger combine mode, so Multiply against
-	 * 1.0 yields exactly the Robot value. Several Slots may share this surface.
-	 */
 	void NeutralizeGroundFriction(UPrimitiveComponent& Ground)
 	{
-		UPhysicalMaterial* Current = Ground.GetBodyInstance()->GetSimplePhysicalMaterial();
-		if (Current && Current->Friction == 1.0f && Current->StaticFriction == 1.0f
-			&& Current->FrictionCombineMode == EFrictionCombineMode::Multiply)
-		{
-			return;
-		}
-		UPhysicalMaterial* Neutral = NewObject<UPhysicalMaterial>(&Ground, NAME_None, RF_Transient, Current);
-		Neutral->Friction = 1.0f;
-		Neutral->StaticFriction = 1.0f;
-		Neutral->FrictionCombineMode = EFrictionCombineMode::Multiply;
-		Neutral->bOverrideFrictionCombineMode = true;
-		Ground.SetPhysMaterialOverride(Neutral);
+		NeutralizeUERLGroundFriction(Ground);
 	}
 }
 

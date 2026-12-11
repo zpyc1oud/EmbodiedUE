@@ -133,7 +133,8 @@ _STALE_SCAN_SKIP_FILES = frozenset(
 _CPP_OP_NAME_ASSIGN_RE = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.Name\s*=\s*TEXT\(\s*"([^"]+)"\s*\)\s*;')
 _CPP_OP_REGISTER_RE = re.compile(r"\bRegisterPlanOperator\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;")
 _CPP_CHAOS_SURFACE_RE = re.compile(
-    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight)\b"
+    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight"
+    r"|AdvanceAndDispatch_External|PBDRigidsSolver\.h|PhysInterface_Chaos\.h)\b"
 )
 _CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
 _CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
@@ -691,11 +692,17 @@ def _is_chaos_namespace_allowed(rel_path: str) -> bool:
 
 def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
-    engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
-    if not engine_source.is_dir():
-        return violations
-
-    cpp_files = sorted(p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"})
+    plugin_sources = (
+        repo_root / "engine/Plugins/UERLEngine/Source",
+        repo_root / "engine/Plugins/UERLTraining/Source",
+    )
+    cpp_files = sorted(
+        p
+        for src_root in plugin_sources
+        if src_root.is_dir()
+        for p in src_root.rglob("*")
+        if p.is_file() and p.suffix.lower() in {".h", ".cpp"}
+    )
     for path in cpp_files:
         if _is_cpp_test_file(path):
             continue

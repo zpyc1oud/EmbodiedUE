@@ -6,6 +6,7 @@
 #include "UERLViewportObserver.h"
 #include "UERLStepPipeline.generated.h"
 
+class IUERLPhysicsBackend;
 class UUERLStepPipeline;
 
 struct FUERLPrePhysicsTickFunction final : public FTickFunction
@@ -100,4 +101,6 @@ private:
 
 	/** Viewport-only observation layer; never constructed in headless sessions. */
 	TUniquePtr<FUERLViewportObserver> ViewportObserver;
+	/** Backend-agnostic physics solver interface used for clock queries and substepping. */
+	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
 };

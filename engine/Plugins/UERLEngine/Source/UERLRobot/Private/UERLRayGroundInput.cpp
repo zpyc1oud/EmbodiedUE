@@ -6,7 +6,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
-#include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 

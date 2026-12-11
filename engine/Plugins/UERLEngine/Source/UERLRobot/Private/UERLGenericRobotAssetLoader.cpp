@@ -109,17 +109,6 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 		if (Slot.bHasClaimedSettings && Slot.Component.IsValid())
 		{
 			USkeletalMeshComponent* Component = Slot.Component.Get();
-			RestoreUERLChaosBodySleepTypes(*Component, Slot.ClaimedSleepTypes);
-			for (const FUERLGenericRobotClaimedIterations& Saved : Slot.ClaimedIterations)
-			{
-				if (FBodyInstance* Body = FindUERLChaosBody(Component, Saved.BodyName))
-				{
-					Body->SetPositionSolverIterationCount(Saved.Position);
-					Body->SetVelocitySolverIterationCount(Saved.Velocity);
-					Body->SetProjectionSolverIterationCount(Saved.Projection);
-					Body->SetOverrideIterationCounts(Saved.bOverride);
-				}
-			}
 			if (Component->GetPhysicsMaterialOverride() != Slot.ClaimedPhysMaterialOverride.Get())
 			{
 				Component->SetPhysMaterialOverride(Slot.ClaimedPhysMaterialOverride.Get());
@@ -559,20 +548,6 @@ bool SpawnGenericRobotSlots(
 				Body->GetUnrealWorldVelocity());
 			Canonical.SlotAngularVelocity = Slot.GroundRotation.Inverse().RotateVector(
 				Body->GetUnrealWorldAngularVelocityInRadians());
-		}
-		// Changing a Chaos joint drive target does not wake a sleeping island, so a
-		// Robot that settles under an unchanged command would ignore the next one.
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			const FName BodyName = Topology.BodyNames[BodyIndex];
-			FBodyInstance* Body = Slot.BodyInstances[BodyIndex];
-			ConfigureUERLChaosBodyForControl(
-				World,
-				*Body,
-				BodyName,
-				!bOwnsActor,
-				Slot.ClaimedSleepTypes,
-				Slot.ClaimedIterations);
 		}
 		Component->WakeAllRigidBodies();
 		if (!FApp::CanEverRender())

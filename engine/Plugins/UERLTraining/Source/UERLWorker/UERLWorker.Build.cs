@@ -20,7 +20,6 @@ public class UERLWorker : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
 			"PhysicsCore",
-			"Chaos",
 			"UERLRobot",
 			"Json",
 			"MovieSceneCapture",

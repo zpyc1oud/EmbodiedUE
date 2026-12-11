@@ -6,7 +6,6 @@
 class USkeletalMeshComponent;
 class UWorld;
 struct FBodyInstance;
-struct FUERLGenericRobotClaimedIterations;
 
 /**
  * Confined Chaos body-state and physics-lock helpers used by UERLRobot/Private
@@ -22,15 +21,3 @@ void SetUERLChaosAllBodiesPhysicsBlendWeight(USkeletalMeshComponent& Component, 
 void ExecuteUERLChaosPhysicsRead(USkeletalMeshComponent* Component, TFunctionRef<void()> Fn);
 
 void ExecuteUERLChaosPhysicsRead(UWorld* World, TFunctionRef<void()> Fn);
-
-void RestoreUERLChaosBodySleepTypes(
-	USkeletalMeshComponent& Component,
-	TConstArrayView<TPair<FName, uint8>> SavedSleepTypes);
-
-void ConfigureUERLChaosBodyForControl(
-	UWorld& World,
-	FBodyInstance& Body,
-	FName BodyName,
-	bool bSaveClaimedSettings,
-	TArray<TPair<FName, uint8>>& OutSavedSleepTypes,
-	TArray<FUERLGenericRobotClaimedIterations>& OutSavedIterations);
