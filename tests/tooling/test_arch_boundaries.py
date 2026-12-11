@@ -10,6 +10,7 @@ from scripts.check_arch_boundaries import (
     RULE_CPP_HEADER_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,
     RULE_CPP_ROBOT_HARDCODE,
+    RULE_CPP_TEST_LAYOUT_PARITY,
     RULE_OPERATOR_REGISTRY_PARITY,
     RULE_PLUGIN_GAME_REF,
     RULE_PY_ESCAPE_HATCH_BUDGET,
@@ -305,3 +306,36 @@ def test_cpp_chaos_confinement_blocks_chaos_namespace_outside_private_chaos(tmp_
     assert [(item.path, item.line) for item in report.violations] == [
         ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/LeakyRobot.cpp", 1)
     ]
+
+
+def test_cpp_test_layout_parity_enforces_tier_folder_alignment(tmp_path: Path) -> None:
+    tests_root = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Tests"
+    (tests_root / "Unit").mkdir(parents=True)
+    (tests_root / "Integration").mkdir(parents=True)
+    (tests_root / "E2E").mkdir(parents=True)
+
+    (tests_root / "Unit/GoodUnitTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoodUnit, "UERL.Unit.Robot.Good", 0)\n',
+        encoding="utf-8",
+    )
+    (tests_root / "E2E/GoodHarnessTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoodHarness, "UERL.Harness.Robot.PIE", 0)\n',
+        encoding="utf-8",
+    )
+    (tests_root / "Unit/MisplacedIntegrationTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBadTier, "UERL.Integration.Robot.Misplaced", 0)\n',
+        encoding="utf-8",
+    )
+    (tests_root / "FlatTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFlat, "UERL.Unit.Robot.Flat", 0)\n',
+        encoding="utf-8",
+    )
+    (tests_root / "Integration/BadTagTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBadTag, "UERL.Bogus.Robot.Unknown", 0)\n',
+        encoding="utf-8",
+    )
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_TEST_LAYOUT_PARITY}))
+    assert not report.ok
+    flagged = {Path(item.path).name for item in report.violations}
+    assert flagged == {"MisplacedIntegrationTests.cpp", "FlatTests.cpp", "BadTagTests.cpp"}

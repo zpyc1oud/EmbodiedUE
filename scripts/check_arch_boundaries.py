@@ -13,6 +13,7 @@ Checks run locally (pre-commit) and in CI without Unreal Engine:
   - UE_BLUEPRINT_ABI_HYGIENE: Require Category= on exposed UFUNCTION/UPROPERTY in UERLEngine headers.
   - CPP_NNE_CONFINEMENT: Ban UE::NNE / NNERuntime headers & types in UERLEngine Public headers.
   - CPP_POLICY_CORE_CONFINEMENT: Keep UERLPolicyCore.* free of UWorld/AActor/GameFramework headers.
+  - CPP_TEST_LAYOUT_PARITY: Enforce C++ automation test tier tag vs Private/Tests/{Unit,Integration,E2E}/ parity.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ RULE_CPP_HEADER_HYGIENE = "CPP_HEADER_HYGIENE"
 RULE_UE_BLUEPRINT_ABI_HYGIENE = "UE_BLUEPRINT_ABI_HYGIENE"
 RULE_CPP_NNE_CONFINEMENT = "CPP_NNE_CONFINEMENT"
 RULE_CPP_POLICY_CORE_CONFINEMENT = "CPP_POLICY_CORE_CONFINEMENT"
+RULE_CPP_TEST_LAYOUT_PARITY = "CPP_TEST_LAYOUT_PARITY"
 
 ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
@@ -55,6 +57,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_UE_BLUEPRINT_ABI_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,
     RULE_CPP_POLICY_CORE_CONFINEMENT,
+    RULE_CPP_TEST_LAYOUT_PARITY,
 )
 
 ENGINE_FORBIDDEN_PLUGINS = frozenset({"UERLTraining", "ProceduralMeshComponent", "AIModule", "StateTreeModule"})
@@ -962,6 +965,70 @@ def _check_cpp_policy_core_confinement(repo_root: Path) -> list[BoundaryViolatio
     return violations
 
 
+_CPP_AUTOMATION_TEST_RE = re.compile(
+    r'IMPLEMENT_(?:SIMPLE|COMPLEX)_AUTOMATION_TEST\s*\(\s*\w+\s*,\s*"([^"]+)"',
+    re.DOTALL,
+)
+_CPP_TEST_TIER_TO_FOLDER: dict[str, str] = {
+    "Unit": "Unit",
+    "Integration": "Integration",
+    "E2E": "E2E",
+    "Harness": "E2E",
+}
+
+
+def _check_cpp_test_layout_parity(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    plugins_root = repo_root / "engine/Plugins"
+    if not plugins_root.is_dir():
+        return violations
+
+    for path in sorted(plugins_root.rglob("Private/Tests/**/*.cpp")):
+        if not path.is_file():
+            continue
+        rel = _rel(repo_root, path)
+        parts = path.parts
+        tests_idx = parts.index("Tests")
+        folder = parts[tests_idx + 1] if tests_idx + 1 < len(parts) - 1 else None
+        cleaned = _strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig"))
+        for match in _CPP_AUTOMATION_TEST_RE.finditer(cleaned):
+            tag = match.group(1)
+            line_no = cleaned.count("\n", 0, match.start()) + 1
+            tag_parts = tag.split(".")
+            tier = tag_parts[1] if len(tag_parts) > 1 else ""
+            expected_folder = _CPP_TEST_TIER_TO_FOLDER.get(tier)
+            if expected_folder is None:
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_TEST_LAYOUT_PARITY,
+                        "error",
+                        rel,
+                        line_no,
+                        f"Automation test '{tag}' has unrecognized tier segment '{tier}'.",
+                        "Name tests as UERL.{Unit|Integration|E2E|Harness}.<Domain>.<Case>.",
+                    )
+                )
+            elif folder != expected_folder:
+                actual_dir = f"Private/Tests/{folder}/" if folder else "Private/Tests/"
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_TEST_LAYOUT_PARITY,
+                        "error",
+                        rel,
+                        line_no,
+                        (
+                            f"Automation test '{tag}' (tier '{tier}') is under {actual_dir}; "
+                            f"expected Private/Tests/{expected_folder}/."
+                        ),
+                        (
+                            f"Move test into Private/Tests/{expected_folder}/ "
+                            "or update its tier tag to match its execution tier."
+                        ),
+                    )
+                )
+    return violations
+
+
 def run_boundary_checks(
     repo_root: Path = REPO_ROOT,
     *,
@@ -985,6 +1052,7 @@ def run_boundary_checks(
         RULE_UE_BLUEPRINT_ABI_HYGIENE: _check_ue_blueprint_abi_hygiene,
         RULE_CPP_NNE_CONFINEMENT: _check_cpp_nne_confinement,
         RULE_CPP_POLICY_CORE_CONFINEMENT: _check_cpp_policy_core_confinement,
+        RULE_CPP_TEST_LAYOUT_PARITY: _check_cpp_test_layout_parity,
     }
     for rule in selected:
         violations.extend(dispatch[rule](repo_root))
