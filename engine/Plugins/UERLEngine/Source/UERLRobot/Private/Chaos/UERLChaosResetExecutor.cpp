@@ -71,8 +71,8 @@ namespace
 			}
 			FPhysicsInterface::SetGlobalPose_AssumesLocked(Handle, Entry.BodyWorldTransforms[BodyIdx], false);
 			FPhysicsInterface::SetLinearVelocity_AssumesLocked(
-				Handle, Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, false);
-			FPhysicsInterface::SetAngularVelocity_AssumesLocked(Handle, Entry.BodyAngVelRad[BodyIdx], false);
+				Handle, Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, true);
+			FPhysicsInterface::SetAngularVelocity_AssumesLocked(Handle, Entry.BodyAngVelRad[BodyIdx], true);
 			FPhysicsInterface::WakeUp_AssumesLocked(Handle);
 		}
 	}

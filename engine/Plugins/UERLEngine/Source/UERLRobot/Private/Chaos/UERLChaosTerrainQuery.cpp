@@ -93,7 +93,7 @@ namespace
 				if (LiveComps.IsEmpty())
 				{
 					OutError = FString::Printf(
-						TEXT("Chaos backend QueryBatchTerrain failed: Slot %d has no live training terrain owner."), SlotIdx);
+						TEXT("Chaos backend QueryBatchTerrain failed: Slot %d has no training terrain owner (missing or destroyed)."), SlotIdx);
 					return false;
 				}
 			}
