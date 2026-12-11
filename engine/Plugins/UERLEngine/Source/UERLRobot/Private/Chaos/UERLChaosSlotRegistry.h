@@ -1,9 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Chaos/UERLChaosSimCallback.h"
 #include "Engine/EngineTypes.h"
-#include "Templates/UniquePtr.h"
-#include "UERLGenericRobotCommandApplier.h"
 #include "UERLPhysicsTypes.h"
 
 class AActor;
@@ -58,7 +57,6 @@ struct FUERLChaosSlotCache
 	TArray<FConstraintInstance*> Constraints;
 	TArray<int32> ConstraintIndices;
 	TArray<float> CachedTargets;
-	TArray<float> LastAppliedDriveTargets;
 	TArray<int32> ContactAgeSteps;
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
@@ -69,12 +67,11 @@ struct FUERLChaosSlotCache
 	FUERLCollisionIsolation CollisionIsolation;
 	float TorqueScale = 1.0f;
 	FUERLChaosSlotLease Lease;
-	TUniquePtr<FUERLGenericRobotSolverStepCommands> SolverStepCommands;
 };
 
 /**
  * Own flattened slot caches, RAII authored-actor leases, collision group setup,
- * and model hot-update synchronization for FUERLChaosPhysicsBackend.
+ * singleton solver callback, and model hot-update sync for FUERLChaosPhysicsBackend.
  */
 class FUERLChaosSlotRegistry final
 {
@@ -98,8 +95,8 @@ public:
 	const FUERLPhysicsModel& Model() const { return CachedModel; }
 	TArray<FUERLChaosSlotCache>& Slots() { return SlotCaches; }
 	const TArray<FUERLChaosSlotCache>& Slots() const { return SlotCaches; }
-
-	FUERLRobotCommandSlotView MakeCommandView(FUERLChaosSlotCache& Slot) const;
+	FUERLChaosSimCallbackHost& SimCallback() { return SimCallbackHost; }
+	const FUERLChaosSimCallbackHost& SimCallback() const { return SimCallbackHost; }
 
 private:
 	void ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const;
@@ -108,6 +105,7 @@ private:
 	bool bBound = false;
 	FUERLPhysicsModel CachedModel;
 	TArray<FUERLChaosSlotCache> SlotCaches;
+	FUERLChaosSimCallbackHost SimCallbackHost;
 };
 
 /**

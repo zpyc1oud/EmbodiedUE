@@ -326,14 +326,41 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	// Step the Chaos solver so real PT substep contact impulses accumulate (no LineTrace fallback).
+	auto StepAndTick = [&]()
+	{
+		TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	};
+
 	FUERLPhysicsContacts Contacts;
 	const int32 RootOff = Model.RootBodyIndex;
+	StepAndTick();
 	TestTrue(TEXT("First ReadBatchContacts succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
-	TestEqual(TEXT("Root body grounded on WorldStatic floor"), static_cast<int32>(Contacts.bGroundSupported[RootOff]), 1);
+	TestEqual(TEXT("Root body grounded on WorldStatic floor via PT impulse"), static_cast<int32>(Contacts.bGroundSupported[RootOff]), 1);
+	TestTrue(TEXT("Real PT contact produces positive upward normal force"), Contacts.NormalForceNewtons[RootOff] > 0.0f);
 	TestEqual(TEXT("Contact age increments to 1 on first contact"), Contacts.ContactAgeSteps[RootOff], 1);
 
+	StepAndTick();
 	TestTrue(TEXT("Second ReadBatchContacts succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
 	TestEqual(TEXT("Contact age increments to 2 on consecutive contact"), Contacts.ContactAgeSteps[RootOff], 2);
+
+	// Counter-test: hovering 2.5 cm above floor without stepping must report NO contact
+	// (would falsely report bGroundSupported=1 under the old 3 cm LineTrace fallback).
+	FUERLSlotResetBatch HoverBatch;
+	FUERLSlotResetEntry HoverEntry;
+	HoverEntry.SlotIndex = 0;
+	HoverEntry.bResetOwnerTransform = true;
+	HoverEntry.TargetOwnerWorld = FTransform(FVector(0.0, 0.0, 202.5));
+	HoverEntry.bResetComponentTransform = true;
+	HoverEntry.TargetComponentWorld = FTransform(FVector(0.0, 0.0, 202.5));
+	HoverBatch.Entries = { HoverEntry };
+	TestTrue(TEXT("ResetSlots hovers robot 2.5cm above floor"), Backend->ResetSlots(HoverBatch, Error));
+	TestTrue(TEXT("ReadBatchContacts while hovering succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
+	TestEqual(TEXT("Hovering 2.5cm above floor is NOT grounded"), static_cast<int32>(Contacts.bGroundSupported[RootOff]), 0);
+	TestEqual(TEXT("Hovering normal force is zero"), Contacts.NormalForceNewtons[RootOff], 0.0f);
+	TestEqual(TEXT("Hovering resets contact age to 0"), Contacts.ContactAgeSteps[RootOff], 0);
 
 	// Reset slot high in the air and confirm support clears and age resets to 0.
 	FUERLSlotResetBatch LiftBatch;

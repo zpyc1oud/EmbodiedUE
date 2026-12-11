@@ -16,8 +16,6 @@
 #include "ReferenceSkeleton.h"
 #include "UERLGenericRobotAssetLoader.h"
 
-#include <limits>
-
 namespace
 {
 	FTransform ComputeRefBoneComponentTransformLocal(const FReferenceSkeleton& RefSkeleton, int32 BoneIndex)
@@ -226,7 +224,6 @@ bool FUERLChaosSlotRegistry::Bind(
 		Cache.TerrainQueryPurpose = Binding.TerrainQueryPurpose;
 		Cache.GroundTraceChannel = Binding.GroundTraceChannel;
 		Cache.CollisionProfile = Binding.CollisionProfile;
-
 		Cache.CollisionIsolation = ResolveSlotCollisionIsolation(CachedModel, SlotIdx, Binding);
 
 		Cache.BodyInstances.SetNumZeroed(CachedModel.BodiesPerSlot);
@@ -250,24 +247,18 @@ bool FUERLChaosSlotRegistry::Bind(
 			}
 		}
 		Cache.CachedTargets.Init(0.0f, CachedModel.Actuators.Num());
-		Cache.LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), CachedModel.Actuators.Num());
 		Cache.ContactAgeSteps.SetNumZeroed(CachedModel.BodiesPerSlot);
 
 		Cache.Lease.CaptureAndApply(
 			World, *Binding.Component, CachedModel.BodyNames, CachedModel.Iterations, Binding.bClaimedAuthoredActor);
 		ApplySlotCollisionGroup(World, Cache);
 		RefreshPermittedGroundComponents(Cache);
+	}
 
-		if (CachedModel.bEnableSolverStepCallback && !CachedModel.Actuators.IsEmpty())
-		{
-			Cache.SolverStepCommands = MakeUnique<FUERLGenericRobotSolverStepCommands>();
-			if (!Cache.SolverStepCommands->Register(
-				World, MakeCommandView(Cache), CachedModel.Topology, CachedModel.Actuators, OutError))
-			{
-				Unbind();
-				return false;
-			}
-		}
+	if (!SimCallbackHost.Register(World, CachedModel, SlotCaches, OutError))
+	{
+		Unbind();
+		return false;
 	}
 
 	bBound = true;
@@ -277,9 +268,9 @@ bool FUERLChaosSlotRegistry::Bind(
 
 void FUERLChaosSlotRegistry::Unbind()
 {
+	SimCallbackHost.Unregister();
 	for (FUERLChaosSlotCache& Cache : SlotCaches)
 	{
-		Cache.SolverStepCommands.Reset();
 		Cache.Lease.Release();
 	}
 	SlotCaches.Reset();
@@ -298,46 +289,16 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 		OutError = TEXT("Chaos backend NotifyModelChanged called before BindSlots");
 		return false;
 	}
+	bool bCallbackTopologyDirty = false;
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
 		CachedModel.Actuators = NewModel.Actuators;
 		CachedModel.bEnableSolverStepCallback = NewModel.bEnableSolverStepCallback;
-
-		TArray<FUERLActuatorConfig> DriveActuators;
-		for (const FUERLActuatorConfig& Act : CachedModel.Actuators)
-		{
-			if (IsGenericRobotDriveActuator(Act))
-			{
-				DriveActuators.Add(Act);
-			}
-		}
 		for (FUERLChaosSlotCache& Cache : SlotCaches)
 		{
 			Cache.CachedTargets.SetNumZeroed(CachedModel.Actuators.Num());
-			Cache.LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), CachedModel.Actuators.Num());
-			if (CachedModel.bEnableSolverStepCallback && !CachedModel.Actuators.IsEmpty())
-			{
-				if (!Cache.SolverStepCommands)
-				{
-					Cache.SolverStepCommands = MakeUnique<FUERLGenericRobotSolverStepCommands>();
-				}
-				if (!Cache.SolverStepCommands->UpdateActuators(
-					World, MakeCommandView(Cache), CachedModel.Topology, CachedModel.Actuators, OutError))
-				{
-					return false;
-				}
-				Cache.SolverStepCommands->SetTorqueScale(Cache.TorqueScale);
-			}
-			else if (USkeletalMeshComponent* Comp = Cache.Component.Get())
-			{
-				if (Cache.SolverStepCommands)
-				{
-					Cache.SolverStepCommands->UpdateActuators(
-						World, MakeCommandView(Cache), CachedModel.Topology, CachedModel.Actuators, OutError);
-				}
-				ConfigureGenericRobotRevoluteAngularDrives(*Comp, Cache.ConstraintIndices, DriveActuators, Cache.TorqueScale);
-			}
 		}
+		bCallbackTopologyDirty = true;
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Solver))
 	{
@@ -361,21 +322,14 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 				ApplySlotCollisionGroup(World, SlotCaches[SlotIdx]);
 			}
 		}
+		bCallbackTopologyDirty = true;
+	}
+	if (bCallbackTopologyDirty && !SimCallbackHost.UpdateTopology(World, CachedModel, SlotCaches, OutError))
+	{
+		return false;
 	}
 	OutError.Reset();
 	return true;
-}
-
-FUERLRobotCommandSlotView FUERLChaosSlotRegistry::MakeCommandView(FUERLChaosSlotCache& Slot) const
-{
-	FUERLRobotCommandSlotView View;
-	View.Component = Slot.Component.Get();
-	View.ConstraintIndices = &Slot.ConstraintIndices;
-	View.Targets = &Slot.CachedTargets;
-	View.BodyInstances = &Slot.BodyInstances;
-	View.Constraints = &Slot.Constraints;
-	View.LastAppliedDriveTargets = &Slot.LastAppliedDriveTargets;
-	return View;
 }
 
 void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const

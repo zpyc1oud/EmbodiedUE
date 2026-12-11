@@ -136,7 +136,6 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
     for (double Yaw : { 0.0, 35.0 })
     for (double Dt : { 0.005, 0.0025 })
     for (double Sign : { -1.0, 1.0 })
-    for (bool SolverCallback : { false, true })
     {
         auto Scene = MakeScene();
         UWorld* World = Scene->GetWorld();
@@ -147,16 +146,13 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         Config.bHasPlacementTransform = true;
         Config.PlacementTransform = FTransform(FRotator(0.0, Yaw, 0.0), FVector(0.0, 0.0, 300.0));
         auto& A = Config.Actuators.AddDefaulted_GetRef();
-        A.JointName = TEXT("pole"); A.Stiffness = SolverCallback ? 0.0 : 1.0;
+        A.JointName = TEXT("pole"); A.Stiffness = 0.0;
         A.Damping = 0.01; A.EffortLimit = 10.0;
         Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("pole")) });
         Config.Observations.Add({ EUERLObservationType::JointVelocity, FName(TEXT("pole")) });
         FUERLSkeletalMeshRobotRuntime Runtime;
         FString Error;
         if (!Runtime.Initialize(*World, Config, Error)) { AddError(Error); return false; }
-        // The solver can enable its position drive on the first step. Mute that
-        // drive in the direct torque trial while leaving the direct applier at unit scale.
-        if (!SolverCallback && !Runtime.SetTorqueScale(0.0f, Error)) { AddError(Error); return false; }
         USkeletalMeshComponent* Mesh = nullptr;
         for (TActorIterator<AActor> It(World); It; ++It)
         {
@@ -194,29 +190,6 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         if (!TestTrue(TEXT("pole has exactly one angular coordinate"),
             int32(Twist) + int32(Swing1) + int32(Swing2) == 1)) { return false; }
         const FVector LocalAxis = Twist ? FVector::XAxisVector : Swing1 ? FVector::ZAxisVector : FVector::YAxisVector;
-        // Independently exercise the per-frame training applier as well as
-        // the held solver callback used by direct runtime control.
-        auto Factory = UERLGenericRobot::MakeFactory();
-        FUERLProviderConfig ReflectionInput, Reflection;
-        ReflectionInput.AssetPath = Config.AssetPath;
-        if (!Factory->ValidateConfig(ReflectionInput, Reflection, Error)) { AddError(Error); return false; }
-        const FUERLRobotTopology Topology = Factory->Describe().Topology;
-        const int32 PoleIndex = Topology.Joints.IndexOfByPredicate(
-            [](const FUERLJointTopology& J) { return J.Name == FName(TEXT("pole")); });
-        if (PoleIndex == INDEX_NONE) { AddError(TEXT("missing reflected torque joint")); return false; }
-        TArray<int32> Indices;
-        for (const auto& J : Topology.Joints)
-        {
-            Indices.Add(Mesh->Constraints.IndexOfByPredicate(
-                [&J](const FConstraintInstance* C) { return C && C->JointName == J.Name; }));
-        }
-        TArray<FUERLActuatorConfig> EffortActuators;
-        EffortActuators.Add(FUERLActuatorConfig{
-            0, PoleIndex, FName(TEXT("pole")), TEXT("revolute"),
-            Twist ? TEXT("twist") : Swing1 ? TEXT("swing1") : TEXT("swing2"), TEXT("N*m"), TEXT("effort"),
-            0.0, 0.01, 10.0, 0.0 });
-        TArray<float> DirectTargets = { 0.0f };
-        FUERLRobotCommandSlotView DirectSlot{ Mesh, &Indices, &DirectTargets };
         const FTransform ParentFrame = Joint->GetRefFrame(EConstraintFrame::Frame2) * Cart->GetUnrealWorldTransform();
         const FVector Axis = ParentFrame.GetRotation().RotateVector(LocalAxis);
         const FQuat MassRotation = Pole->GetMassSpaceToWorldSpace().GetRotation();
@@ -244,8 +217,7 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         for (double Multiplier : { Sign, 0.0, -Sign })
         {
             const float Targets[] = { static_cast<float>(Multiplier * Torque) };
-            DirectTargets[0] = Targets[0];
-            if (SolverCallback && !Runtime.ApplyActuatorTargets(Targets, Error)) { AddError(Error); return false; }
+            if (!Runtime.ApplyActuatorTargets(Targets, Error)) { AddError(Error); return false; }
             for (int32 Step = 0; Step < Steps; ++Step)
             {
                 constexpr double Damping = 0.01;
@@ -255,8 +227,6 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
                 ExpectedQ += EquilibriumW * Dt + (ExpectedW - EquilibriumW) * (1.0 - Decay) / Rate;
                 ExpectedW = EquilibriumW + (ExpectedW - EquilibriumW) * Decay;
                 Elapsed += Dt;
-                if (!SolverCallback && !ApplyGenericRobotActuatorForces(DirectSlot, Topology, EffortActuators, Error))
-                { AddError(Error); return false; }
                 if (!Tick(*this, *World, Dt)) { return false; }
                 const double W = FVector::DotProduct(Pole->GetUnrealWorldAngularVelocityInRadians(), Axis);
                 MaximumWError = FMath::Max(MaximumWError, FMath::Abs(W - ExpectedW));
@@ -273,8 +243,8 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
                     FMath::Abs(State[0] - ReadQ()) < 0.0001 && FMath::Abs(State[1] - W) < 0.0001);
             }
         }
-        AddInfo(FString::Printf(TEXT("[PHYSICS_ORACLE] product_torque callback=%d mass=%.6f yaw=%.1f dt=%.6f inertia=%.9f torque_nm=%.9f max_w_error=%.9f"),
-            SolverCallback, Mass, Yaw, Dt, Inertia, Torque, MaximumWError));
+        AddInfo(FString::Printf(TEXT("[PHYSICS_ORACLE] product_torque mass=%.6f yaw=%.1f dt=%.6f inertia=%.9f torque_nm=%.9f max_w_error=%.9f"),
+            Mass, Yaw, Dt, Inertia, Torque, MaximumWError));
     }
     return true;
 }

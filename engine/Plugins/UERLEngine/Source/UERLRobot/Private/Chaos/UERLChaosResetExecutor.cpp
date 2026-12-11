@@ -6,11 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "PhysicsEngine/BodyInstance.h"
 
-#include <limits>
-
 namespace
 {
-
 	bool ValidateResetEntry(
 		const FUERLSlotResetEntry& Entry,
 		const TArray<FUERLChaosSlotCache>& Slots,
@@ -73,9 +70,14 @@ bool ExecuteChaosResetSlots(
 		}
 	}
 
+	TArray<int32, TInlineAllocator<64>> ResetSlotIndices;
+	ResetSlotIndices.Reserve(Batch.Entries.Num());
+	bool bAnyTargetsUpdated = false;
+
 	// Phase 2: Commit validated slot resets (single-track Chaos body & frame mutation).
 	for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 	{
+		ResetSlotIndices.Add(Entry.SlotIndex);
 		FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
 		if (Entry.bUpdateSlotFrame)
 		{
@@ -123,18 +125,17 @@ bool ExecuteChaosResetSlots(
 		{
 			Comp->WakeAllRigidBodies();
 		}
-		for (float& CachedDriveTarget : Slot.LastAppliedDriveTargets)
-		{
-			CachedDriveTarget = std::numeric_limits<float>::quiet_NaN();
-		}
 		if (!Entry.InitialActuatorTargets.IsEmpty())
 		{
 			Slot.CachedTargets = Entry.InitialActuatorTargets;
-			if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
-			{
-				Slot.SolverStepCommands->PublishTargets(Slot.CachedTargets, Slot.TorqueScale);
-			}
+			bAnyTargetsUpdated = true;
 		}
+	}
+
+	Registry.SimCallback().MarkSlotsReset(ResetSlotIndices);
+	if (bAnyTargetsUpdated)
+	{
+		Registry.SimCallback().PublishControl(Slots, Model.Actuators.Num(), false);
 	}
 
 	OutError.Reset();
