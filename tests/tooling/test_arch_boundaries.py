@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 from scripts.check_arch_boundaries import (
-    REPO_ROOT,
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_CPP_HEADER_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,
@@ -22,11 +21,6 @@ from scripts.check_arch_boundaries import (
     main,
     run_boundary_checks,
 )
-
-
-def test_real_repository_passes_all_boundary_rules() -> None:
-    report = run_boundary_checks(REPO_ROOT)
-    assert report.ok, f"Unexpected boundary violations: {report.violations}"
 
 
 def test_plugin_split_rejects_training_module_and_forbidden_plugin(tmp_path: Path) -> None:

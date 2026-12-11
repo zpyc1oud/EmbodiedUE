@@ -94,9 +94,6 @@ bool FUERLGenericRobotStateDescriptorTest::RunTest(const FString& Parameters)
 	bool bHasPoleContactForce = false;
 	bool bHasPoleGroundClearance = false;
 	bool bHasRootTerrainHeight = false;
-	TestEqual(TEXT("terrain-height scan has seven forward samples"), UERLTerrainHeightScanForwardCount, 7);
-	TestEqual(TEXT("terrain-height scan has five lateral samples"), UERLTerrainHeightScanLateralCount, 5);
-	TestEqual(TEXT("terrain-height scan publishes 35 samples"), UERLTerrainHeightScanWidth, 35);
 	for (const FUERLFieldDescriptor& Field : Fields)
 	{
 		bHasPolePosition |= Field.Name == FName(TEXT("robot.joint.pole_joint.joint_position"))

@@ -180,6 +180,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run the CI-equivalent static gates (boundaries, docs, ruff, mypy, non-UE pytest) without UE.",
     )
+    parser.add_argument(
+        "--ue-automation-only",
+        action="store_true",
+        help="Run all registered UE Automation groups (Unit + Integration) with case-name verification.",
+    )
     args = parser.parse_args(argv)
     if args.static_only:
         static_stages = static_only_commands(sys.executable)
@@ -197,17 +202,27 @@ def main(argv: list[str] | None = None) -> int:
     python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
     required_cases = selected_automation_cases()
 
-    py_shards = discover_python_shards(python_jobs)
-    e2e_shards = plan_e2e_shards("all", e2e_jobs)
+    py_shards = [] if args.ue_automation_only else discover_python_shards(python_jobs)
+    e2e_shards = [] if args.ue_automation_only else plan_e2e_shards("all", e2e_jobs)
 
     py_names = (
-        ["Python"] if len(py_shards) <= 1 else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
+        []
+        if args.ue_automation_only
+        else (
+            ["Python"]
+            if len(py_shards) <= 1
+            else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
+        )
     )
     auto_names = [name for name, _ in UE_AUTOMATION_GROUPS]
     e2e_names = (
-        ["UE E2E"]
-        if len(e2e_shards) <= 1
-        else [f"UE E2E [{idx + 1}/{len(e2e_shards)}]" for idx in range(len(e2e_shards))]
+        []
+        if args.ue_automation_only
+        else (
+            ["UE E2E"]
+            if len(e2e_shards) <= 1
+            else [f"UE E2E [{idx + 1}/{len(e2e_shards)}]" for idx in range(len(e2e_shards))]
+        )
     )
     names = [*py_names, *auto_names, *e2e_names]
 
@@ -219,28 +234,29 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     # Stage family 0: Python unit / protocol / integration / parity / tooling.
-    if len(py_shards) <= 1:
-        status = run.run(0, [sys.executable, "-m", "pytest", "-q"])
-    else:
-        py_tasks = [
-            (
-                idx,
-                [
-                    sys.executable,
-                    "-m",
-                    "pytest",
-                    "-p",
-                    "no:cacheprovider",
-                    f"--basetemp={run.directory / f'tmp-py-{idx + 1}'}",
-                    "-q",
-                    *shard,
-                ],
-            )
-            for idx, shard in enumerate(py_shards)
-        ]
-        status = run.run_parallel(py_tasks, max_workers=len(py_shards), stagger_s=0.0)
-    if status:
-        return status
+    if not args.ue_automation_only:
+        if len(py_shards) <= 1:
+            status = run.run(0, [sys.executable, "-m", "pytest", "-q"])
+        else:
+            py_tasks = [
+                (
+                    idx,
+                    [
+                        sys.executable,
+                        "-m",
+                        "pytest",
+                        "-p",
+                        "no:cacheprovider",
+                        f"--basetemp={run.directory / f'tmp-py-{idx + 1}'}",
+                        "-q",
+                        *shard,
+                    ],
+                )
+                for idx, shard in enumerate(py_shards)
+            ]
+            status = run.run_parallel(py_tasks, max_workers=len(py_shards), stagger_s=0.0)
+        if status:
+            return status
 
     auto_start = len(py_names)
     if not run.configure_host(args, auto_start):
@@ -309,6 +325,9 @@ def main(argv: list[str] | None = None) -> int:
             return status
         if check_failed:
             return 1
+
+    if args.ue_automation_only:
+        return 0
 
     # Stage family 2: Real UE E2E.
     e2e_start = auto_start + len(auto_names)

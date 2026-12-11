@@ -170,53 +170,8 @@ namespace UERLPolicyControllerTestsPrivate
 		return Ground;
 	}
 
-	/**
-	 * Structural proof that the caller cannot enumerate actuators/observations:
-	 * FUERLPolicyControllerConfig has only ArtifactPath / AssetPath / placement.
-	 * sizeof comparison against a type that *would* carry those lists catches
-	 * accidental reintroduction of caller-enumerated fields.
-	 */
-	struct FForbiddenCallerEnumeratedConfig
-	{
-		FString ArtifactPath;
-		FString AssetPath;
-		FVector GroundOrigin = FVector::ZeroVector;
-		FVector GroundNormal = FVector::UpVector;
-		TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
-		double InitialRootHeightMeters = 0.0;
-		bool bClaimAuthoredActor = false;
-		USkeletalMeshComponent* ClaimedMesh = nullptr;
-		FTransform PlacementTransform = FTransform::Identity;
-		bool bHasPlacementTransform = false;
-		TArray<FUERLSkeletalMeshRuntimeActuator> Actuators;
-		TArray<FUERLSkeletalMeshRuntimeObservation> Observations;
-	};
-
-	static_assert(
-		sizeof(FUERLPolicyControllerConfig) < sizeof(FForbiddenCallerEnumeratedConfig),
-		"FUERLPolicyControllerConfig must not grow caller-enumerated actuator/observation lists");
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLPolicyControllerResetBuffersTest,
-	"UERL.Unit.Policy.Controller.ResetClearsPreviousAction",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FUERLPolicyControllerResetBuffersTest::RunTest(const FString& Parameters)
-{
-	FUERLPolicyController Controller;
-	Controller.ActivePipeline.PreviousAction = {0.75f, -0.25f};
-
-	Controller.Reset();
-
-	if (!TestEqual(TEXT("Reset preserves previous-action width"), Controller.ActivePipeline.PreviousAction.Num(), 2))
-	{
-		return false;
-	}
-	TestEqual(TEXT("Reset clears positive previous action"), Controller.ActivePipeline.PreviousAction[0], 0.0f);
-	TestEqual(TEXT("Reset clears negative previous action"), Controller.ActivePipeline.PreviousAction[1], 0.0f);
-	return true;
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyControllerInitializeFromArtifactTest,

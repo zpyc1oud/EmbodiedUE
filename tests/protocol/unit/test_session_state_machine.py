@@ -7,12 +7,8 @@ from collections import deque
 import pytest
 
 from scripts.generate_state_chart import (
-    REPO_ROOT,
     SESSION_TRANSITIONS,
     TERMINAL_STATES,
-)
-from scripts.generate_state_chart import (
-    main as state_chart_main,
 )
 from uerl.core.codec.protocol_types import BridgeState
 from uerl.core.codec.session import SocketBridgeSession
@@ -107,7 +103,3 @@ def test_real_session_close_from_disconnected_is_absorbing() -> None:
     with pytest.raises(SessionError):
         session.connect()
     assert session.state == BridgeState.CLOSED
-
-
-def test_checked_in_session_state_chart_is_up_to_date() -> None:
-    assert state_chart_main(["--output", str(REPO_ROOT / "docs/session-state-chart.md"), "--check"]) == 0

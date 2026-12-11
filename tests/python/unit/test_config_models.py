@@ -23,9 +23,6 @@ from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.training import build_run_config
 
-pytestmark = pytest.mark.l1_fast
-
-
 # ---------------------------------------------------------------------------
 # Frozen model boundaries
 # ---------------------------------------------------------------------------

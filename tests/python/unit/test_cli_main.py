@@ -21,9 +21,6 @@ from uerl.cli import train as train_cli
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.training import build_run_config
 
-pytestmark = pytest.mark.l1_fast
-
-
 # ---------------------------------------------------------------------------
 # Unified CLI dispatcher
 # ---------------------------------------------------------------------------

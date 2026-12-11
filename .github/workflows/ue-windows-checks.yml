@@ -1,16 +1,6 @@
 name: UE 5.8 Windows Checks
 
 on:
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: "Test mode: targeted | ue_unit | ue_integration | e2e_smoke | cook_smoke | validate_assets | full"
-        required: false
-        default: "targeted"
-      filter:
-        description: "Optional explicit UE Automation filter (used in targeted mode, e.g. UERL.Unit.Policy)"
-        required: false
-        default: ""
   pull_request:
     branches: [main]
     paths:
@@ -19,6 +9,10 @@ on:
       - "src/uerl/core/codec/**"
       - "src/uerl/core/mdp/**"
       - "src/uerl/policy/**"
+      - "scripts/run_all_tests.py"
+      - "scripts/run_e2e.py"
+      - "scripts/select_impacted_tests.py"
+      - ".github/workflows/ue-windows-checks.yml"
 
 permissions:
   contents: read
@@ -31,9 +25,9 @@ jobs:
   ue-windows:
     name: UE 5.8 Build & Automation
     # Set repository variable ENABLE_UE_WINDOWS_RUNNER=true once a [self-hosted, Windows, ue58] runner is attached.
-    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_UE_WINDOWS_RUNNER == 'true'
+    if: vars.ENABLE_UE_WINDOWS_RUNNER == 'true'
     runs-on: [self-hosted, Windows, ue58]
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - name: Check out source with LFS (preserve incremental build cache)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -53,8 +47,18 @@ jobs:
           version: "0.12.19"
           enable-cache: false
 
-      - name: Install dependencies (Python E2E / full modes only)
-        if: ${{ inputs.mode == 'full' || inputs.mode == 'e2e_smoke' }}
+      - name: Compute PR verification route
+        id: route
+        shell: pwsh
+        run: |
+          $plan = uv run --no-project python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
+          "run_ue_automation=$($plan.run_ue_automation.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "run_e2e_smoke=$($plan.run_e2e_smoke.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "run_boss_arena=$($plan.run_boss_arena.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Route: ue_automation=$($plan.run_ue_automation) e2e_smoke=$($plan.run_e2e_smoke) boss_arena=$($plan.run_boss_arena)"
+
+      - name: Install Python dependencies (E2E smoke / BossArena routes only)
+        if: ${{ steps.route.outputs.run_e2e_smoke == 'true' || steps.route.outputs.run_boss_arena == 'true' }}
         shell: pwsh
         run: uv sync --locked --extra cpu --group dev
 
@@ -64,42 +68,22 @@ jobs:
           if (-not $env:UE_ROOT) { throw "UE_ROOT environment variable is not set on this runner." }
           & "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development (Resolve-Path engine/UERLHost.uproject).Path -WaitMutex
 
-      - name: Run UE 5.8 verification
+      - name: Run UE 5.8 Automation (Unit + Integration)
         shell: pwsh
         run: |
-          $mode = "${{ inputs.mode || 'targeted' }}"
-          $explicitFilter = "${{ inputs.filter }}"
-          $uproject = (Resolve-Path engine/UERLHost.uproject).Path
-          $editorCmd = "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-          if ($mode -eq "full") {
-            uv run --no-sync python scripts/run_all_tests.py --fast --timeout 2400 --output-dir artifacts/ci-ue-run
-          } elseif ($mode -eq "e2e_smoke") {
-            Write-Host "Running fast Python-UE E2E smoke suite (session + direct-env)..."
-            uv run --no-sync python scripts/run_e2e.py --suite smoke --timeout 600
-          } elseif ($mode -eq "ue_unit") {
-            Write-Host "Running full UE Unit automation suite (UERL.Unit)..."
-            & $editorCmd $uproject /Engine/Maps/Entry "-ExecCmds=Automation RunTests UERL.Unit;Quit" -unattended -nullrhi -nosound -NoSplash
-          } elseif ($mode -eq "ue_integration") {
-            Write-Host "Running standalone UE Integration automation suite (UERL.Integration)..."
-            & $editorCmd $uproject /Engine/Maps/Entry "-ExecCmds=Automation RunTests UERL.Integration;Quit" -unattended -nullrhi -nosound -NoSplash
-          } elseif ($mode -eq "validate_assets") {
-            Write-Host "Running UE DataValidation commandlet..."
-            & $editorCmd $uproject -run=DataValidation -unattended -nullrhi -nosound -NoSplash
-          } elseif ($mode -eq "cook_smoke") {
-            Write-Host "Running UE Cook smoke commandlet (Windows iterative)..."
-            & $editorCmd $uproject -run=Cook -targetplatform=Windows -iterate -unattended -nullrhi -nosound -NoSplash
-          } else {
-            if ($explicitFilter) {
-              $filterArg = $explicitFilter
-            } else {
-              $plan = uv run --no-project python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
-              $filters = @($plan.ue_automation_filters)
-              if ($filters.Count -eq 0) { $filters = @("UERL.Unit") }
-              $filterArg = ($filters -join "+")
-            }
-            Write-Host "Running UE Automation filters: $filterArg"
-            & $editorCmd $uproject /Engine/Maps/Entry "-ExecCmds=Automation RunTests $filterArg;Quit" -unattended -nullrhi -nosound -NoSplash
-          }
+          uv run --no-project --with pyyaml python scripts/run_all_tests.py --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
+
+      - name: Run Python-UE E2E smoke (Worker / Transport / Codec changes)
+        if: ${{ steps.route.outputs.run_e2e_smoke == 'true' }}
+        shell: pwsh
+        run: |
+          uv run --no-sync python scripts/run_e2e.py --suite smoke --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
+
+      - name: Run BossArena E2E (BossArena C++ changes)
+        if: ${{ steps.route.outputs.run_boss_arena == 'true' }}
+        shell: pwsh
+        run: |
+          uv run --no-sync python scripts/run_e2e.py --suite boss-arena --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
 
       - name: Upload UE verification artifacts
         if: always()

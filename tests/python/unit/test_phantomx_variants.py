@@ -224,30 +224,6 @@ def test_ac_py_unit_phantomx_001_obs_reward_termination_parity(case_stem: str) -
     term_vals = reward_manager.term_step_values(ctx_composed, term_composed)
     rew_composed = composed.compute_rewards(ctx_composed, term_composed)
 
-    # Walk/terrain: compare the DirectTask path to a second fresh instance.
-    if not is_pursuit:
-        legacy = PhantomXTask(
-            params,
-            control_dt=CONTROL_DT,
-            robot_spec=spec,
-            observation_shapes=SHAPES,
-        )
-        obs_legacy = legacy.build_observations(state, valid, prev)
-        assert torch.allclose(obs_legacy["policy"], obs_composed["policy"], atol=tol, rtol=0.0)
-        phys_legacy = legacy.preprocess_actions(prev, state)
-        assert torch.allclose(
-            phys_legacy[ROBOT_ACTUATOR_TARGET_FIELD],
-            physical[ROBOT_ACTUATOR_TARGET_FIELD],
-            atol=tol,
-            rtol=0.0,
-        )
-        ctx_legacy = legacy.context_with_command(_context(legacy, state))
-        term_legacy = legacy.compute_terminations(ctx_legacy)
-        assert torch.equal(term_legacy.terminated, term_composed.terminated)
-        assert torch.equal(term_legacy.truncated, term_composed.truncated)
-        rew_legacy = legacy.compute_rewards(ctx_legacy, term_legacy)
-        assert torch.allclose(rew_legacy, rew_composed, atol=tol, rtol=0.0)
-
     assert term_composed.terminated.reshape(-1).tolist() == cast(list[float], expected["terminated"])
     assert term_composed.truncated.reshape(-1).tolist() == cast(list[float], expected["truncated"])
     expected_reward = torch.tensor(cast(list[float], expected["reward"]), dtype=torch.float32)

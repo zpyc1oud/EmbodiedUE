@@ -460,7 +460,7 @@ def _imported_modules(path: Path) -> list[tuple[int, str]]:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imports.append((node.lineno, alias.name))
-        elif isinstance(node, ast.ImportFrom):
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
             module = node.module or ""
             if module:
                 imports.append((node.lineno, module))
@@ -503,6 +503,24 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
                             line_no,
                             f"Forbidden import '{imported}'.",
                             remediation,
+                        )
+                    )
+    uerl_root = repo_root / "src/uerl"
+    if uerl_root.is_dir():
+        for py_file in sorted(uerl_root.rglob("*.py")):
+            rel = _rel(repo_root, py_file)
+            if rel.startswith("src/uerl/training/rsl_rl/"):
+                continue
+            for line_no, imported in _imported_modules(py_file):
+                if imported == "rsl_rl" or imported.startswith("rsl_rl."):
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_PACKAGE_DIRECTION,
+                            "error",
+                            rel,
+                            line_no,
+                            f"Forbidden direct rsl_rl import '{imported}'.",
+                            "Confine direct rsl_rl imports to src/uerl/training/rsl_rl/.",
                         )
                     )
     return violations

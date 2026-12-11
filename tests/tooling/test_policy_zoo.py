@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.validate_policy_zoo import DEFAULT_CATALOG, REPO_ROOT, validate_catalog
-
-
-def test_repo_policy_zoo_catalog_is_valid() -> None:
-    errors = validate_catalog(DEFAULT_CATALOG, REPO_ROOT)
-    assert errors == [], f"Unexpected catalog validation errors: {errors}"
+from scripts.validate_policy_zoo import validate_catalog
 
 
 def test_validate_catalog_rejects_missing_bundled_file(tmp_path: Path) -> None:

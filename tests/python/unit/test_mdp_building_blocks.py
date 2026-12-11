@@ -43,8 +43,6 @@ from uerl.core.mdp.terms import (
 )
 from uerl.errors import ConfigError
 
-pytestmark = pytest.mark.l1_fast
-
 
 def _biped_spec() -> RobotSpec:
     config = parse_robot_config(

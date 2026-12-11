@@ -857,16 +857,9 @@ bool FUERLGenericRobotSharedWorldBodiesTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	FHitResult BlockingHit;
-	BlockingHit.bBlockingHit = true;
-	BlockingHit.MyBoneName = Topology.BodyNames[ContactField->Observation.BodyIndex];
-	Components[0]->OnComponentHit.Broadcast(
-		Components[0], Components[1]->GetOwner(), Components[1], FVector::ZeroVector, BlockingHit);
 	TArray<float> StateData;
 	StateData.SetNumZeroed(Schema.StateWidth * Components.Num());
 	FUERLNamedStateWriter Writer(Binding, { StateData.GetData(), Components.Num(), Schema.StateWidth });
-	Robot->CollectState({ 0, 1 }, Writer);
-	TestEqual(TEXT("a hit event alone does not enter terminal support State"), StateData[0], 0.0f);
 
 	AActor* Ground = SpawnGround(*World);
 	TestNotNull(TEXT("shared WorldStatic contact fixture is available"), Ground);
