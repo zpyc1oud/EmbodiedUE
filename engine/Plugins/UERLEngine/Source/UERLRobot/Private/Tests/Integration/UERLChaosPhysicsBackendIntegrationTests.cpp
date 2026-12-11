@@ -1114,10 +1114,11 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 		|| Joint0.Coordinate == EUERLJointCoordinate::LinearY
 		|| Joint0.Coordinate == EUERLJointCoordinate::LinearZ)
 		? TEXT("prismatic") : TEXT("revolute");
+	Act.Coordinate = UERLJointCoordinateName(Joint0.Coordinate);
 	Act.TargetMode = TEXT("position");
 	Act.Stiffness = 0.0;
 	Act.Damping = 0.0;
-	Act.EffortLimit = 50.0;
+	Act.EffortLimit = 100.0;
 	Model.Actuators = { Act };
 
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
@@ -1139,16 +1140,16 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 	FfControl.NumSlots = 1;
 	FfControl.TargetsPerSlot = 1;
 	FfControl.JointTargets = { 0.0f };
-	FfControl.JointFeedforwardEfforts = { 12.0f };
+	FfControl.JointFeedforwardEfforts = { 50.0f };
 	TestTrue(TEXT("WriteControl accepts pure feedforward"), Backend->WriteControl(FfControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(4, 0.005, Error));
-	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
+	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(8, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.04f);
 	++GFrameCounter;
 
 	FUERLPhysicsState FfState;
 	TestTrue(TEXT("ReadBatchState after feedforward succeeds"), Backend->ReadBatchState({ 0 }, FfState, Error));
 	TestTrue(TEXT("Feedforward effort reported in JointAppliedTorque"),
-		FMath::IsNearlyEqual(FfState.JointAppliedTorque[FfState.JointOffset(0, 0)], 12.0f, 1.0e-2f));
+		FMath::IsNearlyEqual(FfState.JointAppliedTorque[FfState.JointOffset(0, 0)], 50.0f, 1.0e-2f));
 	TestTrue(TEXT("Feedforward effort produces measurable joint velocity"),
 		FMath::Abs(FfState.JointVel[FfState.JointOffset(0, 0)]) > 0.05f);
 

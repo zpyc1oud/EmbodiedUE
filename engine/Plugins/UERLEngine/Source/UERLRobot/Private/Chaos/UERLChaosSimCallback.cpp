@@ -546,18 +546,6 @@ namespace
 				}
 				bDriveParamsDirty = true;
 			}
-			if (Input.bTargetsUpdated || Input.bTopologyUpdated)
-			{
-				Targets = Input.Targets;
-				VelocityTargets = Input.VelocityTargets;
-				FeedforwardEfforts = Input.FeedforwardEfforts;
-				bTargetsDirty = true;
-			}
-			if (Input.bWrenchesUpdated || Input.bTopologyUpdated)
-			{
-				BodyForcesN = Input.BodyForcesN;
-				BodyTorquesNm = Input.BodyTorquesNm;
-			}
 			if (!Input.ResetSlotIndices.IsEmpty())
 			{
 				for (int32 DriveIdx = 0; DriveIdx < DriveActuators.Num(); ++DriveIdx)
@@ -583,6 +571,18 @@ namespace
 					}
 				}
 				bTargetsDirty = true;
+			}
+			if (Input.bTargetsUpdated || Input.bTopologyUpdated)
+			{
+				Targets = Input.Targets;
+				VelocityTargets = Input.VelocityTargets;
+				FeedforwardEfforts = Input.FeedforwardEfforts;
+				bTargetsDirty = true;
+			}
+			if (Input.bWrenchesUpdated || Input.bTopologyUpdated)
+			{
+				BodyForcesN = Input.BodyForcesN;
+				BodyTorquesNm = Input.BodyTorquesNm;
 			}
 		}
 
