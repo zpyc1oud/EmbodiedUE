@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from math import ceil, hypot
 from pathlib import Path
@@ -264,21 +264,35 @@ def create_phantomx_discrete_terrain_runner_config() -> RslRlRunnerConfig:
     )
 
 
+def _build_phantomx_task(
+    factory: Callable[..., PhantomXTask],
+    config: DirectTaskConfig,
+    *,
+    robot_spec: RobotSpec | None = None,
+    observation_shapes: ObservationShapeTable | None = None,
+    batch_size_override: int | None = None,
+) -> PhantomXTask:
+    training = load_phantomx_training_config()
+    control_dt = float(training.worker.physics_dt) * training.worker.decimation[1]
+    batch_size = int(training.worker.slot_count) if batch_size_override is None else batch_size_override
+    return factory(
+        config,
+        robot_spec=robot_spec,
+        control_dt=control_dt,
+        batch_size=batch_size,
+        device="cpu",
+        observation_shapes=observation_shapes,
+    )
+
+
 def create_phantomx_task(
     config: DirectTaskConfig,
     *,
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
 ) -> PhantomXTask:
-    training = load_phantomx_training_config()
-    control_dt = float(training.worker.physics_dt) * training.worker.decimation[1]
-    return create_phantomx_direct_task(
-        config,
-        robot_spec=robot_spec,
-        control_dt=control_dt,
-        batch_size=int(training.worker.slot_count),
-        device="cpu",
-        observation_shapes=observation_shapes,
+    return _build_phantomx_task(
+        create_phantomx_direct_task, config, robot_spec=robot_spec, observation_shapes=observation_shapes
     )
 
 
@@ -288,14 +302,10 @@ def create_phantomx_continuous_terrain_task(
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
 ) -> PhantomXTask:
-    training = load_phantomx_training_config()
-    control_dt = float(training.worker.physics_dt) * training.worker.decimation[1]
-    return create_phantomx_continuous_terrain_direct_task(
+    return _build_phantomx_task(
+        create_phantomx_continuous_terrain_direct_task,
         config,
         robot_spec=robot_spec,
-        control_dt=control_dt,
-        batch_size=int(training.worker.slot_count),
-        device="cpu",
         observation_shapes=observation_shapes,
     )
 
@@ -306,14 +316,10 @@ def create_phantomx_discrete_terrain_task(
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
 ) -> PhantomXTask:
-    training = load_phantomx_training_config()
-    control_dt = float(training.worker.physics_dt) * training.worker.decimation[1]
-    return create_phantomx_discrete_terrain_direct_task(
+    return _build_phantomx_task(
+        create_phantomx_discrete_terrain_direct_task,
         config,
         robot_spec=robot_spec,
-        control_dt=control_dt,
-        batch_size=int(training.worker.slot_count),
-        device="cpu",
         observation_shapes=observation_shapes,
     )
 
@@ -324,15 +330,12 @@ def create_phantomx_pursuit_task(
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
 ) -> PhantomXTask:
-    training = load_phantomx_training_config()
-    control_dt = float(training.worker.physics_dt) * training.worker.decimation[1]
-    return create_phantomx_pursuit_direct_task(
+    return _build_phantomx_task(
+        create_phantomx_pursuit_direct_task,
         config,
         robot_spec=robot_spec,
-        control_dt=control_dt,
-        batch_size=1,
-        device="cpu",
         observation_shapes=observation_shapes,
+        batch_size_override=1,
     )
 
 
