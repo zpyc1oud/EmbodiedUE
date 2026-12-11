@@ -1418,7 +1418,7 @@ bool FUERLChaosSimCallbackHost::ConsumeContacts(
 	const double EffectiveDt = (Impl->LatestContactDt > 0.0) ? Impl->LatestContactDt : FallbackStepSeconds;
 	const double InvCmDt = 1.0 / (100.0 * EffectiveDt);
 
-	const int32 CurrentFrame = Impl->bHasCompletedClock ? Impl->CachedClock.SolverFrame : INDEX_NONE;
+	const int32 CurrentFrame = Impl->bHasCompletedClock ? Impl->CachedClock.Frame : INDEX_NONE;
 	for (const int32 SlotIdx : SlotIndices)
 	{
 		OutContacts.ClearSlot(SlotIdx);

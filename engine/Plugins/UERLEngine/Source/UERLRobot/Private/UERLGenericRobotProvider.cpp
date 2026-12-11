@@ -835,10 +835,6 @@ namespace
 			View.ObservationRotation = Slot.bWorldUpObservationFrame
 				? FQuat::Identity : Slot.GroundRotation;
 			View.TerrainQueryPurpose = Slot.TerrainQueryPurpose;
-			if (Slot.CanonicalBodies.IsValidIndex(Topology.RootBodyIndex))
-			{
-				View.RootCanonicalSlotTransform = Slot.CanonicalBodies[Topology.RootBodyIndex].SlotTransform;
-			}
 			View.TerrainHeightValues = &Slot.TerrainHeightValues;
 			View.TerrainHeightWorldHits = &Slot.TerrainHeightWorldHits;
 			View.TerrainHeightHitValid = &Slot.TerrainHeightHitValid;
