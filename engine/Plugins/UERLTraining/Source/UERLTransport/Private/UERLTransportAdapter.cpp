@@ -54,34 +54,39 @@ namespace
 			return false;
 		}
 
-		virtual bool ReadExact(uint8* Buffer, int32 NumBytes, double DeadlineSeconds,
-			const FThreadSafeBool& StopRequested) override
+		template <typename TransferFn>
+		bool TransferExact(ESocketWaitConditions::Type Condition, int32 NumBytes, double DeadlineSeconds,
+			const FThreadSafeBool& StopRequested, TransferFn&& Transfer)
 		{
 			int32 Total = 0;
 			while (Total < NumBytes && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
 			{
-				if (!Connection || !Connection->Wait(ESocketWaitConditions::WaitForRead,
-					FTimespan::FromMilliseconds(50))) { continue; }
-				int32 Read = 0;
-				if (!Connection->Recv(Buffer + Total, NumBytes - Total, Read) || Read <= 0) { return false; }
-				Total += Read;
+				if (!Connection || !Connection->Wait(Condition, FTimespan::FromMilliseconds(50))) { continue; }
+				int32 Moved = 0;
+				if (!Transfer(Total, NumBytes - Total, Moved) || Moved <= 0) { return false; }
+				Total += Moved;
 			}
 			return Total == NumBytes;
+		}
+
+		virtual bool ReadExact(uint8* Buffer, int32 NumBytes, double DeadlineSeconds,
+			const FThreadSafeBool& StopRequested) override
+		{
+			return TransferExact(ESocketWaitConditions::WaitForRead, NumBytes, DeadlineSeconds, StopRequested,
+				[this, Buffer](int32 Offset, int32 Remaining, int32& OutRead)
+				{
+					return Connection->Recv(Buffer + Offset, Remaining, OutRead);
+				});
 		}
 
 		virtual bool WriteExact(const uint8* Buffer, int32 NumBytes, double DeadlineSeconds,
 			const FThreadSafeBool& StopRequested) override
 		{
-			int32 Total = 0;
-			while (Total < NumBytes && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
-			{
-				if (!Connection || !Connection->Wait(ESocketWaitConditions::WaitForWrite,
-					FTimespan::FromMilliseconds(50))) { continue; }
-				int32 Sent = 0;
-				if (!Connection->Send(Buffer + Total, NumBytes - Total, Sent) || Sent <= 0) { return false; }
-				Total += Sent;
-			}
-			return Total == NumBytes;
+			return TransferExact(ESocketWaitConditions::WaitForWrite, NumBytes, DeadlineSeconds, StopRequested,
+				[this, Buffer](int32 Offset, int32 Remaining, int32& OutSent)
+				{
+					return Connection->Send(Buffer + Offset, Remaining, OutSent);
+				});
 		}
 
 		virtual void WaitForPeerClose(uint32 TimeoutMs, const FThreadSafeBool& StopRequested) override

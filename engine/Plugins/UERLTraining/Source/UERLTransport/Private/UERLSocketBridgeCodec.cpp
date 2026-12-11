@@ -30,6 +30,23 @@ namespace UERLSocketBridgeCodecInternal
 		return true;
 	}
 
+	TSharedPtr<FJsonObject> TryGetJsonObject(const TSharedPtr<FJsonValue>& Value)
+	{
+		return Value.IsValid() && Value->Type == EJson::Object ? Value->AsObject() : nullptr;
+	}
+
+	bool ReadIntegralValue(const TSharedPtr<FJsonValue>& Value, int32 Min, int32 Max, int32& OutValue)
+	{
+		if (!Value.IsValid() || Value->Type != EJson::Number) { return false; }
+		const double Number = Value->AsNumber();
+		if (!FMath::IsFinite(Number) || Number != FMath::FloorToDouble(Number) || Number < Min || Number > Max)
+		{
+			return false;
+		}
+		OutValue = static_cast<int32>(Number);
+		return true;
+	}
+
 	bool ReadDecimationRange(const TSharedPtr<FJsonObject>& Object, int32& OutMin, int32& OutMax, FString& OutError)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
@@ -119,36 +136,16 @@ namespace UERLSocketBridgeCodecInternal
 		return true;
 	}
 
-	bool ParseTerrain(const TSharedPtr<FJsonObject>& Object, FUERLTerrainConfig& Out, FString& OutError)
+	bool ParseTerrainCellSize(const TArray<TSharedPtr<FJsonValue>>& CellSize, FUERLTerrainConfig& Out, FString& OutError)
 	{
-		if (!UERLSocketBridgeCodec::CheckKeys(Object,
-			{ TEXT("num_levels"), TEXT("cell_size"), TEXT("border_width"), TEXT("tiers") },
-			{ TEXT("physics_collision") }, OutError))
+		if (CellSize.Num() != 2)
 		{
-			return false;
-		}
-		const TArray<TSharedPtr<FJsonValue>>* CellSize = nullptr;
-		const TArray<TSharedPtr<FJsonValue>>* Tiers = nullptr;
-		Out.bPhysicsCollision = true;
-		if (Object->HasField(TEXT("physics_collision")))
-		{
-			if (!Object->TryGetBoolField(TEXT("physics_collision"), Out.bPhysicsCollision))
-			{
-				OutError = TEXT("terrain physics_collision must be a boolean");
-				return false;
-			}
-		}
-		if (!UERLSocketBridgeCodec::ReadInt(Object, TEXT("num_levels"), 1, 65535, Out.NumLevels, OutError)
-			|| !ReadFinite(Object, TEXT("border_width"), Out.BorderWidth, OutError) || Out.BorderWidth < 0.0
-			|| !Object->TryGetArrayField(TEXT("cell_size"), CellSize) || !CellSize || CellSize->Num() != 2
-			|| !Object->TryGetArrayField(TEXT("tiers"), Tiers) || !Tiers)
-		{
-			if (OutError.IsEmpty()) { OutError = TEXT("terrain contains invalid values"); }
+			OutError = TEXT("terrain contains invalid values");
 			return false;
 		}
 		for (int32 Axis = 0; Axis < 2; ++Axis)
 		{
-			const TSharedPtr<FJsonValue>& Value = (*CellSize)[Axis];
+			const TSharedPtr<FJsonValue>& Value = CellSize[Axis];
 			if (!Value.IsValid() || Value->Type != EJson::Number
 				|| !FMath::IsFinite(Value->AsNumber()) || Value->AsNumber() <= 0.0)
 			{
@@ -157,30 +154,64 @@ namespace UERLSocketBridgeCodecInternal
 			}
 			Out.CellSize[Axis] = Value->AsNumber();
 		}
-		if (Tiers->Num() != Out.NumLevels)
+		return true;
+	}
+
+	bool ParseTerrainTiers(
+		const TArray<TSharedPtr<FJsonValue>>& Tiers,
+		int32 NumLevels,
+		TArray<FUERLTerrainTierConfig>& OutTiers,
+		FString& OutError)
+	{
+		if (Tiers.Num() != NumLevels)
 		{
 			OutError = TEXT("terrain tiers length must equal num_levels");
 			return false;
 		}
-		Out.Tiers.Reset();
-		Out.Tiers.Reserve(Tiers->Num());
-		for (int32 Index = 0; Index < Tiers->Num(); ++Index)
+		OutTiers.Reset();
+		OutTiers.Reserve(Tiers.Num());
+		for (int32 Index = 0; Index < Tiers.Num(); ++Index)
 		{
-			const TSharedPtr<FJsonValue>& Value = (*Tiers)[Index];
+			const TSharedPtr<FJsonObject> TierObj = TryGetJsonObject(Tiers[Index]);
 			FUERLTerrainTierConfig Tier;
-			if (!Value.IsValid() || Value->Type != EJson::Object
-				|| !ParseTerrainTier(Value->AsObject(), Tier, OutError))
-			{
-				return false;
-			}
+			if (!TierObj.IsValid() || !ParseTerrainTier(TierObj, Tier, OutError)) { return false; }
 			if (Tier.Level != Index)
 			{
 				OutError = TEXT("terrain tier levels must start at 0 and increase contiguously");
 				return false;
 			}
-			Out.Tiers.Add(MoveTemp(Tier));
+			OutTiers.Add(MoveTemp(Tier));
 		}
 		return true;
+	}
+
+	bool ParseTerrain(const TSharedPtr<FJsonObject>& Object, FUERLTerrainConfig& Out, FString& OutError)
+	{
+		if (!UERLSocketBridgeCodec::CheckKeys(Object,
+			{ TEXT("num_levels"), TEXT("cell_size"), TEXT("border_width"), TEXT("tiers") },
+			{ TEXT("physics_collision") }, OutError))
+		{
+			return false;
+		}
+		Out.bPhysicsCollision = true;
+		if (Object->HasField(TEXT("physics_collision"))
+			&& !Object->TryGetBoolField(TEXT("physics_collision"), Out.bPhysicsCollision))
+		{
+			OutError = TEXT("terrain physics_collision must be a boolean");
+			return false;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* CellSize = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Tiers = nullptr;
+		if (!UERLSocketBridgeCodec::ReadInt(Object, TEXT("num_levels"), 1, 65535, Out.NumLevels, OutError)
+			|| !ReadFinite(Object, TEXT("border_width"), Out.BorderWidth, OutError) || Out.BorderWidth < 0.0
+			|| !Object->TryGetArrayField(TEXT("cell_size"), CellSize) || !CellSize
+			|| !Object->TryGetArrayField(TEXT("tiers"), Tiers) || !Tiers)
+		{
+			if (OutError.IsEmpty()) { OutError = TEXT("terrain contains invalid values"); }
+			return false;
+		}
+		return ParseTerrainCellSize(*CellSize, Out, OutError)
+			&& ParseTerrainTiers(*Tiers, Out.NumLevels, Out.Tiers, OutError);
 	}
 
 	bool ParseActuatorProjection(
@@ -191,8 +222,7 @@ namespace UERLSocketBridgeCodecInternal
 		Out.Reset();
 		for (int32 Position = 0; Position < Values.Num(); ++Position)
 		{
-			const TSharedPtr<FJsonObject> Item = Values[Position].IsValid() && Values[Position]->Type == EJson::Object
-				? Values[Position]->AsObject() : nullptr;
+			const TSharedPtr<FJsonObject> Item = TryGetJsonObject(Values[Position]);
 			if (!UERLSocketBridgeCodec::CheckKeys(Item,
 				{ TEXT("index"), TEXT("joint_index"), TEXT("joint"), TEXT("coordinate"),
 				  TEXT("coordinate_type"), TEXT("unit"), TEXT("target_mode"), TEXT("stiffness"),
@@ -240,8 +270,7 @@ namespace UERLSocketBridgeCodecInternal
 		Out.Reset();
 		for (int32 Position = 0; Position < Values.Num(); ++Position)
 		{
-			const TSharedPtr<FJsonObject> Item = Values[Position].IsValid() && Values[Position]->Type == EJson::Object
-				? Values[Position]->AsObject() : nullptr;
+			const TSharedPtr<FJsonObject> Item = TryGetJsonObject(Values[Position]);
 			if (!UERLSocketBridgeCodec::CheckKeys(Item,
 				{ TEXT("index"), TEXT("name"), TEXT("target_type"), TEXT("joint_index"), TEXT("component_index"),
 				  TEXT("body_index"), TEXT("coordinate"), TEXT("unit") }, {}, OutError))
@@ -273,6 +302,46 @@ namespace UERLSocketBridgeCodecInternal
 		return true;
 	}
 
+	bool ParseProviderScalars(
+		const TSharedPtr<FJsonObject>& Scalars,
+		TMap<FName, double>& OutScalars,
+		FString& OutError)
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Scalars->Values)
+		{
+			if (!Pair.Value.IsValid() || Pair.Value->Type != EJson::Number
+				|| !FMath::IsFinite(Pair.Value->AsNumber()))
+			{
+				OutError = FString::Printf(TEXT("provider scalar '%s' must be finite"), *Pair.Key);
+				return false;
+			}
+			OutScalars.Add(FName(*Pair.Key), Pair.Value->AsNumber());
+		}
+		return true;
+	}
+
+	bool ParseRobotProjection(
+		const TSharedPtr<FJsonObject>& Object,
+		FUERLProviderConfig& OutConfig,
+		FString& OutError)
+	{
+		const bool bHasActuators = Object->HasField(TEXT("actuators"));
+		const bool bHasResetBindings = Object->HasField(TEXT("reset_bindings"));
+		if (!bHasActuators && !bHasResetBindings) { return true; }
+		const TArray<TSharedPtr<FJsonValue>>* Actuators = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* ResetBindings = nullptr;
+		if (bHasActuators != bHasResetBindings
+			|| !Object->TryGetArrayField(TEXT("actuators"), Actuators) || !Actuators
+			|| !Object->TryGetArrayField(TEXT("reset_bindings"), ResetBindings) || !ResetBindings
+			|| !ParseActuatorProjection(*Actuators, OutConfig.Actuators, OutError)
+			|| !ParseResetProjection(*ResetBindings, OutConfig.ResetBindings, OutError))
+		{
+			if (OutError.IsEmpty()) { OutError = TEXT("robot indexed projection is invalid"); }
+			return false;
+		}
+		return true;
+	}
+
 	bool ParseProvider(
 		const TSharedPtr<FJsonObject>& Object,
 		FName& OutId,
@@ -285,11 +354,7 @@ namespace UERLSocketBridgeCodecInternal
 		TArray<FString> Optional = { TEXT("extensions") };
 		if (bAllowTerrain) { Optional.Add(TEXT("terrain")); }
 		if (bAllowAssetPath) { Optional.Add(TEXT("asset_path")); }
-		if (bAllowRobotProjection)
-		{
-			Optional.Add(TEXT("actuators"));
-			Optional.Add(TEXT("reset_bindings"));
-		}
+		if (bAllowRobotProjection) { Optional.Append({ TEXT("actuators"), TEXT("reset_bindings") }); }
 		if (!UERLSocketBridgeCodec::CheckKeys(Object, { TEXT("id"), TEXT("scalars") }, Optional, OutError))
 		{
 			return false;
@@ -304,42 +369,15 @@ namespace UERLSocketBridgeCodecInternal
 		}
 		OutId = FName(*Id);
 		OutConfig = FUERLProviderConfig();
-		if (Object->HasField(TEXT("asset_path")))
+		if (Object->HasField(TEXT("asset_path"))
+			&& (!bAllowAssetPath || !Object->TryGetStringField(TEXT("asset_path"), OutConfig.AssetPath)
+				|| !FUERLProviderConfig::IsValidAssetPath(OutConfig.AssetPath)))
 		{
-			if (!bAllowAssetPath || !Object->TryGetStringField(TEXT("asset_path"), OutConfig.AssetPath)
-				|| !FUERLProviderConfig::IsValidAssetPath(OutConfig.AssetPath))
-			{
-				OutError = TEXT("robot asset_path must be a UE object path beginning with '/' without backslashes");
-				return false;
-			}
+			OutError = TEXT("robot asset_path must be a UE object path beginning with '/' without backslashes");
+			return false;
 		}
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*Scalars)->Values)
-		{
-			if (!Pair.Value.IsValid() || Pair.Value->Type != EJson::Number
-				|| !FMath::IsFinite(Pair.Value->AsNumber()))
-			{
-				OutError = FString::Printf(TEXT("provider scalar '%s' must be finite"), *Pair.Key);
-				return false;
-			}
-			OutConfig.Scalars.Add(FName(*Pair.Key), Pair.Value->AsNumber());
-		}
-		if (bAllowRobotProjection)
-		{
-			const TArray<TSharedPtr<FJsonValue>>* Actuators = nullptr;
-			const TArray<TSharedPtr<FJsonValue>>* ResetBindings = nullptr;
-			const bool bHasActuators = Object->HasField(TEXT("actuators"));
-			const bool bHasResetBindings = Object->HasField(TEXT("reset_bindings"));
-			if (bHasActuators != bHasResetBindings
-				|| (bHasActuators && (!Object->TryGetArrayField(TEXT("actuators"), Actuators) || !Actuators
-					|| !Object->TryGetArrayField(TEXT("reset_bindings"), ResetBindings) || !ResetBindings
-					|| !ParseActuatorProjection(*Actuators, OutConfig.Actuators, OutError)
-					|| !ParseResetProjection(*ResetBindings, OutConfig.ResetBindings, OutError))))
-			{
-				if (OutError.IsEmpty()) { OutError = TEXT("robot indexed projection is invalid"); }
-				return false;
-			}
-		}
-		return true;
+		if (!ParseProviderScalars(*Scalars, OutConfig.Scalars, OutError)) { return false; }
+		return !bAllowRobotProjection || ParseRobotProjection(Object, OutConfig, OutError);
 	}
 
 	TSharedRef<FJsonObject> ProviderJson(FName Id, const FUERLProviderConfig& Config)
@@ -525,8 +563,7 @@ namespace UERLSocketBridgeCodecInternal
 		Out.ActuatorColumns.Reset();
 		for (int32 Position = 0; Position < Columns->Num(); ++Position)
 		{
-			const TSharedPtr<FJsonObject> Column = (*Columns)[Position].IsValid()
-				&& (*Columns)[Position]->Type == EJson::Object ? (*Columns)[Position]->AsObject() : nullptr;
+			const TSharedPtr<FJsonObject> Column = TryGetJsonObject((*Columns)[Position]);
 			if (!UERLSocketBridgeCodec::CheckKeys(Column,
 				{ TEXT("index"), TEXT("joint"), TEXT("joint_index"), TEXT("coordinate_type"),
 				  TEXT("unit"), TEXT("target_mode") }, {}, OutError))
@@ -557,6 +594,55 @@ namespace UERLSocketBridgeCodecInternal
 		return Out.ActuatorColumns.Num() == Out.Width;
 	}
 
+	bool ParseFieldShape(
+		const TArray<TSharedPtr<FJsonValue>>& Shape,
+		FUERLFieldDescriptor& Out,
+		FString& OutError)
+	{
+		Out.Shape.Reset();
+		Out.Width = 1;
+		for (const TSharedPtr<FJsonValue>& Dimension : Shape)
+		{
+			int32 Extent = 0;
+			if (!ReadIntegralValue(Dimension, 1, 65536, Extent))
+			{
+				OutError = TEXT("field shape dimensions must be positive integers");
+				return false;
+			}
+			if (Out.Width > 1048576 / Extent)
+			{
+				OutError = TEXT("field shape exceeds the MVP0 element limit");
+				return false;
+			}
+			Out.Shape.Add(Extent);
+			Out.Width *= Extent;
+		}
+		return true;
+	}
+
+	bool ParseFieldExtensions(
+		const TSharedPtr<FJsonObject>& Object,
+		FUERLFieldDescriptor& Out,
+		bool bAction,
+		FString& OutError)
+	{
+		if (bAction) { return ParseActuatorExtensions(Object, Out, OutError) && Out.IsValid(); }
+		if (Out.Source == TEXT("uerl.robot")) { return ParseObservationExtensions(Object, Out, OutError) && Out.IsValid(); }
+		const TSharedPtr<FJsonObject>* Extensions = nullptr;
+		if (Object->TryGetObjectField(TEXT("extensions"), Extensions)
+			&& Extensions && Extensions->IsValid() && !(*Extensions)->Values.IsEmpty())
+		{
+			OutError = TEXT("non-Robot State fields do not accept extension metadata");
+			return false;
+		}
+		return Out.IsValid();
+	}
+
+	bool ReadNonEmptyString(const TSharedPtr<FJsonObject>& Object, const TCHAR* Key, FString& OutValue)
+	{
+		return Object->TryGetStringField(Key, OutValue) && !OutValue.IsEmpty();
+	}
+
 	bool ParseField(const TSharedPtr<FJsonObject>& Object, FUERLFieldDescriptor& Out, bool bAction, FString& OutError)
 	{
 		if (!UERLSocketBridgeCodec::CheckKeys(Object,
@@ -567,50 +653,16 @@ namespace UERLSocketBridgeCodecInternal
 		if (!Object->TryGetStringField(TEXT("name"), Name) || !IsFieldName(Name)
 			|| !Object->TryGetStringField(TEXT("dtype"), Out.DType) || Out.DType != TEXT("float32")
 			|| !Object->TryGetArrayField(TEXT("shape"), Shape) || !Shape
-			|| !Object->TryGetStringField(TEXT("unit"), Out.Unit) || Out.Unit.IsEmpty()
-			|| !Object->TryGetStringField(TEXT("frame"), Out.CoordinateFrame) || Out.CoordinateFrame.IsEmpty()
-			|| !Object->TryGetStringField(TEXT("semantic"), Out.Semantic) || Out.Semantic.IsEmpty()
-			|| !Object->TryGetStringField(TEXT("source"), Out.Source) || Out.Source.IsEmpty())
+			|| !ReadNonEmptyString(Object, TEXT("unit"), Out.Unit)
+			|| !ReadNonEmptyString(Object, TEXT("frame"), Out.CoordinateFrame)
+			|| !ReadNonEmptyString(Object, TEXT("semantic"), Out.Semantic)
+			|| !ReadNonEmptyString(Object, TEXT("source"), Out.Source))
 		{
 			OutError = TEXT("field descriptor is incomplete or invalid");
 			return false;
 		}
 		Out.Name = FName(*Name);
-		Out.Shape.Reset();
-		Out.Width = 1;
-		for (const TSharedPtr<FJsonValue>& Dimension : *Shape)
-		{
-			if (!Dimension.IsValid() || Dimension->Type != EJson::Number || !FMath::IsFinite(Dimension->AsNumber())
-				|| Dimension->AsNumber() != FMath::FloorToDouble(Dimension->AsNumber())
-				|| Dimension->AsNumber() < 1 || Dimension->AsNumber() > 65536)
-			{
-				OutError = TEXT("field shape dimensions must be positive integers");
-				return false;
-			}
-			Out.Shape.Add(static_cast<int32>(Dimension->AsNumber()));
-			if (Out.Width > 1048576 / Out.Shape.Last())
-			{
-				OutError = TEXT("field shape exceeds the MVP0 element limit");
-				return false;
-			}
-			Out.Width *= Out.Shape.Last();
-		}
-		if (bAction)
-		{
-			return ParseActuatorExtensions(Object, Out, OutError) && Out.IsValid();
-		}
-		if (Out.Source == TEXT("uerl.robot"))
-		{
-			return ParseObservationExtensions(Object, Out, OutError) && Out.IsValid();
-		}
-		const TSharedPtr<FJsonObject>* Extensions = nullptr;
-		if (Object->TryGetObjectField(TEXT("extensions"), Extensions)
-			&& Extensions && Extensions->IsValid() && !(*Extensions)->Values.IsEmpty())
-		{
-			OutError = TEXT("non-Robot State fields do not accept extension metadata");
-			return false;
-		}
-		return Out.IsValid();
+		return ParseFieldShape(*Shape, Out, OutError) && ParseFieldExtensions(Object, Out, bAction, OutError);
 	}
 }
 
@@ -679,61 +731,38 @@ namespace UERLSocketBridgeCodec
 		return Session.IsValid() && ((Session.B >> 12) & 0x0f) == 4 && (Session.C >> 30) == 2;
 	}
 
-	bool ParseEvent(
-		const TSharedPtr<FJsonObject>& Object,
-		int32 NumSlots,
-		FUERLEventBatch& Out,
-		FString& OutError)
+	namespace
 	{
-		if (!CheckKeys(Object, { TEXT("kind"), TEXT("slot_ids"), TEXT("values") }, {}, OutError))
+		bool ParseEventKind(const FString& Kind, EUERLEventKind& OutKind, int32& OutWidth, FString& OutError)
 		{
-			return false;
-		}
-		FString Kind;
-		const TArray<TSharedPtr<FJsonValue>>* SlotIds = nullptr;
-		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
-		if (!Object->TryGetStringField(TEXT("kind"), Kind)
-			|| !Object->TryGetArrayField(TEXT("slot_ids"), SlotIds) || !SlotIds
-			|| !Object->TryGetArrayField(TEXT("values"), Values) || !Values
-			|| SlotIds->Num() == 0 || SlotIds->Num() != Values->Num())
-		{
-			OutError = TEXT("event kind, Slot ids, and values must be non-empty aligned arrays");
-			return false;
-		}
-		if (Kind == TEXT("ground_friction")) { Out.Kind = EUERLEventKind::GroundFriction; }
-		else if (Kind == TEXT("terrain_tier_params")) { Out.Kind = EUERLEventKind::TerrainTierParams; }
-		else if (Kind == TEXT("root_push")) { Out.Kind = EUERLEventKind::RootPush; }
-		else
-		{
+			if (Kind == TEXT("ground_friction")) { OutKind = EUERLEventKind::GroundFriction; OutWidth = 2; return true; }
+			if (Kind == TEXT("terrain_tier_params")) { OutKind = EUERLEventKind::TerrainTierParams; OutWidth = 1; return true; }
+			if (Kind == TEXT("root_push")) { OutKind = EUERLEventKind::RootPush; OutWidth = 3; return true; }
 			OutError = FString::Printf(TEXT("unsupported event kind '%s'"), *Kind);
 			return false;
 		}
-		const int32 ValueWidth = Out.Kind == EUERLEventKind::GroundFriction
-			? 2 : Out.Kind == EUERLEventKind::TerrainTierParams ? 1 : 3;
-		Out.SlotIds.Reset();
-		Out.Values.Reset();
-		Out.SlotIds.Reserve(SlotIds->Num());
-		Out.Values.Reserve(Values->Num());
-		TSet<int32> Seen;
-		for (int32 Row = 0; Row < SlotIds->Num(); ++Row)
+
+		bool ParseEventRow(
+			const TSharedPtr<FJsonValue>& SlotValue,
+			const TSharedPtr<FJsonValue>& VectorValue,
+			int32 NumSlots,
+			int32 ValueWidth,
+			TSet<int32>& Seen,
+			int32& OutSlotId,
+			FVector& OutVector,
+			FString& OutError)
 		{
-			const TSharedPtr<FJsonValue>& SlotValue = (*SlotIds)[Row];
-			const TSharedPtr<FJsonValue>& VectorValue = (*Values)[Row];
-			if (!SlotValue.IsValid() || SlotValue->Type != EJson::Number
-				|| !FMath::IsFinite(SlotValue->AsNumber())
-				|| SlotValue->AsNumber() != FMath::FloorToDouble(SlotValue->AsNumber())
-				|| SlotValue->AsNumber() < 0.0 || SlotValue->AsNumber() >= NumSlots)
+			if (!ReadIntegralValue(SlotValue, 0, NumSlots - 1, OutSlotId))
 			{
 				OutError = TEXT("event Slot ids must be unique integral values in the active batch");
 				return false;
 			}
-			const int32 SlotId = static_cast<int32>(SlotValue->AsNumber());
-			if (Seen.Contains(SlotId))
+			if (Seen.Contains(OutSlotId))
 			{
 				OutError = TEXT("event Slot ids must not contain duplicates");
 				return false;
 			}
-			Seen.Add(SlotId);
+			Seen.Add(OutSlotId);
 			if (!VectorValue.IsValid() || VectorValue->Type != EJson::Array)
 			{
 				OutError = TEXT("event values must be numeric arrays");
@@ -745,7 +774,7 @@ namespace UERLSocketBridgeCodec
 				OutError = FString::Printf(TEXT("event values must have width %d"), ValueWidth);
 				return false;
 			}
-			FVector Parsed = FVector::ZeroVector;
+			OutVector = FVector::ZeroVector;
 			for (int32 Component = 0; Component < Components.Num(); ++Component)
 			{
 				const TSharedPtr<FJsonValue>& Value = Components[Component];
@@ -754,12 +783,78 @@ namespace UERLSocketBridgeCodec
 					OutError = TEXT("event values must be finite numbers");
 					return false;
 				}
-				Parsed[Component] = Value->AsNumber();
+				OutVector[Component] = Value->AsNumber();
+			}
+			return true;
+		}
+	}
+
+	bool ParseEvent(
+		const TSharedPtr<FJsonObject>& Object,
+		int32 NumSlots,
+		FUERLEventBatch& Out,
+		FString& OutError)
+	{
+		if (!CheckKeys(Object, { TEXT("kind"), TEXT("slot_ids"), TEXT("values") }, {}, OutError)) { return false; }
+		FString Kind;
+		const TArray<TSharedPtr<FJsonValue>>* SlotIds = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (!Object->TryGetStringField(TEXT("kind"), Kind)
+			|| !Object->TryGetArrayField(TEXT("slot_ids"), SlotIds) || !SlotIds
+			|| !Object->TryGetArrayField(TEXT("values"), Values) || !Values
+			|| SlotIds->Num() == 0 || SlotIds->Num() != Values->Num())
+		{
+			OutError = TEXT("event kind, Slot ids, and values must be non-empty aligned arrays");
+			return false;
+		}
+		int32 ValueWidth = 0;
+		if (!ParseEventKind(Kind, Out.Kind, ValueWidth, OutError)) { return false; }
+		Out.SlotIds.Reset();
+		Out.Values.Reset();
+		Out.SlotIds.Reserve(SlotIds->Num());
+		Out.Values.Reserve(Values->Num());
+		TSet<int32> Seen;
+		for (int32 Row = 0; Row < SlotIds->Num(); ++Row)
+		{
+			int32 SlotId = 0;
+			FVector Parsed = FVector::ZeroVector;
+			if (!ParseEventRow((*SlotIds)[Row], (*Values)[Row], NumSlots, ValueWidth, Seen, SlotId, Parsed, OutError))
+			{
+				return false;
 			}
 			Out.SlotIds.Add(SlotId);
 			Out.Values.Add(Parsed);
 		}
 		return true;
+	}
+
+	namespace
+	{
+		bool ParseOptionalInputContract(
+			const TSharedPtr<FJsonObject>& Object,
+			FUERLWorkerProjection& Out,
+			FString& OutError)
+		{
+			if (!Object->HasField(TEXT("input_contract"))) { return true; }
+			const TSharedPtr<FJsonObject>* Contract = nullptr;
+			return Object->TryGetObjectField(TEXT("input_contract"), Contract)
+				&& ParseUERLInputContract(*Contract, Out.Inputs, false, OutError);
+		}
+
+		bool ParseOptionalTerrain(
+			const TSharedPtr<FJsonObject>& Environment,
+			FUERLTerrainConfig& OutTerrain,
+			FString& OutError)
+		{
+			const TSharedPtr<FJsonObject>* Terrain = nullptr;
+			if (!Environment->TryGetObjectField(TEXT("terrain"), Terrain)) { return true; }
+			if (!Terrain || !Terrain->IsValid() || !ParseTerrain(*Terrain, OutTerrain, OutError))
+			{
+				if (OutError.IsEmpty()) { OutError = TEXT("environment.terrain is invalid"); }
+				return false;
+			}
+			return true;
+		}
 	}
 
 	bool ParseWorkerConfig(
@@ -774,13 +869,10 @@ namespace UERLSocketBridgeCodec
 		{
 			return false;
 		}
-		int32 NumSlots = 0;
-		int32 DecimationMin = 0;
-		int32 DecimationMax = 0;
 		const TSharedPtr<FJsonObject>* Environment = nullptr;
 		const TSharedPtr<FJsonObject>* Robot = nullptr;
-		if (!ReadInt(Object, TEXT("num_slots"), 1, 65536, NumSlots, OutError)
-			|| !ReadDecimationRange(Object, DecimationMin, DecimationMax, OutError)
+		if (!ReadInt(Object, TEXT("num_slots"), 1, 65536, Out.NumSlots, OutError)
+			|| !ReadDecimationRange(Object, Out.DecimationMin, Out.DecimationMax, OutError)
 			|| !ReadFinite(Object, TEXT("physics_dt"), Out.PhysicsDt, OutError)
 			|| Out.PhysicsDt <= 0.0 || Out.PhysicsDt > 1.0
 			|| !ReadU64(Object, TEXT("run_seed"), Out.RunSeed, OutError)
@@ -792,34 +884,11 @@ namespace UERLSocketBridgeCodec
 			if (OutError.IsEmpty()) { OutError = TEXT("worker_config contains invalid values"); }
 			return false;
 		}
-		Out.NumSlots = NumSlots;
-		Out.DecimationMin = DecimationMin;
-		Out.DecimationMax = DecimationMax;
 		Out.CommandWidth = 0;
-		if (Object->HasField(TEXT("input_contract")))
-		{
-			const TSharedPtr<FJsonObject>* Contract = nullptr;
-			if (!Object->TryGetObjectField(TEXT("input_contract"), Contract)
-				|| !ParseUERLInputContract(*Contract, Out.Inputs, false, OutError))
-			{
-				return false;
-			}
-		}
-		if (!ParseProvider(*Environment, Out.EnvironmentId, Out.EnvironmentConfig, true, false, false, OutError)
-			|| !ParseProvider(*Robot, Out.RobotId, Out.RobotConfig, false, true, true, OutError))
-		{
-			return false;
-		}
-		const TSharedPtr<FJsonObject>* Terrain = nullptr;
-		if ((*Environment)->TryGetObjectField(TEXT("terrain"), Terrain))
-		{
-			if (!Terrain || !Terrain->IsValid() || !ParseTerrain(*Terrain, Out.TerrainConfig, OutError))
-			{
-				if (OutError.IsEmpty()) { OutError = TEXT("environment.terrain is invalid"); }
-				return false;
-			}
-		}
-		return true;
+		return ParseOptionalInputContract(Object, Out, OutError)
+			&& ParseProvider(*Environment, Out.EnvironmentId, Out.EnvironmentConfig, true, false, false, OutError)
+			&& ParseProvider(*Robot, Out.RobotId, Out.RobotConfig, false, true, true, OutError)
+			&& ParseOptionalTerrain(*Environment, Out.TerrainConfig, OutError);
 	}
 
 	TSharedRef<FJsonObject> WorkerConfigJson(const FUERLWorkerProjection& Projection)
