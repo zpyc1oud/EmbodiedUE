@@ -13,7 +13,6 @@
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
-#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"

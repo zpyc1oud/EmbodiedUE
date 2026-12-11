@@ -101,6 +101,6 @@ private:
 
 	/** Viewport-only observation layer; never constructed in headless sessions. */
 	TUniquePtr<FUERLViewportObserver> ViewportObserver;
-	/** Backend-agnostic physics solver interface used for clock queries and substepping. */
+	/** Backend-agnostic physics solver interface used for substepping. */
 	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
 };

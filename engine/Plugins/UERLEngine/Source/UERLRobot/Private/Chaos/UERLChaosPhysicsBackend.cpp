@@ -20,10 +20,62 @@
 namespace
 {
 
+	bool ValidateLiveSlotIndices(
+		TConstArrayView<int32> SlotIndices,
+		const TArray<FUERLChaosSlotCache>& Slots,
+		const TCHAR* Context,
+		FString& OutError)
+	{
+		for (const int32 SlotIdx : SlotIndices)
+		{
+			if (!Slots.IsValidIndex(SlotIdx) || !Slots[SlotIdx].Component.IsValid())
+			{
+				OutError = FString::Printf(TEXT("Chaos backend %s invalid SlotIndex %d"), Context, SlotIdx);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ClearResetSlotControlCaches(FUERLChaosSlotCache& Slot)
+	{
+		const bool bHadPending = !Slot.CachedVelocityTargets.IsEmpty()
+			|| !Slot.CachedFeedforwardEfforts.IsEmpty()
+			|| !Slot.CachedBodyForcesN.IsEmpty()
+			|| !Slot.CachedBodyTorquesNm.IsEmpty();
+		Slot.CachedVelocityTargets.Reset();
+		Slot.CachedFeedforwardEfforts.Reset();
+		Slot.CachedBodyForcesN.Reset();
+		Slot.CachedBodyTorquesNm.Reset();
+		return bHadPending;
+	}
+
+	bool ValidateFrictionValues(
+		TConstArrayView<float> StaticFrictions,
+		TConstArrayView<float> DynamicFrictions,
+		TConstArrayView<float> Restitutions,
+		FString& OutError)
+	{
+		for (int32 Row = 0; Row < StaticFrictions.Num(); ++Row)
+		{
+			const bool bRestitutionBad = !Restitutions.IsEmpty()
+				&& (!FMath::IsFinite(Restitutions[Row]) || Restitutions[Row] < 0.0f);
+			if (!FMath::IsFinite(StaticFrictions[Row]) || StaticFrictions[Row] < 0.0f
+				|| !FMath::IsFinite(DynamicFrictions[Row]) || DynamicFrictions[Row] < 0.0f
+				|| bRestitutionBad)
+			{
+				OutError = TEXT("Chaos backend SetSlotFriction requires finite non-negative material values");
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool ValidateResetEntry(
 		const FUERLSlotResetEntry& Entry,
 		const TArray<FUERLChaosSlotCache>& Slots,
 		int32 BodiesPerSlot,
+		int32 ActuatorsPerSlot,
 		FString& OutError)
 	{
 		if (!Slots.IsValidIndex(Entry.SlotIndex))
@@ -52,6 +104,12 @@ namespace
 		{
 			OutError = FString::Printf(
 				TEXT("Chaos backend ResetSlots body array count mismatch for Slot %d"), Entry.SlotIndex);
+			return false;
+		}
+		if (!Entry.InitialActuatorTargets.IsEmpty() && Entry.InitialActuatorTargets.Num() != ActuatorsPerSlot)
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend ResetSlots InitialActuatorTargets count mismatch for Slot %d"), Entry.SlotIndex);
 			return false;
 		}
 		return true;
@@ -99,13 +157,9 @@ namespace
 		}
 		const FUERLPhysicsModel& Model = Registry.Model();
 		const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
-		for (const int32 SlotIdx : SlotIndices)
+		if (!ValidateLiveSlotIndices(SlotIndices, Slots, TEXT("ReadBatchState"), OutError))
 		{
-			if (!Slots.IsValidIndex(SlotIdx))
-			{
-				OutError = FString::Printf(TEXT("Chaos backend ReadBatchState invalid SlotIndex %d"), SlotIdx);
-				return false;
-			}
+			return false;
 		}
 	
 		OutState.Resize(Model.NumSlots, Model.BodiesPerSlot, Model.JointsPerSlot);
@@ -228,7 +282,7 @@ namespace
 		// Phase 1: Validate every entry before mutating any body.
 		for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 		{
-			if (!ValidateResetEntry(Entry, Slots, Model.BodiesPerSlot, OutError))
+			if (!ValidateResetEntry(Entry, Slots, Model.BodiesPerSlot, Model.Actuators.Num(), OutError))
 			{
 				return false;
 			}
@@ -276,6 +330,8 @@ namespace
 			{
 				Age = 0;
 			}
+			Slot.LastContactFrame = INDEX_NONE;
+			bAnyTargetsUpdated |= ClearResetSlotControlCaches(Slot);
 			bAnyBodyOverride |= !Entry.BodyWorldTransforms.IsEmpty();
 			if (!Entry.InitialActuatorTargets.IsEmpty())
 			{
@@ -406,9 +462,17 @@ namespace
 				return false;
 			}
 			TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
+			const int32 ExpectedActuators = Registry.Model().Actuators.Num();
 			const int32 TargetsPerSlot = Control.TargetsPerSlot;
 			const int32 BodiesPerSlot = Registry.Model().BodiesPerSlot;
-			if (TargetsPerSlot < 0 || Control.JointTargets.Num() < Control.NumSlots * TargetsPerSlot)
+			if (Control.NumSlots != Slots.Num())
+			{
+				OutError = TEXT("Chaos backend WriteControl NumSlots mismatch");
+				return false;
+			}
+			if (TargetsPerSlot < 0
+				|| (TargetsPerSlot > 0 && TargetsPerSlot != ExpectedActuators)
+				|| Control.JointTargets.Num() < Control.NumSlots * TargetsPerSlot)
 			{
 				OutError = TEXT("Chaos backend WriteControl target buffer size mismatch");
 				return false;
@@ -429,17 +493,20 @@ namespace
 			}
 			else
 			{
+				for (const int32 SlotIdx : Control.DirtySlotIndices)
+				{
+					if (!Slots.IsValidIndex(SlotIdx))
+					{
+						OutError = FString::Printf(TEXT("Chaos backend WriteControl invalid SlotIndex %d"), SlotIdx);
+						return false;
+					}
+				}
 				SlotList.Append(Control.DirtySlotIndices.GetData(), Control.DirtySlotIndices.Num());
 			}
 
 			bool bAnyTorqueScaleChanged = false;
 			for (const int32 SlotIdx : SlotList)
 			{
-				if (!Slots.IsValidIndex(SlotIdx))
-				{
-					OutError = FString::Printf(TEXT("Chaos backend WriteControl invalid SlotIndex %d"), SlotIdx);
-					return false;
-				}
 				FUERLChaosSlotCache& Slot = Slots[SlotIdx];
 				const float EffectiveScale = Control.SlotTorqueScale.IsValidIndex(SlotIdx)
 					? FMath::Clamp(Control.SlotTorqueScale[SlotIdx], 0.0f, 2.0f)
@@ -449,9 +516,12 @@ namespace
 					Slot.TorqueScale = EffectiveScale;
 					bAnyTorqueScaleChanged = true;
 				}
-				CopySlotSlice(Control.JointTargets, SlotIdx, TargetsPerSlot, Slot.CachedTargets);
-				CopySlotSlice(Control.JointVelocityTargets, SlotIdx, TargetsPerSlot, Slot.CachedVelocityTargets);
-				CopySlotSlice(Control.JointFeedforwardEfforts, SlotIdx, TargetsPerSlot, Slot.CachedFeedforwardEfforts);
+				if (TargetsPerSlot > 0)
+				{
+					CopySlotSlice(Control.JointTargets, SlotIdx, TargetsPerSlot, Slot.CachedTargets);
+					CopySlotSlice(Control.JointVelocityTargets, SlotIdx, TargetsPerSlot, Slot.CachedVelocityTargets);
+					CopySlotSlice(Control.JointFeedforwardEfforts, SlotIdx, TargetsPerSlot, Slot.CachedFeedforwardEfforts);
+				}
 				CopySlotSlice(Control.BodyForceNewtons, SlotIdx, BodiesPerSlot, Slot.CachedBodyForcesN);
 				CopySlotSlice(Control.BodyTorqueNm, SlotIdx, BodiesPerSlot, Slot.CachedBodyTorquesNm);
 			}
@@ -522,13 +592,10 @@ namespace
 				return false;
 			}
 			TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
-			for (const int32 SlotIdx : SlotIndices)
+			if (!ValidateLiveSlotIndices(SlotIndices, Slots, TEXT("SetSlotFriction"), OutError)
+				|| !ValidateFrictionValues(StaticFrictions, DynamicFrictions, Restitutions, OutError))
 			{
-				if (!Slots.IsValidIndex(SlotIdx) || !Slots[SlotIdx].Component.IsValid())
-				{
-					OutError = FString::Printf(TEXT("Chaos backend SetSlotFriction invalid SlotIndex %d"), SlotIdx);
-					return false;
-				}
+				return false;
 			}
 			const FUERLPhysicsModel& Model = Registry.Model();
 			for (int32 Row = 0; Row < SlotIndices.Num(); ++Row)

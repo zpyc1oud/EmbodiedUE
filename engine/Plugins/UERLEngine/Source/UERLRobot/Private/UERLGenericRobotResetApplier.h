@@ -16,7 +16,6 @@ struct FUERLRobotResetSlotRef
 {
 	AActor* Owner = nullptr;
 	USkeletalMeshComponent* Component = nullptr;
-	const TArray<int32>* BoneIndices = nullptr;
 	const TArray<int32>* ConstraintIndices = nullptr;
 	FVector* Origin = nullptr;
 	FQuat* GroundRotation = nullptr;

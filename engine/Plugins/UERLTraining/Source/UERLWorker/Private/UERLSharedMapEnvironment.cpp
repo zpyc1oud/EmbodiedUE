@@ -3,7 +3,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
-#include "UERLPhysicsBackend.h"
+#include "UERLPhysicsSnapshot.h"
 #include "UERLTerrainGenerator.h"
 
 namespace UERLSharedMap

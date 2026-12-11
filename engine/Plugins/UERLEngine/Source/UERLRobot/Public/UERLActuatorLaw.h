@@ -36,5 +36,6 @@ namespace UERLRobot
 		const FUERLActuatorLawConfig& Config,
 		double Target,
 		double Position,
-		double Velocity);
+		double Velocity,
+		double Feedforward = 0.0);
 }

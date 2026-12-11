@@ -467,7 +467,6 @@ namespace
 				FUERLRobotResetSlotRef& Ref = SlotRefs.AddDefaulted_GetRef();
 				Ref.Owner = Slot.Owner.Get();
 				Ref.Component = Slot.Component.Get();
-				Ref.BoneIndices = &Slot.BoneIndices;
 				Ref.ConstraintIndices = &Slot.ConstraintIndices;
 				Ref.Origin = &Slot.Origin;
 				Ref.GroundRotation = &Slot.GroundRotation;
@@ -504,6 +503,10 @@ namespace
 				Slot.bHasRootTransformCheck = false;
 				Slot.bLastRootTransformValid = true;
 				CachedPhysicsContacts.ClearSlot(Row.SlotId);
+				if (CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(Row.SlotId))
+				{
+					CachedPhysicsState.SlotUpdatedFrame[Row.SlotId] = -1;
+				}
 			}
 			return true;
 		}
@@ -824,7 +827,6 @@ namespace
 		{
 			FUERLRobotObservationSlotView View;
 			View.Component = Slot.Component.Get();
-			View.Owner = Slot.Owner.Get();
 			View.SlotIndex = static_cast<int32>(&Slot - Slots.GetData());
 			View.PhysicsState = (CachedPhysicsState.NumSlots == Slots.Num()) ? &CachedPhysicsState : nullptr;
 			View.PhysicsContacts = (CachedPhysicsContacts.NumSlots == Slots.Num()) ? &CachedPhysicsContacts : nullptr;

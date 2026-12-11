@@ -18,14 +18,11 @@ struct FUERLBatchFieldBinding;
 struct FUERLRobotObservationSlotView
 {
 	USkeletalMeshComponent* Component = nullptr;
-	AActor* Owner = nullptr;
 	FVector Origin = FVector::ZeroVector;
 	FQuat GroundRotation = FQuat::Identity;
 	/** Observation reference rotation; direct deployment uses world Up (identity). */
 	FQuat ObservationRotation = FQuat::Identity;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
-	/** Canonical root body transform in Slot space (for fallback root pose recovery). */
-	FTransform RootCanonicalSlotTransform = FTransform::Identity;
 	TArray<float>* TerrainHeightValues = nullptr;
 	TArray<FVector>* TerrainHeightWorldHits = nullptr;
 	TArray<uint8>* TerrainHeightHitValid = nullptr;

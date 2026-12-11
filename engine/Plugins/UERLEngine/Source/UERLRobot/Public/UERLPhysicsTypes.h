@@ -282,6 +282,7 @@ struct UERLROBOT_API FUERLPhysicsContacts
 			bInContact[Off] = 0;
 			bGroundContact[Off] = 0;
 			bGroundSupported[Off] = 0;
+			ContactAgeSteps[Off] = 0;
 		}
 	}
 

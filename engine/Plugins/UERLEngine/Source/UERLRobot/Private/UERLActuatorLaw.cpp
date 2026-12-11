@@ -6,9 +6,10 @@ namespace UERLRobot
 		const FUERLActuatorLawConfig& Config,
 		double Target,
 		double Position,
-		double Velocity)
+		double Velocity,
+		double Feedforward)
 	{
-		double RawEffort = -Config.Damping * Velocity;
+		double RawEffort = -Config.Damping * Velocity + Feedforward;
 		if (Config.Mode == EUERLActuatorLawMode::Position)
 		{
 			RawEffort += Config.Stiffness * (Target - Position);
@@ -17,6 +18,7 @@ namespace UERLRobot
 		{
 			RawEffort += Target;
 		}
-		return FMath::Clamp(RawEffort, -Config.EffortLimit, Config.EffortLimit);
+		const double Limit = FMath::Max(0.0, Config.EffortLimit);
+		return FMath::Clamp(RawEffort, -Limit, Limit);
 	}
 }

@@ -39,6 +39,8 @@ struct FUERLChaosSlotLease
 	TArray<TPair<FName, uint8>> SavedSleepTypes;
 	TArray<FSavedBodyIterations> SavedIterations;
 	TArray<FSavedBodyMass> SavedMasses;
+	TStrongObjectPtr<UPhysicalMaterial> SavedPhysMaterialOverride;
+	bool bHasSavedPhysMaterialOverride = false;
 
 	/** First-time bind: capture original settings when bSaveOriginal is true, then apply floor. */
 	void CaptureAndApply(
@@ -72,6 +74,7 @@ struct FUERLChaosSlotCache
 	TArray<FVector> CachedBodyForcesN;
 	TArray<FVector> CachedBodyTorquesNm;
 	TArray<int32> ContactAgeSteps;
+	int32 LastContactFrame = INDEX_NONE;
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedGroundComponents;

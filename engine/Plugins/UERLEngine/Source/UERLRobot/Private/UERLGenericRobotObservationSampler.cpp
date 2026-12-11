@@ -4,7 +4,6 @@
 #include "UERLGenericRobotKinematics.h"
 #include "UERLInterfaceTypes.h"
 
-#include "PhysicsEngine/BodyInstance.h"
 
 namespace
 {

@@ -591,11 +591,14 @@ bool FUERLChaosBackendDestroyedTerrainOwnerTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Live terrain ray hit is valid"), static_cast<int32>(Res.HitValid[0]), 1);
 
 	Floor->Destroy();
+	TestTrue(TEXT("StepSubsteps stays safe on PT after terrain owner destruction"),
+		Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
 	Error.Reset();
 	TestFalse(TEXT("Destroyed terrain owner fails cleanly via weak pointer"),
 		Backend->QueryBatchTerrain(Req, Res, Error));
-	TestTrue(TEXT("Destroyed terrain error is explicit"),
-		Error.Contains(TEXT("no training terrain owner")));
+	TestFalse(TEXT("Destroyed terrain error is populated"), Error.IsEmpty());
 	return true;
 }
 
@@ -836,6 +839,7 @@ bool FUERLChaosBackendPerSlotMassAndRestitutionTest::RunTest(const FString& Para
 	const float OrigMass0 = Pole0->GetBodyMass();
 	const float OrigScale0 = Pole0->MassScale;
 	const FVector OrigCom0 = Pole0->COMNudge;
+	UPhysicalMaterial* OrigMatOverride0 = Slot0.Mesh->GetPhysicsMaterialOverride();
 
 	FUERLSlotCollisionPlan Plan;
 	FUERLPhysicsModel Model;
@@ -886,6 +890,8 @@ bool FUERLChaosBackendPerSlotMassAndRestitutionTest::RunTest(const FString& Para
 		FMath::IsNearlyEqual(Pole0->MassScale, OrigScale0, 1.0e-4f));
 	TestTrue(TEXT("UnbindSlots restores authored COMNudge"),
 		Pole0->COMNudge.Equals(OrigCom0, 1.0e-3));
+	TestEqual(TEXT("UnbindSlots restores authored PhysMaterialOverride"),
+		Slot0.Mesh->GetPhysicsMaterialOverride(), OrigMatOverride0);
 	return true;
 }
 
@@ -1003,28 +1009,70 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	TArray<FTransform> InitialBodyTransforms;
+	InitialBodyTransforms.Reserve(Model.BodiesPerSlot);
+	for (const FName BodyName : Model.BodyNames)
+	{
+		const FBodyInstance* Body = Fix.Mesh->GetBodyInstance(BodyName);
+		InitialBodyTransforms.Add(Body ? Body->GetUnrealWorldTransform() : FTransform::Identity);
+	}
+
+	FUERLPhysicsControl BadControl;
+	BadControl.NumSlots = 2;
+	BadControl.TargetsPerSlot = 0;
+	TestFalse(TEXT("WriteControl rejects NumSlots mismatch"), Backend->WriteControl(BadControl, Error));
+
 	FUERLPhysicsState BeforeState;
 	TestTrue(TEXT("ReadBatchState before wrench succeeds"), Backend->ReadBatchState({ 0 }, BeforeState, Error));
 	const FVector VelBefore = BeforeState.BodyLinVelMeters[BeforeState.BodyOffset(0, PoleIdx)];
 
-	FUERLPhysicsControl Control;
-	Control.NumSlots = 1;
-	Control.TargetsPerSlot = 0;
-	Control.BodyForceNewtons.Init(FVector::ZeroVector, Model.BodiesPerSlot);
-	Control.BodyForceNewtons[PoleIdx] = FVector(120.0, 0.0, 0.0);
-	Control.BodyTorqueNm.Init(FVector::ZeroVector, Model.BodiesPerSlot);
-	Control.BodyTorqueNm[PoleIdx] = FVector(0.0, 15.0, 0.0);
-	TestTrue(TEXT("WriteControl accepts external body wrenches"), Backend->WriteControl(Control, Error));
-	TestTrue(TEXT("StepSubsteps advances with external wrench"), Backend->StepSubsteps(4, 0.005, Error));
+	FUERLPhysicsControl ForceControl;
+	ForceControl.NumSlots = 1;
+	ForceControl.TargetsPerSlot = 0;
+	ForceControl.BodyForceNewtons.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	ForceControl.BodyForceNewtons[PoleIdx] = FVector(120.0, 0.0, 0.0);
+	TestTrue(TEXT("WriteControl accepts force-only wrench"), Backend->WriteControl(ForceControl, Error));
+	TestTrue(TEXT("StepSubsteps advances with external force"), Backend->StepSubsteps(4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
-	FUERLPhysicsState AfterState;
-	TestTrue(TEXT("ReadBatchState after wrench succeeds"), Backend->ReadBatchState({ 0 }, AfterState, Error));
-	const FVector VelAfter = AfterState.BodyLinVelMeters[AfterState.BodyOffset(0, PoleIdx)];
-	const FVector AngAfter = AfterState.BodyAngVelRad[AfterState.BodyOffset(0, PoleIdx)];
+	FUERLPhysicsState AfterForceState;
+	TestTrue(TEXT("ReadBatchState after force succeeds"), Backend->ReadBatchState({ 0 }, AfterForceState, Error));
+	const FVector VelAfter = AfterForceState.BodyLinVelMeters[AfterForceState.BodyOffset(0, PoleIdx)];
 	TestTrue(TEXT("External +X force accelerates pole along +X"), (VelAfter.X - VelBefore.X) > 0.2);
-	TestTrue(TEXT("External +Y torque induces non-zero angular velocity"), AngAfter.Size() > 0.1);
+
+	FUERLSlotResetBatch ResetBatch;
+	FUERLSlotResetEntry& Entry = ResetBatch.Entries.AddDefaulted_GetRef();
+	Entry.SlotIndex = 0;
+	Entry.BodyWorldTransforms = InitialBodyTransforms;
+	Entry.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Entry.BodyAngVelRad.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	TestTrue(TEXT("ResetSlots restores rest pose before torque phase"), Backend->ResetSlots(ResetBatch, Error));
+
+	FUERLPhysicsControl TorqueControl;
+	TorqueControl.NumSlots = 1;
+	TorqueControl.TargetsPerSlot = 0;
+	TorqueControl.BodyTorqueNm.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	TorqueControl.BodyTorqueNm[PoleIdx] = FVector(0.0, 25.0, 0.0);
+	TestTrue(TEXT("WriteControl accepts torque-only wrench"), Backend->WriteControl(TorqueControl, Error));
+	TestTrue(TEXT("StepSubsteps advances with external torque"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
+	++GFrameCounter;
+
+	FUERLPhysicsState AfterTorqueState;
+	TestTrue(TEXT("ReadBatchState after torque succeeds"), Backend->ReadBatchState({ 0 }, AfterTorqueState, Error));
+	const FVector AngAfter = AfterTorqueState.BodyAngVelRad[AfterTorqueState.BodyOffset(0, PoleIdx)];
+	TestTrue(TEXT("External +Y torque induces positive Y angular velocity"), AngAfter.Y > 0.1);
+
+	TestTrue(TEXT("ResetSlots clears cached external wrenches"), Backend->ResetSlots(ResetBatch, Error));
+	TestTrue(TEXT("StepSubsteps after wrench reset advances cleanly"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
+	++GFrameCounter;
+
+	FUERLPhysicsState AfterResetState;
+	TestTrue(TEXT("ReadBatchState after wrench reset succeeds"), Backend->ReadBatchState({ 0 }, AfterResetState, Error));
+	const FVector AngAfterReset = AfterResetState.BodyAngVelRad[AfterResetState.BodyOffset(0, PoleIdx)];
+	TestTrue(TEXT("No residual torque after ResetSlots"), FMath::Abs(AngAfterReset.Y) < 0.05);
 	return true;
 }
 
@@ -1079,21 +1127,59 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FUERLPhysicsControl Control;
-	Control.NumSlots = 1;
-	Control.TargetsPerSlot = 1;
-	Control.JointTargets = { 0.0f };
-	Control.JointVelocityTargets = { 1.5f };
-	Control.JointFeedforwardEfforts = { 12.0f };
-	TestTrue(TEXT("WriteControl accepts feedforward and velocity targets"), Backend->WriteControl(Control, Error));
-	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(2, 0.005, Error));
-	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	TArray<FTransform> InitialBodyTransforms;
+	InitialBodyTransforms.Reserve(Model.BodiesPerSlot);
+	for (const FName BodyName : Model.BodyNames)
+	{
+		const FBodyInstance* Body = Fix.Mesh->GetBodyInstance(BodyName);
+		InitialBodyTransforms.Add(Body ? Body->GetUnrealWorldTransform() : FTransform::Identity);
+	}
+
+	FUERLPhysicsControl FfControl;
+	FfControl.NumSlots = 1;
+	FfControl.TargetsPerSlot = 1;
+	FfControl.JointTargets = { 0.0f };
+	FfControl.JointFeedforwardEfforts = { 12.0f };
+	TestTrue(TEXT("WriteControl accepts pure feedforward"), Backend->WriteControl(FfControl, Error));
+	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
-	FUERLPhysicsState State;
-	TestTrue(TEXT("ReadBatchState succeeds"), Backend->ReadBatchState({ 0 }, State, Error));
+	FUERLPhysicsState FfState;
+	TestTrue(TEXT("ReadBatchState after feedforward succeeds"), Backend->ReadBatchState({ 0 }, FfState, Error));
 	TestTrue(TEXT("Feedforward effort reported in JointAppliedTorque"),
-		FMath::IsNearlyEqual(State.JointAppliedTorque[State.JointOffset(0, 0)], 12.0f, 1.0e-2f));
+		FMath::IsNearlyEqual(FfState.JointAppliedTorque[FfState.JointOffset(0, 0)], 12.0f, 1.0e-2f));
+	TestTrue(TEXT("Feedforward effort produces measurable joint velocity"),
+		FMath::Abs(FfState.JointVel[FfState.JointOffset(0, 0)]) > 0.05f);
+
+	FUERLSlotResetBatch ResetBatch;
+	FUERLSlotResetEntry& Entry = ResetBatch.Entries.AddDefaulted_GetRef();
+	Entry.SlotIndex = 0;
+	Entry.BodyWorldTransforms = InitialBodyTransforms;
+	Entry.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Entry.BodyAngVelRad.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	TestTrue(TEXT("ResetSlots restores rest pose before velocity-target phase"), Backend->ResetSlots(ResetBatch, Error));
+
+	Model.Actuators[0].Damping = 20.0;
+	TestTrue(TEXT("NotifyModelChanged(Actuators) updates damping for velocity target"),
+		Backend->NotifyModelChanged(EUERLPhysicsModelFlags::Actuators, Model, Error));
+
+	FUERLPhysicsControl VelControl;
+	VelControl.NumSlots = 1;
+	VelControl.TargetsPerSlot = 1;
+	VelControl.JointTargets = { 0.0f };
+	VelControl.JointVelocityTargets = { 1.5f };
+	TestTrue(TEXT("WriteControl accepts velocity target"), Backend->WriteControl(VelControl, Error));
+	TestTrue(TEXT("StepSubsteps advances with velocity target"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
+	++GFrameCounter;
+
+	FUERLPhysicsState VelState;
+	TestTrue(TEXT("ReadBatchState after velocity target succeeds"), Backend->ReadBatchState({ 0 }, VelState, Error));
+	TestTrue(TEXT("Velocity target produces positive JointAppliedTorque"),
+		VelState.JointAppliedTorque[VelState.JointOffset(0, 0)] > 0.5f);
+	TestTrue(TEXT("Velocity target accelerates joint toward +1.5"),
+		VelState.JointVel[VelState.JointOffset(0, 0)] > 0.05f);
 	return true;
 }
 

@@ -140,6 +140,8 @@ void FUERLChaosSlotLease::CaptureAndApply(
 		SavedSleepTypes.Reset();
 		SavedIterations.Reset();
 		SavedMasses.Reset();
+		SavedPhysMaterialOverride.Reset(InComponent.GetPhysicsMaterialOverride());
+		bHasSavedPhysMaterialOverride = true;
 		bActive = true;
 		for (const FName BodyName : BodyNames)
 		{
@@ -226,6 +228,8 @@ void FUERLChaosSlotLease::Release()
 		SavedSleepTypes.Reset();
 		SavedIterations.Reset();
 		SavedMasses.Reset();
+		SavedPhysMaterialOverride.Reset();
+		bHasSavedPhysMaterialOverride = false;
 		return;
 	}
 	for (const TPair<FName, uint8>& Entry : SavedSleepTypes)
@@ -259,9 +263,16 @@ void FUERLChaosSlotLease::Release()
 			}
 		}
 	}
+	if (bHasSavedPhysMaterialOverride
+		&& Comp->GetPhysicsMaterialOverride() != SavedPhysMaterialOverride.Get())
+	{
+		Comp->SetPhysMaterialOverride(SavedPhysMaterialOverride.Get());
+	}
 	SavedSleepTypes.Reset();
 	SavedIterations.Reset();
 	SavedMasses.Reset();
+	SavedPhysMaterialOverride.Reset();
+	bHasSavedPhysMaterialOverride = false;
 }
 
 FUERLChaosSlotRegistry::~FUERLChaosSlotRegistry()
@@ -359,12 +370,34 @@ void FUERLChaosSlotRegistry::Unbind()
 	SimCallbackHost.Unregister();
 	for (FUERLChaosSlotCache& Cache : SlotCaches)
 	{
-		Cache.FrictionMaterial.Reset();
 		Cache.Lease.Release();
+		Cache.FrictionMaterial.Reset();
 	}
 	SlotCaches.Reset();
 	CachedModel = FUERLPhysicsModel();
 	bBound = false;
+}
+
+namespace
+{
+	void ResizeSlotActuatorCaches(TArray<FUERLChaosSlotCache>& SlotCaches, int32 NewActuatorCount)
+	{
+		for (FUERLChaosSlotCache& Cache : SlotCaches)
+		{
+			if (Cache.CachedTargets.Num() != NewActuatorCount)
+			{
+				Cache.CachedTargets.SetNumZeroed(NewActuatorCount);
+			}
+			if (!Cache.CachedVelocityTargets.IsEmpty() && Cache.CachedVelocityTargets.Num() != NewActuatorCount)
+			{
+				Cache.CachedVelocityTargets.SetNumZeroed(NewActuatorCount);
+			}
+			if (!Cache.CachedFeedforwardEfforts.IsEmpty() && Cache.CachedFeedforwardEfforts.Num() != NewActuatorCount)
+			{
+				Cache.CachedFeedforwardEfforts.SetNumZeroed(NewActuatorCount);
+			}
+		}
+	}
 }
 
 bool FUERLChaosSlotRegistry::ApplyModelUpdate(
@@ -378,75 +411,85 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 		OutError = TEXT("Chaos backend NotifyModelChanged called before BindSlots");
 		return false;
 	}
+	FUERLPhysicsModel StagedModel = CachedModel;
 	bool bCallbackTopologyDirty = false;
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
-		FUERLPhysicsModel Candidate = CachedModel;
-		Candidate.Actuators = NewModel.Actuators;
-		Candidate.ActuatorStiffness = NewModel.ActuatorStiffness;
-		Candidate.ActuatorDamping = NewModel.ActuatorDamping;
-		Candidate.ActuatorEffortLimit = NewModel.ActuatorEffortLimit;
-		if (!ValidateActuatorOverrides(Candidate, OutError))
+		StagedModel.Actuators = NewModel.Actuators;
+		StagedModel.ActuatorStiffness = NewModel.ActuatorStiffness;
+		StagedModel.ActuatorDamping = NewModel.ActuatorDamping;
+		StagedModel.ActuatorEffortLimit = NewModel.ActuatorEffortLimit;
+		if (!ValidateActuatorOverrides(StagedModel, OutError))
 		{
 			return false;
-		}
-		CachedModel.Actuators = MoveTemp(Candidate.Actuators);
-		CachedModel.ActuatorStiffness = MoveTemp(Candidate.ActuatorStiffness);
-		CachedModel.ActuatorDamping = MoveTemp(Candidate.ActuatorDamping);
-		CachedModel.ActuatorEffortLimit = MoveTemp(Candidate.ActuatorEffortLimit);
-		for (FUERLChaosSlotCache& Cache : SlotCaches)
-		{
-			Cache.CachedTargets.SetNumZeroed(CachedModel.Actuators.Num());
 		}
 		bCallbackTopologyDirty = true;
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Mass))
 	{
-		FUERLPhysicsModel Candidate = CachedModel;
-		Candidate.BodyMassScales = NewModel.BodyMassScales;
-		Candidate.BodyComOffsetsMeters = NewModel.BodyComOffsetsMeters;
-		if (!ApplyMassProperties(Candidate, OutError))
+		StagedModel.BodyMassScales = NewModel.BodyMassScales;
+		StagedModel.BodyComOffsetsMeters = NewModel.BodyComOffsetsMeters;
+		if (!ValidateMassOverrides(StagedModel, OutError))
 		{
 			return false;
 		}
-		CachedModel.BodyMassScales = MoveTemp(Candidate.BodyMassScales);
-		CachedModel.BodyComOffsetsMeters = MoveTemp(Candidate.BodyComOffsetsMeters);
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Solver))
 	{
-		CachedModel.Iterations = NewModel.Iterations;
+		StagedModel.Iterations = NewModel.Iterations;
+	}
+	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Collision))
+	{
+		StagedModel.SlotCollisionIsolation = NewModel.SlotCollisionIsolation;
+		bCallbackTopologyDirty = true;
+	}
+	if (bCallbackTopologyDirty)
+	{
+		if (!SimCallbackHost.UpdateTopology(World, StagedModel, SlotCaches, OutError))
+		{
+			return false;
+		}
+	}
+	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
+	{
+		ResizeSlotActuatorCaches(SlotCaches, StagedModel.Actuators.Num());
+	}
+	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Mass))
+	{
+		if (!ApplyMassProperties(StagedModel, OutError))
+		{
+			return false;
+		}
+	}
+	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Solver))
+	{
 		for (FUERLChaosSlotCache& Cache : SlotCaches)
 		{
 			if (USkeletalMeshComponent* Comp = Cache.Component.Get())
 			{
-				Cache.Lease.ApplyIterations(World, *Comp, CachedModel.BodyNames, CachedModel.Iterations);
+				Cache.Lease.ApplyIterations(World, *Comp, StagedModel.BodyNames, StagedModel.Iterations);
 			}
 		}
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Collision))
 	{
-		CachedModel.SlotCollisionIsolation = NewModel.SlotCollisionIsolation;
 		for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
 		{
-			if (CachedModel.SlotCollisionIsolation.IsValidIndex(SlotIdx))
+			if (StagedModel.SlotCollisionIsolation.IsValidIndex(SlotIdx))
 			{
-				SlotCaches[SlotIdx].CollisionIsolation = CachedModel.SlotCollisionIsolation[SlotIdx];
+				SlotCaches[SlotIdx].CollisionIsolation = StagedModel.SlotCollisionIsolation[SlotIdx];
 				ApplySlotCollisionGroup(World, SlotCaches[SlotIdx]);
 			}
 		}
-		bCallbackTopologyDirty = true;
 	}
-	if (bCallbackTopologyDirty && !SimCallbackHost.UpdateTopology(World, CachedModel, SlotCaches, OutError))
-	{
-		return false;
-	}
+	CachedModel = MoveTemp(StagedModel);
 	OutError.Reset();
 	return true;
 }
 
 void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const
 {
-	if (Slot.CollisionIsolation.Mode != EUERLCollisionIsolationMode::SharedWorldGroup)
+	if (!Slot.Component.IsValid() || Slot.CollisionIsolation.Mode != EUERLCollisionIsolationMode::SharedWorldGroup)
 	{
 		return;
 	}
@@ -476,10 +519,6 @@ void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSl
 
 bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model, FString& OutError)
 {
-	if (Model.BodyMassScales.IsEmpty() && Model.BodyComOffsetsMeters.IsEmpty())
-	{
-		return true;
-	}
 	if (!ValidateMassOverrides(Model, OutError))
 	{
 		return false;
@@ -489,6 +528,10 @@ bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model,
 	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
 	{
 		FUERLChaosSlotCache& Slot = SlotCaches[SlotIdx];
+		if (!Slot.Component.IsValid())
+		{
+			continue;
+		}
 		for (int32 BodyIdx = 0; BodyIdx < Model.BodiesPerSlot; ++BodyIdx)
 		{
 			FBodyInstance* Body = Slot.BodyInstances.IsValidIndex(BodyIdx) ? Slot.BodyInstances[BodyIdx] : nullptr;
@@ -497,15 +540,29 @@ bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model,
 				continue;
 			}
 			const int32 FlatIdx = SlotIdx * Model.BodiesPerSlot + BodyIdx;
-			if (bHasScale)
+			const FName BodyName = Model.BodyNames.IsValidIndex(BodyIdx) ? Model.BodyNames[BodyIdx] : NAME_None;
+			float DefaultScale = 1.0f;
+			FVector DefaultComCm = FVector::ZeroVector;
+			for (const FUERLChaosSlotLease::FSavedBodyMass& Saved : Slot.Lease.SavedMasses)
 			{
-				Body->MassScale = Model.BodyMassScales[FlatIdx];
+				if (Saved.BodyName == BodyName)
+				{
+					DefaultScale = Saved.MassScale;
+					DefaultComCm = Saved.COMNudge;
+					break;
+				}
 			}
-			if (bHasCom)
+			const float TargetScale = bHasScale ? Model.BodyMassScales[FlatIdx] : DefaultScale;
+			const FVector TargetComCm = bHasCom
+				? (Model.BodyComOffsetsMeters[FlatIdx] * UERLPhysicsUnits::MetersToCm)
+				: DefaultComCm;
+			if (!FMath::IsNearlyEqual(Body->MassScale, TargetScale, 1.0e-5f)
+				|| !Body->COMNudge.Equals(TargetComCm, 1.0e-4))
 			{
-				Body->COMNudge = Model.BodyComOffsetsMeters[FlatIdx] * UERLPhysicsUnits::MetersToCm;
+				Body->MassScale = TargetScale;
+				Body->COMNudge = TargetComCm;
+				Body->UpdateMassProperties();
 			}
-			Body->UpdateMassProperties();
 		}
 	}
 	return true;
