@@ -9,8 +9,20 @@ from pathlib import Path
 
 from ..errors import ConfigError
 
+
+def _default_project_path(anchor: Path | None = None) -> Path:
+    """Locate ``engine/UERLHost.uproject`` from an anchor without assuming repo depth."""
+
+    start = (anchor or Path(__file__)).resolve()
+    for parent in start.parents:
+        candidate = parent / "engine/UERLHost.uproject"
+        if candidate.exists():
+            return candidate
+    return Path.cwd() / "engine/UERLHost.uproject"
+
+
 DEFAULT_UE_EXECUTABLE = Path("C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe")
-DEFAULT_PROJECT = Path(__file__).resolve().parents[3] / "engine/UERLHost.uproject"
+DEFAULT_PROJECT = _default_project_path()
 
 
 @dataclass(frozen=True, slots=True)

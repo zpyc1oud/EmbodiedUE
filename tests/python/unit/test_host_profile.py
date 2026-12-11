@@ -70,3 +70,16 @@ def test_empty_environment_selector_uses_optional_default(tmp_path: Path, monkey
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setenv("UERL_HOST_PROFILE", "")
     assert resolve_host_profile().sources == {"ue_executable": "default", "project": "default"}
+
+
+def test_default_project_path_falls_back_to_cwd_when_outside_repo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uerl.host.profile import _default_project_path
+
+    anchor = tmp_path / "site-packages/uerl/host/profile.py"
+    anchor.parent.mkdir(parents=True)
+    anchor.write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert _default_project_path(anchor) == tmp_path / "engine/UERLHost.uproject"
