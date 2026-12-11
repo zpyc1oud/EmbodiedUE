@@ -1260,7 +1260,10 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 			Runtime.CollectState(RagdollState, Error) && RagdollState.Num() == 1 && FMath::IsFinite(RagdollState[0]));
 
 		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores"), Label), Runtime.SetTorqueScale(1.0f, Error));
-		for (int32 Frame = 0; Frame < 10; ++Frame)
+		Targets[ThighActuatorIndex] = SettledThigh;
+		TestTrue(FString::Printf(TEXT("%s return targets apply after TorqueScale=1"), Label),
+			Runtime.ApplyActuatorTargets(Targets, Error));
+		for (int32 Frame = 0; Frame < MoveFrames; ++Frame)
 		{
 			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
 			++GFrameCounter;
@@ -1268,6 +1271,8 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		TArray<float> RestoredState;
 		TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
 			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0]));
+		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores active PT tracking back toward settled target"), Label),
+			MovedThigh - RestoredState[0] > 0.10f);
 
 		Runtime.Reset();
 		PreviewScene.Reset();

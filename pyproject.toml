@@ -158,7 +158,7 @@ extraPaths = ["src", "."]
 executionEnvironments = [{ root = ".", extraPaths = ["src", "."] }]
 
 [tool.pytest.ini_options]
-addopts = ["--strict-markers", "--strict-config"]
+addopts = ["--strict-markers", "--strict-config", "-m", "not slow"]
 testpaths = [
     "tests/python/unit",
     "tests/python/integration",
@@ -171,4 +171,5 @@ testpaths = [
 pythonpath = ["src", ".", "demos/BossArena/training/src"]
 markers = [
     "heavy_memory: serialize in one E2E shard to bound peak host RAM usage",
+    "slow: long-running wheel/packaging tests excluded from default fast local runs",
 ]

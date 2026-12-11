@@ -142,7 +142,7 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
         ("Ruff", [python_executable, "-m", "ruff", "check"]),
         ("Ruff format", [python_executable, "-m", "ruff", "format", "--check"]),
         ("Mypy", [python_executable, "-m", "mypy"]),
-        ("Python", [python_executable, "-m", "pytest", "-q"]),
+        ("Python", [python_executable, "-m", "pytest", "-q", "--strict-markers", "--strict-config", "-o", "addopts="]),
     ]
 
 

@@ -1,4 +1,4 @@
-"""Verify socket fragmentation handling and target Hello negotiation."""
+"""Verify real SocketBridgeSession TCP fragmentation handling and connection deadlines."""
 
 from __future__ import annotations
 
@@ -8,8 +8,15 @@ import time
 
 import pytest
 
-from tests.protocol.support import protocol
-from tests.protocol.support.socket_client import SocketBridgeClient
+from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
+from uerl.core.codec.json import canonical_json, strict_loads
+from uerl.core.codec.protocol_types import BridgeState
+from uerl.core.codec.session import SocketBridgeSession
+from uerl.errors import SessionError
+
+
+def _state(session: SocketBridgeSession) -> BridgeState:
+    return session.state
 
 
 def _recv_exact(connection: socket.socket, length: int) -> bytes:
@@ -22,8 +29,8 @@ def _recv_exact(connection: socket.socket, length: int) -> bytes:
     return bytes(result)
 
 
-def _fragmented_hello_exchange() -> None:
-    """Verify the test client reassembles a Hello frame split into three-byte writes."""
+def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
+    """Exercise real SocketBridgeSession reassembling a Hello frame split into 3-byte TCP writes."""
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
@@ -33,15 +40,13 @@ def _fragmented_hello_exchange() -> None:
     failure: list[BaseException] = []
 
     def serve() -> None:
-        """Fragment one valid Hello response to exercise exact-frame reassembly."""
-
         try:
             connection, _ = listener.accept()
             with connection:
                 connection.settimeout(5.0)
-                request = protocol.FrameHeader.unpack(_recv_exact(connection, protocol.HEADER_SIZE))
-                hello = protocol.strict_loads(_recv_exact(connection, request.payload_length))
-                assert request.message == protocol.HELLO
+                request = FrameHeader.unpack(_recv_exact(connection, HEADER_SIZE))
+                hello = strict_loads(_recv_exact(connection, request.payload_length))
+                assert request.message == HELLO
                 assert hello["supported_protocols"][0]["major"] == 2
                 response = {
                     "selected_protocol": {"major": 2, "minor": 0},
@@ -58,67 +63,38 @@ def _fragmented_hello_exchange() -> None:
                         "max_slots": 65536,
                     },
                 }
-                payload = protocol.canonical_json(response)
-                header = protocol.FrameHeader(
-                    2, 0, protocol.HELLO, protocol.RESPONSE, len(payload), request.sequence, request.session
-                )
+                payload = canonical_json(response)
+                header = FrameHeader(2, 0, HELLO, RESPONSE, len(payload), request.sequence, request.session)
                 frame = header.pack() + payload
                 for offset in range(0, len(frame), 3):
                     connection.sendall(frame[offset : offset + 3])
-        except BaseException as exc:  # Propagate failures from the server thread.
+        except BaseException as exc:
             failure.append(exc)
         finally:
             listener.close()
 
     thread = threading.Thread(target=serve)
     thread.start()
-    client = SocketBridgeClient("127.0.0.1", port, num_slots=2)
+    session = SocketBridgeSession("127.0.0.1", port, connect_timeout_s=5.0, request_timeout_s=5.0)
     try:
-        response = client.connect(timeout_s=5.0)
+        response = session.connect()
         assert response["capabilities"]["socket_data_plane"] is True
+        assert _state(session) == BridgeState.CONNECTED
     finally:
+        session.close()
         listener.close()
-        if client.sock is not None:
-            client.sock.close()
-            client.sock = None
-        # Allow the five-second socket timeout to finish before the join bound.
-        thread.join(timeout=6.0)
+        thread.join(timeout=5.0)
 
+    assert _state(session) == BridgeState.CLOSED
     assert not thread.is_alive()
     assert not failure
 
 
-def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
-    """Exercise a real TCP frame split into three-byte writes."""
-    _fragmented_hello_exchange()
-
-
-def test_fragmented_hello_server_exits_when_client_fails_before_connect(
+def test_socket_session_connection_attempt_uses_remaining_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed client must release its owned listener and non-daemon thread."""
-    started: list[threading.Thread] = []
-    original_start = threading.Thread.start
+    """Real SocketBridgeSession uses remaining startup budget across OS connect retries."""
 
-    def record_start(thread: threading.Thread) -> None:
-        started.append(thread)
-        original_start(thread)
-
-    def fail_connect(client: SocketBridgeClient, timeout_s: float = 10.0) -> dict[str, object]:
-        raise ConnectionError("controlled pre-connect failure")
-
-    monkeypatch.setattr(threading.Thread, "start", record_start)
-    monkeypatch.setattr(SocketBridgeClient, "connect", fail_connect)
-    with pytest.raises(ConnectionError, match="controlled pre-connect failure"):
-        _fragmented_hello_exchange()
-    assert len(started) == 1
-    assert not started[0].is_alive(), "owned server remains blocked after client failure"
-
-
-def test_socket_client_connection_attempt_uses_remaining_deadline(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Simulate two OS connection failures without wall-clock waiting or a Worker."""
     now = [0.0]
     timeouts: list[float] = []
 
@@ -134,9 +110,10 @@ def test_socket_client_connection_attempt_uses_remaining_deadline(
     monkeypatch.setattr(time, "monotonic", lambda: now[0])
     monkeypatch.setattr(time, "sleep", advance_clock)
     monkeypatch.setattr(socket, "create_connection", fail_connection)
-    client = SocketBridgeClient("127.0.0.1", 1, num_slots=1)
-    with pytest.raises(ConnectionError, match="controlled OS connection failure"):
-        client.connect(timeout_s=1.0)
+
+    session = SocketBridgeSession("127.0.0.1", 1, connect_timeout_s=1.0, request_timeout_s=1.0)
+    with pytest.raises(SessionError, match="SocketBridge connection failed"):
+        session.connect()
     assert timeouts == pytest.approx([1.0, 0.15])
     assert now[0] == pytest.approx(1.0)
-    assert client.sock is None
+    assert _state(session) == BridgeState.FAILED
