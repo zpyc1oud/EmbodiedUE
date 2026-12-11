@@ -55,6 +55,7 @@ namespace
 		USkeletalMeshComponent* Mesh = NewObject<USkeletalMeshComponent>(Owner);
 		Mesh->SetSkeletalMesh(Asset);
 		Owner->SetRootComponent(Mesh);
+		Mesh->SetWorldLocation(LocationCm);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Mesh->SetCollisionObjectType(ECC_PhysicsBody);
 		Mesh->SetCollisionResponseToAllChannels(ECR_Block);
@@ -155,8 +156,8 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 		AddError(Error);
 		return false;
 	}
-	FBodyInstance* RootBody = Fix.Mesh->Bodies.IsValidIndex(0) ? Fix.Mesh->Bodies[0] : nullptr;
-	if (!TestNotNull(TEXT("CartPole root body exists"), RootBody))
+	FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(FName(TEXT("pole")));
+	if (!TestNotNull(TEXT("CartPole dynamic pole body exists"), RootBody))
 	{
 		return false;
 	}
@@ -203,6 +204,7 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 	FUERLSolverClockSnapshot ClockBefore;
 	TestTrue(TEXT("ReadStepClock before stepping succeeds"), Backend->ReadStepClock(ClockBefore, Error));
 	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	FUERLSolverClockSnapshot ClockAfter;
 	TestTrue(TEXT("ReadStepClock after stepping succeeds"), Backend->ReadStepClock(ClockAfter, Error));
 	TestTrue(TEXT("Solver clock advances after StepSubsteps"),
@@ -457,7 +459,7 @@ bool FUERLChaosBackendControlAndHotUpdateTest::RunTest(const FString& Parameters
 	Model.Iterations.MinPositionIterations = 40;
 	TestTrue(TEXT("NotifyModelChanged updates solver floor in place"),
 		Backend->NotifyModelChanged(EUERLPhysicsModelFlags::Solver, Model, Error));
-	FBodyInstance* Root0 = Slot0.Mesh->Bodies.IsValidIndex(0) ? Slot0.Mesh->Bodies[0] : nullptr;
+	FBodyInstance* Root0 = Slot0.Mesh->GetBodyInstance(FName(TEXT("pole")));
 	TestTrue(TEXT("Updated position iteration floor reaches bound body"),
 		Root0 && Root0->GetPositionSolverIterationCount() >= 40);
 	return true;
