@@ -313,6 +313,43 @@ namespace
 	}
 
 
+	bool ValidateOptionalControlBuffers(
+		const FUERLPhysicsControl& Control,
+		int32 BodiesPerSlot,
+		FString& OutError)
+	{
+		const int32 ExpectedTargets = Control.NumSlots * Control.TargetsPerSlot;
+		const int32 ExpectedBodies = Control.NumSlots * BodiesPerSlot;
+		if ((!Control.JointVelocityTargets.IsEmpty() && Control.JointVelocityTargets.Num() < ExpectedTargets)
+			|| (!Control.JointFeedforwardEfforts.IsEmpty() && Control.JointFeedforwardEfforts.Num() < ExpectedTargets))
+		{
+			OutError = TEXT("Chaos backend WriteControl velocity/feedforward buffer size mismatch");
+			return false;
+		}
+		if ((!Control.BodyForceNewtons.IsEmpty() && Control.BodyForceNewtons.Num() < ExpectedBodies)
+			|| (!Control.BodyTorqueNm.IsEmpty() && Control.BodyTorqueNm.Num() < ExpectedBodies))
+		{
+			OutError = TEXT("Chaos backend WriteControl body wrench buffer size mismatch");
+			return false;
+		}
+		return true;
+	}
+
+	template <typename T>
+	void CopySlotSlice(const TArray<T>& Src, int32 SlotIdx, int32 CountPerSlot, TArray<T>& Dst)
+	{
+		if (CountPerSlot <= 0 || Src.IsEmpty())
+		{
+			Dst.Reset();
+			return;
+		}
+		Dst.SetNumUninitialized(CountPerSlot);
+		FMemory::Memcpy(
+			Dst.GetData(),
+			Src.GetData() + SlotIdx * CountPerSlot,
+			static_cast<SIZE_T>(CountPerSlot) * sizeof(T));
+	}
+
 	class FUERLChaosPhysicsBackend final : public IUERLPhysicsBackend
 	{
 	public:
@@ -370,9 +407,14 @@ namespace
 			}
 			TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
 			const int32 TargetsPerSlot = Control.TargetsPerSlot;
+			const int32 BodiesPerSlot = Registry.Model().BodiesPerSlot;
 			if (TargetsPerSlot < 0 || Control.JointTargets.Num() < Control.NumSlots * TargetsPerSlot)
 			{
 				OutError = TEXT("Chaos backend WriteControl target buffer size mismatch");
+				return false;
+			}
+			if (!ValidateOptionalControlBuffers(Control, BodiesPerSlot, OutError))
+			{
 				return false;
 			}
 
@@ -407,14 +449,11 @@ namespace
 					Slot.TorqueScale = EffectiveScale;
 					bAnyTorqueScaleChanged = true;
 				}
-				if (TargetsPerSlot > 0)
-				{
-					Slot.CachedTargets.SetNumUninitialized(TargetsPerSlot);
-					FMemory::Memcpy(
-						Slot.CachedTargets.GetData(),
-						Control.JointTargets.GetData() + SlotIdx * TargetsPerSlot,
-						static_cast<SIZE_T>(TargetsPerSlot) * sizeof(float));
-				}
+				CopySlotSlice(Control.JointTargets, SlotIdx, TargetsPerSlot, Slot.CachedTargets);
+				CopySlotSlice(Control.JointVelocityTargets, SlotIdx, TargetsPerSlot, Slot.CachedVelocityTargets);
+				CopySlotSlice(Control.JointFeedforwardEfforts, SlotIdx, TargetsPerSlot, Slot.CachedFeedforwardEfforts);
+				CopySlotSlice(Control.BodyForceNewtons, SlotIdx, BodiesPerSlot, Slot.CachedBodyForcesN);
+				CopySlotSlice(Control.BodyTorqueNm, SlotIdx, BodiesPerSlot, Slot.CachedBodyTorquesNm);
 			}
 
 			Registry.SimCallback().PublishControl(Slots, TargetsPerSlot, bAnyTorqueScaleChanged);

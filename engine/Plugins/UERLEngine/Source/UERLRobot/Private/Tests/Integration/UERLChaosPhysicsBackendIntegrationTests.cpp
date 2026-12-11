@@ -965,4 +965,203 @@ bool FUERLChaosBackendPerSlotActuatorGainsAndTorqueReadbackTest::RunTest(const F
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendExternalWrenchesTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.ExternalBodyWrenchesAccelerateTargetBody",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 500.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	const int32 PoleIdx = Model.BodyNames.IndexOfByKey(FName(TEXT("pole")));
+	if (!TestTrue(TEXT("pole body exists"), PoleIdx != INDEX_NONE))
+	{
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLPhysicsState BeforeState;
+	TestTrue(TEXT("ReadBatchState before wrench succeeds"), Backend->ReadBatchState({ 0 }, BeforeState, Error));
+	const FVector VelBefore = BeforeState.BodyLinVelMeters[BeforeState.BodyOffset(0, PoleIdx)];
+
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 1;
+	Control.TargetsPerSlot = 0;
+	Control.BodyForceNewtons.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Control.BodyForceNewtons[PoleIdx] = FVector(120.0, 0.0, 0.0);
+	Control.BodyTorqueNm.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Control.BodyTorqueNm[PoleIdx] = FVector(0.0, 15.0, 0.0);
+	TestTrue(TEXT("WriteControl accepts external body wrenches"), Backend->WriteControl(Control, Error));
+	TestTrue(TEXT("StepSubsteps advances with external wrench"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
+	++GFrameCounter;
+
+	FUERLPhysicsState AfterState;
+	TestTrue(TEXT("ReadBatchState after wrench succeeds"), Backend->ReadBatchState({ 0 }, AfterState, Error));
+	const FVector VelAfter = AfterState.BodyLinVelMeters[AfterState.BodyOffset(0, PoleIdx)];
+	const FVector AngAfter = AfterState.BodyAngVelRad[AfterState.BodyOffset(0, PoleIdx)];
+	TestTrue(TEXT("External +X force accelerates pole along +X"), (VelAfter.X - VelBefore.X) > 0.2);
+	TestTrue(TEXT("External +Y torque induces non-zero angular velocity"), AngAfter.Size() > 0.1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendFeedforwardControlTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.FeedforwardAndVelocityTargetControl",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	if (!TestTrue(TEXT("CartPole has joint 0"), Model.JointsPerSlot > 0))
+	{
+		return false;
+	}
+	const FUERLJointTopology& Joint0 = Model.Topology.Joints[0];
+	FUERLActuatorConfig Act;
+	Act.Index = 0;
+	Act.JointIndex = 0;
+	Act.JointName = Joint0.Name;
+	Act.CoordinateType = (Joint0.Coordinate == EUERLJointCoordinate::LinearX
+		|| Joint0.Coordinate == EUERLJointCoordinate::LinearY
+		|| Joint0.Coordinate == EUERLJointCoordinate::LinearZ)
+		? TEXT("prismatic") : TEXT("revolute");
+	Act.TargetMode = TEXT("position");
+	Act.Stiffness = 0.0;
+	Act.Damping = 0.0;
+	Act.EffortLimit = 50.0;
+	Model.Actuators = { Act };
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 1;
+	Control.TargetsPerSlot = 1;
+	Control.JointTargets = { 0.0f };
+	Control.JointVelocityTargets = { 1.5f };
+	Control.JointFeedforwardEfforts = { 12.0f };
+	TestTrue(TEXT("WriteControl accepts feedforward and velocity targets"), Backend->WriteControl(Control, Error));
+	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
+
+	FUERLPhysicsState State;
+	TestTrue(TEXT("ReadBatchState succeeds"), Backend->ReadBatchState({ 0 }, State, Error));
+	TestTrue(TEXT("Feedforward effort reported in JointAppliedTorque"),
+		FMath::IsNearlyEqual(State.JointAppliedTorque[State.JointOffset(0, 0)], 12.0f, 1.0e-2f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendContactPointAndGroundDistinctionTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.ContactPointAndGroundVsObstacleDistinction",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	const FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+	const double RootBottomZ = RootBody ? RootBody->GetBodyBounds().Min.Z : 200.0;
+	AActor* Floor = SpawnWorldStaticFloor(*World, RootBottomZ);
+	Bindings[0].TerrainQueryActors.Add(Floor);
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TestTrue(TEXT("StepSubsteps establishes ground contact"), Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
+
+	FUERLPhysicsContacts Contacts;
+	const int32 RootOff = Model.RootBodyIndex;
+	TestTrue(TEXT("ReadBatchContacts on permitted floor succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
+	TestEqual(TEXT("Floor contact sets bInContact=1"), static_cast<int32>(Contacts.bInContact[RootOff]), 1);
+	TestEqual(TEXT("Permitted floor sets bGroundContact=1"), static_cast<int32>(Contacts.bGroundContact[RootOff]), 1);
+	TestTrue(TEXT("ContactPointMeters Z matches floor surface"),
+		FMath::IsNearlyEqual(Contacts.ContactPointMeters[RootOff].Z, RootBottomZ * 0.01, 0.15));
+
+	// Now rebind without Floor in TerrainQueryActors: floor becomes an unpermitted static obstacle.
+	Bindings[0].TerrainQueryActors.Reset();
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestTrue(TEXT("StepSubsteps establishes obstacle contact"), Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
+
+	TestTrue(TEXT("ReadBatchContacts on unpermitted obstacle succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
+	TestEqual(TEXT("Obstacle contact still sets bInContact=1"), static_cast<int32>(Contacts.bInContact[RootOff]), 1);
+	TestEqual(TEXT("Unpermitted obstacle sets bGroundContact=0"), static_cast<int32>(Contacts.bGroundContact[RootOff]), 0);
+	return true;
+}
+
 #endif

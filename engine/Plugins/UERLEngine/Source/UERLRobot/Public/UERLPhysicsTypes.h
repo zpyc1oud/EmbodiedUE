@@ -203,6 +203,14 @@ struct UERLROBOT_API FUERLPhysicsControl
 
 	/** Flattened actuator targets [Slot * TargetsPerSlot + TargetIdx]. */
 	TArray<float> JointTargets;
+	/** Optional flattened velocity targets [Slot * TargetsPerSlot + TargetIdx] (rad/s or m/s); empty means 0. */
+	TArray<float> JointVelocityTargets;
+	/** Optional flattened feedforward efforts [Slot * TargetsPerSlot + TargetIdx] (N*m or N); empty means 0. */
+	TArray<float> JointFeedforwardEfforts;
+	/** Optional flattened external world-space body forces [Slot * BodiesPerSlot + Body] (N); empty means 0. */
+	TArray<FVector> BodyForceNewtons;
+	/** Optional flattened external world-space body torques [Slot * BodiesPerSlot + Body] (N*m); empty means 0. */
+	TArray<FVector> BodyTorqueNm;
 	/** Per-slot global torque scale [Slot] in [0, 2]; empty means 1.0 everywhere. */
 	TArray<float> SlotTorqueScale;
 	/** Optional subset of slots to update; empty updates all slots. */
@@ -224,8 +232,12 @@ struct UERLROBOT_API FUERLPhysicsContacts
 	TArray<float> NormalForceNewtons;
 	/** Force-weighted contact normal in world space (zero if no contact). */
 	TArray<FVector> ContactNormal;
+	/** Impulse-weighted equivalent contact point (CoP) in world metres (zero if no contact). */
+	TArray<FVector> ContactPointMeters;
 	/** 1 if any valid non-self environment contact occurred this step. */
 	TArray<uint8> bInContact;
+	/** 1 if contact occurred against one of the slot's permitted terrain/ground bodies. */
+	TArray<uint8> bGroundContact;
 	/** 1 if contact is valid ground support (normal force above threshold along ground-up). */
 	TArray<uint8> bGroundSupported;
 	/** Consecutive solver steps in contact (reset to 0 when contact breaks or on slot reset). */
@@ -234,7 +246,9 @@ struct UERLROBOT_API FUERLPhysicsContacts
 	void Resize(int32 InNumSlots, int32 InBodiesPerSlot)
 	{
 		if (NumSlots == InNumSlots && BodiesPerSlot == InBodiesPerSlot
-			&& NetForceNewtons.Num() == InNumSlots * InBodiesPerSlot)
+			&& NetForceNewtons.Num() == InNumSlots * InBodiesPerSlot
+			&& ContactPointMeters.Num() == InNumSlots * InBodiesPerSlot
+			&& bGroundContact.Num() == InNumSlots * InBodiesPerSlot)
 		{
 			return;
 		}
@@ -244,7 +258,9 @@ struct UERLROBOT_API FUERLPhysicsContacts
 		NetForceNewtons.SetNumZeroed(TotalBodies);
 		NormalForceNewtons.SetNumZeroed(TotalBodies);
 		ContactNormal.SetNumZeroed(TotalBodies);
+		ContactPointMeters.SetNumZeroed(TotalBodies);
 		bInContact.SetNumZeroed(TotalBodies);
+		bGroundContact.SetNumZeroed(TotalBodies);
 		bGroundSupported.SetNumZeroed(TotalBodies);
 		ContactAgeSteps.SetNumZeroed(TotalBodies);
 	}
@@ -262,7 +278,9 @@ struct UERLROBOT_API FUERLPhysicsContacts
 			NetForceNewtons[Off] = FVector::ZeroVector;
 			NormalForceNewtons[Off] = 0.0f;
 			ContactNormal[Off] = FVector::ZeroVector;
+			ContactPointMeters[Off] = FVector::ZeroVector;
 			bInContact[Off] = 0;
+			bGroundContact[Off] = 0;
 			bGroundSupported[Off] = 0;
 		}
 	}
@@ -272,7 +290,9 @@ struct UERLROBOT_API FUERLPhysicsContacts
 		for (FVector& V : NetForceNewtons) { V = FVector::ZeroVector; }
 		for (float& F : NormalForceNewtons) { F = 0.0f; }
 		for (FVector& V : ContactNormal) { V = FVector::ZeroVector; }
+		for (FVector& V : ContactPointMeters) { V = FVector::ZeroVector; }
 		for (uint8& B : bInContact) { B = 0; }
+		for (uint8& B : bGroundContact) { B = 0; }
 		for (uint8& B : bGroundSupported) { B = 0; }
 	}
 

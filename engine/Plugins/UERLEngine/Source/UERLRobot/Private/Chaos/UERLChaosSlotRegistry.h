@@ -67,6 +67,10 @@ struct FUERLChaosSlotCache
 	TArray<FConstraintInstance*> Constraints;
 	TArray<int32> ConstraintIndices;
 	TArray<float> CachedTargets;
+	TArray<float> CachedVelocityTargets;
+	TArray<float> CachedFeedforwardEfforts;
+	TArray<FVector> CachedBodyForcesN;
+	TArray<FVector> CachedBodyTorquesNm;
 	TArray<int32> ContactAgeSteps;
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
