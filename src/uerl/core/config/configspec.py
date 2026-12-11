@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
-import types
-from collections.abc import Mapping
+import operator
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING as DC_MISSING
 from dataclasses import (
     dataclass,
@@ -14,14 +14,23 @@ from dataclasses import (
 )
 from dataclasses import replace as dc_replace
 from enum import Enum
-from typing import Any, Literal, TypeVar, Union, cast, dataclass_transform, get_args, get_origin, get_type_hints
+from typing import Any, Literal, TypeVar, cast, dataclass_transform, get_args, get_origin, get_type_hints
 
 from uerl.errors import ConfigError
+
+from ._coercion import (
+    is_strict_int,
+    is_strict_number,
+    is_union_origin,
+    read_dataclass_field,
+    tuple_element_types,
+    unwrap_optional,
+)
 
 T = TypeVar("T")
 
 _CONSTRAINTS_KEY = "configspec_constraints"
-_TYPE_HINTS_ATTR = "__configspec_type_hints__"
+_CONFIGSPEC_HINTS: dict[type[Any], dict[str, Any]] = {}
 
 
 class _Missing:
@@ -137,14 +146,11 @@ def configspec(cls: type[T]) -> type[T]:
     def _replace(self: T, **overrides: Any) -> T:
         return replace(self, **overrides)
 
-    for attr_name, attr_value in (
-        ("__configspec__", True),
-        (_TYPE_HINTS_ATTR, get_type_hints(decorated)),
-        ("from_mapping", classmethod(_from_mapping)),
-        ("to_dict", _to_dict),
-        ("replace", _replace),
-    ):
-        setattr(decorated, attr_name, attr_value)
+    _CONFIGSPEC_HINTS[decorated] = get_type_hints(decorated)
+    target: Any = decorated
+    target.from_mapping = classmethod(_from_mapping)
+    target.to_dict = _to_dict
+    target.replace = _replace
     return decorated
 
 
@@ -254,7 +260,7 @@ def to_dict(instance: Any) -> dict[str, Any]:
     if not _is_configspec_instance(instance):
         raise TypeError(f"{type(instance)!r} is not a @configspec instance")
     return {
-        item.name: _to_jsonable_value(getattr(instance, item.name))
+        item.name: _to_jsonable_value(read_dataclass_field(instance, item.name))
         for item in _spec_fields(instance)
         if not item.name.startswith("_")
     }
@@ -286,16 +292,16 @@ def replace(instance: T, **overrides: Any) -> T:
 
 
 def _type_hints_of(spec: type[Any]) -> dict[str, Any]:
-    cached = getattr(spec, _TYPE_HINTS_ATTR, None)
-    if isinstance(cached, dict):
+    cached = _CONFIGSPEC_HINTS.get(spec)
+    if cached is not None:
         return cached
     hints = get_type_hints(spec)
-    setattr(spec, _TYPE_HINTS_ATTR, hints)
+    _CONFIGSPEC_HINTS[spec] = hints
     return hints
 
 
-def _is_configspec_type(spec: type[Any]) -> bool:
-    return bool(getattr(spec, "__configspec__", False)) and is_dataclass(spec)
+def _is_configspec_type(spec: Any) -> bool:
+    return isinstance(spec, type) and is_dataclass(spec) and any(base in _CONFIGSPEC_HINTS for base in spec.__mro__)
 
 
 def _is_configspec_instance(value: Any) -> bool:
@@ -348,26 +354,94 @@ def _parse_field_value(
     return parsed
 
 
-def _optional_args(annotation: Any) -> tuple[Any, bool]:
-    """Return ``(inner_type, allows_none)`` for ``T | None`` annotations."""
+def _coerce_literal(inner: Any, value: Any, path: str) -> Any:
+    allowed = get_args(inner)
+    if value not in allowed:
+        raise ConfigError(
+            f"expected one of {allowed!r}, got {value!r}",
+            code="CONFIG_OUT_OF_RANGE",
+            path=path,
+        )
+    return value
 
-    origin = get_origin(annotation)
-    if origin is Union or origin is types.UnionType:
-        args = list(get_args(annotation))
-        none_type = type(None)
-        allows_none = any(arg is none_type for arg in args)
-        non_none = [arg for arg in args if arg is not none_type]
-        if allows_none and len(non_none) == 1:
-            return non_none[0], True
-        if allows_none and not non_none:
-            return none_type, True
-        if len(non_none) > 1:
-            # Preserve multi-alternative unions such as ``str | tuple[str, ...]``.
-            combined: Any = non_none[0]
-            for alternative in non_none[1:]:
-                combined = combined | alternative
-            return combined, allows_none
-    return annotation, False
+
+def _coerce_union(inner: Any, value: Any, path: str, *, require_all: bool) -> Any:
+    alternatives = [arg for arg in get_args(inner) if arg is not type(None)]
+    errors: list[ConfigError] = []
+    for alternative in alternatives:
+        try:
+            return _coerce_value(alternative, value, path, require_all=require_all)
+        except ConfigError as exc:
+            errors.append(exc)
+    if errors:
+        raise errors[0]
+    raise ConfigError(
+        f"expected one of {alternatives!r}, got {type(value).__name__}",
+        code="CONFIG_TYPE_MISMATCH",
+        path=path,
+    )
+
+
+def _coerce_enum(inner: type[Enum], value: Any, path: str) -> Enum:
+    if isinstance(value, inner):
+        return value
+    try:
+        return inner(value)
+    except ValueError as exc:
+        allowed_values = tuple(member.value for member in inner)
+        raise ConfigError(
+            f"expected one of {allowed_values!r}, got {value!r}",
+            code="CONFIG_OUT_OF_RANGE",
+            path=path,
+        ) from exc
+
+
+def _coerce_bool(value: Any, path: str) -> bool:
+    if type(value) is not bool:
+        raise ConfigError(
+            f"expected bool, got {type(value).__name__}",
+            code="CONFIG_TYPE_MISMATCH",
+            path=path,
+        )
+    return value
+
+
+def _coerce_str(value: Any, path: str) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(
+            f"expected str, got {type(value).__name__}",
+            code="CONFIG_TYPE_MISMATCH",
+            path=path,
+        )
+    return value
+
+
+def _coerce_float(value: Any, path: str) -> float:
+    if not is_strict_number(value):
+        raise ConfigError(
+            f"expected float, got {type(value).__name__}",
+            code="CONFIG_TYPE_MISMATCH",
+            path=path,
+        )
+    return float(value)
+
+
+def _coerce_int(value: Any, path: str) -> int:
+    if not is_strict_int(value):
+        raise ConfigError(
+            f"expected int, got {type(value).__name__}",
+            code="CONFIG_TYPE_MISMATCH",
+            path=path,
+        )
+    return cast(int, value)
+
+
+_PRIMITIVE_COERCERS: dict[type[Any], Callable[[Any, str], Any]] = {
+    float: _coerce_float,
+    int: _coerce_int,
+    bool: _coerce_bool,
+    str: _coerce_str,
+}
 
 
 def _coerce_value(
@@ -380,17 +454,10 @@ def _coerce_value(
     if annotation is Any:
         return value
 
-    inner, allows_none = _optional_args(annotation)
+    inner, allows_none = unwrap_optional(annotation)
     origin = get_origin(inner)
     if origin is Literal:
-        allowed = get_args(inner)
-        if value not in allowed:
-            raise ConfigError(
-                f"expected one of {allowed!r}, got {value!r}",
-                code="CONFIG_OUT_OF_RANGE",
-                path=path,
-            )
-        return value
+        return _coerce_literal(inner, value, path)
 
     if value is None:
         if allows_none:
@@ -401,40 +468,16 @@ def _coerce_value(
             path=path,
         )
 
-    if origin is Union or origin is types.UnionType:
-        alternatives = [arg for arg in get_args(inner) if arg is not type(None)]
-        errors: list[ConfigError] = []
-        for alternative in alternatives:
-            try:
-                return _coerce_value(alternative, value, path, require_all=require_all)
-            except ConfigError as exc:
-                errors.append(exc)
-        if errors:
-            raise errors[0]
-        raise ConfigError(
-            f"expected one of {alternatives!r}, got {type(value).__name__}",
-            code="CONFIG_TYPE_MISMATCH",
-            path=path,
-        )
+    if is_union_origin(origin):
+        return _coerce_union(inner, value, path, require_all=require_all)
 
     if _is_configspec_type(inner):
         if isinstance(value, inner):
             return value
-        mapping = _require_mapping(value, path)
-        return from_mapping(inner, mapping, path=path, require_all=require_all)
+        return from_mapping(inner, _require_mapping(value, path), path=path, require_all=require_all)
 
     if isinstance(inner, type) and issubclass(inner, Enum):
-        if isinstance(value, inner):
-            return value
-        try:
-            return inner(value)
-        except ValueError as exc:
-            allowed_values = tuple(member.value for member in inner)
-            raise ConfigError(
-                f"expected one of {allowed_values!r}, got {value!r}",
-                code="CONFIG_OUT_OF_RANGE",
-                path=path,
-            ) from exc
+        return _coerce_enum(inner, value, path)
 
     if origin is tuple:
         return _coerce_tuple(inner, value, path, require_all=require_all)
@@ -442,26 +485,9 @@ def _coerce_value(
     if origin is dict or inner is dict:
         return _coerce_string_key_mapping(value, path)
 
-    if inner is float:
-        return _coerce_float(value, path)
-    if inner is int:
-        return _coerce_int(value, path)
-    if inner is bool:
-        if type(value) is not bool:
-            raise ConfigError(
-                f"expected bool, got {type(value).__name__}",
-                code="CONFIG_TYPE_MISMATCH",
-                path=path,
-            )
-        return value
-    if inner is str:
-        if not isinstance(value, str):
-            raise ConfigError(
-                f"expected str, got {type(value).__name__}",
-                code="CONFIG_TYPE_MISMATCH",
-                path=path,
-            )
-        return value
+    coercer = _PRIMITIVE_COERCERS.get(inner)
+    if coercer is not None:
+        return coercer(value, path)
 
     if isinstance(inner, type) and not isinstance(value, inner):
         raise ConfigError(
@@ -479,27 +505,23 @@ def _coerce_tuple(
     *,
     require_all: bool = False,
 ) -> tuple[Any, ...]:
-    args = get_args(annotation)
     if not isinstance(value, (list, tuple)):
         raise ConfigError(
             f"expected tuple, got {type(value).__name__}",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
-    if len(args) == 2 and args[1] is Ellipsis:
-        return tuple(
-            _coerce_value(args[0], item, f"{path}[{index}]", require_all=require_all)
-            for index, item in enumerate(value)
-        )
-    if len(value) != len(args):
+    element_types = tuple_element_types(annotation, len(value))
+    if element_types is None:
+        expected_len = len(get_args(annotation))
         raise ConfigError(
-            f"expected tuple of length {len(args)}, got length {len(value)}",
+            f"expected tuple of length {expected_len}, got length {len(value)}",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
     return tuple(
-        _coerce_value(args[index], item, f"{path}[{index}]", require_all=require_all)
-        for index, item in enumerate(value)
+        _coerce_value(elem_type, item, f"{path}[{index}]", require_all=require_all)
+        for index, (elem_type, item) in enumerate(zip(element_types, value, strict=True))
     )
 
 
@@ -513,142 +535,118 @@ def _coerce_string_key_mapping(value: Any, path: str) -> dict[str, Any]:
     return dict(value)
 
 
-def _coerce_float(value: Any, path: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _check_min_length(value: Any, min_length: int, path: str) -> None:
+    if not isinstance(value, (str, tuple, list)):
         raise ConfigError(
-            f"expected float, got {type(value).__name__}",
+            f"expected a sized value, got {type(value).__name__}",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
-    return float(value)
-
-
-def _coerce_int(value: Any, path: str) -> int:
-    if type(value) is not int:
+    if len(value) < min_length:
         raise ConfigError(
-            f"expected int, got {type(value).__name__}",
+            f"expected length >= {min_length}",
+            code="CONFIG_OUT_OF_RANGE",
+            path=path,
+        )
+
+
+def _check_item_gt(value: Any, item_gt: float, path: str) -> None:
+    if not isinstance(value, (tuple, list)):
+        raise ConfigError(
+            f"expected a sequence, got {type(value).__name__}",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
-    return value
-
-
-def _apply_constraints(value: Any, constraints: _FieldConstraints, path: str) -> None:
-    if constraints.min_length is not None:
-        if not isinstance(value, (str, tuple, list)):
+    for index, item in enumerate(value):
+        if not is_strict_number(item):
             raise ConfigError(
-                f"expected a sized value, got {type(value).__name__}",
+                f"expected a number, got {type(item).__name__}",
                 code="CONFIG_TYPE_MISMATCH",
-                path=path,
+                path=f"{path}[{index}]",
             )
-        if len(value) < constraints.min_length:
+        if not float(item) > item_gt:
             raise ConfigError(
-                f"expected length >= {constraints.min_length}",
+                f"expected value > {item_gt}",
                 code="CONFIG_OUT_OF_RANGE",
-                path=path,
+                path=f"{path}[{index}]",
             )
 
-    if constraints.item_gt is not None:
-        if not isinstance(value, (tuple, list)):
-            raise ConfigError(
-                f"expected a sequence, got {type(value).__name__}",
-                code="CONFIG_TYPE_MISMATCH",
-                path=path,
-            )
-        for index, item in enumerate(value):
-            if isinstance(item, bool) or not isinstance(item, (int, float)):
-                raise ConfigError(
-                    f"expected a number, got {type(item).__name__}",
-                    code="CONFIG_TYPE_MISMATCH",
-                    path=f"{path}[{index}]",
-                )
-            if not float(item) > constraints.item_gt:
-                raise ConfigError(
-                    f"expected value > {constraints.item_gt}",
-                    code="CONFIG_OUT_OF_RANGE",
-                    path=f"{path}[{index}]",
-                )
 
-    if constraints.ordered:
-        if not isinstance(value, (tuple, list)) or len(value) != 2:
-            raise ConfigError(
-                "expected an ordered pair",
-                code="CONFIG_TYPE_MISMATCH",
-                path=path,
-            )
-        lower, upper = value
-        for index, item in enumerate((lower, upper)):
-            if isinstance(item, bool) or not isinstance(item, (int, float)):
-                raise ConfigError(
-                    f"expected a number, got {type(item).__name__}",
-                    code="CONFIG_TYPE_MISMATCH",
-                    path=f"{path}[{index}]",
-                )
-            if not math.isfinite(float(item)):
-                raise ConfigError(
-                    "expected a finite number",
-                    code="CONFIG_NOT_FINITE",
-                    path=f"{path}[{index}]",
-                )
-        if float(lower) > float(upper):
-            raise ConfigError(
-                "expected lower bound <= upper bound",
-                code="CONFIG_OUT_OF_RANGE",
-                path=path,
-            )
-
-    if constraints.integral and type(value) is not int:
+def _check_ordered_pair(value: Any, path: str) -> None:
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
         raise ConfigError(
-            f"expected an integral int, got {type(value).__name__}",
+            "expected an ordered pair",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
+    lower, upper = value
+    for index, item in enumerate((lower, upper)):
+        if not is_strict_number(item):
+            raise ConfigError(
+                f"expected a number, got {type(item).__name__}",
+                code="CONFIG_TYPE_MISMATCH",
+                path=f"{path}[{index}]",
+            )
+        if not math.isfinite(float(item)):
+            raise ConfigError(
+                "expected a finite number",
+                code="CONFIG_NOT_FINITE",
+                path=f"{path}[{index}]",
+            )
+    if float(lower) > float(upper):
+        raise ConfigError(
+            "expected lower bound <= upper bound",
+            code="CONFIG_OUT_OF_RANGE",
+            path=path,
+        )
 
-    needs_numeric = constraints.finite or any(
-        bound is not None for bound in (constraints.gt, constraints.ge, constraints.lt, constraints.le)
+
+def _check_numeric_bounds(value: Any, constraints: _FieldConstraints, path: str) -> None:
+    bounds = (
+        (constraints.gt, operator.gt, ">"),
+        (constraints.ge, operator.ge, ">="),
+        (constraints.lt, operator.lt, "<"),
+        (constraints.le, operator.le, "<="),
     )
-    if not needs_numeric:
+    if not constraints.finite and all(bound is None for bound, _, _ in bounds):
         return
 
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not is_strict_number(value):
         raise ConfigError(
             f"expected a number, got {type(value).__name__}",
             code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
     numeric = float(value)
-
     if constraints.finite and not math.isfinite(numeric):
         raise ConfigError(
             "expected a finite number",
             code="CONFIG_NOT_FINITE",
             path=path,
         )
+    for bound, comparator, symbol in bounds:
+        if bound is not None and not comparator(numeric, bound):
+            raise ConfigError(
+                f"expected value {symbol} {bound}",
+                code="CONFIG_OUT_OF_RANGE",
+                path=path,
+            )
 
-    if constraints.gt is not None and not numeric > constraints.gt:
+
+def _apply_constraints(value: Any, constraints: _FieldConstraints, path: str) -> None:
+    if constraints.min_length is not None:
+        _check_min_length(value, constraints.min_length, path)
+    if constraints.item_gt is not None:
+        _check_item_gt(value, constraints.item_gt, path)
+    if constraints.ordered:
+        _check_ordered_pair(value, path)
+    if constraints.integral and not is_strict_int(value):
         raise ConfigError(
-            f"expected value > {constraints.gt}",
-            code="CONFIG_OUT_OF_RANGE",
+            f"expected an integral int, got {type(value).__name__}",
+            code="CONFIG_TYPE_MISMATCH",
             path=path,
         )
-    if constraints.ge is not None and not numeric >= constraints.ge:
-        raise ConfigError(
-            f"expected value >= {constraints.ge}",
-            code="CONFIG_OUT_OF_RANGE",
-            path=path,
-        )
-    if constraints.lt is not None and not numeric < constraints.lt:
-        raise ConfigError(
-            f"expected value < {constraints.lt}",
-            code="CONFIG_OUT_OF_RANGE",
-            path=path,
-        )
-    if constraints.le is not None and not numeric <= constraints.le:
-        raise ConfigError(
-            f"expected value <= {constraints.le}",
-            code="CONFIG_OUT_OF_RANGE",
-            path=path,
-        )
+    _check_numeric_bounds(value, constraints, path)
 
 
 def _to_jsonable_value(value: Any) -> Any:

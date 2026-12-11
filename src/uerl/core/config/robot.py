@@ -46,6 +46,40 @@ from .robot_config import (
     parse_robot_config as parse_robot_config,
 )
 
+_COORDINATE_METADATA: dict[str, tuple[str, str]] = {
+    "linear_x": ("prismatic", "m"),
+    "linear_y": ("prismatic", "m"),
+    "linear_z": ("prismatic", "m"),
+    "swing1": ("revolute", "rad"),
+    "swing2": ("revolute", "rad"),
+    "twist": ("revolute", "rad"),
+}
+_JOINT_KEYS: frozenset[str] = frozenset(
+    {
+        "name",
+        "parent_body_index",
+        "child_body_index",
+        "degrees_of_freedom",
+        "coordinate",
+        "coordinate_type",
+        "unit",
+        "default_position",
+        "lower_limit",
+        "upper_limit",
+        "child_frame",
+        "parent_frame",
+    }
+)
+_BODY_OBS_UNITS: dict[ObsType, str] = {
+    ObsType.BODY_POSE: "m,quat_xyzw",
+    ObsType.BODY_LINEAR_VELOCITY: "m/s",
+    ObsType.BODY_ANGULAR_VELOCITY: "rad/s",
+    ObsType.GROUND_CLEARANCE: "m",
+    ObsType.CONTACT: "fraction",
+    ObsType.CONTACT_FORCE: "N",
+    ObsType.TERRAIN_HEIGHT: "m",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class ConstraintFrame:
@@ -110,6 +144,127 @@ def _constraint_frame_from_payload(payload: Mapping[str, object]) -> ConstraintF
         raise ValueError("invalid constraint frame payload") from exc
 
 
+def _validate_topology_bodies(
+    payload: Mapping[str, object],
+) -> tuple[tuple[str, ...], tuple[str, ...], int, bool, list[object]]:
+    body_names_value = payload.get("body_names")
+    body_motion_types_value = payload.get("body_motion_types")
+    joints_value = payload.get("joints")
+    root_body_index = payload.get("root_body_index")
+    fixed_base = payload.get("fixed_base")
+    if (
+        not isinstance(body_names_value, list)
+        or not isinstance(body_motion_types_value, list)
+        or not isinstance(joints_value, list)
+        or type(root_body_index) is not int
+        or type(fixed_base) is not bool
+    ):
+        raise ValueError("invalid topology response types")
+    if not body_names_value or not all(isinstance(name, str) and name for name in body_names_value):
+        raise ValueError("topology body names must be non-empty strings")
+    body_names = tuple(str(name) for name in body_names_value)
+    if len(set(body_names)) != len(body_names):
+        raise ValueError("topology body names must be unique")
+    if len(body_motion_types_value) != len(body_names) or not all(
+        isinstance(motion_type, str) and motion_type in {"simulated", "kinematic"}
+        for motion_type in body_motion_types_value
+    ):
+        raise ValueError("topology body motion types are invalid")
+    body_motion_types = tuple(str(motion_type) for motion_type in body_motion_types_value)
+    if not 0 <= root_body_index < len(body_names):
+        raise ValueError("topology root body index is out of range")
+    kinematic_indices = [index for index, motion_type in enumerate(body_motion_types) if motion_type == "kinematic"]
+    if len(kinematic_indices) > 1 or (kinematic_indices and kinematic_indices != [root_body_index]):
+        raise ValueError("topology kinematic bodies must contain only the root")
+    if fixed_base != (body_motion_types[root_body_index] == "kinematic"):
+        raise ValueError("topology fixed_base does not match the root motion type")
+    if len(joints_value) != len(body_names) - 1:
+        raise ValueError("topology must contain one joint per non-root body")
+    return body_names, body_motion_types, root_body_index, fixed_base, joints_value
+
+
+def _parse_joint_limits(lower: object, upper: object) -> tuple[float | None, float | None]:
+    if (lower is None) != (upper is None):
+        raise ValueError("topology joint limits must be both null or both numeric")
+    if lower is None:
+        return None, None
+    lower_value = _as_finite_float(lower, "topology joint limits are invalid")
+    upper_value = _as_finite_float(upper, "topology joint limits are invalid")
+    if lower_value > upper_value:
+        raise ValueError("topology joint limits are invalid")
+    return lower_value, upper_value
+
+
+def _parse_topology_joint(
+    item: object,
+    body_count: int,
+    seen_joint_names: set[str],
+    parent_by_child: dict[int, int],
+) -> JointTopology:
+    if not isinstance(item, Mapping) or set(item) != _JOINT_KEYS:
+        raise ValueError("topology joint keys are invalid")
+    name = item["name"]
+    if not isinstance(name, str) or not name or name in seen_joint_names:
+        raise ValueError("topology joint names must be unique non-empty strings")
+    seen_joint_names.add(name)
+    parent = item["parent_body_index"]
+    child = item["child_body_index"]
+    if type(parent) is not int or type(child) is not int or not (0 <= parent < body_count and 0 <= child < body_count):
+        raise ValueError("topology joint body indices are invalid")
+    if parent == child or child in parent_by_child:
+        raise ValueError("topology joint parent/child wiring is invalid")
+    parent_by_child[child] = parent
+    degrees_of_freedom = item["degrees_of_freedom"]
+    if type(degrees_of_freedom) is not int or degrees_of_freedom != 1:
+        raise ValueError("topology joints must have exactly one degree of freedom")
+    coordinate = item["coordinate"]
+    coordinate_type = item["coordinate_type"]
+    unit = item["unit"]
+    if not isinstance(coordinate, str) or coordinate not in _COORDINATE_METADATA:
+        raise ValueError("topology joint coordinate is invalid")
+    expected_type, expected_unit = _COORDINATE_METADATA[coordinate]
+    if coordinate_type != expected_type or unit != expected_unit:
+        raise ValueError("topology joint coordinate metadata is inconsistent")
+    default_position_value = _as_finite_float(item["default_position"], "topology joint default position is invalid")
+    lower_value, upper_value = _parse_joint_limits(item["lower_limit"], item["upper_limit"])
+    child_frame = _constraint_frame_from_payload(
+        item["child_frame"] if isinstance(item["child_frame"], Mapping) else {}
+    )
+    parent_frame = _constraint_frame_from_payload(
+        item["parent_frame"] if isinstance(item["parent_frame"], Mapping) else {}
+    )
+    return JointTopology(
+        name=name,
+        parent_body_index=parent,
+        child_body_index=child,
+        degrees_of_freedom=degrees_of_freedom,
+        coordinate=coordinate,
+        coordinate_type=coordinate_type,
+        unit=unit,
+        lower_limit=lower_value,
+        upper_limit=upper_value,
+        child_frame=child_frame,
+        parent_frame=parent_frame,
+        default_position=default_position_value,
+    )
+
+
+def _validate_topology_tree(body_count: int, root_body_index: int, parent_by_child: Mapping[int, int]) -> None:
+    root_candidates = [index for index in range(body_count) if index not in parent_by_child]
+    if root_candidates != [root_body_index]:
+        raise ValueError("topology must have exactly one reachable root")
+    reachable = {root_body_index}
+    changed = True
+    while changed:
+        changed = False
+        for child, parent in parent_by_child.items():
+            if parent in reachable and child not in reachable:
+                reachable.add(child)
+                changed = True
+    if len(reachable) != body_count:
+        raise ValueError("topology bodies must form one connected tree")
+
+
 @dataclass(frozen=True, slots=True)
 class RobotTopology:
     """Hold the reflected asset topology reported by UE."""
@@ -123,145 +278,14 @@ class RobotTopology:
     @classmethod
     def from_response(cls, payload: Mapping[str, object]) -> RobotTopology:
         """Build and validate a topology from the initialize response."""
-        body_names_value = payload.get("body_names")
-        body_motion_types_value = payload.get("body_motion_types")
-        joints_value = payload.get("joints")
-        root_body_index_value = payload.get("root_body_index")
-        fixed_base_value = payload.get("fixed_base")
-        if (
-            not isinstance(body_names_value, list)
-            or not isinstance(body_motion_types_value, list)
-            or not isinstance(joints_value, list)
-            or type(root_body_index_value) is not int
-            or type(fixed_base_value) is not bool
-        ):
-            raise ValueError("invalid topology response types")
-        if not body_names_value or not all(isinstance(name, str) and name for name in body_names_value):
-            raise ValueError("topology body names must be non-empty strings")
-        body_names = tuple(str(name) for name in body_names_value)
-        if len(set(body_names)) != len(body_names):
-            raise ValueError("topology body names must be unique")
-        if len(body_motion_types_value) != len(body_names) or not all(
-            isinstance(motion_type, str) and motion_type in {"simulated", "kinematic"}
-            for motion_type in body_motion_types_value
-        ):
-            raise ValueError("topology body motion types are invalid")
-        body_motion_types = tuple(str(motion_type) for motion_type in body_motion_types_value)
-        root_body_index = root_body_index_value
-        fixed_base = fixed_base_value
-        if not 0 <= root_body_index < len(body_names):
-            raise ValueError("topology root body index is out of range")
-        kinematic_indices = [index for index, motion_type in enumerate(body_motion_types) if motion_type == "kinematic"]
-        if len(kinematic_indices) > 1 or (kinematic_indices and kinematic_indices != [root_body_index]):
-            raise ValueError("topology kinematic bodies must contain only the root")
-        if fixed_base != (body_motion_types[root_body_index] == "kinematic"):
-            raise ValueError("topology fixed_base does not match the root motion type")
-        if len(joints_value) != len(body_names) - 1:
-            raise ValueError("topology must contain one joint per non-root body")
-
-        coordinate_metadata = {
-            "linear_x": ("prismatic", "m"),
-            "linear_y": ("prismatic", "m"),
-            "linear_z": ("prismatic", "m"),
-            "swing1": ("revolute", "rad"),
-            "swing2": ("revolute", "rad"),
-            "twist": ("revolute", "rad"),
-        }
-        joint_keys = {
-            "name",
-            "parent_body_index",
-            "child_body_index",
-            "degrees_of_freedom",
-            "coordinate",
-            "coordinate_type",
-            "unit",
-            "default_position",
-            "lower_limit",
-            "upper_limit",
-            "child_frame",
-            "parent_frame",
-        }
+        body_names, body_motion_types, root_body_index, fixed_base, joints_value = _validate_topology_bodies(payload)
         seen_joint_names: set[str] = set()
         parent_by_child: dict[int, int] = {}
-        joints: list[JointTopology] = []
-        for item in joints_value:
-            if not isinstance(item, Mapping) or set(item) != joint_keys:
-                raise ValueError("topology joint keys are invalid")
-            joint = item
-            name = joint["name"]
-            if not isinstance(name, str) or not name or name in seen_joint_names:
-                raise ValueError("topology joint names must be unique non-empty strings")
-            seen_joint_names.add(name)
-            parent = joint["parent_body_index"]
-            child = joint["child_body_index"]
-            if (
-                type(parent) is not int
-                or type(child) is not int
-                or not (0 <= parent < len(body_names) and 0 <= child < len(body_names))
-            ):
-                raise ValueError("topology joint body indices are invalid")
-            if parent == child or child in parent_by_child:
-                raise ValueError("topology joint parent/child wiring is invalid")
-            parent_by_child[child] = parent
-            degrees_of_freedom = joint["degrees_of_freedom"]
-            if type(degrees_of_freedom) is not int or degrees_of_freedom != 1:
-                raise ValueError("topology joints must have exactly one degree of freedom")
-            coordinate = joint["coordinate"]
-            coordinate_type = joint["coordinate_type"]
-            unit = joint["unit"]
-            if not isinstance(coordinate, str) or coordinate not in coordinate_metadata:
-                raise ValueError("topology joint coordinate is invalid")
-            expected_type, expected_unit = coordinate_metadata[coordinate]
-            if coordinate_type != expected_type or unit != expected_unit:
-                raise ValueError("topology joint coordinate metadata is inconsistent")
-            lower = joint["lower_limit"]
-            upper = joint["upper_limit"]
-            default_position = joint["default_position"]
-            default_position_value = _as_finite_float(default_position, "topology joint default position is invalid")
-            lower_value: float | None = None
-            upper_value: float | None = None
-            if (lower is None) != (upper is None):
-                raise ValueError("topology joint limits must be both null or both numeric")
-            if lower is not None:
-                lower_value = _as_finite_float(lower, "topology joint limits are invalid")
-                upper_value = _as_finite_float(upper, "topology joint limits are invalid")
-                if lower_value > upper_value:
-                    raise ValueError("topology joint limits are invalid")
-            joints.append(
-                JointTopology(
-                    name=name,
-                    parent_body_index=parent,
-                    child_body_index=child,
-                    degrees_of_freedom=degrees_of_freedom,
-                    coordinate=coordinate,
-                    coordinate_type=coordinate_type,
-                    unit=unit,
-                    lower_limit=lower_value,
-                    upper_limit=upper_value,
-                    child_frame=_constraint_frame_from_payload(
-                        joint["child_frame"] if isinstance(joint["child_frame"], Mapping) else {}
-                    ),
-                    parent_frame=_constraint_frame_from_payload(
-                        joint["parent_frame"] if isinstance(joint["parent_frame"], Mapping) else {}
-                    ),
-                    default_position=default_position_value,
-                )
-            )
-
-        root_candidates = [index for index in range(len(body_names)) if index not in parent_by_child]
-        if root_candidates != [root_body_index]:
-            raise ValueError("topology must have exactly one reachable root")
-        reachable = {root_body_index}
-        changed = True
-        while changed:
-            changed = False
-            for child, parent in parent_by_child.items():
-                if parent in reachable and child not in reachable:
-                    reachable.add(child)
-                    changed = True
-        if len(reachable) != len(body_names):
-            raise ValueError("topology bodies must form one connected tree")
-        return cls(body_names, body_motion_types, root_body_index, fixed_base, tuple(joints))
+        joints = tuple(
+            _parse_topology_joint(item, len(body_names), seen_joint_names, parent_by_child) for item in joints_value
+        )
+        _validate_topology_tree(len(body_names), root_body_index, parent_by_child)
+        return cls(body_names, body_motion_types, root_body_index, fixed_base, joints)
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,8 +375,7 @@ class RobotSpec:
         return tuple(values)
 
 
-def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
-    """Merge declared semantics with reflected topology into a ``RobotSpec``."""
+def _index_topology(topology: RobotTopology) -> tuple[dict[str, tuple[int, JointTopology]], dict[str, int]]:
     joint_by_name: dict[str, tuple[int, JointTopology]] = {}
     for joint_index, joint in enumerate(topology.joints):
         if joint.name in joint_by_name:
@@ -371,9 +394,15 @@ def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
                 path=f"topology.body_names[{body_index}]",
             )
         body_index_by_name[body_name] = body_index
+    return joint_by_name, body_index_by_name
 
+
+def _bind_actuators(
+    config_actuators: tuple[ActuatorConfig, ...],
+    joint_by_name: Mapping[str, tuple[int, JointTopology]],
+) -> list[ActuatorSpec]:
     actuators: list[ActuatorSpec] = []
-    for index, actuator in enumerate(config.actuators):
+    for index, actuator in enumerate(config_actuators):
         joint_index, joint = _resolve_joint(actuator.joint, joint_by_name, f"actuators[{index}].joint")
         if joint.degrees_of_freedom != 1:
             raise ConfigError(
@@ -408,10 +437,18 @@ def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
                 index=index,
             )
         )
+    return actuators
 
+
+def _bind_observations(
+    config_observations: tuple[ObservationConfig, ...],
+    joint_by_name: Mapping[str, tuple[int, JointTopology]],
+    body_index_by_name: Mapping[str, int],
+    root_body_index: int,
+) -> list[ObservationSpec]:
     observations: list[ObservationSpec] = []
     seen_observation_keys: set[tuple[str, str, ObsType]] = set()
-    for index, observation in enumerate(config.observations):
+    for index, observation in enumerate(config_observations):
         observation_key = (observation.target_kind, observation.target, observation.type)
         if observation_key in seen_observation_keys:
             raise ConfigError(
@@ -448,85 +485,95 @@ def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
                     code="OBSERVATION_TARGET_MISMATCH",
                     path=f"observations[{index}].target",
                 )
-            if observation.type is ObsType.TERRAIN_HEIGHT and body_index != topology.root_body_index:
+            if observation.type is ObsType.TERRAIN_HEIGHT and body_index != root_body_index:
                 raise ConfigError(
                     "terrain_height must target the topology root body",
                     code="OBSERVATION_TARGET_MISMATCH",
                     path=f"observations[{index}].target",
                 )
-            unit = {
-                ObsType.BODY_POSE: "m,quat_xyzw",
-                ObsType.BODY_LINEAR_VELOCITY: "m/s",
-                ObsType.BODY_ANGULAR_VELOCITY: "rad/s",
-                ObsType.GROUND_CLEARANCE: "m",
-                ObsType.CONTACT: "fraction",
-                ObsType.CONTACT_FORCE: "N",
-                ObsType.TERRAIN_HEIGHT: "m",
-            }[observation.type]
+            unit = _BODY_OBS_UNITS[observation.type]
             observations.append(
                 ObservationSpec(observation.type, observation.target, "body", body_index, None, unit, index)
             )
+    return observations
 
-    position_reference_by_joint = {actuator.joint_index: actuator.default_pos for actuator in actuators}
+
+def _resolve_joint_reset_target(
+    target: ResetTarget,
+    index: int,
+    joint_by_name: Mapping[str, tuple[int, JointTopology]],
+    position_reference_by_joint: Mapping[int, float],
+) -> tuple[int | None, int | None, str, float]:
+    assert target.joint is not None
+    reset_joint_index, resolved_joint = _resolve_joint(
+        target.joint, joint_by_name, f"reset.distributions[{index}].joint"
+    )
+    unit = resolved_joint.unit if target.target_type is ResetTargetType.JOINT_POSITION else f"{resolved_joint.unit}/s"
+    if len(target.bounds) != 1:
+        raise ConfigError(
+            "joint reset targets must contain one scalar",
+            code="RESET_TARGET_DIMENSION_MISMATCH",
+            path=f"reset.distributions[{index}].distribution",
+        )
+    reference = (
+        position_reference_by_joint.get(reset_joint_index, resolved_joint.default_position)
+        if target.target_type is ResetTargetType.JOINT_POSITION
+        else 0.0
+    )
+    if (
+        target.target_type is ResetTargetType.JOINT_POSITION
+        and resolved_joint.lower_limit is not None
+        and resolved_joint.upper_limit is not None
+        and (
+            reference + target.bounds[0][0] < resolved_joint.lower_limit
+            or reference + target.bounds[0][1] > resolved_joint.upper_limit
+        )
+    ):
+        raise ConfigError(
+            "joint reset position is outside the reflected joint limits",
+            code="RESET_POSITION_OUT_OF_RANGE",
+            path=f"reset.distributions[{index}].distribution",
+        )
+    return reset_joint_index, None, unit, reference
+
+
+def _resolve_root_reset_target(
+    target: ResetTarget,
+    index: int,
+    topology: RobotTopology,
+) -> tuple[int | None, int | None, str, float]:
+    if topology.fixed_base:
+        raise ConfigError(
+            "fixed base does not accept root reset",
+            code="FIXED_BASE_ROOT_RESET",
+            path=f"reset.distributions[{index}]",
+        )
+    unit = "m,quat_xyzw" if target.target_type is ResetTargetType.ROOT_POSE else "m/s,rad/s"
+    expected_width = 7 if target.target_type is ResetTargetType.ROOT_POSE else 6
+    if len(target.bounds) != expected_width:
+        raise ConfigError(
+            f"{target.target_type.value} reset requires {expected_width} scalars",
+            code="RESET_TARGET_DIMENSION_MISMATCH",
+            path=f"reset.distributions[{index}].distribution",
+        )
+    return None, topology.root_body_index, unit, 0.0
+
+
+def _bind_reset_targets(
+    distributions: tuple[ResetTarget, ...],
+    joint_by_name: Mapping[str, tuple[int, JointTopology]],
+    position_reference_by_joint: Mapping[int, float],
+    topology: RobotTopology,
+) -> list[BoundResetTarget]:
     reset_targets: list[BoundResetTarget] = []
     seen_reset_keys: set[str] = set()
-    for index, target in enumerate(config.reset.distributions):
-        reset_joint_index: int | None = None
-        reset_body_index: int | None = None
-        resolved_joint: JointTopology | None = None
+    for index, target in enumerate(distributions):
         if target.joint is not None:
-            reset_joint_index, resolved_joint = _resolve_joint(
-                target.joint, joint_by_name, f"reset.distributions[{index}].joint"
+            reset_joint_index, reset_body_index, unit, reference = _resolve_joint_reset_target(
+                target, index, joint_by_name, position_reference_by_joint
             )
-            unit = (
-                resolved_joint.unit
-                if target.target_type is ResetTargetType.JOINT_POSITION
-                else f"{resolved_joint.unit}/s"
-            )
-            bounds = target.bounds
-            if len(bounds) != 1:
-                raise ConfigError(
-                    "joint reset targets must contain one scalar",
-                    code="RESET_TARGET_DIMENSION_MISMATCH",
-                    path=f"reset.distributions[{index}].distribution",
-                )
-            reference = (
-                position_reference_by_joint.get(reset_joint_index, resolved_joint.default_position)
-                if target.target_type is ResetTargetType.JOINT_POSITION
-                else 0.0
-            )
-            if (
-                target.target_type is ResetTargetType.JOINT_POSITION
-                and resolved_joint.lower_limit is not None
-                and resolved_joint.upper_limit is not None
-                and (
-                    reference + bounds[0][0] < resolved_joint.lower_limit
-                    or reference + bounds[0][1] > resolved_joint.upper_limit
-                )
-            ):
-                raise ConfigError(
-                    "joint reset position is outside the reflected joint limits",
-                    code="RESET_POSITION_OUT_OF_RANGE",
-                    path=f"reset.distributions[{index}].distribution",
-                )
         else:
-            if topology.fixed_base:
-                raise ConfigError(
-                    "fixed base does not accept root reset",
-                    code="FIXED_BASE_ROOT_RESET",
-                    path=f"reset.distributions[{index}]",
-                )
-            reset_body_index = topology.root_body_index
-            unit = "m,quat_xyzw" if target.target_type is ResetTargetType.ROOT_POSE else "m/s,rad/s"
-            bounds = target.bounds
-            reference = 0.0
-            expected_width = 7 if target.target_type is ResetTargetType.ROOT_POSE else 6
-            if len(bounds) != expected_width:
-                raise ConfigError(
-                    f"{target.target_type.value} reset requires {expected_width} scalars",
-                    code="RESET_TARGET_DIMENSION_MISMATCH",
-                    path=f"reset.distributions[{index}].distribution",
-                )
+            reset_joint_index, reset_body_index, unit, reference = _resolve_root_reset_target(target, index, topology)
         if target.wire_key in seen_reset_keys:
             raise ConfigError(
                 "reset target is declared more than once",
@@ -534,7 +581,7 @@ def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
                 path=f"reset.distributions[{index}]",
             )
         seen_reset_keys.add(target.wire_key)
-        for component_index, (lower, upper) in enumerate(bounds):
+        for component_index, (lower, upper) in enumerate(target.bounds):
             reset_targets.append(
                 BoundResetTarget(
                     target_type=target.target_type,
@@ -548,10 +595,13 @@ def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
                     stream_id=target.stream_id,
                     index=len(reset_targets),
                     component_index=component_index,
-                    component_count=len(bounds),
+                    component_count=len(target.bounds),
                 )
             )
+    return reset_targets
 
+
+def _validate_actuator_default_positions(actuators: list[ActuatorSpec], topology: RobotTopology) -> None:
     for index, bound_actuator in enumerate(actuators):
         joint = topology.joints[bound_actuator.joint_index]
         if (
@@ -565,6 +615,17 @@ def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
                 path=f"actuators[{index}].default_pos",
             )
 
+
+def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
+    """Merge declared semantics with reflected topology into a ``RobotSpec``."""
+    joint_by_name, body_index_by_name = _index_topology(topology)
+    actuators = _bind_actuators(config.actuators, joint_by_name)
+    observations = _bind_observations(config.observations, joint_by_name, body_index_by_name, topology.root_body_index)
+    position_reference_by_joint = {actuator.joint_index: actuator.default_pos for actuator in actuators}
+    reset_targets = _bind_reset_targets(
+        config.reset.distributions, joint_by_name, position_reference_by_joint, topology
+    )
+    _validate_actuator_default_positions(actuators, topology)
     return RobotSpec(tuple(actuators), tuple(observations), tuple(reset_targets), topology.body_names, topology)
 
 

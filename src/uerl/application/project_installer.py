@@ -553,28 +553,38 @@ def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
     return _check("artifact", True, str(path)), timing
 
 
-def _evaluate_physics_check(
-    *,
-    project_root: Path,
-    timing: ArtifactTiming | None,
-    strict_physics: bool,
-) -> PreflightCheck:
-    ini_path = project_root / "Config" / "DefaultEngine.ini"
-    physics_lines: list[str] = []
-    if ini_path.is_file():
-        try:
-            sections = _parse_sections(ini_path.read_text(encoding="utf-8"))
-        except OSError as exc:
-            return _check("physics", False, f"cannot read {ini_path}: {exc}", severity="fail", tier="Unsupported")
-        for header, lines in sections:
-            if header == PHYSICS_SECTION:
-                physics_lines = lines
-                break
+@dataclass(frozen=True, slots=True)
+class _PhysicsSnapshot:
+    """Validated Chaos physics timing settings read from DefaultEngine.ini."""
 
+    mode: str
+    effective_dt: float
+    dt_key: str
+    min_physics_dt: float
+    max_substeps: int | None
+
+
+def _load_physics_section(ini_path: Path) -> tuple[list[str] | None, PreflightCheck | None]:
+    if not ini_path.is_file():
+        return [], None
+    try:
+        sections = _parse_sections(ini_path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        return None, _check("physics", False, f"cannot read {ini_path}: {exc}", severity="fail", tier="Unsupported")
+    for header, lines in sections:
+        if header == PHYSICS_SECTION:
+            return lines, None
+    return [], None
+
+
+def _parse_physics_snapshot(
+    physics_lines: list[str],
+    ini_path: Path,
+) -> tuple[_PhysicsSnapshot | None, PreflightCheck | None]:
     async_enabled, async_ok = _parse_ini_bool(_get_key(physics_lines, "bTickPhysicsAsync"), False)
     substep_enabled, substep_ok = _parse_ini_bool(_get_key(physics_lines, "bSubstepping"), False)
     if not async_ok or not substep_ok:
-        return _check(
+        return None, _check(
             "physics",
             False,
             f"Unsupported boolean value in {ini_path} {PHYSICS_SECTION}",
@@ -582,28 +592,22 @@ def _evaluate_physics_check(
             tier="Unsupported",
         )
 
-    async_dt = _parse_ini_float(_get_key(physics_lines, "AsyncFixedTimeStepSize"), _UE_DEFAULT_ASYNC_FIXED_DT)
-    substep_dt = _parse_ini_float(_get_key(physics_lines, "MaxSubstepDeltaTime"), _UE_DEFAULT_SUBSTEP_DT)
-    max_physics_dt = _parse_ini_float(_get_key(physics_lines, "MaxPhysicsDeltaTime"), _UE_DEFAULT_MAX_PHYSICS_DT)
+    if async_enabled:
+        mode, dt_key = "Async", "AsyncFixedTimeStepSize"
+        effective_dt = _parse_ini_float(_get_key(physics_lines, dt_key), _UE_DEFAULT_ASYNC_FIXED_DT)
+    elif substep_enabled:
+        mode, dt_key = "SyncSubstep", "MaxSubstepDeltaTime"
+        effective_dt = _parse_ini_float(_get_key(physics_lines, dt_key), _UE_DEFAULT_SUBSTEP_DT)
+    else:
+        mode, dt_key = "SyncFrame", "MaxPhysicsDeltaTime"
+        effective_dt = _parse_ini_float(_get_key(physics_lines, dt_key), _UE_DEFAULT_MAX_PHYSICS_DT)
+
     min_physics_dt = _parse_ini_float(_get_key(physics_lines, "MinPhysicsDeltaTime"), _UE_DEFAULT_MIN_PHYSICS_DT)
     max_substeps = _parse_ini_int(_get_key(physics_lines, "MaxSubsteps"), _UE_DEFAULT_MAX_SUBSTEPS)
 
-    if async_enabled:
-        mode = "Async"
-        effective_dt = async_dt
-        dt_key = "AsyncFixedTimeStepSize"
-    elif substep_enabled:
-        mode = "SyncSubstep"
-        effective_dt = substep_dt
-        dt_key = "MaxSubstepDeltaTime"
-    else:
-        mode = "SyncFrame"
-        effective_dt = max_physics_dt
-        dt_key = "MaxPhysicsDeltaTime"
-
     if not math.isfinite(effective_dt) or effective_dt <= 0.0:
         rendered_dt = _format_float(effective_dt) if math.isfinite(effective_dt) else "invalid"
-        return _check(
+        return None, _check(
             "physics",
             False,
             f"Unsupported Chaos step setting: {dt_key}={rendered_dt} (must be finite and > 0)",
@@ -612,54 +616,80 @@ def _evaluate_physics_check(
         )
     if not math.isfinite(min_physics_dt) or min_physics_dt < 0.0:
         rendered_min = _format_float(min_physics_dt) if math.isfinite(min_physics_dt) else "invalid"
-        return _check(
+        return None, _check(
             "physics",
             False,
             f"Unsupported MinPhysicsDeltaTime={rendered_min} (must be finite and >= 0)",
             severity="fail",
             tier="Unsupported",
         )
+    return _PhysicsSnapshot(mode, effective_dt, dt_key, min_physics_dt, max_substeps), None
 
+
+def _collect_physics_findings(
+    snapshot: _PhysicsSnapshot,
+    timing: ArtifactTiming | None,
+) -> tuple[str, list[str], float]:
     dt_limit = timing.physics_dt if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA
     dt_min = timing.dt_min if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA
     dt_max = timing.dt_max if timing is not None else DEFAULT_MAX_SUBSTEP_DELTA * DEFAULT_MAX_SUBSTEPS
 
     findings: list[str] = []
     tier = "Ready"
-    if effective_dt > dt_limit + _GATE_TOLERANCE:
-        ratio = effective_dt / dt_limit
+    if snapshot.effective_dt > dt_limit + _GATE_TOLERANCE:
+        ratio = snapshot.effective_dt / dt_limit
         tier = (
             "InstabilityRisk"
-            if (effective_dt > dt_max + _GATE_TOLERANCE or ratio > 2.0 + _GATE_TOLERANCE)
+            if (snapshot.effective_dt > dt_max + _GATE_TOLERANCE or ratio > 2.0 + _GATE_TOLERANCE)
             else "TimingWarning"
         )
         findings.append(
-            f"{mode} step {effective_dt * 1000.0:.2f} ms ({dt_key}) > policy physics_dt {dt_limit * 1000.0:.2f} ms"
+            f"{snapshot.mode} step {snapshot.effective_dt * 1000.0:.2f} ms ({snapshot.dt_key}) "
+            f"> policy physics_dt {dt_limit * 1000.0:.2f} ms"
         )
 
-    if mode == "SyncSubstep":
-        required_steps = _required_substeps(dt_max, effective_dt)
-        if max_substeps is None or max_substeps < 0:
-            if tier == "Ready":
-                tier = "TimingWarning"
+    if snapshot.mode == "SyncSubstep":
+        required_steps = _required_substeps(dt_max, snapshot.effective_dt)
+        if snapshot.max_substeps is None or snapshot.max_substeps < 0:
+            tier = "TimingWarning" if tier == "Ready" else tier
             findings.append("MaxSubsteps must be a positive integer")
-        elif max_substeps < required_steps:
-            if tier == "Ready":
-                tier = "TimingWarning"
+        elif snapshot.max_substeps < required_steps:
+            tier = "TimingWarning" if tier == "Ready" else tier
             findings.append(
-                f"MaxSubsteps={max_substeps} < {required_steps} required for DtMax={dt_max * 1000.0:.1f} ms"
+                f"MaxSubsteps={snapshot.max_substeps} < {required_steps} required for DtMax={dt_max * 1000.0:.1f} ms"
             )
 
-    if min_physics_dt > dt_min + _GATE_TOLERANCE:
-        if tier == "Ready":
-            tier = "TimingWarning"
-        findings.append(f"MinPhysicsDeltaTime={min_physics_dt * 1000.0:.2f} ms > DtMin={dt_min * 1000.0:.2f} ms")
+    if snapshot.min_physics_dt > dt_min + _GATE_TOLERANCE:
+        tier = "TimingWarning" if tier == "Ready" else tier
+        findings.append(
+            f"MinPhysicsDeltaTime={snapshot.min_physics_dt * 1000.0:.2f} ms > DtMin={dt_min * 1000.0:.2f} ms"
+        )
+    return tier, findings, dt_limit
 
+
+def _evaluate_physics_check(
+    *,
+    project_root: Path,
+    timing: ArtifactTiming | None,
+    strict_physics: bool,
+) -> PreflightCheck:
+    ini_path = project_root / "Config" / "DefaultEngine.ini"
+    physics_lines, read_error = _load_physics_section(ini_path)
+    if read_error is not None:
+        return read_error
+    assert physics_lines is not None
+
+    snapshot, parse_error = _parse_physics_snapshot(physics_lines, ini_path)
+    if parse_error is not None:
+        return parse_error
+    assert snapshot is not None
+
+    tier, findings, dt_limit = _collect_physics_findings(snapshot, timing)
     if not findings:
         return _check(
             "physics",
             True,
-            f"Ready ({mode}, solver_dt={effective_dt * 1000.0:.2f} ms <= {dt_limit * 1000.0:.2f} ms)",
+            f"Ready ({snapshot.mode}, solver_dt={snapshot.effective_dt * 1000.0:.2f} ms <= {dt_limit * 1000.0:.2f} ms)",
             severity="pass",
             tier="Ready",
         )

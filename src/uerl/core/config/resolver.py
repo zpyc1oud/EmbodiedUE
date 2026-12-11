@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import json
 import math
-import types
 from collections.abc import Callable, Mapping
 from dataclasses import fields, is_dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol, Union, cast, get_args, get_origin, get_type_hints
+from typing import Any, Protocol, cast, get_args, get_origin, get_type_hints
 
 from ...errors import BridgeProtocolError, ConfigError
 from ..codec.frames import PROTOCOL
 from ..inputs import InputSpec
+from ._coercion import is_strict_int, is_union_origin, read_dataclass_field, tuple_element_types
 from .canonical import canonical_json, sha256_hex, to_jsonable
 from .models import (
     DECIMATION_INT32_MAX,
@@ -185,7 +185,7 @@ def _replace_path(current: Any, parts: list[str], raw_value: str, path: str) -> 
     if name not in field_names or (type(current) is ResolvedRunConfig and name == "normalized_hash"):
         raise ConfigError("Unknown override path", code="UNKNOWN_OVERRIDE_PATH", path=path)
 
-    child = getattr(current, name)
+    child = read_dataclass_field(current, name)
     if len(parts) == 1:
         if config_fields[name].metadata.get("user_configurable") is False:
             raise ConfigError(
@@ -203,78 +203,110 @@ def _replace_dataclass(current: Any, changes: dict[str, Any]) -> Any:
     return replace(current, **changes)
 
 
+def _coerce_str_enum(annotation: type[StrEnum], raw_value: str, path: str) -> StrEnum:
+    try:
+        return annotation(raw_value)
+    except ValueError as exc:
+        raise ConfigError("Invalid enum value", code="INVALID_ENUM", path=path) from exc
+
+
+def _coerce_path_override(raw_value: str, _path: str) -> Path:
+    return Path(raw_value)
+
+
+def _coerce_bool_override(raw_value: str, path: str) -> bool:
+    lowered = raw_value.lower()
+    if lowered in {"true", "1"}:
+        return True
+    if lowered in {"false", "0"}:
+        return False
+    raise ConfigError("Expected a boolean", code="INVALID_TYPE", path=path)
+
+
+def _coerce_int_override(raw_value: Any, path: str) -> int:
+    try:
+        if isinstance(raw_value, (bool, float)):
+            raise ValueError
+        return int(raw_value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("Expected an integer", code="INVALID_TYPE", path=path) from exc
+
+
+def _coerce_float_override(raw_value: Any, path: str) -> float:
+    try:
+        float_value = float(raw_value)
+    except ValueError as exc:
+        raise ConfigError("Expected a float", code="INVALID_TYPE", path=path) from exc
+    if not math.isfinite(float_value):
+        raise ConfigError("Expected a finite float", code="INVALID_TYPE", path=path)
+    return float_value
+
+
+def _coerce_str_override(raw_value: str, _path: str) -> str:
+    return raw_value
+
+
+_SCALAR_COERCERS: dict[type[Any], Callable[[Any, str], Any]] = {
+    Path: _coerce_path_override,
+    bool: _coerce_bool_override,
+    int: _coerce_int_override,
+    float: _coerce_float_override,
+    str: _coerce_str_override,
+}
+
+
+def _coerce_tuple_override(annotation: Any, raw_value: str, path: str) -> tuple[Any, ...]:
+    if path == "session.worker_args":
+        try:
+            return tuple(decode_worker_args(raw_value, path=path))
+        except ConfigError as exc:
+            raise ConfigError("Expected a YAML list of strings", code="INVALID_TYPE", path=path) from exc
+    try:
+        value = json.loads(raw_value)
+    except json.JSONDecodeError as exc:
+        raise ConfigError("Expected a JSON array", code="INVALID_TYPE", path=path) from exc
+    if not isinstance(value, list):
+        raise ConfigError("Expected a JSON array", code="INVALID_TYPE", path=path)
+    element_types = tuple_element_types(annotation, len(value))
+    if element_types is None:
+        raise ConfigError("Expected an array with the declared length", code="INVALID_TYPE", path=path)
+    if any(expected is int and not is_strict_int(item) for expected, item in zip(element_types, value, strict=True)):
+        raise ConfigError("Expected integer array elements", code="INVALID_TYPE", path=path)
+    return tuple(
+        _coerce_value(expected, item, f"{path}[{index}]")
+        for index, (expected, item) in enumerate(zip(element_types, value, strict=True))
+    )
+
+
+def _coerce_mapping_override(raw_value: str, path: str) -> MappingProxyType[str, Any]:
+    value = _parse_dynamic_value(raw_value)
+    if not isinstance(value, dict):
+        raise ConfigError("Expected a JSON object", code="INVALID_TYPE", path=path)
+    return MappingProxyType(value)
+
+
 def _coerce_value(annotation: Any, raw_value: str, path: str) -> Any:
     if annotation is InputSpec:
         if isinstance(raw_value, Mapping):
             return InputSpec.from_mapping(raw_value)
         raise ConfigError("expected a mapping", path="input", code="INPUT_CONTRACT_INVALID")
+
     origin = get_origin(annotation)
-    args = get_args(annotation)
-    if origin in (Union, types.UnionType):
-        non_none = [arg for arg in args if arg is not type(None)]
+    if is_union_origin(origin):
+        non_none = [arg for arg in get_args(annotation) if arg is not type(None)]
         return _coerce_value(non_none[0], raw_value, path)
 
     if isinstance(annotation, type) and issubclass(annotation, StrEnum):
-        try:
-            return annotation(raw_value)
-        except ValueError as exc:
-            raise ConfigError("Invalid enum value", code="INVALID_ENUM", path=path) from exc
+        return _coerce_str_enum(annotation, raw_value, path)
 
-    if annotation is Path:
-        return Path(raw_value)
-    if annotation is bool:
-        lowered = raw_value.lower()
-        if lowered in {"true", "1"}:
-            return True
-        if lowered in {"false", "0"}:
-            return False
-        raise ConfigError("Expected a boolean", code="INVALID_TYPE", path=path)
-    if annotation is int:
-        try:
-            if isinstance(raw_value, (bool, float)):
-                raise ValueError
-            value = int(raw_value)
-            return value
-        except (TypeError, ValueError) as exc:
-            raise ConfigError("Expected an integer", code="INVALID_TYPE", path=path) from exc
-    if annotation is float:
-        try:
-            float_value = float(raw_value)
-        except ValueError as exc:
-            raise ConfigError("Expected a float", code="INVALID_TYPE", path=path) from exc
-        if not math.isfinite(float_value):
-            raise ConfigError("Expected a finite float", code="INVALID_TYPE", path=path)
-        return float_value
-    if annotation is str:
-        return raw_value
+    scalar_coercer = _SCALAR_COERCERS.get(annotation)
+    if scalar_coercer is not None:
+        return scalar_coercer(raw_value, path)
+
     if origin is tuple:
-        if path == "session.worker_args":
-            try:
-                return tuple(decode_worker_args(raw_value, path=path))
-            except ConfigError as exc:
-                raise ConfigError("Expected a YAML list of strings", code="INVALID_TYPE", path=path) from exc
-        try:
-            value = json.loads(raw_value)
-        except json.JSONDecodeError as exc:
-            raise ConfigError("Expected a JSON array", code="INVALID_TYPE", path=path) from exc
-        if not isinstance(value, list):
-            raise ConfigError("Expected a JSON array", code="INVALID_TYPE", path=path)
-        args = get_args(annotation)
-        if len(args) == 2 and args[1] is Ellipsis:
-            expected = args[0]
-            if expected is int and any(type(item) is not int for item in value):
-                raise ConfigError("Expected integer array elements", code="INVALID_TYPE", path=path)
-            return tuple(_coerce_value(expected, item, f"{path}[{index}]") for index, item in enumerate(value))
-        if len(value) != len(args):
-            raise ConfigError("Expected an array with the declared length", code="INVALID_TYPE", path=path)
-        if any(expected is int and type(item) is not int for expected, item in zip(args, value, strict=True)):
-            raise ConfigError("Expected integer array elements", code="INVALID_TYPE", path=path)
-        return tuple(_coerce_value(args[index], item, f"{path}[{index}]") for index, item in enumerate(value))
+        return _coerce_tuple_override(annotation, raw_value, path)
     if origin is Mapping:
-        value = _parse_dynamic_value(raw_value)
-        if not isinstance(value, dict):
-            raise ConfigError("Expected a JSON object", code="INVALID_TYPE", path=path)
-        return MappingProxyType(value)
+        return _coerce_mapping_override(raw_value, path)
 
     raise ConfigError("Unsupported override type", code="INVALID_TYPE", path=path)
 

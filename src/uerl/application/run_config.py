@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-import types
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any, Union, get_args, get_origin, get_type_hints
+from typing import Any, get_args, get_origin, get_type_hints
 
 import yaml
 
 from ..core.config import ResolvedRunConfig, RunConfigResolver, WorkerConfig
+from ..core.config._coercion import (
+    is_strict_int,
+    is_strict_number,
+    is_union_origin,
+    read_dataclass_field,
+    tuple_element_types,
+)
 from ..core.config.canonical import canonical_json, to_jsonable
 from ..core.config.configspec import from_mapping
 from ..core.config.options import RESOLVED_CONFIG_FILENAME
@@ -405,6 +411,82 @@ class _SingleRegistration:
         return self.registration
 
 
+def _typed_union(annotation: Any, template: Any, value: Any, path: str, *, strict: bool) -> Any:
+    args = get_args(annotation)
+    members = [item for item in args if item is not type(None)]
+    if value is None and len(members) < len(args):
+        return None
+    if len(members) != 1:
+        raise ConfigError("unsupported union in resolved config", code="INVALID_RUN_CONFIG", path=path)
+    return _typed(members[0], template, value, path, strict=strict)
+
+
+def _typed_dataclass(annotation: type[Any], template: Any, value: Any, path: str, *, strict: bool) -> Any:
+    if not isinstance(value, dict):
+        if strict and value is None:
+            raise ConfigError("saved config is missing this section", code="MISSING_RUN_CONFIG", path=path)
+        raise ConfigError("expected a JSON object", code="INVALID_RUN_CONFIG", path=path)
+    if annotation is WorkerConfig and "inputs" not in value:
+        # Pre-input Run snapshots have exactly the legacy state contract.
+        value = {**value, "inputs": []}
+    declared = {item.name: item for item in fields(annotation) if item.init}
+    unknown = sorted(set(value) - set(declared))
+    if unknown:
+        raise ConfigError(
+            f"resolved config has fields this code does not define: {', '.join(unknown)}",
+            code="INVALID_RUN_CONFIG",
+            path=path,
+        )
+    missing = sorted(set(declared) - set(value))
+    if strict and missing:
+        raise ConfigError(f"saved config is missing fields: {', '.join(missing)}", code="MISSING_RUN_CONFIG", path=path)
+    hints = get_type_hints(annotation)
+    values: dict[str, Any] = {}
+    for name in declared:
+        child_template = read_dataclass_field(template, name) if template is not None else None
+        if name in value:
+            values[name] = _typed(hints[name], child_template, value[name], f"{path}.{name}", strict=strict)
+        elif template is not None:
+            values[name] = child_template
+    return annotation(**values)
+
+
+def _typed_primitive(annotation: Any, value: Any) -> tuple[bool, Any]:
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        return True, annotation(value)
+    if annotation is Path and isinstance(value, str):
+        return True, Path(value)
+    if annotation is bool and isinstance(value, bool):
+        return True, value
+    if annotation is int and is_strict_int(value):
+        return True, value
+    if annotation is float and is_strict_number(value):
+        return True, float(value)
+    if annotation is str and isinstance(value, str):
+        return True, value
+    return False, None
+
+
+def _typed_tuple(annotation: Any, value: list[Any], path: str, *, strict: bool) -> tuple[bool, tuple[Any, ...]]:
+    element_types = tuple_element_types(annotation, len(value))
+    if element_types is None:
+        return False, ()
+    return True, tuple(
+        _typed(member, None, item, f"{path}[{index}]", strict=strict)
+        for index, (member, item) in enumerate(zip(element_types, value, strict=True))
+    )
+
+
+def _typed_mapping(template: Any, value: dict[str, Any], path: str, *, strict: bool) -> dict[str, Any]:
+    if strict and path.startswith("task.parameters") and isinstance(template, Mapping):
+        missing = sorted(set(template) - set(value))
+        if missing:
+            raise ConfigError(
+                f"saved config is missing parameters: {', '.join(missing)}", code="MISSING_RUN_CONFIG", path=path
+            )
+    return value
+
+
 def _typed(annotation: Any, template: Any, value: Any, path: str, *, strict: bool = False) -> Any:
     """Invert ``to_jsonable`` for one value of the given annotation.
 
@@ -415,74 +497,19 @@ def _typed(annotation: Any, template: Any, value: Any, path: str, *, strict: boo
     origin = get_origin(annotation)
     if annotation is Any or annotation is object:
         return value
-    if origin in (Union, types.UnionType):
-        members = [item for item in get_args(annotation) if item is not type(None)]
-        if value is None and len(members) < len(get_args(annotation)):
-            return None
-        if len(members) != 1:
-            raise ConfigError("unsupported union in resolved config", code="INVALID_RUN_CONFIG", path=path)
-        return _typed(members[0], template, value, path, strict=strict)
+    if is_union_origin(origin):
+        return _typed_union(annotation, template, value, path, strict=strict)
     if isinstance(annotation, type) and is_dataclass(annotation):
-        if not isinstance(value, dict):
-            if strict and value is None:
-                raise ConfigError("saved config is missing this section", code="MISSING_RUN_CONFIG", path=path)
-            raise ConfigError("expected a JSON object", code="INVALID_RUN_CONFIG", path=path)
-        if annotation is WorkerConfig and "inputs" not in value:
-            # Pre-input Run snapshots have exactly the legacy state contract.
-            value = {**value, "inputs": []}
-        declared = {item.name: item for item in fields(annotation) if item.init}
-        unknown = sorted(set(value) - set(declared))
-        if unknown:
-            raise ConfigError(
-                f"resolved config has fields this code does not define: {', '.join(unknown)}",
-                code="INVALID_RUN_CONFIG",
-                path=path,
-            )
-        missing = sorted(set(declared) - set(value))
-        if strict and missing:
-            raise ConfigError(
-                f"saved config is missing fields: {', '.join(missing)}", code="MISSING_RUN_CONFIG", path=path
-            )
-        hints = get_type_hints(annotation)
-        values: dict[str, Any] = {}
-        for name in declared:
-            child_template = getattr(template, name) if template is not None else None
-            if name in value:
-                values[name] = _typed(hints[name], child_template, value[name], f"{path}.{name}", strict=strict)
-            elif template is not None:
-                values[name] = child_template
-        return annotation(**values)
-    if isinstance(annotation, type) and issubclass(annotation, Enum):
-        return annotation(value)
-    if annotation is Path and isinstance(value, str):
-        return Path(value)
-    if annotation is bool and isinstance(value, bool):
-        return value
-    if annotation is int and isinstance(value, int) and not isinstance(value, bool):
-        return value
-    if annotation is float and isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    if annotation is str and isinstance(value, str):
-        return value
+        return _typed_dataclass(annotation, template, value, path, strict=strict)
+    matched, converted = _typed_primitive(annotation, value)
+    if matched:
+        return converted
     if origin is tuple and isinstance(value, list):
-        tuple_args = get_args(annotation)
-        if len(tuple_args) == 2 and tuple_args[1] is Ellipsis:
-            return tuple(
-                _typed(tuple_args[0], None, item, f"{path}[{index}]", strict=strict) for index, item in enumerate(value)
-            )
-        if len(tuple_args) == len(value):
-            return tuple(
-                _typed(member, None, item, f"{path}[{index}]", strict=strict)
-                for index, (member, item) in enumerate(zip(tuple_args, value, strict=True))
-            )
+        tuple_ok, tuple_value = _typed_tuple(annotation, value, path, strict=strict)
+        if tuple_ok:
+            return tuple_value
     if origin in (Mapping, dict) and isinstance(value, dict):
-        if strict and path.startswith("task.parameters") and isinstance(template, Mapping):
-            missing = sorted(set(template) - set(value))
-            if missing:
-                raise ConfigError(
-                    f"saved config is missing parameters: {', '.join(missing)}", code="MISSING_RUN_CONFIG", path=path
-                )
-        return value
+        return _typed_mapping(template, value, path, strict=strict)
     raise ConfigError(f"cannot read {value!r} as {annotation!r}", code="INVALID_RUN_CONFIG", path=path)
 
 

@@ -15,22 +15,24 @@ from .models import (
 from .paths import ConfigPathResolver, ResolvedConfigPath, repository_config_root, resolve_repository_config
 from .resolver import RunConfigResolver
 from .robot import (
-    ActuatorConfig,
     ActuatorSpec,
     BoundResetTarget,
     ConstraintFrame,
     JointTopology,
-    ObservationConfig,
     ObservationSpec,
+    RobotSpec,
+    RobotTopology,
+    merge_robot_spec,
+)
+from .robot_config import (
+    ActuatorConfig,
+    ObservationConfig,
     ObsType,
     ResetConfig,
     ResetTarget,
     ResetTargetType,
     RobotConfig,
-    RobotSpec,
-    RobotTopology,
     load_robot_config,
-    merge_robot_spec,
     parse_robot_config,
 )
 
