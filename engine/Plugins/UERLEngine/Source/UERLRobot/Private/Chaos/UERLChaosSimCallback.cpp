@@ -418,10 +418,10 @@ namespace
 
 			int32 Frame = BaseSolverFrame + CompletedSteps;
 			double SolverTime = BaseSolverTime + AccumulatedSolverTime;
-			if (Chaos::FPhysicsSolver* Solver = static_cast<Chaos::FPhysicsSolver*>(GetSolver()))
+			if (Chaos::FPhysicsSolver* PhysicsSolver = static_cast<Chaos::FPhysicsSolver*>(GetSolver()))
 			{
-				Frame = FMath::Max(Solver->GetCurrentFrame(), Frame);
-				SolverTime = FMath::Max(static_cast<double>(Solver->GetSolverTime()), SolverTime);
+				Frame = FMath::Max(PhysicsSolver->GetCurrentFrame(), Frame);
+				SolverTime = FMath::Max(static_cast<double>(PhysicsSolver->GetSolverTime()), SolverTime);
 			}
 
 			FSimOutput& Output = GetProducerOutputData_Internal();
