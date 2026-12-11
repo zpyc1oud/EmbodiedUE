@@ -68,3 +68,14 @@ bool QueryUERLGroundHit(
 	const TCHAR* QueryName,
 	FHitResult& OutHit,
 	FString& OutError);
+
+/** Execute a batch of prepared-shape raycasts under a single physics read lock. */
+bool QueryUERLGroundHitsBatch_Locked(
+	UWorld* World,
+	TConstArrayView<UPrimitiveComponent*> PermittedComponents,
+	const FUERLGroundQueryContext& Query,
+	TConstArrayView<FVector> StartsCm,
+	TConstArrayView<FVector> EndsCm,
+	const TCHAR* QueryName,
+	TArray<FVector>& OutImpactPointsCm,
+	FString& OutError);

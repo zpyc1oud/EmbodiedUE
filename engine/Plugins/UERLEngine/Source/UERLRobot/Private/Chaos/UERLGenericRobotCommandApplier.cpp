@@ -2,7 +2,6 @@
 
 #include "UERLActuatorLaw.h"
 #include "UERLGenericRobotKinematics.h"
-#include "UERLGenericRobotObservationSampler.h"
 #include "UERLRobotObservationPlan.h"
 
 #include "Chaos/ChaosEngineInterface.h"
@@ -408,11 +407,6 @@ bool ApplyGenericRobotActuatorForces(
 		return false;
 	}
 
-	FUERLRobotObservationSlotView ObservationSlot;
-	ObservationSlot.Component = Slot.Component;
-	ObservationSlot.ConstraintIndices = Slot.ConstraintIndices;
-	ObservationSlot.BodyInstances = Slot.BodyInstances;
-	ObservationSlot.Constraints = Slot.Constraints;
 
 	for (const FUERLActuatorConfig& Actuator : Actuators)
 	{
@@ -494,18 +488,20 @@ bool ApplyGenericRobotActuatorForces(
 			return false;
 		}
 
-		FUERLRobotObservationPlanEntry Entry;
-		Entry.BodyIndex = Joint.ChildBodyIndex;
-		Entry.JointIndex = Actuator.JointIndex;
-		float Position = 0.0f;
+		const float Position = static_cast<float>(
+			MeasureGenericJointPosition(ChildFrame, ParentFrame, Joint.Coordinate));
 		float Velocity = 0.0f;
-		if (!ReadGenericRobotJointScalar(ObservationSlot, Topology, Entry, false, Position)
-			|| !ReadGenericRobotJointScalar(ObservationSlot, Topology, Entry, true, Velocity))
+		if (IsGenericAngularCoordinate(Joint.Coordinate))
 		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' could not read joint state"),
-				*Actuator.JointName.ToString());
-			return false;
+			const FVector RelAngVel = ChildInstance->GetUnrealWorldAngularVelocityInRadians()
+				- ParentInstance->GetUnrealWorldAngularVelocityInRadians();
+			Velocity = static_cast<float>(FVector::DotProduct(RelAngVel, AxisWorld));
+		}
+		else
+		{
+			const FVector RelLinVel = ChildInstance->GetUnrealWorldVelocityAtPoint(ChildFrame.GetLocation())
+				- ParentInstance->GetUnrealWorldVelocityAtPoint(ParentFrame.GetLocation());
+			Velocity = static_cast<float>(FVector::DotProduct(RelLinVel, AxisWorld) / 100.0);
 		}
 		const UERLRobot::FUERLActuatorLawConfig Law = {
 			Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit };

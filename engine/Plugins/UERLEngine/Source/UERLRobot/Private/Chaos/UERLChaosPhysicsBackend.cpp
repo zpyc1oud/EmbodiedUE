@@ -7,11 +7,11 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "PBDRigidsSolver.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "UObject/UObjectGlobals.h"
-#include "PBDRigidsSolver.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include <limits>
@@ -29,11 +29,6 @@ namespace
 		~FUERLChaosPhysicsBackend() override
 		{
 			UnbindSlots();
-		}
-
-		FName BackendName() const override
-		{
-			return TEXT("Chaos");
 		}
 
 		bool BindSlots(
@@ -101,7 +96,9 @@ namespace
 				SlotList.Append(Control.DirtySlotIndices.GetData(), Control.DirtySlotIndices.Num());
 			}
 
-			const bool bHasWeights = Control.JointControlWeights.Num() == Control.NumSlots * TargetsPerSlot;
+			TArray<FUERLActuatorConfig> DriveActuators;
+			bool bBuiltDriveActuators = false;
+
 			for (const int32 SlotIdx : SlotList)
 			{
 				if (!Slots.IsValidIndex(SlotIdx))
@@ -109,57 +106,10 @@ namespace
 					OutError = FString::Printf(TEXT("Chaos backend WriteControl invalid SlotIndex %d"), SlotIdx);
 					return false;
 				}
-				FUERLChaosSlotCache& Slot = Slots[SlotIdx];
-				const float RequestedScale = Control.SlotTorqueScale.IsValidIndex(SlotIdx)
-					? FMath::Clamp(Control.SlotTorqueScale[SlotIdx], 0.0f, 2.0f)
-					: Slot.TorqueScale;
-
-				float EffectiveWeight = 1.0f;
-				if (bHasWeights && TargetsPerSlot > 0)
+				if (!ApplySlotControl(
+					Model, Slots[SlotIdx], SlotIdx, Control, TargetsPerSlot, DriveActuators, bBuiltDriveActuators, OutError))
 				{
-					float SumWeight = 0.0f;
-					for (int32 TIdx = 0; TIdx < TargetsPerSlot; ++TIdx)
-					{
-						SumWeight += FMath::Clamp(Control.JointControlWeights[SlotIdx * TargetsPerSlot + TIdx], 0.0f, 1.0f);
-					}
-					EffectiveWeight = SumWeight / static_cast<float>(TargetsPerSlot);
-				}
-				const float EffectiveScale = RequestedScale * EffectiveWeight;
-				const bool bScaleChanged = !FMath::IsNearlyEqual(Slot.TorqueScale, EffectiveScale, 1.0e-5f);
-				Slot.TorqueScale = EffectiveScale;
-
-				if (TargetsPerSlot > 0)
-				{
-					Slot.CachedTargets.SetNumUninitialized(TargetsPerSlot);
-					FMemory::Memcpy(
-						Slot.CachedTargets.GetData(),
-						Control.JointTargets.GetData() + SlotIdx * TargetsPerSlot,
-						static_cast<SIZE_T>(TargetsPerSlot) * sizeof(float));
-				}
-
-				if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
-				{
-					Slot.SolverStepCommands->PublishTargets(Slot.CachedTargets, Slot.TorqueScale);
-				}
-				else
-				{
-					if (bScaleChanged)
-					{
-						for (float& Cached : Slot.LastAppliedDriveTargets)
-						{
-							Cached = std::numeric_limits<float>::quiet_NaN();
-						}
-					}
-					if (!Model.RawActuators.IsEmpty()
-						&& !ApplyGenericRobotActuatorForces(
-							Registry.MakeCommandView(Slot),
-							Model.Topology,
-							Model.RawActuators,
-							OutError,
-							Slot.TorqueScale))
-					{
-						return false;
-					}
+					return false;
 				}
 			}
 
@@ -256,25 +206,40 @@ namespace
 			return ExecuteChaosTerrainQuery(*World, Registry, Request, OutResult, OutError);
 		}
 
-		bool ReadWorldSnapshot(
-			const AActor* Owner,
-			FUERLPhysicsSnapshot& OutSnapshot,
-			FString& OutError) const override
-		{
-			const UWorld* World = BoundWorld.Get();
-			if (!World)
-			{
-				OutSnapshot = FUERLPhysicsSnapshot();
-				OutError = TEXT("Chaos physics backend has no valid UWorld");
-				return false;
-			}
-			return ReadUERLPhysicsSnapshot(*World, Owner, OutSnapshot, OutError);
-		}
-
-		bool ReadSolverClock(
+		bool ReadStepClock(
 			FUERLSolverClockSnapshot& OutClock,
 			FString& OutError) const override
 		{
+			// Drain PT->GT callback queues across ALL bound slots to prevent queue buildup.
+			bool bGotCallbackClock = false;
+			int32 CompletedSteps = 0;
+			double SolverTime = 0.0;
+			double LastDt = 0.0;
+			for (const FUERLChaosSlotCache& Slot : Registry.Slots())
+			{
+				if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
+				{
+					int32 SlotSteps = 0;
+					double SlotTime = 0.0;
+					double SlotDt = 0.0;
+					if (Slot.SolverStepCommands->ReadCompletedClock(SlotSteps, SlotTime, SlotDt)
+						&& !bGotCallbackClock)
+					{
+						CompletedSteps = SlotSteps;
+						SolverTime = SlotTime;
+						LastDt = SlotDt;
+						bGotCallbackClock = true;
+					}
+				}
+			}
+			if (bGotCallbackClock)
+			{
+				OutClock.Frame = CompletedSteps;
+				OutClock.SolverTime = SolverTime;
+				OutClock.LastDt = LastDt;
+				OutError.Reset();
+				return true;
+			}
 			const UWorld* World = BoundWorld.Get();
 			if (!World)
 			{
@@ -285,45 +250,66 @@ namespace
 			return ReadUERLSolverClock(*World, OutClock, OutError);
 		}
 
-		bool ReadCompletedCallbackClock(
-			int32& OutCompletedSteps,
-			double& OutSolverTime,
-			double& OutLastDt) const override
-		{
-			const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
-			if (Slots.IsEmpty() || !Slots[0].SolverStepCommands || !Slots[0].SolverStepCommands->HasActiveCallback())
-			{
-				return false;
-			}
-			return Slots[0].SolverStepCommands->ReadCompletedClock(OutCompletedSteps, OutSolverTime, OutLastDt);
-		}
-
-		bool MeasureGroundClearanceMeters(
-			const FVector& Location,
-			const FVector& Up,
-			double& OutMeters,
-			FString& OutError,
-			const AActor* IgnoreActor,
-			ECollisionChannel TraceChannel) const override
-		{
-			UWorld* World = BoundWorld.Get();
-			if (!World)
-			{
-				OutMeters = 0.0;
-				OutError = TEXT("Chaos physics backend has no valid UWorld");
-				return false;
-			}
-			return MeasureUERLWorldStaticClearanceMeters(
-				*World,
-				Location,
-				Up,
-				OutMeters,
-				OutError,
-				IgnoreActor,
-				TraceChannel);
-		}
-
 	private:
+		bool ApplySlotControl(
+			const FUERLPhysicsModel& Model,
+			FUERLChaosSlotCache& Slot,
+			int32 SlotIdx,
+			const FUERLPhysicsControl& Control,
+			int32 TargetsPerSlot,
+			TArray<FUERLActuatorConfig>& DriveActuators,
+			bool& bBuiltDriveActuators,
+			FString& OutError)
+		{
+			// Empty SlotTorqueScale means 1.0 everywhere (never re-multiply Slot.TorqueScale).
+			const float EffectiveScale = Control.SlotTorqueScale.IsValidIndex(SlotIdx)
+				? FMath::Clamp(Control.SlotTorqueScale[SlotIdx], 0.0f, 2.0f)
+				: 1.0f;
+			const bool bScaleChanged = !FMath::IsNearlyEqual(Slot.TorqueScale, EffectiveScale, 1.0e-5f);
+			Slot.TorqueScale = EffectiveScale;
+
+			if (TargetsPerSlot > 0)
+			{
+				Slot.CachedTargets.SetNumUninitialized(TargetsPerSlot);
+				FMemory::Memcpy(
+					Slot.CachedTargets.GetData(),
+					Control.JointTargets.GetData() + SlotIdx * TargetsPerSlot,
+					static_cast<SIZE_T>(TargetsPerSlot) * sizeof(float));
+			}
+
+			if (Slot.SolverStepCommands && Slot.SolverStepCommands->HasActiveCallback())
+			{
+				Slot.SolverStepCommands->PublishTargets(Slot.CachedTargets, Slot.TorqueScale);
+				return true;
+			}
+			if (bScaleChanged)
+			{
+				if (!bBuiltDriveActuators)
+				{
+					for (const FUERLActuatorConfig& Act : Model.Actuators)
+					{
+						if (IsGenericRobotDriveActuator(Act))
+						{
+							DriveActuators.Add(Act);
+						}
+					}
+					bBuiltDriveActuators = true;
+				}
+				if (USkeletalMeshComponent* Comp = Slot.Component.Get(); Comp && !DriveActuators.IsEmpty())
+				{
+					ConfigureGenericRobotRevoluteAngularDrives(
+						*Comp, Slot.ConstraintIndices, DriveActuators, Slot.TorqueScale);
+				}
+				for (float& Cached : Slot.LastAppliedDriveTargets)
+				{
+					Cached = std::numeric_limits<float>::quiet_NaN();
+				}
+			}
+			return Model.Actuators.IsEmpty()
+				|| ApplyGenericRobotActuatorForces(
+					Registry.MakeCommandView(Slot), Model.Topology, Model.Actuators, OutError, Slot.TorqueScale);
+		}
+
 		TWeakObjectPtr<UWorld> BoundWorld;
 		FUERLChaosSlotRegistry Registry;
 	};

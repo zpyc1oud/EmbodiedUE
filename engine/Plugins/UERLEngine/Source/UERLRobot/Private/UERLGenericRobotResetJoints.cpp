@@ -1,10 +1,6 @@
 #include "UERLGenericRobotResetJoints.h"
-#include "Chaos/UERLChaosBodyOps.h"
-
-#include "UERLGenericRobotKinematics.h"
 
 #include "Components/SkeletalMeshComponent.h"
-#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 
 namespace
@@ -24,72 +20,132 @@ namespace
 		return false;
 	}
 
-	bool RebaseJointSubtree(
-		FUERLRobotResetSlotRef& Slot,
-		const FUERLRobotTopology& Topology,
+	FVector ComputeBodyVelocityAtPoint(const FUERLGenericBodyState& Body, const FVector& WorldPoint)
+	{
+		return Body.LinearVelocity
+			+ FVector::CrossProduct(Body.AngularVelocity, WorldPoint - Body.Transform.GetLocation());
+	}
+
+	void RebaseJointSubtreeInPlace(
 		TConstArrayView<int32> ParentBodyIndices,
 		int32 SubtreeRootBodyIndex,
 		const FUERLGenericBodyState& TargetRoot,
+		TArray<FUERLGenericBodyState>& InOutBodies)
+	{
+		const FUERLGenericBodyState CurrentRoot = InOutBodies[SubtreeRootBodyIndex];
+		for (int32 BodyIndex = 0; BodyIndex < InOutBodies.Num(); ++BodyIndex)
+		{
+			if (!IsBodyInSubtree(ParentBodyIndices, BodyIndex, SubtreeRootBodyIndex))
+			{
+				continue;
+			}
+			InOutBodies[BodyIndex] = RebaseGenericBodyState(InOutBodies[BodyIndex], CurrentRoot, TargetRoot);
+		}
+	}
+
+	bool ApplyOneJointReset(
+		const FUERLRobotResetSlotRef& Slot,
+		const FUERLRobotTopology& Topology,
+		TConstArrayView<int32> ParentBodyIndices,
+		const FUERLResetBinding& Binding,
+		double Value,
+		TArray<FUERLGenericBodyState>& InOutBodies,
 		FString& OutError)
 	{
-		checkf(Slot.Component, TEXT("generic Robot joint subtree has no component"));
-		FBodyInstance* RootInstance = FindUERLChaosBody(
-			Slot.Component,
-			Topology.BodyNames[SubtreeRootBodyIndex]);
-		if (!RootInstance)
+		if (!ValidateGenericRobotJointReset(Slot, Topology, Binding, Value, OutError))
 		{
-			OutError = TEXT("generic Robot joint subtree root has no runtime body instance");
 			return false;
 		}
-		FUERLGenericBodyState CurrentRoot;
-		CurrentRoot.Transform = RootInstance->GetUnrealWorldTransform();
-		CurrentRoot.LinearVelocity = RootInstance->GetUnrealWorldVelocity();
-		CurrentRoot.AngularVelocity = RootInstance->GetUnrealWorldAngularVelocityInRadians();
+		const FUERLJointTopology& Joint = Topology.Joints[Binding.JointIndex];
+		FConstraintInstance* Constraint = Slot.Component->GetConstraintInstanceByIndex(
+			(*Slot.ConstraintIndices)[Binding.JointIndex]);
+		const FUERLGenericBodyState& ChildBody = InOutBodies[Joint.ChildBodyIndex];
+		const FUERLGenericBodyState& ParentBody = InOutBodies[Joint.ParentBodyIndex];
 
-		TArray<FUERLGenericBodyState> RebasedBodies;
-		RebasedBodies.SetNum(Topology.BodyNames.Num());
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
+		const FTransform ChildFrame = ComposeGenericConstraintFrameWorld(
+			Constraint->GetRefFrame(EConstraintFrame::Frame1),
+			ChildBody.Transform);
+		const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
+			Constraint->GetRefFrame(EConstraintFrame::Frame2),
+			ParentBody.Transform);
+		const FVector AxisWorld = ChildFrame.TransformVectorNoScale(
+			GenericJointCoordinateAxis(Joint.Coordinate)).GetSafeNormal();
+		if (AxisWorld.IsNearlyZero())
 		{
-			if (!IsBodyInSubtree(ParentBodyIndices, BodyIndex, SubtreeRootBodyIndex))
+			OutError = FString::Printf(
+				TEXT("generic Robot reset '%s' has a zero constraint axis"), *Binding.Name.ToString());
+			return false;
+		}
+
+		if (Binding.TargetType == TEXT("joint_position"))
+		{
+			FTransform TargetFrame = ParentFrame;
+			if (Joint.CoordinateType == EUERLJointCoordinateType::Prismatic)
 			{
-				continue;
+				TargetFrame.AddToTranslation(AxisWorld * static_cast<float>(Value * 100.0));
 			}
-			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex]);
-			if (!BodyInstance)
+			else if (Joint.CoordinateType == EUERLJointCoordinateType::Revolute)
 			{
-				OutError = TEXT("generic Robot joint subtree has no runtime body instance");
+				const FTransform CoordinateRotation(
+					FQuat(GenericJointCoordinateAxis(Joint.Coordinate), static_cast<float>(Value)));
+				TargetFrame = CoordinateRotation * ParentFrame;
+			}
+			else
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot reset '%s' has an unknown coordinate type"), *Binding.Name.ToString());
 				return false;
 			}
-			FUERLGenericBodyState Body;
-			Body.Transform = BodyInstance->GetUnrealWorldTransform();
-			Body.LinearVelocity = BodyInstance->GetUnrealWorldVelocity();
-			Body.AngularVelocity = BodyInstance->GetUnrealWorldAngularVelocityInRadians();
-			RebasedBodies[BodyIndex] = RebaseGenericBodyState(Body, CurrentRoot, TargetRoot);
+			const FTransform TargetBody = RecoverGenericBodyWorldFromConstraintFrame(
+				Constraint->GetRefFrame(EConstraintFrame::Frame1),
+				TargetFrame);
+			FUERLGenericBodyState TargetChild;
+			TargetChild.Transform = TargetBody;
+			TargetChild.LinearVelocity = ChildBody.LinearVelocity;
+			TargetChild.AngularVelocity = ChildBody.AngularVelocity;
+			RebaseJointSubtreeInPlace(ParentBodyIndices, Joint.ChildBodyIndex, TargetChild, InOutBodies);
+			return true;
 		}
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
+
+		if (Binding.TargetType == TEXT("joint_velocity"))
 		{
-			if (!IsBodyInSubtree(ParentBodyIndices, BodyIndex, SubtreeRootBodyIndex))
+			FUERLGenericBodyState TargetChild;
+			TargetChild.Transform = ChildBody.Transform;
+			const FVector Anchor = (ChildFrame.GetLocation() + ParentFrame.GetLocation()) * 0.5;
+			const FVector ParentAnchorVel = ComputeBodyVelocityAtPoint(ParentBody, Anchor);
+			if (Joint.CoordinateType == EUERLJointCoordinateType::Revolute)
 			{
-				continue;
+				TargetChild.AngularVelocity = ParentBody.AngularVelocity + AxisWorld * static_cast<float>(Value);
+				TargetChild.LinearVelocity = ParentAnchorVel
+					+ FVector::CrossProduct(
+						TargetChild.AngularVelocity,
+						TargetChild.Transform.GetLocation() - Anchor);
 			}
-			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex]);
-			const FUERLGenericBodyState& Body = RebasedBodies[BodyIndex];
-			BodyInstance->SetBodyTransform(Body.Transform, ETeleportType::TeleportPhysics, false);
-			BodyInstance->SetLinearVelocity(Body.LinearVelocity, false);
-			BodyInstance->SetAngularVelocityInRadians(Body.AngularVelocity, false);
+			else
+			{
+				TargetChild.AngularVelocity = ParentBody.AngularVelocity;
+				const FVector AnchorVelocity = ParentAnchorVel + AxisWorld * static_cast<float>(Value * 100.0);
+				TargetChild.LinearVelocity = AnchorVelocity
+					+ FVector::CrossProduct(
+						TargetChild.AngularVelocity,
+						TargetChild.Transform.GetLocation() - Anchor);
+			}
+			RebaseJointSubtreeInPlace(ParentBodyIndices, Joint.ChildBodyIndex, TargetChild, InOutBodies);
+			return true;
 		}
-		return true;
+
+		OutError = FString::Printf(
+			TEXT("generic Robot reset '%s' has an unknown target type"), *Binding.Name.ToString());
+		return false;
 	}
 }
 
-bool SetGenericRobotJointReset(
-	FUERLRobotResetSlotRef& Slot,
+bool ValidateGenericRobotJointReset(
+	const FUERLRobotResetSlotRef& Slot,
 	const FUERLRobotTopology& Topology,
-	TConstArrayView<int32> ParentBodyIndices,
 	const FUERLResetBinding& Binding,
 	double Value,
-	FString& OutError,
-	bool bApply)
+	FString& OutError)
 {
 	checkf(Slot.Component && Slot.ConstraintIndices, TEXT("generic Robot joint reset Slot view is incomplete"));
 	if (!Topology.Joints.IsValidIndex(Binding.JointIndex)
@@ -116,105 +172,31 @@ bool SetGenericRobotJointReset(
 			TEXT("generic Robot reset '%s' has no valid runtime joint"), *Binding.Name.ToString());
 		return false;
 	}
-	const FName ChildName = Topology.BodyNames[Joint.ChildBodyIndex];
-	const FName ParentName = Topology.BodyNames[Joint.ParentBodyIndex];
-	FBodyInstance* ChildInstance = FindUERLChaosBody(Slot.Component, ChildName);
-	FBodyInstance* ParentInstance = FindUERLChaosBody(Slot.Component, ParentName);
-	if (!ChildInstance || !ParentInstance)
+	if (Binding.TargetType != TEXT("joint_position") && Binding.TargetType != TEXT("joint_velocity"))
 	{
 		OutError = FString::Printf(
-			TEXT("generic Robot reset '%s' has no runtime body instance"),
-			*Binding.Name.ToString());
+			TEXT("generic Robot reset '%s' has an unknown target type"), *Binding.Name.ToString());
 		return false;
 	}
-	const FTransform ChildFrame = ComposeGenericConstraintFrameWorld(
-		Constraint->GetRefFrame(EConstraintFrame::Frame1),
-		ChildInstance->GetUnrealWorldTransform());
-	const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
-		Constraint->GetRefFrame(EConstraintFrame::Frame2),
-		ParentInstance->GetUnrealWorldTransform());
-	const FVector AxisWorld = ChildFrame.TransformVectorNoScale(
-		GenericJointCoordinateAxis(Joint.Coordinate)).GetSafeNormal();
-	if (AxisWorld.IsNearlyZero())
+	if (Binding.TargetType == TEXT("joint_position")
+		&& Joint.CoordinateType != EUERLJointCoordinateType::Prismatic
+		&& Joint.CoordinateType != EUERLJointCoordinateType::Revolute)
 	{
 		OutError = FString::Printf(
-			TEXT("generic Robot reset '%s' has a zero constraint axis"), *Binding.Name.ToString());
+			TEXT("generic Robot reset '%s' has an unknown coordinate type"), *Binding.Name.ToString());
 		return false;
 	}
-
-	if (Binding.TargetType == TEXT("joint_position"))
-	{
-		FTransform TargetFrame = ParentFrame;
-		if (Joint.CoordinateType == EUERLJointCoordinateType::Prismatic)
-		{
-			TargetFrame.AddToTranslation(AxisWorld * static_cast<float>(Value * 100.0));
-		}
-		else if (Joint.CoordinateType == EUERLJointCoordinateType::Revolute)
-		{
-			const FTransform CoordinateRotation(
-				FQuat(GenericJointCoordinateAxis(Joint.Coordinate), static_cast<float>(Value)));
-			TargetFrame = CoordinateRotation * ParentFrame;
-		}
-		else
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot reset '%s' has an unknown coordinate type"), *Binding.Name.ToString());
-			return false;
-		}
-		const FTransform TargetBody = RecoverGenericBodyWorldFromConstraintFrame(
-			Constraint->GetRefFrame(EConstraintFrame::Frame1),
-			TargetFrame);
-		FUERLGenericBodyState TargetChild;
-		TargetChild.Transform = TargetBody;
-		TargetChild.LinearVelocity = ChildInstance->GetUnrealWorldVelocity();
-		TargetChild.AngularVelocity = ChildInstance->GetUnrealWorldAngularVelocityInRadians();
-		return bApply
-			? RebaseJointSubtree(
-				Slot, Topology, ParentBodyIndices, Joint.ChildBodyIndex, TargetChild, OutError)
-			: true;
-	}
-
-	if (Binding.TargetType == TEXT("joint_velocity"))
-	{
-		FUERLGenericBodyState TargetChild;
-		TargetChild.Transform = ChildInstance->GetUnrealWorldTransform();
-		const FVector Anchor = (ChildFrame.GetLocation() + ParentFrame.GetLocation()) * 0.5;
-		if (Joint.CoordinateType == EUERLJointCoordinateType::Revolute)
-		{
-			TargetChild.AngularVelocity = ParentInstance->GetUnrealWorldAngularVelocityInRadians()
-				+ AxisWorld * static_cast<float>(Value);
-			TargetChild.LinearVelocity = ParentInstance->GetUnrealWorldVelocityAtPoint(Anchor)
-				+ FVector::CrossProduct(
-					TargetChild.AngularVelocity,
-					TargetChild.Transform.GetLocation() - Anchor);
-		}
-		else
-		{
-			TargetChild.AngularVelocity = ParentInstance->GetUnrealWorldAngularVelocityInRadians();
-			const FVector AnchorVelocity = ParentInstance->GetUnrealWorldVelocityAtPoint(Anchor)
-				+ AxisWorld * static_cast<float>(Value * 100.0);
-			TargetChild.LinearVelocity = AnchorVelocity
-				+ FVector::CrossProduct(
-					TargetChild.AngularVelocity,
-					TargetChild.Transform.GetLocation() - Anchor);
-		}
-		return bApply
-			? RebaseJointSubtree(
-				Slot, Topology, ParentBodyIndices, Joint.ChildBodyIndex, TargetChild, OutError)
-			: true;
-	}
-	OutError = FString::Printf(
-		TEXT("generic Robot reset '%s' has an unknown target type"), *Binding.Name.ToString());
-	return false;
+	return true;
 }
 
 bool ApplyGenericRobotJointResetBindings(
-	FUERLRobotResetSlotRef& Slot,
+	const FUERLRobotResetSlotRef& Slot,
 	const FUERLRobotTopology& Topology,
 	TConstArrayView<int32> ParentBodyIndices,
 	TConstArrayView<FUERLResetBinding> ResetBindings,
 	const FUERLResetRow& Row,
 	const FString& TargetType,
+	TArray<FUERLGenericBodyState>& InOutBodies,
 	FString& OutError)
 {
 	if (Row.Values.IsEmpty())
@@ -226,8 +208,8 @@ bool ApplyGenericRobotJointResetBindings(
 		for (const FUERLResetBinding& Binding : ResetBindings)
 		{
 			if (Binding.TargetType == TargetType && Binding.JointIndex == JointIndex
-				&& !SetGenericRobotJointReset(
-					Slot, Topology, ParentBodyIndices, Binding, Row.Values[Binding.Index], OutError, true))
+				&& !ApplyOneJointReset(
+					Slot, Topology, ParentBodyIndices, Binding, Row.Values[Binding.Index], InOutBodies, OutError))
 			{
 				return false;
 			}

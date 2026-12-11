@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class UWorld;
 struct FBodyInstance;
 struct FConstraintInstance;
+struct FUERLGenericRobotCanonicalBody;
 
 /** RAII lease capturing original physics settings of a claimed authored Actor. */
 struct FUERLChaosSlotLease
@@ -30,12 +31,21 @@ struct FUERLChaosSlotLease
 	TArray<TPair<FName, uint8>> SavedSleepTypes;
 	TArray<FSavedBodyIterations> SavedIterations;
 
+	/** First-time bind: capture original settings when bSaveOriginal is true, then apply floor. */
 	void CaptureAndApply(
 		UWorld& World,
 		USkeletalMeshComponent& InComponent,
 		const TArray<FName>& BodyNames,
 		const FUERLSolverIterationSpec& Iterations,
 		bool bSaveOriginal);
+
+	/** Hot-update solver iteration floor without disturbing captured original lease state. */
+	void ApplyIterations(
+		UWorld& World,
+		USkeletalMeshComponent& InComponent,
+		const TArray<FName>& BodyNames,
+		const FUERLSolverIterationSpec& Iterations);
+
 	void Release();
 };
 
@@ -50,13 +60,13 @@ struct FUERLChaosSlotCache
 	TArray<float> CachedTargets;
 	TArray<float> LastAppliedDriveTargets;
 	TArray<int32> ContactAgeSteps;
+	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	TArray<UPrimitiveComponent*> PermittedGroundComponents;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	FUERLSlotCollisionProfile CollisionProfile;
-	float ProbeCeilingOffsetMeters = 1.0f;
-	float ProbeFloorDepthMeters = 2.0f;
+	FUERLCollisionIsolation CollisionIsolation;
 	float TorqueScale = 1.0f;
 	FUERLChaosSlotLease Lease;
 	TUniquePtr<FUERLGenericRobotSolverStepCommands> SolverStepCommands;
@@ -99,3 +109,24 @@ private:
 	FUERLPhysicsModel CachedModel;
 	TArray<FUERLChaosSlotCache> SlotCaches;
 };
+
+/**
+ * Domain-level spawn helpers confined to Private/Chaos/ so AssetLoader never
+ * touches FBodyInstance or SetAllBodies* directly.
+ */
+bool ReadUERLChaosRootNotifyRigidBodyCollision(const USkeletalMeshComponent* Component);
+
+bool InitializeUERLChaosRobotBodies(
+	USkeletalMeshComponent& Component,
+	const FUERLRobotTopology& Topology,
+	bool bOwnsActor,
+	bool bPreserveAuthoredCollisionProfile,
+	const FUERLSlotCollisionProfile& CollisionProfile,
+	int32 SlotId,
+	const FTransform& CanonicalFrame,
+	const FQuat& SlotGroundRotation,
+	TArray<FBodyInstance*>& OutBodyInstances,
+	TArray<FUERLGenericRobotCanonicalBody>& OutCanonicalBodies,
+	FString& OutError);
+
+void FinalizeUERLChaosHeadlessBodyBlend(USkeletalMeshComponent& Component);

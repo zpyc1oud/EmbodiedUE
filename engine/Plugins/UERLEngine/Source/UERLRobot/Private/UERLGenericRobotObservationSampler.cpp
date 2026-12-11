@@ -1,196 +1,61 @@
 #include "UERLGenericRobotObservationSampler.h"
-#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLBatchBinding.h"
-#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotKinematics.h"
-#include "Chaos/UERLGroundQuery.h"
 #include "UERLInterfaceTypes.h"
-#include "UERLPhysicsTypes.h"
 
-#include "Components/SkeletalMeshComponent.h"
-#include "Engine/World.h"
-#include "GameFramework/Actor.h"
 #include "PhysicsEngine/BodyInstance.h"
-#include "PhysicsEngine/ConstraintInstance.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace
 {
-	FORCEINLINE FBodyInstance* ResolveObservationBodyInstance(
+	constexpr double MetersToCm = 100.0;
+	constexpr double CmToMeters = 0.01;
+	constexpr double DeploymentProbeStartHeightM = 1.0;
+	constexpr double TrainingClearanceStartHeightM = 2.0;
+	constexpr double ClearanceEndDepthM = 20.0;
+	constexpr double TrainingScanStartHeightM = 100.0;
+	constexpr double ScanEndDepthM = 100.0;
+	constexpr double ScanForwardStartM = -1.0;
+	constexpr double ScanForwardStepM = 0.5;
+	constexpr double ScanLateralStartM = -0.6;
+	constexpr double ScanLateralStepM = 0.3;
+
+	FORCEINLINE float ResolveObservationContactSupport(
 		const FUERLRobotObservationSlotView& Slot,
 		const FUERLRobotTopology& Topology,
 		int32 BodyIndex)
 	{
-		if (Slot.BodyInstances && Slot.BodyInstances->IsValidIndex(BodyIndex) && (*Slot.BodyInstances)[BodyIndex])
+		if (Slot.PhysicsContacts && Slot.SlotIndex != INDEX_NONE
+			&& Slot.PhysicsContacts->BodiesPerSlot == Topology.BodyNames.Num())
 		{
-			return (*Slot.BodyInstances)[BodyIndex];
+			return Slot.PhysicsContacts->bGroundSupported[
+				Slot.PhysicsContacts->BodyOffset(Slot.SlotIndex, BodyIndex)] ? 1.0f : 0.0f;
 		}
-		return Topology.BodyNames.IsValidIndex(BodyIndex)
-			? FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex])
-			: nullptr;
+		return 0.0f;
 	}
 
-	FORCEINLINE FConstraintInstance* ResolveObservationConstraintInstance(
+	FORCEINLINE float ResolveObservationContactForce(
 		const FUERLRobotObservationSlotView& Slot,
-		int32 JointIndex)
+		const FUERLRobotTopology& Topology,
+		int32 BodyIndex)
 	{
-		if (Slot.Constraints && Slot.Constraints->IsValidIndex(JointIndex) && (*Slot.Constraints)[JointIndex])
+		if (Slot.PhysicsContacts && Slot.SlotIndex != INDEX_NONE
+			&& Slot.PhysicsContacts->BodiesPerSlot == Topology.BodyNames.Num())
 		{
-			return (*Slot.Constraints)[JointIndex];
+			return static_cast<float>(Slot.PhysicsContacts->NetForceNewtons[
+				Slot.PhysicsContacts->BodyOffset(Slot.SlotIndex, BodyIndex)].Size());
 		}
-		return (Slot.ConstraintIndices && Slot.ConstraintIndices->IsValidIndex(JointIndex))
-			? Slot.Component->GetConstraintInstanceByIndex((*Slot.ConstraintIndices)[JointIndex])
-			: nullptr;
-	}
-}
-
-FTransform ObserveGenericRobotBodyWorldTransform(
-	const FUERLRobotObservationSlotView& Slot,
-	const FUERLRobotTopology& Topology,
-	int32 BodyIndex)
-{
-	checkf(Slot.Component, TEXT("generic Robot ground query has no component"));
-	checkf(Topology.BodyNames.IsValidIndex(BodyIndex), TEXT("generic Robot ground query has invalid body index"));
-	if (Slot.PhysicsState && Slot.SlotIndex != INDEX_NONE
-		&& Slot.PhysicsState->BodiesPerSlot == Topology.BodyNames.Num())
-	{
-		if (BodyIndex == Topology.RootBodyIndex
-			&& Slot.PhysicsState->RootWorldTransform.IsValidIndex(Slot.SlotIndex))
-		{
-			return Slot.PhysicsState->RootWorldTransform[Slot.SlotIndex];
-		}
-		const int32 Offset = Slot.PhysicsState->BodyOffset(Slot.SlotIndex, BodyIndex);
-		if (Slot.PhysicsState->BodyWorldTransforms.IsValidIndex(Offset))
-		{
-			return Slot.PhysicsState->BodyWorldTransforms[Offset];
-		}
-	}
-	FBodyInstance* BodyInstance = ResolveObservationBodyInstance(Slot, Topology, BodyIndex);
-	checkf(BodyInstance, TEXT("generic Robot ground query has no body instance"));
-	FTransform WorldTransform = BodyInstance->GetUnrealWorldTransform();
-	if (BodyIndex == Topology.RootBodyIndex)
-	{
-		WorldTransform = RecoverGenericRobotRootWorld(Slot.RootCanonicalSlotTransform, WorldTransform);
-	}
-	return WorldTransform;
-}
-
-bool ReadGenericRobotJointScalar(
-	const FUERLRobotObservationSlotView& Slot,
-	const FUERLRobotTopology& Topology,
-	const FUERLRobotObservationPlanEntry& Entry,
-	bool bVelocity,
-	float& OutValue)
-{
-	if (!Slot.Component || !Slot.ConstraintIndices
-		|| !Slot.ConstraintIndices->IsValidIndex(Entry.JointIndex)
-		|| !Topology.Joints.IsValidIndex(Entry.JointIndex))
-	{
-		return false;
-	}
-	FConstraintInstance* Constraint = ResolveObservationConstraintInstance(Slot, Entry.JointIndex);
-	const FUERLJointTopology& Joint = Topology.Joints[Entry.JointIndex];
-	if (!Constraint || !Topology.BodyNames.IsValidIndex(Joint.ChildBodyIndex)
-		|| !Topology.BodyNames.IsValidIndex(Joint.ParentBodyIndex))
-	{
-		return false;
+		return 0.0f;
 	}
 
-	const EUERLJointCoordinate Coordinate = Joint.Coordinate;
-	const bool bAngular = IsGenericAngularCoordinate(Coordinate);
-
-	FBodyInstance* ChildInstance = ResolveObservationBodyInstance(Slot, Topology, Joint.ChildBodyIndex);
-	FBodyInstance* ParentInstance = ResolveObservationBodyInstance(Slot, Topology, Joint.ParentBodyIndex);
-	if (!ChildInstance || !ParentInstance)
-	{
-		return false;
-	}
-	const FTransform ChildFrame = ComposeGenericConstraintFrameWorld(
-		Constraint->GetRefFrame(EConstraintFrame::Frame1),
-		ChildInstance->GetUnrealWorldTransform());
-	const FVector AxisWorld = ChildFrame.TransformVectorNoScale(GenericJointCoordinateAxis(Coordinate)).GetSafeNormal();
-	if (AxisWorld.IsNearlyZero())
-	{
-		return false;
-	}
-	if (bVelocity)
-	{
-		if (bAngular)
-		{
-			const FVector RelativeAngularVelocity = ChildInstance->GetUnrealWorldAngularVelocityInRadians()
-				- ParentInstance->GetUnrealWorldAngularVelocityInRadians();
-			OutValue = static_cast<float>(FVector::DotProduct(RelativeAngularVelocity, AxisWorld));
-		}
-		else
-		{
-			const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
-				Constraint->GetRefFrame(EConstraintFrame::Frame2),
-				ParentInstance->GetUnrealWorldTransform());
-			const FVector RelativeLinearVelocity = ChildInstance->GetUnrealWorldVelocityAtPoint(
-				ChildFrame.GetLocation())
-				- ParentInstance->GetUnrealWorldVelocityAtPoint(ParentFrame.GetLocation());
-			OutValue = static_cast<float>(FVector::DotProduct(RelativeLinearVelocity, AxisWorld) / 100.0);
-		}
-		return true;
-	}
-	const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
-		Constraint->GetRefFrame(EConstraintFrame::Frame2),
-		ParentInstance->GetUnrealWorldTransform());
-	OutValue = static_cast<float>(MeasureGenericJointPosition(
-		ChildFrame, ParentFrame, Coordinate));
-	return true;
-}
-
-namespace
-{
-	/**
-	 * Deployment accepts any WorldStatic hit, so its probes start this far above
-	 * the root or body instead of above everything: high enough for the <=0.12 m
-	 * terrain relief seen in training, low enough to stay under indoor ceilings.
-	 */
-	constexpr double DeploymentProbeStartHeightCm = 100.0;
-
-	FUERLGroundQueryContext GroundQueryContext(
+	bool ResolveGroundClearanceMeters(
 		const FUERLRobotObservationSlotView& Slot,
-		TConstArrayView<AActor*> ResolvedPermittedActors,
-		TConstArrayView<UPrimitiveComponent*> PermittedComponents)
-	{
-		FUERLGroundQueryContext Context;
-		Context.IgnoredActor = Slot.Owner;
-		Context.CollisionProfile = Slot.CollisionProfile;
-		Context.PermittedActors = Slot.TerrainQueryActors;
-		Context.Purpose = Slot.TerrainQueryPurpose;
-		Context.GroundTraceChannel = Slot.GroundTraceChannel;
-		Context.ScratchHits = Slot.TerrainTraceHits;
-		Context.PermittedRawActors = !ResolvedPermittedActors.IsEmpty()
-			? ResolvedPermittedActors : Slot.ResolvedTerrainQueryActors;
-		Context.PermittedComponents = PermittedComponents;
-		return Context;
-	}
-
-	bool MeasureGroundClearanceWithTransform(
-		const FUERLRobotObservationSlotView& Slot,
-		const FTransform& BodyTransform,
-		TConstArrayView<AActor*> ResolvedPermittedActors,
-		TConstArrayView<UPrimitiveComponent*> PermittedComponents,
-		const FUERLPreparedGroundTargets* PreparedTargets,
+		const FUERLPhysicsState& State,
+		int32 SIdx,
 		int32 BodyIndex,
 		float& OutValue,
 		FString& OutError)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UERL_GenericRobot_GroundClearanceQuery);
-		if (!Slot.Component || !Slot.Owner)
-		{
-			OutError = TEXT("generic Robot ground-clearance query has no component or owner");
-			return false;
-		}
-		UWorld* World = Slot.Component->GetWorld();
-		if (!World)
-		{
-			OutError = TEXT("generic Robot ground-clearance query has no World");
-			return false;
-		}
 		if (!Slot.GroundClearanceWorldHits || !Slot.GroundClearanceHitValid
 			|| !Slot.GroundClearanceHitValid->IsValidIndex(BodyIndex)
 			|| !Slot.GroundClearanceWorldHits->IsValidIndex(BodyIndex))
@@ -198,297 +63,52 @@ namespace
 			OutError = TEXT("generic Robot ground-clearance cache is missing");
 			return false;
 		}
-		const FVector BodyLocation = BodyTransform.GetLocation();
-		const double StartHeightCm = Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic
-			? DeploymentProbeStartHeightCm : 200.0;
-		const FVector Start = BodyLocation + FVector::UpVector * StartHeightCm;
-		const FVector End = BodyLocation - FVector::UpVector * 2000.0;
-		const FUERLGroundQueryContext QueryCtx = GroundQueryContext(
-			Slot, ResolvedPermittedActors, PermittedComponents);
-		FVector HitImpactPoint = FVector::ZeroVector;
-		bool bHit = false;
-		if (PreparedTargets)
-		{
-			bHit = QueryUERLGroundHit_PreparedLocked(
-				QueryCtx, *PreparedTargets, Start, End, TEXT("ground-clearance"), HitImpactPoint, OutError);
-		}
-		else
-		{
-			FHitResult Hit;
-			bHit = QueryUERLGroundHit(
-				QueryCtx, *World, Start, End, TEXT("ground-clearance"), Hit, OutError);
-			if (bHit)
-			{
-				HitImpactPoint = Hit.ImpactPoint;
-			}
-		}
-		if (bHit)
-		{
-			(*Slot.GroundClearanceWorldHits)[BodyIndex] = HitImpactPoint;
-			(*Slot.GroundClearanceHitValid)[BodyIndex] = 1;
-		}
-		else if ((*Slot.GroundClearanceHitValid)[BodyIndex])
-		{
-			HitImpactPoint = (*Slot.GroundClearanceWorldHits)[BodyIndex];
-		}
-		else
+		if ((*Slot.GroundClearanceHitValid)[BodyIndex] == 0)
 		{
 			OutError = FString::Printf(
-				TEXT("generic Robot ground-clearance query has no initial hit for body %d: %s"),
-				BodyIndex, *OutError);
+				TEXT("generic Robot ground-clearance query has no initial hit for body %d"), BodyIndex);
 			return false;
 		}
-		OutValue = static_cast<float>((BodyLocation.Z - HitImpactPoint.Z) / 100.0);
-		OutError.Reset();
+		const double BodyZMeters = State.BodyPosMeters[State.BodyOffset(SIdx, BodyIndex)].Z;
+		const double HitZMeters = (*Slot.GroundClearanceWorldHits)[BodyIndex].Z * CmToMeters;
+		OutValue = static_cast<float>(BodyZMeters - HitZMeters);
 		return true;
 	}
 
-	bool MeasureTerrainHeightScanWithTransform(
+	bool ResolveTerrainHeightScanMeters(
 		const FUERLRobotObservationSlotView& Slot,
 		const FUERLRobotTopology& Topology,
-		const FTransform& BodyTransform,
-		TConstArrayView<AActor*> ResolvedPermittedActors,
-		TConstArrayView<UPrimitiveComponent*> PermittedComponents,
-		const FUERLPreparedGroundTargets* PreparedTargets,
+		const FUERLPhysicsState& State,
+		int32 SIdx,
 		int32 BodyIndex,
-		TArray<float>& OutValues,
 		FString& OutError)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UERL_GenericRobot_TerrainHeightQuery);
-		if (!Slot.Component || !Slot.Owner)
-		{
-			OutError = TEXT("generic Robot terrain scan has no component or owner");
-			return false;
-		}
-		UWorld* World = Slot.Component->GetWorld();
-		if (!World)
-		{
-			OutError = TEXT("generic Robot terrain scan has no World");
-			return false;
-		}
 		if (BodyIndex != Topology.RootBodyIndex)
 		{
 			OutError = TEXT("generic Robot terrain scan must be bound to the root body");
 			return false;
 		}
-		if (!Slot.TerrainHeightWorldHits || !Slot.TerrainHeightHitValid
+		if (!Slot.TerrainHeightValues || !Slot.TerrainHeightWorldHits || !Slot.TerrainHeightHitValid
 			|| Slot.TerrainHeightWorldHits->Num() != UERLTerrainHeightScanWidth
 			|| Slot.TerrainHeightHitValid->Num() != UERLTerrainHeightScanWidth)
 		{
 			OutError = TEXT("generic Robot terrain-height cache is missing");
 			return false;
 		}
-
-		const FVector WorldUp = FVector::UpVector;
-		FVector Forward = BodyTransform.GetRotation().GetForwardVector();
-		Forward = (Forward - WorldUp * FVector::DotProduct(Forward, WorldUp)).GetSafeNormal();
-		if (Forward.IsNearlyZero())
+		const double RootZMeters = State.BodyPosMeters[State.BodyOffset(SIdx, Topology.RootBodyIndex)].Z;
+		Slot.TerrainHeightValues->SetNumUninitialized(UERLTerrainHeightScanWidth);
+		for (int32 Index = 0; Index < UERLTerrainHeightScanWidth; ++Index)
 		{
-			Forward = FVector::ForwardVector;
-		}
-		const FVector Right = FVector::CrossProduct(WorldUp, Forward).GetSafeNormal();
-		const FVector RootLocation = BodyTransform.GetLocation();
-		const double StartHeightCm = Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic
-			? DeploymentProbeStartHeightCm : 10000.0;
-		const FUERLGroundQueryContext QueryCtx = GroundQueryContext(
-			Slot, ResolvedPermittedActors, PermittedComponents);
-		constexpr double ForwardStartM = -1.0;
-		constexpr double ForwardStepM = 0.5;
-		constexpr double LateralStartM = -0.6;
-		constexpr double LateralStepM = 0.3;
-		OutValues.SetNumUninitialized(UERLTerrainHeightScanWidth);
-		FHitResult Hit;
-		FString QueryError;
-		for (int32 ForwardIndex = 0; ForwardIndex < UERLTerrainHeightScanForwardCount; ++ForwardIndex)
-		{
-			for (int32 LateralIndex = 0; LateralIndex < UERLTerrainHeightScanLateralCount; ++LateralIndex)
+			if ((*Slot.TerrainHeightHitValid)[Index] == 0)
 			{
-				const int32 Index = ForwardIndex * UERLTerrainHeightScanLateralCount + LateralIndex;
-				const FVector2D Offset(
-					ForwardStartM + static_cast<double>(ForwardIndex) * ForwardStepM,
-					LateralStartM + static_cast<double>(LateralIndex) * LateralStepM);
-				const FVector Probe = RootLocation + (Forward * Offset.X + Right * Offset.Y) * 100.0;
-				const FVector Start = Probe + WorldUp * StartHeightCm;
-				const FVector End = Probe - WorldUp * 10000.0;
-				FVector HitImpactPoint = FVector::ZeroVector;
-				const bool bHit = PreparedTargets
-					? QueryUERLGroundHit_PreparedLocked(
-						QueryCtx, *PreparedTargets, Start, End, TEXT("terrain-height"), HitImpactPoint, QueryError)
-					: (QueryUERLGroundHit(
-						QueryCtx, *World, Start, End, TEXT("terrain-height"), Hit, QueryError)
-						&& ((HitImpactPoint = Hit.ImpactPoint), true));
-				if (bHit)
-				{
-					(*Slot.TerrainHeightWorldHits)[Index] = HitImpactPoint;
-					(*Slot.TerrainHeightHitValid)[Index] = 1;
-				}
-				else if ((*Slot.TerrainHeightHitValid)[Index])
-				{
-					HitImpactPoint = (*Slot.TerrainHeightWorldHits)[Index];
-				}
-				else
-				{
-					OutError = FString::Printf(
-						TEXT("generic Robot terrain-height query has no initial hit at scan index %d: %s"),
-						Index, *QueryError);
-					return false;
-				}
-				OutValues[Index] = static_cast<float>((HitImpactPoint.Z - RootLocation.Z) / 100.0);
+				OutError = FString::Printf(
+					TEXT("generic Robot terrain-height query has no initial hit at scan index %d"), Index);
+				return false;
 			}
+			const double HitZMeters = (*Slot.TerrainHeightWorldHits)[Index].Z * CmToMeters;
+			(*Slot.TerrainHeightValues)[Index] = static_cast<float>(HitZMeters - RootZMeters);
 		}
-		OutError.Reset();
 		return true;
-	}
-
-}
-
-bool MeasureGenericRobotGroundClearance(
-	const FUERLRobotObservationSlotView& Slot,
-	const FUERLRobotTopology& Topology,
-	int32 BodyIndex,
-	float& OutValue,
-	FString& OutError)
-{
-	if (!Slot.Component || !Slot.Owner)
-	{
-		OutError = TEXT("generic Robot ground-clearance query has no component or owner");
-		return false;
-	}
-	const FTransform BodyTransform = ObserveGenericRobotBodyWorldTransform(Slot, Topology, BodyIndex);
-	return MeasureGroundClearanceWithTransform(Slot, BodyTransform, {}, {}, nullptr, BodyIndex, OutValue, OutError);
-}
-
-bool MeasureGenericRobotTerrainHeightScan(
-	const FUERLRobotObservationSlotView& Slot,
-	const FUERLRobotTopology& Topology,
-	int32 BodyIndex,
-	TArray<float>& OutValues,
-	FString& OutError)
-{
-	if (!Slot.Component || !Slot.Owner)
-	{
-		OutError = TEXT("generic Robot terrain scan has no component or owner");
-		return false;
-	}
-	if (BodyIndex != Topology.RootBodyIndex)
-	{
-		OutError = TEXT("generic Robot terrain scan must be bound to the root body");
-		return false;
-	}
-	const FTransform BodyTransform = ObserveGenericRobotBodyWorldTransform(Slot, Topology, BodyIndex);
-	return MeasureTerrainHeightScanWithTransform(
-		Slot, Topology, BodyTransform, {}, {}, nullptr, BodyIndex, OutValues, OutError);
-}
-
-namespace
-{
-	struct FObservationPlanMask
-	{
-		TArray<uint8, TInlineAllocator<32>> NeedTransform;
-		TArray<uint8, TInlineAllocator<32>> NeedLinVel;
-		TArray<uint8, TInlineAllocator<32>> NeedAngVel;
-		bool bAnyPhysicsRead = false;
-		bool bHasPrismaticVel = false;
-		bool bNeedsGroundTrace = false;
-	};
-
-	FObservationPlanMask BuildObservationPlanMask(
-		const FUERLRobotTopology& Topology,
-		const TArray<int32>* ConstraintIndices,
-		TConstArrayView<FUERLRobotObservationPlanEntry> Plan)
-	{
-		FObservationPlanMask Mask;
-		const int32 NumBodies = Topology.BodyNames.Num();
-		Mask.NeedTransform.SetNumZeroed(NumBodies);
-		Mask.NeedLinVel.SetNumZeroed(NumBodies);
-		Mask.NeedAngVel.SetNumZeroed(NumBodies);
-		for (const FUERLRobotObservationPlanEntry& Entry : Plan)
-		{
-			checkf(
-				Topology.BodyNames.IsValidIndex(Entry.BodyIndex),
-				TEXT("generic Robot State field '%s' has invalid body index %d"),
-				*Entry.FieldName.ToString(), Entry.BodyIndex);
-			switch (Entry.Type)
-			{
-			case EUERLObservationType::GroundClearance:
-			case EUERLObservationType::TerrainHeight:
-				Mask.bNeedsGroundTrace = true;
-				Mask.NeedTransform[Entry.BodyIndex] = 1;
-				Mask.bAnyPhysicsRead = true;
-				break;
-			case EUERLObservationType::BodyPose:
-				Mask.NeedTransform[Entry.BodyIndex] = 1;
-				Mask.bAnyPhysicsRead = true;
-				break;
-			case EUERLObservationType::BodyLinearVelocity:
-				Mask.NeedLinVel[Entry.BodyIndex] = 1;
-				Mask.bAnyPhysicsRead = true;
-				break;
-			case EUERLObservationType::BodyAngularVelocity:
-				Mask.NeedAngVel[Entry.BodyIndex] = 1;
-				Mask.bAnyPhysicsRead = true;
-				break;
-			case EUERLObservationType::JointPosition:
-			case EUERLObservationType::JointVelocity:
-			{
-				checkf(
-					(!ConstraintIndices || ConstraintIndices->IsValidIndex(Entry.JointIndex))
-					&& Topology.Joints.IsValidIndex(Entry.JointIndex),
-					TEXT("generic Robot failed to read joint State field '%s'"), *Entry.FieldName.ToString());
-				const FUERLJointTopology& Joint = Topology.Joints[Entry.JointIndex];
-				checkf(
-					Topology.BodyNames.IsValidIndex(Joint.ChildBodyIndex)
-					&& Topology.BodyNames.IsValidIndex(Joint.ParentBodyIndex),
-					TEXT("generic Robot failed to read joint State field '%s'"), *Entry.FieldName.ToString());
-				Mask.NeedTransform[Joint.ChildBodyIndex] = 1;
-				if (Entry.Type == EUERLObservationType::JointPosition)
-				{
-					Mask.NeedTransform[Joint.ParentBodyIndex] = 1;
-				}
-				else if (IsGenericAngularCoordinate(Joint.Coordinate))
-				{
-					Mask.NeedAngVel[Joint.ChildBodyIndex] = 1;
-					Mask.NeedAngVel[Joint.ParentBodyIndex] = 1;
-				}
-				else
-				{
-					Mask.NeedTransform[Joint.ParentBodyIndex] = 1;
-					Mask.bHasPrismaticVel = true;
-				}
-				Mask.bAnyPhysicsRead = true;
-				break;
-			}
-			default:
-				break;
-			}
-		}
-		return Mask;
-	}
-
-	float ResolveObservationContactSupport(
-		const FUERLRobotObservationSlotView& Slot,
-		const FUERLRobotTopology& Topology,
-		int32 BodyIndex)
-	{
-		if (Slot.PhysicsContacts && Slot.PhysicsContacts->BodiesPerSlot == Topology.BodyNames.Num())
-		{
-			return Slot.PhysicsContacts->bGroundSupported[
-				Slot.PhysicsContacts->BodyOffset(Slot.SlotIndex, BodyIndex)] ? 1.0f : 0.0f;
-		}
-		return Slot.ContactState ? Slot.ContactState->SupportValue(BodyIndex) : 0.0f;
-	}
-
-	float ResolveObservationContactForce(
-		const FUERLRobotObservationSlotView& Slot,
-		const FUERLRobotTopology& Topology,
-		int32 BodyIndex)
-	{
-		if (Slot.PhysicsContacts && Slot.PhysicsContacts->BodiesPerSlot == Topology.BodyNames.Num())
-		{
-			return static_cast<float>(Slot.PhysicsContacts->NetForceNewtons[
-				Slot.PhysicsContacts->BodyOffset(Slot.SlotIndex, BodyIndex)].Size());
-		}
-		return Slot.ContactState ? Slot.ContactState->ContactForceNewtons(BodyIndex) : 0.0f;
 	}
 
 	bool WriteObservationEntryFromBackend(
@@ -497,10 +117,8 @@ namespace
 		const FUERLRobotTopology& Topology,
 		const FUERLRobotObservationPlanEntry& Entry,
 		const FUERLBatchFieldBinding* Binding,
-		const FTransform& ObservationFrame,
+		const FVector& OriginMeters,
 		const FQuat& InvObservationRotation,
-		TConstArrayView<AActor*> PermittedActorsView,
-		TConstArrayView<UPrimitiveComponent*> PermittedComponents,
 		FUERLNamedStateWriter& Writer,
 		FString& OutError)
 	{
@@ -524,16 +142,18 @@ namespace
 		{
 		case EUERLObservationType::BodyPose:
 			{
-				const FTransform& WorldTransform = (Entry.BodyIndex == Topology.RootBodyIndex)
-					? State.RootWorldTransform[SIdx]
-					: State.BodyWorldTransforms[State.BodyOffset(SIdx, Entry.BodyIndex)];
-				const FTransform LocalTransform = WorldTransform.GetRelativeTransform(ObservationFrame);
-				const FVector Position = LocalTransform.GetLocation() / 100.0;
-				const FQuat Rotation = LocalTransform.GetRotation().GetNormalized();
+				const int32 Offset = State.BodyOffset(SIdx, Entry.BodyIndex);
+				const FVector LocalPosMeters = InvObservationRotation.RotateVector(
+					State.BodyPosMeters[Offset] - OriginMeters);
+				const FQuat LocalRot = (InvObservationRotation * State.BodyRot[Offset]).GetNormalized();
 				const float Values[] = {
-					static_cast<float>(Position.X), static_cast<float>(Position.Y), static_cast<float>(Position.Z),
-					static_cast<float>(Rotation.X), static_cast<float>(Rotation.Y),
-					static_cast<float>(Rotation.Z), static_cast<float>(Rotation.W),
+					static_cast<float>(LocalPosMeters.X),
+					static_cast<float>(LocalPosMeters.Y),
+					static_cast<float>(LocalPosMeters.Z),
+					static_cast<float>(LocalRot.X),
+					static_cast<float>(LocalRot.Y),
+					static_cast<float>(LocalRot.Z),
+					static_cast<float>(LocalRot.W),
 				};
 				checkf(WriteVectorValue(TConstArrayView<float>(Values, UE_ARRAY_COUNT(Values))),
 					TEXT("generic Robot failed to write State field '%s'"), *Entry.FieldName.ToString());
@@ -569,13 +189,8 @@ namespace
 			break;
 		case EUERLObservationType::GroundClearance:
 			{
-				const FTransform& BodyTransform = (Entry.BodyIndex == Topology.RootBodyIndex)
-					? State.RootWorldTransform[SIdx]
-					: State.BodyWorldTransforms[State.BodyOffset(SIdx, Entry.BodyIndex)];
 				float Value = 0.0f;
-				if (!MeasureGroundClearanceWithTransform(
-					Slot, BodyTransform, PermittedActorsView, PermittedComponents, nullptr,
-					Entry.BodyIndex, Value, OutError))
+				if (!ResolveGroundClearanceMeters(Slot, State, SIdx, Entry.BodyIndex, Value, OutError))
 				{
 					return false;
 				}
@@ -585,10 +200,7 @@ namespace
 			break;
 		case EUERLObservationType::TerrainHeight:
 			{
-				checkf(Slot.TerrainHeightValues, TEXT("generic Robot terrain height buffer is missing"));
-				if (!MeasureTerrainHeightScanWithTransform(
-					Slot, Topology, State.RootWorldTransform[SIdx], PermittedActorsView, PermittedComponents,
-					nullptr, Entry.BodyIndex, *Slot.TerrainHeightValues, OutError))
+				if (!ResolveTerrainHeightScanMeters(Slot, Topology, State, SIdx, Entry.BodyIndex, OutError))
 				{
 					return false;
 				}
@@ -610,63 +222,171 @@ namespace
 		}
 		return true;
 	}
+}
 
-	bool WriteGenericRobotObservationFieldsImpl(
-		int32 SlotId,
-		const FUERLRobotObservationSlotView& Slot,
-		const FUERLRobotTopology& Topology,
-		TConstArrayView<FUERLRobotObservationPlanEntry> Plan,
-		const FObservationPlanMask& Mask,
-		FUERLNamedStateWriter& Writer,
-		FString& OutError,
-		TConstArrayView<const FUERLBatchFieldBinding*> PlanBindings)
+FTransform ObserveGenericRobotBodyWorldTransform(
+	const FUERLRobotObservationSlotView& Slot,
+	const FUERLRobotTopology& Topology,
+	int32 BodyIndex)
+{
+	checkf(Slot.Component, TEXT("generic Robot ground query has no component"));
+	checkf(Topology.BodyNames.IsValidIndex(BodyIndex), TEXT("generic Robot ground query has invalid body index"));
+	if (Slot.PhysicsState && Slot.SlotIndex != INDEX_NONE
+		&& Slot.PhysicsState->BodiesPerSlot == Topology.BodyNames.Num())
 	{
-		checkf(Slot.Component, TEXT("generic Robot cannot collect State without a component"));
-		checkf(Slot.PhysicsState && Slot.SlotIndex != INDEX_NONE,
-			TEXT("generic Robot observation requires populated FUERLPhysicsState from IUERLPhysicsBackend"));
-		OutError.Reset();
-
-		TArray<AActor*, TInlineAllocator<8>> LocalPermittedActors;
-		TConstArrayView<AActor*> PermittedActorsView;
-		TArray<UPrimitiveComponent*, TInlineAllocator<8>> PermittedComponents;
-		if (Mask.bNeedsGroundTrace)
+		const int32 Offset = Slot.PhysicsState->BodyOffset(Slot.SlotIndex, BodyIndex);
+		if (Slot.PhysicsState->BodyPosMeters.IsValidIndex(Offset)
+			&& Slot.PhysicsState->BodyRot.IsValidIndex(Offset))
 		{
-			PermittedActorsView = Slot.ResolvedTerrainQueryActors;
-			if (PermittedActorsView.IsEmpty() && Slot.TerrainQueryActors && !Slot.TerrainQueryActors->IsEmpty())
+			return FTransform(
+				Slot.PhysicsState->BodyRot[Offset],
+				Slot.PhysicsState->BodyPosMeters[Offset] * MetersToCm);
+		}
+	}
+	FBodyInstance* BodyInstance = (Slot.BodyInstances && Slot.BodyInstances->IsValidIndex(BodyIndex))
+		? (*Slot.BodyInstances)[BodyIndex]
+		: nullptr;
+	checkf(BodyInstance, TEXT("generic Robot ground query has no cached body instance"));
+	FTransform WorldTransform = BodyInstance->GetUnrealWorldTransform();
+	if (BodyIndex == Topology.RootBodyIndex)
+	{
+		WorldTransform = RecoverGenericRobotRootWorld(Slot.RootCanonicalSlotTransform, WorldTransform);
+	}
+	return WorldTransform;
+}
+
+bool BuildGenericRobotTerrainQueryBatch(
+	TConstArrayView<int32> SlotIds,
+	TConstArrayView<FUERLRobotObservationSlotView> SlotViews,
+	const FUERLRobotTopology& Topology,
+	TConstArrayView<FUERLRobotObservationPlanEntry> Plan,
+	FUERLTerrainQueryBatchRequest& OutRequest,
+	TArray<FUERLSlotTerrainRaySlice>& OutSlices)
+{
+	OutRequest.SlotIndices.Reset();
+	OutRequest.RaysPerSlot.Reset();
+	OutRequest.ProbeStartsMeters.Reset();
+	OutRequest.ProbeEndsMeters.Reset();
+	OutSlices.Reset();
+
+	int32 RaysPerSlotCount = 0;
+	for (const FUERLRobotObservationPlanEntry& Entry : Plan)
+	{
+		if (Entry.Type == EUERLObservationType::GroundClearance)
+		{
+			RaysPerSlotCount += 1;
+		}
+		else if (Entry.Type == EUERLObservationType::TerrainHeight)
+		{
+			RaysPerSlotCount += UERLTerrainHeightScanWidth;
+		}
+	}
+	if (RaysPerSlotCount == 0 || SlotIds.IsEmpty())
+	{
+		return false;
+	}
+
+	OutRequest.SlotIndices.Reserve(SlotIds.Num());
+	OutRequest.RaysPerSlot.Reserve(SlotIds.Num());
+	OutRequest.ProbeStartsMeters.Reserve(SlotIds.Num() * RaysPerSlotCount);
+	OutRequest.ProbeEndsMeters.Reserve(SlotIds.Num() * RaysPerSlotCount);
+	OutSlices.Reserve(SlotIds.Num());
+
+	const FVector WorldUp = FVector::UpVector;
+	for (int32 Idx = 0; Idx < SlotIds.Num(); ++Idx)
+	{
+		const int32 SlotId = SlotIds[Idx];
+		const FUERLRobotObservationSlotView& Slot = SlotViews[Idx];
+		checkf(Slot.PhysicsState && Slot.SlotIndex != INDEX_NONE,
+			TEXT("terrain query batch requires populated FUERLPhysicsState"));
+		const FUERLPhysicsState& State = *Slot.PhysicsState;
+		const int32 SIdx = Slot.SlotIndex;
+		const bool bDeployment = Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+
+		const int32 RayStart = OutRequest.ProbeStartsMeters.Num();
+		for (const FUERLRobotObservationPlanEntry& Entry : Plan)
+		{
+			if (Entry.Type == EUERLObservationType::GroundClearance)
 			{
-				LocalPermittedActors.Reserve(Slot.TerrainQueryActors->Num());
-				for (const TWeakObjectPtr<AActor>& WeakActor : *Slot.TerrainQueryActors)
+				const FVector BodyPosM = State.BodyPosMeters[State.BodyOffset(SIdx, Entry.BodyIndex)];
+				const double StartH = bDeployment ? DeploymentProbeStartHeightM : TrainingClearanceStartHeightM;
+				OutRequest.ProbeStartsMeters.Add(BodyPosM + WorldUp * StartH);
+				OutRequest.ProbeEndsMeters.Add(BodyPosM - WorldUp * ClearanceEndDepthM);
+			}
+			else if (Entry.Type == EUERLObservationType::TerrainHeight)
+			{
+				const int32 RootOffset = State.BodyOffset(SIdx, Topology.RootBodyIndex);
+				const FVector RootPosM = State.BodyPosMeters[RootOffset];
+				const FQuat RootRot = State.BodyRot[RootOffset];
+				FVector Forward = RootRot.GetForwardVector();
+				Forward = (Forward - WorldUp * FVector::DotProduct(Forward, WorldUp)).GetSafeNormal();
+				if (Forward.IsNearlyZero())
 				{
-					if (AActor* RawActor = WeakActor.Get())
+					Forward = FVector::ForwardVector;
+				}
+				const FVector Right = FVector::CrossProduct(WorldUp, Forward).GetSafeNormal();
+				const double StartH = bDeployment ? DeploymentProbeStartHeightM : TrainingScanStartHeightM;
+				for (int32 FIdx = 0; FIdx < UERLTerrainHeightScanForwardCount; ++FIdx)
+				{
+					for (int32 LIdx = 0; LIdx < UERLTerrainHeightScanLateralCount; ++LIdx)
 					{
-						LocalPermittedActors.Add(RawActor);
+						const double FwdM = ScanForwardStartM + static_cast<double>(FIdx) * ScanForwardStepM;
+						const double LatM = ScanLateralStartM + static_cast<double>(LIdx) * ScanLateralStepM;
+						const FVector ProbeM = RootPosM + Forward * FwdM + Right * LatM;
+						OutRequest.ProbeStartsMeters.Add(ProbeM + WorldUp * StartH);
+						OutRequest.ProbeEndsMeters.Add(ProbeM - WorldUp * ScanEndDepthM);
 					}
 				}
-				PermittedActorsView = LocalPermittedActors;
 			}
-			ResolveUERLPermittedGroundComponents(
-				GroundQueryContext(Slot, PermittedActorsView, {}), PermittedComponents);
 		}
+		const int32 RayCount = OutRequest.ProbeStartsMeters.Num() - RayStart;
+		OutRequest.SlotIndices.Add(SlotId);
+		OutRequest.RaysPerSlot.Add(RayCount);
+		OutSlices.Add({ SlotId, RayStart, RayCount });
+	}
+	return true;
+}
 
-		const FTransform ObservationFrame(Slot.ObservationRotation, Slot.Origin);
-		const FQuat InvObservationRotation = Slot.ObservationRotation.Inverse();
-
-		for (int32 PlanIndex = 0; PlanIndex < Plan.Num(); ++PlanIndex)
+void ApplyGenericRobotTerrainQueryBatchResult(
+	TConstArrayView<FUERLRobotObservationSlotView> SlotViews,
+	const FUERLRobotTopology& Topology,
+	TConstArrayView<FUERLRobotObservationPlanEntry> Plan,
+	TConstArrayView<FUERLSlotTerrainRaySlice> Slices,
+	const FUERLTerrainQueryBatchResult& Result)
+{
+	(void)Topology;
+	for (int32 SliceIdx = 0; SliceIdx < Slices.Num(); ++SliceIdx)
+	{
+		const FUERLRobotObservationSlotView& Slot = SlotViews[SliceIdx];
+		int32 Cursor = Slices[SliceIdx].RayStart;
+		for (const FUERLRobotObservationPlanEntry& Entry : Plan)
 		{
-			const FUERLBatchFieldBinding* Binding = PlanBindings.IsValidIndex(PlanIndex)
-				? PlanBindings[PlanIndex] : nullptr;
-			if (!WriteObservationEntryFromBackend(
-				SlotId, Slot, Topology, Plan[PlanIndex], Binding, ObservationFrame, InvObservationRotation,
-				PermittedActorsView, PermittedComponents, Writer, OutError))
+			if (Entry.Type == EUERLObservationType::GroundClearance)
 			{
-				return false;
+				if (Result.HitValid.IsValidIndex(Cursor) && Result.HitValid[Cursor] != 0
+					&& Slot.GroundClearanceWorldHits && Slot.GroundClearanceHitValid
+					&& Slot.GroundClearanceWorldHits->IsValidIndex(Entry.BodyIndex))
+				{
+					(*Slot.GroundClearanceWorldHits)[Entry.BodyIndex] = Result.HitPointMeters[Cursor] * MetersToCm;
+					(*Slot.GroundClearanceHitValid)[Entry.BodyIndex] = 1;
+				}
+				++Cursor;
+			}
+			else if (Entry.Type == EUERLObservationType::TerrainHeight)
+			{
+				for (int32 ScanIdx = 0; ScanIdx < UERLTerrainHeightScanWidth; ++ScanIdx)
+				{
+					if (Result.HitValid.IsValidIndex(Cursor) && Result.HitValid[Cursor] != 0
+						&& Slot.TerrainHeightWorldHits && Slot.TerrainHeightHitValid
+						&& Slot.TerrainHeightWorldHits->IsValidIndex(ScanIdx))
+					{
+						(*Slot.TerrainHeightWorldHits)[ScanIdx] = Result.HitPointMeters[Cursor] * MetersToCm;
+						(*Slot.TerrainHeightHitValid)[ScanIdx] = 1;
+					}
+					++Cursor;
+				}
 			}
 		}
-		if (Slot.ContactState)
-		{
-			Slot.ContactState->Clear();
-		}
-		return true;
 	}
 }
 
@@ -680,13 +400,27 @@ bool WriteGenericRobotObservationFields(
 	TConstArrayView<const FUERLBatchFieldBinding*> PlanBindings)
 {
 	checkf(Slot.Component, TEXT("generic Robot cannot collect State without a component"));
-	const FObservationPlanMask Mask = BuildObservationPlanMask(Topology, Slot.ConstraintIndices, Plan);
-	return WriteGenericRobotObservationFieldsImpl(
-		SlotId, Slot, Topology, Plan, Mask, Writer, OutError, PlanBindings);
+	checkf(Slot.PhysicsState && Slot.SlotIndex != INDEX_NONE,
+		TEXT("generic Robot observation requires populated FUERLPhysicsState from IUERLPhysicsBackend"));
+	OutError.Reset();
+
+	const FVector OriginMeters = Slot.Origin * CmToMeters;
+	const FQuat InvObservationRotation = Slot.ObservationRotation.Inverse();
+
+	for (int32 PlanIndex = 0; PlanIndex < Plan.Num(); ++PlanIndex)
+	{
+		const FUERLBatchFieldBinding* Binding = PlanBindings.IsValidIndex(PlanIndex)
+			? PlanBindings[PlanIndex] : nullptr;
+		if (!WriteObservationEntryFromBackend(
+			SlotId, Slot, Topology, Plan[PlanIndex], Binding, OriginMeters, InvObservationRotation, Writer, OutError))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 bool WriteGenericRobotObservationBatch(
-	UWorld* World,
 	TConstArrayView<int32> SlotIds,
 	TConstArrayView<FUERLRobotObservationSlotView> SlotViews,
 	const FUERLRobotTopology& Topology,
@@ -695,18 +429,11 @@ bool WriteGenericRobotObservationBatch(
 	FString& OutError,
 	TConstArrayView<const FUERLBatchFieldBinding*> PlanBindings)
 {
-	(void)World;
 	check(SlotIds.Num() == SlotViews.Num());
-	if (SlotIds.IsEmpty())
-	{
-		OutError.Reset();
-		return true;
-	}
-	const FObservationPlanMask Mask = BuildObservationPlanMask(Topology, SlotViews[0].ConstraintIndices, Plan);
 	for (int32 I = 0; I < SlotIds.Num(); ++I)
 	{
-		if (!WriteGenericRobotObservationFieldsImpl(
-			SlotIds[I], SlotViews[I], Topology, Plan, Mask, Writer, OutError, PlanBindings))
+		if (!WriteGenericRobotObservationFields(
+			SlotIds[I], SlotViews[I], Topology, Plan, Writer, OutError, PlanBindings))
 		{
 			return false;
 		}

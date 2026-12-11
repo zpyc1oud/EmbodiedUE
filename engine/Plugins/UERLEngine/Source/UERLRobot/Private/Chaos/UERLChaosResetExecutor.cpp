@@ -3,6 +3,7 @@
 #include "Chaos/UERLChaosSlotRegistry.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "PhysicsEngine/BodyInstance.h"
 
 #include <limits>
@@ -22,9 +23,15 @@ namespace
 			OutError = FString::Printf(TEXT("Chaos backend ResetSlots invalid SlotIndex %d"), Entry.SlotIndex);
 			return false;
 		}
-		if (!Slots[Entry.SlotIndex].Component.IsValid())
+		const FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
+		if (!Slot.Component.IsValid())
 		{
 			OutError = FString::Printf(TEXT("Chaos backend ResetSlots missing Component for Slot %d"), Entry.SlotIndex);
+			return false;
+		}
+		if (Entry.bResetOwnerTransform && !Slot.Owner.IsValid())
+		{
+			OutError = FString::Printf(TEXT("Chaos backend ResetSlots missing Owner for Slot %d"), Entry.SlotIndex);
 			return false;
 		}
 		const bool bHasBodyOverride = !Entry.BodyWorldTransforms.IsEmpty()
@@ -67,10 +74,26 @@ bool ExecuteChaosResetSlots(
 		}
 	}
 
-	// Phase 2: Commit validated slot resets.
+	// Phase 2: Commit validated slot resets (single-track Chaos body & frame mutation).
 	for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 	{
 		FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
+		if (Entry.bUpdateSlotFrame)
+		{
+			Slot.Frame = Entry.SlotFrame;
+		}
+		if (Entry.bResetOwnerTransform)
+		{
+			if (AActor* Owner = Slot.Owner.Get())
+			{
+				Owner->SetActorLocationAndRotation(
+					Entry.TargetOwnerWorld.GetLocation(),
+					Entry.TargetOwnerWorld.GetRotation().Rotator(),
+					false,
+					nullptr,
+					ETeleportType::TeleportPhysics);
+			}
+		}
 		USkeletalMeshComponent* Comp = Slot.Component.Get();
 		if (Entry.bResetComponentTransform && Comp)
 		{
@@ -88,12 +111,18 @@ bool ExecuteChaosResetSlots(
 			{
 				if (FBodyInstance* Body = Slot.BodyInstances[BodyIdx])
 				{
+					Body->ClearForces();
+					Body->ClearTorques();
 					Body->SetBodyTransform(Entry.BodyWorldTransforms[BodyIdx], ETeleportType::TeleportPhysics, false);
 					Body->SetLinearVelocity(Entry.BodyLinVelMeters[BodyIdx] * MetersToCm, false);
 					Body->SetAngularVelocityInRadians(Entry.BodyAngVelRad[BodyIdx], false);
 				}
 			}
 			Slot.ContactAgeSteps[BodyIdx] = 0;
+		}
+		if (bApplyBodies && Comp)
+		{
+			Comp->WakeAllRigidBodies();
 		}
 		for (float& CachedDriveTarget : Slot.LastAppliedDriveTargets)
 		{

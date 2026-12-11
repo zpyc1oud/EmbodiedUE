@@ -64,7 +64,7 @@ bool UUERLStepPipeline::ActivateForWorker()
 
 	UE_LOG(LogUERLWorker, Display, TEXT("[VERIFY] Worker World '%s' ready backend=%s gate=%s"),
 		*BoundWorld->GetName(),
-		PhysicsBackend.IsValid() ? *PhysicsBackend->BackendName().ToString() : TEXT("none"),
+		PhysicsBackend.IsValid() ? TEXT("Chaos") : TEXT("none"),
 		bGatePassed ? TEXT("PASS") : *GateFailure);
 
 	if (FUERLWorkerRuntime::Get().GetConfig().PresentationMode == EUERLPresentationMode::Viewport && !ViewportObserver)
@@ -185,13 +185,13 @@ bool UUERLStepPipeline::ValidateRequestedPhysics(double PhysicsDt, FString& OutE
 
 bool UUERLStepPipeline::ReadSolverFrameTime(int32& OutFrame, double& OutTime) const
 {
-	if (!PhysicsBackend.IsValid())
+	if (!BoundWorld)
 	{
 		return false;
 	}
 	FUERLSolverClockSnapshot Clock;
 	FString Error;
-	if (!PhysicsBackend->ReadSolverClock(Clock, Error))
+	if (!ReadUERLSolverClock(*BoundWorld, Clock, Error))
 	{
 		return false;
 	}

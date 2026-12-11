@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
-#include "UERLActuatorLaw.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
@@ -10,7 +9,7 @@
 class AActor;
 class USkeletalMeshComponent;
 
-/** Flags describing which static model sections changed in NotifyModelChanged(). */
+/** Bitmask for incremental hot-updates to a bound physics model. */
 enum class EUERLPhysicsModelFlags : uint32
 {
 	None = 0,
@@ -21,82 +20,94 @@ enum class EUERLPhysicsModelFlags : uint32
 };
 ENUM_CLASS_FLAGS(EUERLPhysicsModelFlags);
 
-/** Backend execution path for one actuator sharing the same SI control law. */
-enum class EUERLActuatorBackendMode : uint8
+/**
+ * Orthogonal per-slot collision isolation policy.
+ * Separates authored deployment collision preservation from shared-world
+ * negative collision groups and slot-isolated custom channels.
+ */
+enum class EUERLCollisionIsolationMode : uint8
 {
-	ImplicitJointDrive,
-	ExplicitSolverStepEffort,
+	PreserveAuthored,
+	SharedWorldGroup,
+	SlotIsolatedChannel,
 };
 
-/** Backend-agnostic SI specification for one indexed robot actuator. */
-struct UERLROBOT_API FUERLPhysicsActuatorSpec
+struct UERLROBOT_API FUERLCollisionIsolation
 {
-	int32 JointIndex = INDEX_NONE;
-	int32 TargetIndex = INDEX_NONE;
-	EUERLActuatorBackendMode Mode = EUERLActuatorBackendMode::ExplicitSolverStepEffort;
-	UERLRobot::FUERLActuatorLawConfig Law;
+	EUERLCollisionIsolationMode Mode = EUERLCollisionIsolationMode::SharedWorldGroup;
+	int32 CollisionGroup = 0;
+	ECollisionChannel Channel = ECC_WorldStatic;
 };
 
-/** Configurable Chaos/PBD iteration floor per robot topology (no global 32-iter hardcode). */
+/** Dynamic per-slot ground reference frame (UE cm origin + ground rotation). */
+struct UERLROBOT_API FUERLSlotFrame
+{
+	FVector OriginCm = FVector::ZeroVector;
+	FQuat GroundRotation = FQuat::Identity;
+};
+
+/** Minimum Chaos/solver iteration floor applied while a slot is leased. */
 struct UERLROBOT_API FUERLSolverIterationSpec
 {
-	uint8 MinPositionIterations = 16;
-	uint8 MinVelocityIterations = 4;
-	uint8 MinProjectionIterations = 0;
+	uint8 MinPositionIterations = 32;
+	uint8 MinVelocityIterations = 8;
+	uint8 MinProjectionIterations = 1;
 };
 
 /**
- * Static multi-slot robot topology, actuator parameters, and solver settings
- * (analogous to Newton's Model, using SI units and UWorld-free value types).
+ * Static topology, actuator, and solver description shared across all slots
+ * bound to an IUERLPhysicsBackend instance.
  */
 struct UERLROBOT_API FUERLPhysicsModel
 {
 	int32 NumSlots = 0;
 	int32 BodiesPerSlot = 0;
 	int32 JointsPerSlot = 0;
-	int32 RootBodyIndex = INDEX_NONE;
+	int32 RootBodyIndex = 0;
 
+	/** Canonical body names, length = BodiesPerSlot. */
 	TArray<FName> BodyNames;
-	TArray<int32> JointParentBody;
-	TArray<int32> JointChildBody;
-	TArray<EUERLJointCoordinate> JointCoordinate;
-	TArray<bool> JointIsPrismatic;
+
+	/** Full robot topology (single source of truth for bodies and joints). */
+	FUERLRobotTopology Topology;
+
+	/** Constraint reference frames populated by BindSlots (length = JointsPerSlot). */
 	TArray<FTransform> JointChildRefFrame;
 	TArray<FTransform> JointParentRefFrame;
 
-	TArray<FUERLPhysicsActuatorSpec> Actuators;
-	TArray<FUERLActuatorConfig> RawActuators;
-	FUERLRobotTopology Topology;
-	FUERLSolverIterationSpec Iterations;
+	/** Canonical root body transform in slot space per slot, length = NumSlots. */
+	TArray<FTransform> SlotRootCanonicalTransform;
+
+	/** Per-slot collision isolation policy, length = NumSlots. */
+	TArray<FUERLCollisionIsolation> SlotCollisionIsolation;
+
+	/** Full actuator configs for backend drive / solver-step command evaluation. */
+	TArray<FUERLActuatorConfig> Actuators;
 	bool bEnableSolverStepCallback = false;
 
-	TArray<FVector> SlotOriginCm;
-	TArray<FQuat> SlotGroundRotation;
-	TArray<FTransform> SlotRootCanonicalTransform;
-	TArray<FUERLSlotCollisionProfile> SlotCollisionProfiles;
+	FUERLSolverIterationSpec Iterations;
 };
 
-/**
- * Per-slot runtime actor/component binding passed once at BindSlots().
- * Encapsulates UE-specific ownership, authored-actor claiming, and terrain query filters.
- */
+/** Per-slot runtime handles passed once during BindSlots(). */
 struct UERLROBOT_API FUERLSlotRuntimeBinding
 {
 	AActor* Owner = nullptr;
 	USkeletalMeshComponent* Component = nullptr;
 	TArray<int32> ConstraintIndices;
+	FUERLSlotFrame InitialFrame;
+	FUERLSlotCollisionProfile CollisionProfile;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	bool bClaimedAuthoredActor = false;
-	float ProbeCeilingOffsetMeters = 1.0f;
-	float ProbeFloorDepthMeters = 2.0f;
+	bool bPreserveAuthoredCollisionProfile = false;
 };
 
 /**
- * Contiguous SoA read-only physics state snapshot (analogous to Newton's State).
- * All linear/angular quantities are in SI units (m, rad, m/s, rad/s) and root
- * bodies are already rebased through SlotRootCanonicalTransform.
+ * Flattened SI-unit physics state snapshot read atomically under one backend read lock.
+ * Layout:
+ *   Body arrays:  [SlotIndex * BodiesPerSlot + BodyIndex]
+ *   Joint arrays: [SlotIndex * JointsPerSlot + JointIndex]
  */
 struct UERLROBOT_API FUERLPhysicsState
 {
@@ -104,86 +115,110 @@ struct UERLROBOT_API FUERLPhysicsState
 	int32 BodiesPerSlot = 0;
 	int32 JointsPerSlot = 0;
 
-	/** Atomic solver clock captured under the same read lock as body/joint state. */
-	int32 SolverFrame = 0;
-	double SolverTime = 0.0;
-	double LastDt = 0.0;
-
+	/** World-space positions in metres (root body is already recovered to mesh frame). */
 	TArray<FVector> BodyPosMeters;
+	/** World-space orientations (unit quaternions). */
 	TArray<FQuat> BodyRot;
+	/** World-space linear velocities in m/s. */
 	TArray<FVector> BodyLinVelMeters;
+	/** World-space angular velocities in rad/s. */
 	TArray<FVector> BodyAngVelRad;
-	TArray<float> JointPos;
-	TArray<float> JointVel;
+	/** Per-slot root transform finiteness flag (1 = valid, 0 = NaN/Inf). */
 	TArray<uint8> RootTransformValid;
+
+	/** Joint positions in radians (revolute) or metres (prismatic). */
+	TArray<float> JointPos;
+	/** Joint velocities in rad/s (revolute) or m/s (prismatic). */
+	TArray<float> JointVel;
+
+	/** Atomic solver clock captured inside the same read lock. */
+	int32 SolverFrame = 0;
+	double SolverTimeSeconds = 0.0;
+	double LastStepDtSeconds = 0.0;
 
 	void Resize(int32 InNumSlots, int32 InBodiesPerSlot, int32 InJointsPerSlot)
 	{
-		NumSlots = FMath::Max(0, InNumSlots);
-		BodiesPerSlot = FMath::Max(0, InBodiesPerSlot);
-		JointsPerSlot = FMath::Max(0, InJointsPerSlot);
-		const int32 TotalBodies = NumSlots * BodiesPerSlot;
-		const int32 TotalJoints = NumSlots * JointsPerSlot;
+		if (NumSlots == InNumSlots && BodiesPerSlot == InBodiesPerSlot && JointsPerSlot == InJointsPerSlot
+			&& BodyPosMeters.Num() == InNumSlots * InBodiesPerSlot
+			&& JointPos.Num() == InNumSlots * InJointsPerSlot)
+		{
+			return;
+		}
+		NumSlots = InNumSlots;
+		BodiesPerSlot = InBodiesPerSlot;
+		JointsPerSlot = InJointsPerSlot;
+		const int32 TotalBodies = FMath::Max(0, NumSlots * BodiesPerSlot);
+		const int32 TotalJoints = FMath::Max(0, NumSlots * JointsPerSlot);
 		BodyPosMeters.SetNumZeroed(TotalBodies);
 		BodyRot.Init(FQuat::Identity, TotalBodies);
 		BodyLinVelMeters.SetNumZeroed(TotalBodies);
 		BodyAngVelRad.SetNumZeroed(TotalBodies);
+		RootTransformValid.Init(1, FMath::Max(0, NumSlots));
 		JointPos.SetNumZeroed(TotalJoints);
 		JointVel.SetNumZeroed(TotalJoints);
-		RootTransformValid.Init(1, NumSlots);
 	}
 
-	FORCEINLINE int32 BodyOffset(int32 SlotIndex, int32 BodyIndex) const
+	FORCEINLINE int32 BodyOffset(int32 SlotIdx, int32 BodyIdx) const
 	{
-		return SlotIndex * BodiesPerSlot + BodyIndex;
+		return SlotIdx * BodiesPerSlot + BodyIdx;
 	}
 
-	FORCEINLINE int32 JointOffset(int32 SlotIndex, int32 JointIndex) const
+	FORCEINLINE int32 JointOffset(int32 SlotIdx, int32 JointIdx) const
 	{
-		return SlotIndex * JointsPerSlot + JointIndex;
+		return SlotIdx * JointsPerSlot + JointIdx;
 	}
 };
 
 /**
- * Unified SI actuator control input (analogous to Newton's Control).
- * Supports both per-slot TorqueScale and optional per-joint control weights [0, 1]
- * for partial-body blending / ragdoll transitions.
+ * Unified control buffer written to the physics backend per control step.
+ * Empty SlotTorqueScale means 1.0 everywhere.
+ * Empty DirtySlotIndices means apply to all bound slots.
  */
 struct UERLROBOT_API FUERLPhysicsControl
 {
 	int32 NumSlots = 0;
 	int32 TargetsPerSlot = 0;
 
+	/** Flattened actuator targets [Slot * TargetsPerSlot + TargetIdx]. */
 	TArray<float> JointTargets;
-	/** Optional [NumSlots * TargetsPerSlot] per-joint weights in [0, 1]; empty means 1.0 everywhere. */
-	TArray<float> JointControlWeights;
-	/** Per-slot scalar torque scale in [0, 2]; empty means 1.0 everywhere. */
+	/** Per-slot global torque scale [Slot] in [0, 2]; empty means 1.0 everywhere. */
 	TArray<float> SlotTorqueScale;
-	/** Empty means update all slots; non-empty updates only the listed slots. */
+	/** Optional subset of slots to update; empty updates all slots. */
 	TArray<int32> DirtySlotIndices;
 };
 
 /**
- * First-class SI contact buffer (analogous to Newton's Contacts).
- * Replaces legacy hit-event + raycast support heuristics with direct 3D solver impulses.
+ * Flattened 3D SI-unit contact output per slot and body.
+ * Layout: [SlotIndex * BodiesPerSlot + BodyIndex].
  */
 struct UERLROBOT_API FUERLPhysicsContacts
 {
 	int32 NumSlots = 0;
 	int32 BodiesPerSlot = 0;
 
+	/** Net 3D contact force in Newtons (world space). */
 	TArray<FVector> NetForceNewtons;
+	/** Normal force magnitude projected onto slot ground-up in Newtons. */
 	TArray<float> NormalForceNewtons;
+	/** Force-weighted contact normal in world space (zero if no contact). */
 	TArray<FVector> ContactNormal;
+	/** 1 if any valid non-self environment contact occurred this step. */
 	TArray<uint8> bInContact;
+	/** 1 if contact is valid ground support (normal force above threshold along ground-up). */
 	TArray<uint8> bGroundSupported;
+	/** Consecutive solver steps in contact (reset to 0 when contact breaks or on slot reset). */
 	TArray<int32> ContactAgeSteps;
 
 	void Resize(int32 InNumSlots, int32 InBodiesPerSlot)
 	{
-		NumSlots = FMath::Max(0, InNumSlots);
-		BodiesPerSlot = FMath::Max(0, InBodiesPerSlot);
-		const int32 TotalBodies = NumSlots * BodiesPerSlot;
+		if (NumSlots == InNumSlots && BodiesPerSlot == InBodiesPerSlot
+			&& NetForceNewtons.Num() == InNumSlots * InBodiesPerSlot)
+		{
+			return;
+		}
+		NumSlots = InNumSlots;
+		BodiesPerSlot = InBodiesPerSlot;
+		const int32 TotalBodies = FMath::Max(0, NumSlots * BodiesPerSlot);
 		NetForceNewtons.SetNumZeroed(TotalBodies);
 		NormalForceNewtons.SetNumZeroed(TotalBodies);
 		ContactNormal.SetNumZeroed(TotalBodies);
@@ -192,71 +227,87 @@ struct UERLROBOT_API FUERLPhysicsContacts
 		ContactAgeSteps.SetNumZeroed(TotalBodies);
 	}
 
-	void ClearStep()
+	void ClearSlot(int32 SlotIdx)
 	{
-		for (FVector& Force : NetForceNewtons)
+		if (SlotIdx < 0 || SlotIdx >= NumSlots || BodiesPerSlot <= 0)
 		{
-			Force = FVector::ZeroVector;
+			return;
 		}
-		for (float& NormalForce : NormalForceNewtons)
+		const int32 Base = SlotIdx * BodiesPerSlot;
+		for (int32 B = 0; B < BodiesPerSlot; ++B)
 		{
-			NormalForce = 0.0f;
-		}
-		for (FVector& Normal : ContactNormal)
-		{
-			Normal = FVector::ZeroVector;
-		}
-		for (uint8& Flag : bInContact)
-		{
-			Flag = 0;
-		}
-		for (uint8& Flag : bGroundSupported)
-		{
-			Flag = 0;
+			const int32 Off = Base + B;
+			NetForceNewtons[Off] = FVector::ZeroVector;
+			NormalForceNewtons[Off] = 0.0f;
+			ContactNormal[Off] = FVector::ZeroVector;
+			bInContact[Off] = 0;
+			bGroundSupported[Off] = 0;
 		}
 	}
 
-	FORCEINLINE int32 BodyOffset(int32 SlotIndex, int32 BodyIndex) const
+	void ClearStep()
 	{
-		return SlotIndex * BodiesPerSlot + BodyIndex;
+		for (FVector& V : NetForceNewtons) { V = FVector::ZeroVector; }
+		for (float& F : NormalForceNewtons) { F = 0.0f; }
+		for (FVector& V : ContactNormal) { V = FVector::ZeroVector; }
+		for (uint8& B : bInContact) { B = 0; }
+		for (uint8& B : bGroundSupported) { B = 0; }
+	}
+
+	FORCEINLINE int32 BodyOffset(int32 SlotIdx, int32 BodyIdx) const
+	{
+		return SlotIdx * BodiesPerSlot + BodyIdx;
 	}
 };
 
-/** One slot entry inside an atomic multi-slot physics reset batch. */
+/** Atomic per-slot reset payload validated before any mutation. */
 struct UERLROBOT_API FUERLSlotResetEntry
 {
 	int32 SlotIndex = INDEX_NONE;
-	/** Target world transforms in UE space for each body (length = BodiesPerSlot). */
-	TArray<FTransform> BodyWorldTransforms;
-	/** Target linear velocities in SI m/s (length = BodiesPerSlot). */
-	TArray<FVector> BodyLinVelMeters;
-	/** Target angular velocities in SI rad/s (length = BodiesPerSlot). */
-	TArray<FVector> BodyAngVelRad;
-	/** Optional initial actuator targets to republish after reset. */
-	TArray<float> InitialActuatorTargets;
-	bool bResetComponentTransform = false;
+	/** Updated dynamic slot ground frame (OriginCm + GroundRotation). */
+	FUERLSlotFrame SlotFrame;
+	bool bUpdateSlotFrame = false;
+	/** Optional owner actor teleport transform (UE cm). */
+	FTransform TargetOwnerWorld = FTransform::Identity;
+	bool bResetOwnerTransform = false;
+	/** Optional component teleport transform (UE cm). */
 	FTransform TargetComponentWorld = FTransform::Identity;
+	bool bResetComponentTransform = false;
+	/** Per-body world transforms (UE cm, length = BodiesPerSlot). */
+	TArray<FTransform> BodyWorldTransforms;
+	/** Per-body linear velocities in m/s (length = BodiesPerSlot). */
+	TArray<FVector> BodyLinVelMeters;
+	/** Per-body angular velocities in rad/s (length = BodiesPerSlot). */
+	TArray<FVector> BodyAngVelRad;
+	/** Optional initial actuator targets to publish after reset. */
+	TArray<float> InitialActuatorTargets;
 };
 
-/** Atomic batch of slot resets (validated completely before mutating any body). */
 struct UERLROBOT_API FUERLSlotResetBatch
 {
 	TArray<FUERLSlotResetEntry> Entries;
 };
 
-/** Pure SI batch terrain raycast request (no FHitResult or Chaos implicit shapes leaked). */
+/** Batched terrain raycast request in SI metres. */
 struct UERLROBOT_API FUERLTerrainQueryBatchRequest
 {
+	/** Slot index for each group of rays. */
 	TArray<int32> SlotIndices;
-	TArray<FVector> ProbeStartsMeters;
-	TArray<FVector> ProbeEndsMeters;
+	/** Number of rays belonging to each entry in SlotIndices. */
 	TArray<int32> RaysPerSlot;
+	/** Flattened ray start points in world metres (sum of RaysPerSlot). */
+	TArray<FVector> ProbeStartsMeters;
+	/** Flattened ray end points in world metres (sum of RaysPerSlot). */
+	TArray<FVector> ProbeEndsMeters;
 };
 
-/** Pure SI batch terrain raycast result aligned 1-to-1 with request probes. */
+/** Batched terrain raycast result in SI metres. */
 struct UERLROBOT_API FUERLTerrainQueryBatchResult
 {
+	/** Flattened world impact points in metres. */
 	TArray<FVector> HitPointMeters;
+	/** Flattened ray hit distances in metres. */
 	TArray<float> HitDistanceMeters;
+	/** 1 if the ray hit valid permitted terrain, 0 otherwise. */
 	TArray<uint8> HitValid;
 };

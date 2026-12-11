@@ -333,3 +333,48 @@ bool QueryUERLGroundHit(
 	OutHit = *MatchedHit;
 	return true;
 }
+
+bool QueryUERLGroundHitsBatch_Locked(
+	UWorld* World,
+	TConstArrayView<UPrimitiveComponent*> PermittedComponents,
+	const FUERLGroundQueryContext& Query,
+	TConstArrayView<FVector> StartsCm,
+	TConstArrayView<FVector> EndsCm,
+	const TCHAR* QueryName,
+	TArray<FVector>& OutImpactPointsCm,
+	FString& OutError)
+{
+	const int32 NumRays = StartsCm.Num();
+	if (EndsCm.Num() != NumRays)
+	{
+		OutError = TEXT("ground query batch start/end array mismatch");
+		return false;
+	}
+	OutImpactPointsCm.SetNumZeroed(NumRays);
+	bool bTraceOk = true;
+	FString TraceError;
+	FPhysicsCommand::ExecuteRead(World ? World->GetPhysicsScene() : nullptr, [&]()
+	{
+		FUERLPreparedGroundTargets PreparedTargets;
+		PrepareUERLPermittedGroundTargets_AssumesLocked(PermittedComponents, PreparedTargets);
+		for (int32 Index = 0; Index < NumRays; ++Index)
+		{
+			FVector ImpactPoint = FVector::ZeroVector;
+			if (!QueryUERLGroundHit_PreparedLocked(
+				Query, PreparedTargets, StartsCm[Index], EndsCm[Index], QueryName, ImpactPoint, TraceError))
+			{
+				TraceError = FString::Printf(TEXT("ray %d: %s"), Index, *TraceError);
+				bTraceOk = false;
+				return;
+			}
+			OutImpactPointsCm[Index] = ImpactPoint;
+		}
+	});
+	if (!bTraceOk)
+	{
+		OutError = MoveTemp(TraceError);
+		return false;
+	}
+	OutError.Reset();
+	return true;
+}

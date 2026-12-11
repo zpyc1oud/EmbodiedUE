@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "PhysicsEngine/ConstraintDrives.h"
-#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
@@ -35,8 +34,6 @@ struct FUERLGenericRobotSpawnedSlot
 {
 	TWeakObjectPtr<AActor> Owner;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
-	TWeakObjectPtr<UERLGenericRobotContactListener> ContactListener;
-	TUniquePtr<FGenericRobotContactState> ContactState;
 	TArray<int32> BoneIndices;
 	TArray<int32> ConstraintIndices;
 	TArray<FBodyInstance*> BodyInstances;

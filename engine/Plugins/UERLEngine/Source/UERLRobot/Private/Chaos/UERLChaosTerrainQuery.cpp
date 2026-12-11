@@ -10,6 +10,68 @@ namespace
 {
 	constexpr double MetersToCm = 100.0;
 	constexpr double CmToMeters = 0.01;
+
+	bool ComponentsMatch(
+		TConstArrayView<UPrimitiveComponent*> A,
+		TConstArrayView<UPrimitiveComponent*> B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Idx = 0; Idx < A.Num(); ++Idx)
+		{
+			if (A[Idx] != B[Idx])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ValidateTerrainQueryRequest(
+		const FUERLChaosSlotRegistry& Registry,
+		const FUERLTerrainQueryBatchRequest& Request,
+		FString& OutError)
+	{
+		if (!Registry.IsBound())
+		{
+			OutError = TEXT("Chaos backend QueryBatchTerrain called before BindSlots");
+			return false;
+		}
+		const int32 TotalRays = Request.ProbeStartsMeters.Num();
+		if (Request.ProbeEndsMeters.Num() != TotalRays
+			|| Request.SlotIndices.Num() != Request.RaysPerSlot.Num())
+		{
+			OutError = TEXT("Chaos backend QueryBatchTerrain request array lengths do not match");
+			return false;
+		}
+		int32 ExpectedRays = 0;
+		for (const int32 Count : Request.RaysPerSlot)
+		{
+			if (Count < 0)
+			{
+				OutError = TEXT("Chaos backend QueryBatchTerrain RaysPerSlot cannot be negative");
+				return false;
+			}
+			ExpectedRays += Count;
+		}
+		if (ExpectedRays != TotalRays)
+		{
+			OutError = TEXT("Chaos backend QueryBatchTerrain RaysPerSlot sum does not match probe count");
+			return false;
+		}
+		const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
+		for (const int32 SlotIdx : Request.SlotIndices)
+		{
+			if (!Slots.IsValidIndex(SlotIdx))
+			{
+				OutError = FString::Printf(TEXT("Chaos backend QueryBatchTerrain invalid SlotIndex %d"), SlotIdx);
+				return false;
+			}
+		}
+		return true;
+	}
 }
 
 bool ExecuteChaosTerrainQuery(
@@ -19,43 +81,12 @@ bool ExecuteChaosTerrainQuery(
 	FUERLTerrainQueryBatchResult& OutResult,
 	FString& OutError)
 {
-	if (!Registry.IsBound())
+	if (!ValidateTerrainQueryRequest(Registry, Request, OutError))
 	{
-		OutError = TEXT("Chaos backend QueryBatchTerrain called before BindSlots");
 		return false;
 	}
 	const int32 TotalRays = Request.ProbeStartsMeters.Num();
-	if (Request.ProbeEndsMeters.Num() != TotalRays
-		|| Request.SlotIndices.Num() != Request.RaysPerSlot.Num())
-	{
-		OutError = TEXT("Chaos backend QueryBatchTerrain request array lengths do not match");
-		return false;
-	}
-	int32 ExpectedRays = 0;
-	for (const int32 Count : Request.RaysPerSlot)
-	{
-		if (Count < 0)
-		{
-			OutError = TEXT("Chaos backend QueryBatchTerrain RaysPerSlot cannot be negative");
-			return false;
-		}
-		ExpectedRays += Count;
-	}
-	if (ExpectedRays != TotalRays)
-	{
-		OutError = TEXT("Chaos backend QueryBatchTerrain RaysPerSlot sum does not match probe count");
-		return false;
-	}
-
 	const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
-	for (const int32 SlotIdx : Request.SlotIndices)
-	{
-		if (!Slots.IsValidIndex(SlotIdx))
-		{
-			OutError = FString::Printf(TEXT("Chaos backend QueryBatchTerrain invalid SlotIndex %d"), SlotIdx);
-			return false;
-		}
-	}
 
 	OutResult.HitPointMeters.SetNumZeroed(TotalRays);
 	OutResult.HitDistanceMeters.SetNumZeroed(TotalRays);
@@ -66,17 +97,103 @@ bool ExecuteChaosTerrainQuery(
 		return true;
 	}
 
-	FPhysScene* Scene = World.GetPhysicsScene();
-	TArray<FHitResult> ScratchHits;
+	struct FSlotRaySpan
+	{
+		int32 SlotIdx = INDEX_NONE;
+		int32 RayStart = 0;
+		int32 RayCount = 0;
+	};
+	TArray<FSlotRaySpan, TInlineAllocator<64>> PreparedSpans;
+	TArray<FSlotRaySpan, TInlineAllocator<16>> WorldTraceSpans;
 
-	// Partition slots into lock-free prepared-shape queries vs unlocked world traces.
+	FPhysScene* Scene = World.GetPhysicsScene();
 	int32 RayCursor = 0;
 	for (int32 ReqIdx = 0; ReqIdx < Request.SlotIndices.Num(); ++ReqIdx)
 	{
 		const int32 SlotIdx = Request.SlotIndices[ReqIdx];
 		const int32 RayCount = Request.RaysPerSlot[ReqIdx];
 		const FUERLChaosSlotCache& Slot = Slots[SlotIdx];
+		const bool bUsePrepared = Scene != nullptr
+			&& Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned
+			&& !Slot.PermittedGroundComponents.IsEmpty();
+		if (bUsePrepared)
+		{
+			PreparedSpans.Add({ SlotIdx, RayCursor, RayCount });
+		}
+		else
+		{
+			WorldTraceSpans.Add({ SlotIdx, RayCursor, RayCount });
+		}
+		RayCursor += RayCount;
+	}
 
+	TArray<FHitResult> ScratchHits;
+
+	// Single hoisted physics read lock for all prepared-shape slots, deduplicating
+	// shared terrain targets across slots that reference the same ground primitives.
+	if (!PreparedSpans.IsEmpty())
+	{
+		FPhysicsCommand::ExecuteRead(Scene, [&]()
+		{
+			struct FPreparedGroup
+			{
+				TConstArrayView<UPrimitiveComponent*> Components;
+				FUERLPreparedGroundTargets Targets;
+			};
+			TArray<FPreparedGroup, TInlineAllocator<8>> Cache;
+
+			for (const FSlotRaySpan& Span : PreparedSpans)
+			{
+				const FUERLChaosSlotCache& Slot = Slots[Span.SlotIdx];
+				const FUERLPreparedGroundTargets* PreparedPtr = nullptr;
+				for (const FPreparedGroup& Group : Cache)
+				{
+					if (ComponentsMatch(Group.Components, Slot.PermittedGroundComponents))
+					{
+						PreparedPtr = &Group.Targets;
+						break;
+					}
+				}
+				if (!PreparedPtr)
+				{
+					FPreparedGroup& Group = Cache.AddDefaulted_GetRef();
+					Group.Components = Slot.PermittedGroundComponents;
+					PrepareUERLPermittedGroundTargets_AssumesLocked(Slot.PermittedGroundComponents, Group.Targets);
+					PreparedPtr = &Group.Targets;
+				}
+
+				FUERLGroundQueryContext Query;
+				Query.IgnoredActor = Slot.Owner.Get();
+				Query.CollisionProfile = Slot.CollisionProfile;
+				Query.PermittedActors = &Slot.TerrainQueryActors;
+				Query.Purpose = Slot.TerrainQueryPurpose;
+				Query.GroundTraceChannel = Slot.GroundTraceChannel;
+				Query.ScratchHits = &ScratchHits;
+				Query.PermittedComponents = Slot.PermittedGroundComponents;
+
+				for (int32 LocalRay = 0; LocalRay < Span.RayCount; ++LocalRay)
+				{
+					const int32 Idx = Span.RayStart + LocalRay;
+					const FVector StartCm = Request.ProbeStartsMeters[Idx] * MetersToCm;
+					const FVector EndCm = Request.ProbeEndsMeters[Idx] * MetersToCm;
+					FVector ImpactCm = FVector::ZeroVector;
+					FString RayError;
+					if (QueryUERLGroundHit_PreparedLocked(
+						Query, *PreparedPtr, StartCm, EndCm, TEXT("ChaosBackendTerrainQuery"), ImpactCm, RayError))
+					{
+						OutResult.HitPointMeters[Idx] = ImpactCm * CmToMeters;
+						OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, ImpactCm) * CmToMeters);
+						OutResult.HitValid[Idx] = 1;
+					}
+				}
+			}
+		});
+	}
+
+	// Deployment / WorldStatic fallback traces outside the read lock.
+	for (const FSlotRaySpan& Span : WorldTraceSpans)
+	{
+		const FUERLChaosSlotCache& Slot = Slots[Span.SlotIdx];
 		FUERLGroundQueryContext Query;
 		Query.IgnoredActor = Slot.Owner.Get();
 		Query.CollisionProfile = Slot.CollisionProfile;
@@ -86,52 +203,20 @@ bool ExecuteChaosTerrainQuery(
 		Query.ScratchHits = &ScratchHits;
 		Query.PermittedComponents = Slot.PermittedGroundComponents;
 
-		const bool bUsePrepared = Scene != nullptr
-			&& Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned
-			&& !Slot.PermittedGroundComponents.IsEmpty();
-
-		if (bUsePrepared)
+		for (int32 LocalRay = 0; LocalRay < Span.RayCount; ++LocalRay)
 		{
-			FPhysicsCommand::ExecuteRead(Scene, [&]()
+			const int32 Idx = Span.RayStart + LocalRay;
+			const FVector StartCm = Request.ProbeStartsMeters[Idx] * MetersToCm;
+			const FVector EndCm = Request.ProbeEndsMeters[Idx] * MetersToCm;
+			FHitResult Hit;
+			FString RayError;
+			if (QueryUERLGroundHit(Query, World, StartCm, EndCm, TEXT("ChaosBackendTerrainQuery"), Hit, RayError))
 			{
-				FUERLPreparedGroundTargets Prepared;
-				PrepareUERLPermittedGroundTargets_AssumesLocked(Slot.PermittedGroundComponents, Prepared);
-				for (int32 LocalRay = 0; LocalRay < RayCount; ++LocalRay)
-				{
-					const int32 Idx = RayCursor + LocalRay;
-					const FVector StartCm = Request.ProbeStartsMeters[Idx] * MetersToCm;
-					const FVector EndCm = Request.ProbeEndsMeters[Idx] * MetersToCm;
-					FVector ImpactCm = FVector::ZeroVector;
-					FString RayError;
-					if (QueryUERLGroundHit_PreparedLocked(
-						Query, Prepared, StartCm, EndCm, TEXT("ChaosBackendTerrainQuery"), ImpactCm, RayError))
-					{
-						OutResult.HitPointMeters[Idx] = ImpactCm * CmToMeters;
-						OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, ImpactCm) * CmToMeters);
-						OutResult.HitValid[Idx] = 1;
-					}
-				}
-			});
-		}
-		else
-		{
-			for (int32 LocalRay = 0; LocalRay < RayCount; ++LocalRay)
-			{
-				const int32 Idx = RayCursor + LocalRay;
-				const FVector StartCm = Request.ProbeStartsMeters[Idx] * MetersToCm;
-				const FVector EndCm = Request.ProbeEndsMeters[Idx] * MetersToCm;
-				FHitResult Hit;
-				FString RayError;
-				if (QueryUERLGroundHit(Query, World, StartCm, EndCm, TEXT("ChaosBackendTerrainQuery"), Hit, RayError))
-				{
-					OutResult.HitPointMeters[Idx] = Hit.ImpactPoint * CmToMeters;
-					OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * CmToMeters);
-					OutResult.HitValid[Idx] = 1;
-				}
+				OutResult.HitPointMeters[Idx] = Hit.ImpactPoint * CmToMeters;
+				OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * CmToMeters);
+				OutResult.HitValid[Idx] = 1;
 			}
 		}
-
-		RayCursor += RayCount;
 	}
 
 	OutError.Reset();

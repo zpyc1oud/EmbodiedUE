@@ -4,7 +4,6 @@
 #include "Chaos/Collision/ParticleCollisions.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/UERLChaosSlotRegistry.h"
-#include "Chaos/UERLGenericRobotContactListener.h"
 #include "Engine/World.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
@@ -18,6 +17,18 @@ namespace
 	constexpr double CmToMeters = 0.01;
 	constexpr float GroundSupportForceThresholdN = 1.0e-3f;
 	constexpr double GroundSupportNormalCosThreshold = 0.5;
+
+	bool IsChaosContactForceStateAccepted(
+		EUERLCollisionIsolationMode Mode,
+		Chaos::EObjectStateType OtherState)
+	{
+		if (Mode == EUERLCollisionIsolationMode::SlotIsolatedChannel)
+		{
+			return true;
+		}
+		return OtherState == Chaos::EObjectStateType::Static
+			|| OtherState == Chaos::EObjectStateType::Kinematic;
+	}
 }
 
 bool ReadChaosBatchState(
@@ -57,8 +68,8 @@ bool ReadChaosBatchState(
 		if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 		{
 			OutState.SolverFrame = Solver->GetCurrentFrame();
-			OutState.SolverTime = static_cast<double>(Solver->GetSolverTime());
-			OutState.LastDt = static_cast<double>(Solver->GetLastDt());
+			OutState.SolverTimeSeconds = static_cast<double>(Solver->GetSolverTime());
+			OutState.LastStepDtSeconds = static_cast<double>(Solver->GetLastDt());
 		}
 
 		TArray<FTransform, TInlineAllocator<32>> RawBodyTransforms;
@@ -98,8 +109,9 @@ bool ReadChaosBatchState(
 
 			for (int32 JointIdx = 0; JointIdx < Model.JointsPerSlot; ++JointIdx)
 			{
-				const int32 ChildIdx = Model.JointChildBody[JointIdx];
-				const int32 ParentIdx = Model.JointParentBody[JointIdx];
+				const FUERLJointTopology& Joint = Model.Topology.Joints[JointIdx];
+				const int32 ChildIdx = Joint.ChildBodyIndex;
+				const int32 ParentIdx = Joint.ParentBodyIndex;
 				if (!Slot.BodyInstances.IsValidIndex(ChildIdx) || !Slot.BodyInstances.IsValidIndex(ParentIdx)
 					|| !Slot.BodyInstances[ChildIdx] || !Slot.BodyInstances[ParentIdx])
 				{
@@ -109,7 +121,7 @@ bool ReadChaosBatchState(
 					Model.JointChildRefFrame[JointIdx], RawBodyTransforms[ChildIdx]);
 				const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
 					Model.JointParentRefFrame[JointIdx], RawBodyTransforms[ParentIdx]);
-				const EUERLJointCoordinate Coord = Model.JointCoordinate[JointIdx];
+				const EUERLJointCoordinate Coord = Joint.Coordinate;
 				const FVector AxisWorld = ChildFrame.TransformVectorNoScale(
 					GenericJointCoordinateAxis(Coord)).GetSafeNormal();
 				const int32 JOffset = OutState.JointOffset(SlotIdx, JointIdx);
@@ -120,7 +132,7 @@ bool ReadChaosBatchState(
 					OutState.JointVel[JOffset] = 0.0f;
 					continue;
 				}
-				if (Model.JointIsPrismatic[JointIdx])
+				if (!IsGenericAngularCoordinate(Coord))
 				{
 					const FVector RelVel = Slot.BodyInstances[ChildIdx]->GetUnrealWorldVelocityAtPoint_AssumesLocked(
 							ChildFrame.GetLocation())
@@ -170,7 +182,7 @@ namespace
 	bool AccumulateBodyContactImpulse(
 		Chaos::FPBDRigidParticleHandle* Particle,
 		const TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>>& RobotParticles,
-		EUERLEnvironmentCollisionScope Scope,
+		EUERLCollisionIsolationMode Mode,
 		FVector& OutNetImpulse)
 	{
 		OutNetImpulse = FVector::ZeroVector;
@@ -190,7 +202,7 @@ namespace
 				}
 				Chaos::FGeometryParticleHandle* Other = (P0 == Particle) ? P1 : P0;
 				if (!Other || RobotParticles.Contains(Other)
-					|| !IsGenericRobotContactForceStateAccepted(Scope, Other->ObjectState()))
+					|| !IsChaosContactForceStateAccepted(Mode, Other->ObjectState()))
 				{
 					return Chaos::ECollisionVisitorResult::Continue;
 				}
@@ -266,7 +278,6 @@ bool ReadChaosBatchContacts(
 	}
 
 	OutContacts.Resize(Model.NumSlots, Model.BodiesPerSlot);
-	OutContacts.ClearStep();
 
 	FPhysScene* Scene = World.GetPhysicsScene();
 	if (!Scene)
@@ -284,19 +295,16 @@ bool ReadChaosBatchContacts(
 
 		for (const int32 SlotIdx : SlotIndices)
 		{
+			OutContacts.ClearSlot(SlotIdx);
 			FUERLChaosSlotCache& Slot = Slots[SlotIdx];
-			const EUERLEnvironmentCollisionScope Scope = Slot.CollisionProfile.IsValid()
-				? Slot.CollisionProfile.Scope() : EUERLEnvironmentCollisionScope::SharedWorld;
-			const FQuat GroundRot = Model.SlotGroundRotation.IsValidIndex(SlotIdx)
-				? Model.SlotGroundRotation[SlotIdx] : FQuat::Identity;
-			const FVector GroundUp = GroundRot.RotateVector(FVector::UpVector).GetSafeNormal();
+			const FVector GroundUp = Slot.Frame.GroundRotation.RotateVector(FVector::UpVector).GetSafeNormal();
 
 			CollectSlotBodyParticles(Slot, Model.BodiesPerSlot, RobotParticles, BodyParticles);
 			for (int32 BodyIdx = 0; BodyIdx < Model.BodiesPerSlot; ++BodyIdx)
 			{
 				FVector NetImpulse = FVector::ZeroVector;
 				const bool bAnyValidContact = AccumulateBodyContactImpulse(
-					BodyParticles[BodyIdx], RobotParticles, Scope, NetImpulse);
+					BodyParticles[BodyIdx], RobotParticles, Slot.CollisionIsolation.Mode, NetImpulse);
 				WriteBodyContactOutputs(
 					NetImpulse,
 					bAnyValidContact,

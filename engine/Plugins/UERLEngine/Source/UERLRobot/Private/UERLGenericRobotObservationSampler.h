@@ -1,91 +1,83 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/HitResult.h"
+#include "UERLPhysicsTypes.h"
 #include "UERLRobotObservationPlan.h"
 #include "UERLProvider.h"
-#include "UERLSlotCollisionPlan.h"
 
 class AActor;
 class FUERLNamedStateWriter;
-class UPrimitiveComponent;
 class USkeletalMeshComponent;
 struct FBodyInstance;
-struct FConstraintInstance;
-struct FGenericRobotContactState;
 struct FUERLBatchFieldBinding;
-struct FUERLPhysicsContacts;
-struct FUERLPhysicsState;
 
 /**
- * Slot-local inputs for one observation sample. The provider fills this view from
- * its Slot storage; the sampler never owns Actor or contact lifetime.
+ * Slot-local read-only inputs for one observation sample.
+ * All physics state, contacts, and terrain hits are pre-populated on the game
+ * thread before WriteGenericRobotObservationBatch runs in ParallelFor.
  */
 struct FUERLRobotObservationSlotView
 {
 	USkeletalMeshComponent* Component = nullptr;
 	AActor* Owner = nullptr;
-	const TArray<int32>* ConstraintIndices = nullptr;
 	const TArray<FBodyInstance*>* BodyInstances = nullptr;
-	const TArray<FConstraintInstance*>* Constraints = nullptr;
 	FVector Origin = FVector::ZeroVector;
 	FQuat GroundRotation = FQuat::Identity;
 	/** Observation reference rotation; direct deployment uses world Up (identity). */
 	FQuat ObservationRotation = FQuat::Identity;
-	FUERLSlotCollisionProfile CollisionProfile;
-	const TArray<TWeakObjectPtr<AActor>>* TerrainQueryActors = nullptr;
-	TConstArrayView<AActor*> ResolvedTerrainQueryActors;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
-	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
-	FGenericRobotContactState* ContactState = nullptr;
-	/** Canonical root body transform in Slot space (for root pose recovery). */
+	/** Canonical root body transform in Slot space (for fallback root pose recovery). */
 	FTransform RootCanonicalSlotTransform = FTransform::Identity;
-	TArray<FHitResult>* TerrainTraceHits = nullptr;
 	TArray<float>* TerrainHeightValues = nullptr;
 	TArray<FVector>* TerrainHeightWorldHits = nullptr;
 	TArray<uint8>* TerrainHeightHitValid = nullptr;
 	TArray<FVector>* GroundClearanceWorldHits = nullptr;
 	TArray<uint8>* GroundClearanceHitValid = nullptr;
-	bool* OutRootTransformChecked = nullptr;
-	bool* OutRootTransformValid = nullptr;
 	int32 SlotIndex = INDEX_NONE;
 	const FUERLPhysicsState* PhysicsState = nullptr;
 	const FUERLPhysicsContacts* PhysicsContacts = nullptr;
 };
 
-/** Recover the observed world transform for one body, rebasing the root when needed. */
+/** Metadata mapping a batched terrain ray slice back into a slot's observation caches. */
+struct FUERLSlotTerrainRaySlice
+{
+	int32 SlotId = INDEX_NONE;
+	int32 RayStart = 0;
+	int32 RayCount = 0;
+};
+
+/** Recover the observed world transform (UE cm) for one body from FUERLPhysicsState. */
 UERLROBOT_API FTransform ObserveGenericRobotBodyWorldTransform(
 	const FUERLRobotObservationSlotView& Slot,
 	const FUERLRobotTopology& Topology,
 	int32 BodyIndex);
 
-/** Read one scalar joint position (m/rad) or velocity (m/s / rad/s). */
-UERLROBOT_API bool ReadGenericRobotJointScalar(
-	const FUERLRobotObservationSlotView& Slot,
+/**
+ * Build one batched SI terrain raycast request on the game thread covering every
+ * GroundClearance and TerrainHeight entry in Plan across SlotIds.
+ */
+UERLROBOT_API bool BuildGenericRobotTerrainQueryBatch(
+	TConstArrayView<int32> SlotIds,
+	TConstArrayView<FUERLRobotObservationSlotView> SlotViews,
 	const FUERLRobotTopology& Topology,
-	const FUERLRobotObservationPlanEntry& Entry,
-	bool bVelocity,
-	float& OutValue);
-
-/** Measure vertical ground clearance in metres beneath one body. */
-UERLROBOT_API bool MeasureGenericRobotGroundClearance(
-	const FUERLRobotObservationSlotView& Slot,
-	const FUERLRobotTopology& Topology,
-	int32 BodyIndex,
-	float& OutValue,
-	FString& OutError);
-
-/** Fill the fixed-width terrain height scan in Slot-local metres. */
-UERLROBOT_API bool MeasureGenericRobotTerrainHeightScan(
-	const FUERLRobotObservationSlotView& Slot,
-	const FUERLRobotTopology& Topology,
-	int32 BodyIndex,
-	TArray<float>& OutValues,
-	FString& OutError);
+	TConstArrayView<FUERLRobotObservationPlanEntry> Plan,
+	FUERLTerrainQueryBatchRequest& OutRequest,
+	TArray<FUERLSlotTerrainRaySlice>& OutSlices);
 
 /**
- * Write every planned observation for one Slot and clear the completed contact sample.
- * Unit and frame conversions for body/joint readings live only here.
+ * Apply batched SI terrain raycast results back into each slot's cm hit caches
+ * on the game thread before ParallelFor observation writing.
+ */
+UERLROBOT_API void ApplyGenericRobotTerrainQueryBatchResult(
+	TConstArrayView<FUERLRobotObservationSlotView> SlotViews,
+	const FUERLRobotTopology& Topology,
+	TConstArrayView<FUERLRobotObservationPlanEntry> Plan,
+	TConstArrayView<FUERLSlotTerrainRaySlice> Slices,
+	const FUERLTerrainQueryBatchResult& Result);
+
+/**
+ * Write every planned observation for one Slot purely from pre-read backend
+ * state, contacts, and terrain caches (thread-safe, zero UWorld/Chaos calls).
  */
 UERLROBOT_API bool WriteGenericRobotObservationFields(
 	int32 SlotId,
@@ -96,9 +88,8 @@ UERLROBOT_API bool WriteGenericRobotObservationFields(
 	FString& OutError,
 	TConstArrayView<const FUERLBatchFieldBinding*> PlanBindings = {});
 
-/** Batch-write observations for a contiguous slice of unique Slots under one physics read lock. */
+/** Batch-write observations for a contiguous slice of unique Slots purely from memory. */
 UERLROBOT_API bool WriteGenericRobotObservationBatch(
-	UWorld* World,
 	TConstArrayView<int32> SlotIds,
 	TConstArrayView<FUERLRobotObservationSlotView> SlotViews,
 	const FUERLRobotTopology& Topology,
