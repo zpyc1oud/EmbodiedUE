@@ -732,9 +732,11 @@ bool FUERLGenericRobotSharedWorldBodiesTest::RunTest(const FString& Parameters)
 	TUniquePtr<IUERLRobot> Robot = Factory->Create(Effective);
 	const FUERLRobotDescriptor& Descriptor = Factory->Describe();
 	const FUERLFieldDescriptor* ContactField = Descriptor.StateFields.FindByPredicate(
-		[](const FUERLFieldDescriptor& Field)
+		[&Topology](const FUERLFieldDescriptor& Field)
 		{
-			return Field.Observation.Type == EUERLObservationType::Contact;
+			return Field.Observation.Type == EUERLObservationType::Contact
+				&& Topology.BodyMotionTypes.IsValidIndex(Field.Observation.BodyIndex)
+				&& Topology.BodyMotionTypes[Field.Observation.BodyIndex] == EUERLBodyMotionType::Simulated;
 		});
 	TestNotNull(TEXT("shared-world fixture has a contact observation"), ContactField);
 	if (!ContactField)
@@ -848,8 +850,13 @@ bool FUERLGenericRobotSharedWorldBodiesTest::RunTest(const FString& Parameters)
 		Ground->SetActorLocation(FVector(
 			Components[0]->GetComponentLocation().X,
 			Components[0]->GetComponentLocation().Y,
-			ContactBottom - 25.0), false, nullptr, ETeleportType::TeleportPhysics);
+			ContactBottom - 24.0), false, nullptr, ETeleportType::TeleportPhysics);
 		constexpr double SolverStepSeconds = 1.0 / 120.0;
+		for (int32 TickIdx = 0; TickIdx < 4; ++TickIdx)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, static_cast<float>(SolverStepSeconds));
+			++GFrameCounter;
+		}
 		Robot->SamplePhysicsContacts(SolverStepSeconds);
 		for (float& Value : StateData)
 		{

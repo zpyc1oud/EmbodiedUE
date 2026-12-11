@@ -970,6 +970,7 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	FloorComp->SetCollisionObjectType(ECC_WorldDynamic);
 	FloorComp->SetCollisionResponseToAllChannels(ECR_Ignore);
 	FloorComp->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	FloorComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	FloorComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 	FloorComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 

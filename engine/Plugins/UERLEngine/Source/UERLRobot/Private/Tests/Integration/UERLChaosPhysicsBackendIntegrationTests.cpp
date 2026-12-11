@@ -305,6 +305,7 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 		AddError(Error);
 		return false;
 	}
+	Fix.Mesh->SetAllBodiesSimulatePhysics(true);
 	FUERLSlotCollisionPlan Plan;
 	FUERLPhysicsModel Model;
 	TArray<FUERLSlotRuntimeBinding> Bindings;
