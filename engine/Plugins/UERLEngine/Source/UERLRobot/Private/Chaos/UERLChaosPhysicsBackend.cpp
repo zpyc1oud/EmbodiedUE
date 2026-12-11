@@ -548,6 +548,10 @@ namespace
 				UPhysicalMaterial* Material = Slot.FrictionMaterial.Get();
 				Material->StaticFriction = StaticFrictions[Row];
 				Material->Friction = DynamicFrictions[Row];
+				if (!Restitutions.IsEmpty())
+				{
+					Material->Restitution = FMath::Clamp(Restitutions[Row], 0.0f, 1.0f);
+				}
 				Material->FrictionCombineMode = EFrictionCombineMode::Multiply;
 				Material->bOverrideFrictionCombineMode = true;
 				Comp->SetPhysMaterialOverride(Material);
