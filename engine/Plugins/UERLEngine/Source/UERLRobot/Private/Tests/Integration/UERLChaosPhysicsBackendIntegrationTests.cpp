@@ -646,20 +646,31 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ReadBatchState before impulse succeeds"), Backend->ReadBatchState({ 0 }, BeforeState, Error));
 	const FVector VelBefore = BeforeState.BodyLinVelMeters[BeforeState.BodyOffset(0, Model.RootBodyIndex)];
 
-	const FVector DeltaVelMps(2.5, -1.5, 0.0);
-	TestTrue(TEXT("ApplyRootImpulses succeeds"),
-		Backend->ApplyRootImpulses({ 0 }, { DeltaVelMps }, Error));
-	TestTrue(TEXT("StepSubsteps advances after impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	const FVector PosDeltaMps(2.5, 0.0, 0.0);
+	TestTrue(TEXT("Positive ApplyRootImpulses succeeds"),
+		Backend->ApplyRootImpulses({ 0 }, { PosDeltaMps }, Error));
+	TestTrue(TEXT("StepSubsteps advances after positive impulse"), Backend->StepSubsteps(1, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
-	FUERLPhysicsState AfterState;
-	TestTrue(TEXT("ReadBatchState after impulse succeeds"), Backend->ReadBatchState({ 0 }, AfterState, Error));
-	const FVector VelAfter = AfterState.BodyLinVelMeters[AfterState.BodyOffset(0, Model.RootBodyIndex)];
-	TestTrue(TEXT("Root linear velocity X increases by impulse delta"),
-		(VelAfter.X - VelBefore.X) > 1.0);
-	TestTrue(TEXT("Root linear velocity Y decreases by impulse delta"),
-		(VelAfter.Y - VelBefore.Y) < -0.5);
+	FUERLPhysicsState AfterPosState;
+	TestTrue(TEXT("ReadBatchState after positive impulse succeeds"), Backend->ReadBatchState({ 0 }, AfterPosState, Error));
+	const FVector VelAfterPos = AfterPosState.BodyLinVelMeters[AfterPosState.BodyOffset(0, Model.RootBodyIndex)];
+	TestTrue(TEXT("Root linear velocity X increases by positive impulse"),
+		(VelAfterPos.X - VelBefore.X) > 1.0);
+
+	const FVector NegDeltaMps(-5.0, 0.0, 0.0);
+	TestTrue(TEXT("Negative ApplyRootImpulses succeeds"),
+		Backend->ApplyRootImpulses({ 0 }, { NegDeltaMps }, Error));
+	TestTrue(TEXT("StepSubsteps advances after negative impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+	++GFrameCounter;
+
+	FUERLPhysicsState AfterNegState;
+	TestTrue(TEXT("ReadBatchState after negative impulse succeeds"), Backend->ReadBatchState({ 0 }, AfterNegState, Error));
+	const FVector VelAfterNeg = AfterNegState.BodyLinVelMeters[AfterNegState.BodyOffset(0, Model.RootBodyIndex)];
+	TestTrue(TEXT("Root linear velocity X decreases by negative impulse"),
+		(VelAfterNeg.X - VelAfterPos.X) < -2.0);
 	return true;
 }
 
