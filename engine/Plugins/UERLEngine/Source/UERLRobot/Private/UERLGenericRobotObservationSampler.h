@@ -8,7 +8,6 @@
 class AActor;
 class FUERLNamedStateWriter;
 class USkeletalMeshComponent;
-struct FBodyInstance;
 struct FUERLBatchFieldBinding;
 
 /**
@@ -20,7 +19,6 @@ struct FUERLRobotObservationSlotView
 {
 	USkeletalMeshComponent* Component = nullptr;
 	AActor* Owner = nullptr;
-	const TArray<FBodyInstance*>* BodyInstances = nullptr;
 	FVector Origin = FVector::ZeroVector;
 	FQuat GroundRotation = FQuat::Identity;
 	/** Observation reference rotation; direct deployment uses world Up (identity). */

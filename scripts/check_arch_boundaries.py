@@ -136,13 +136,17 @@ _STALE_SCAN_SKIP_FILES = frozenset(
 _CPP_OP_NAME_ASSIGN_RE = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.Name\s*=\s*TEXT\(\s*"([^"]+)"\s*\)\s*;')
 _CPP_OP_REGISTER_RE = re.compile(r"\bRegisterPlanOperator\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;")
 _CPP_CHAOS_SURFACE_RE = re.compile(
-    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight"
+    r"\b(?:FPhysicsCommand|FBodyInstance|FPhysicsActorHandle|GetBodyInstance|AddImpulse"
+    r"|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight"
     r"|AdvanceAndDispatch_External|PBDRigidsSolver\.h|PhysInterface_Chaos\.h)\b"
 )
 _CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
 _CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_ALLOWED_FILES = frozenset(
-    {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
+    {
+        "engine/Plugins/UERLEngine/Source/UERLProvider/Public/UERLSlotCollisionPlan.h",
+        "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
+    }
 )
 _CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(

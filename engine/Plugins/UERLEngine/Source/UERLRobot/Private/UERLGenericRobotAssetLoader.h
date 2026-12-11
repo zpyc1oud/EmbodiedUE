@@ -11,8 +11,6 @@ class AActor;
 class UPhysicalMaterial;
 class USkeletalMeshComponent;
 class UWorld;
-struct FBodyInstance;
-struct FConstraintInstance;
 
 /** Canonical body pose/velocity sampled in Slot space at spawn. */
 struct FUERLGenericRobotCanonicalBody
@@ -36,8 +34,6 @@ struct FUERLGenericRobotSpawnedSlot
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
 	TArray<int32> BoneIndices;
 	TArray<int32> ConstraintIndices;
-	TArray<FBodyInstance*> BodyInstances;
-	TArray<FConstraintInstance*> Constraints;
 	FVector Origin = FVector::ZeroVector;
 	FQuat GroundRotation = FQuat::Identity;
 	FUERLSlotCollisionProfile CollisionProfile;

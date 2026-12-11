@@ -3,9 +3,11 @@
 #include "CoreMinimal.h"
 #include "Chaos/UERLChaosSimCallback.h"
 #include "Engine/EngineTypes.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UERLPhysicsTypes.h"
 
 class AActor;
+class UPhysicalMaterial;
 class UPrimitiveComponent;
 class USkeletalMeshComponent;
 class UWorld;
@@ -60,12 +62,13 @@ struct FUERLChaosSlotCache
 	TArray<int32> ContactAgeSteps;
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
-	TArray<UPrimitiveComponent*> PermittedGroundComponents;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedGroundComponents;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	FUERLSlotCollisionProfile CollisionProfile;
 	FUERLCollisionIsolation CollisionIsolation;
 	float TorqueScale = 1.0f;
+	TStrongObjectPtr<UPhysicalMaterial> FrictionMaterial;
 	FUERLChaosSlotLease Lease;
 };
 
@@ -123,7 +126,6 @@ bool InitializeUERLChaosRobotBodies(
 	int32 SlotId,
 	const FTransform& CanonicalFrame,
 	const FQuat& SlotGroundRotation,
-	TArray<FBodyInstance*>& OutBodyInstances,
 	TArray<FUERLGenericRobotCanonicalBody>& OutCanonicalBodies,
 	FString& OutError);
 

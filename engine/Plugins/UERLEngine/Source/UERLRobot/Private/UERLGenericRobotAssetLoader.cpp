@@ -370,7 +370,6 @@ bool SpawnGenericRobotSlots(
 			Context.SlotId,
 			CanonicalFrame,
 			SlotGroundRotation,
-			Slot.BodyInstances,
 			Slot.CanonicalBodies,
 			OutError))
 		{
@@ -414,12 +413,10 @@ bool SpawnGenericRobotSlots(
 			DestroyGenericRobotSpawnedSlots(OutSlots);
 			return false;
 		}
-		Slot.Constraints.Reserve(Slot.ConstraintIndices.Num());
 		for (const int32 ConstraintIndex : Slot.ConstraintIndices)
 		{
 			FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(ConstraintIndex);
 			checkf(Constraint, TEXT("generic Robot runtime constraint %d is missing"), ConstraintIndex);
-			Slot.Constraints.Add(Constraint);
 			if (!bOwnsActor)
 			{
 				Slot.ClaimedProjection.Emplace(ConstraintIndex, Constraint->IsProjectionEnabled());

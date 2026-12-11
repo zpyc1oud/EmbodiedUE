@@ -1,10 +1,14 @@
 #include "Chaos/UERLChaosResetExecutor.h"
 
+#include "Chaos/KinematicTargets.h"
 #include "Chaos/UERLChaosSlotRegistry.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Physics/Experimental/PhysInterface_Chaos.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 namespace
 {
@@ -44,6 +48,34 @@ namespace
 		}
 		return true;
 	}
+
+	void ApplySlotBodyResets_AssumesLocked(
+		const FUERLSlotResetEntry& Entry,
+		FUERLChaosSlotCache& Slot,
+		int32 BodiesPerSlot)
+	{
+		for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
+		{
+			FBodyInstance* Body = Slot.BodyInstances[BodyIdx];
+			FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr;
+			if (!Handle)
+			{
+				continue;
+			}
+			auto& Particle = Handle->GetGameThreadAPI();
+			Particle.ClearForces();
+			Particle.ClearTorques();
+			if (Particle.ObjectState() == Chaos::EObjectStateType::Kinematic)
+			{
+				Particle.SetKinematicTarget(Chaos::FKinematicTarget());
+			}
+			FPhysicsInterface::SetGlobalPose_AssumesLocked(Handle, Entry.BodyWorldTransforms[BodyIdx], false);
+			FPhysicsInterface::SetLinearVelocity_AssumesLocked(
+				Handle, Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, false);
+			FPhysicsInterface::SetAngularVelocity_AssumesLocked(Handle, Entry.BodyAngVelRad[BodyIdx], false);
+			FPhysicsInterface::WakeUp_AssumesLocked(Handle);
+		}
+	}
 }
 
 bool ExecuteChaosResetSlots(
@@ -52,7 +84,6 @@ bool ExecuteChaosResetSlots(
 	const FUERLSlotResetBatch& Batch,
 	FString& OutError)
 {
-	(void)World;
 	if (!Registry.IsBound())
 	{
 		OutError = TEXT("Chaos backend ResetSlots called before BindSlots");
@@ -73,8 +104,9 @@ bool ExecuteChaosResetSlots(
 	TArray<int32, TInlineAllocator<64>> ResetSlotIndices;
 	ResetSlotIndices.Reserve(Batch.Entries.Num());
 	bool bAnyTargetsUpdated = false;
+	bool bAnyBodyOverride = false;
 
-	// Phase 2: Commit validated slot resets (single-track Chaos body & frame mutation).
+	// Phase 2: Commit Actor/Component transforms and slot metadata on GT.
 	for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 	{
 		ResetSlotIndices.Add(Entry.SlotIndex);
@@ -95,40 +127,45 @@ bool ExecuteChaosResetSlots(
 					ETeleportType::TeleportPhysics);
 			}
 		}
-		USkeletalMeshComponent* Comp = Slot.Component.Get();
-		if (Entry.bResetComponentTransform && Comp)
+		if (Entry.bResetComponentTransform)
 		{
-			Comp->SetWorldLocationAndRotation(
-				Entry.TargetComponentWorld.GetLocation(),
-				Entry.TargetComponentWorld.GetRotation().Rotator(),
-				false,
-				nullptr,
-				ETeleportType::TeleportPhysics);
-		}
-		const bool bApplyBodies = !Entry.BodyWorldTransforms.IsEmpty();
-		for (int32 BodyIdx = 0; BodyIdx < Model.BodiesPerSlot; ++BodyIdx)
-		{
-			if (bApplyBodies)
+			if (USkeletalMeshComponent* Comp = Slot.Component.Get())
 			{
-				if (FBodyInstance* Body = Slot.BodyInstances[BodyIdx])
-				{
-					Body->ClearForces();
-					Body->ClearTorques();
-					Body->SetBodyTransform(Entry.BodyWorldTransforms[BodyIdx], ETeleportType::TeleportPhysics, false);
-					Body->SetLinearVelocity(Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, false);
-					Body->SetAngularVelocityInRadians(Entry.BodyAngVelRad[BodyIdx], false);
-				}
+				Comp->SetWorldLocationAndRotation(
+					Entry.TargetComponentWorld.GetLocation(),
+					Entry.TargetComponentWorld.GetRotation().Rotator(),
+					false,
+					nullptr,
+					ETeleportType::TeleportPhysics);
 			}
-			Slot.ContactAgeSteps[BodyIdx] = 0;
 		}
-		if (bApplyBodies && Comp)
+		for (int32& Age : Slot.ContactAgeSteps)
 		{
-			Comp->WakeAllRigidBodies();
+			Age = 0;
 		}
+		bAnyBodyOverride |= !Entry.BodyWorldTransforms.IsEmpty();
 		if (!Entry.InitialActuatorTargets.IsEmpty())
 		{
 			Slot.CachedTargets = Entry.InitialActuatorTargets;
 			bAnyTargetsUpdated = true;
+		}
+	}
+
+	// Phase 3: Apply all rigid-body pose/velocity/force resets under a single Chaos write lock.
+	if (bAnyBodyOverride)
+	{
+		if (FPhysScene* Scene = World.GetPhysicsScene())
+		{
+			FPhysicsCommand::ExecuteWrite(Scene, [&]()
+			{
+				for (const FUERLSlotResetEntry& Entry : Batch.Entries)
+				{
+					if (!Entry.BodyWorldTransforms.IsEmpty())
+					{
+						ApplySlotBodyResets_AssumesLocked(Entry, Slots[Entry.SlotIndex], Model.BodiesPerSlot);
+					}
+				}
+			});
 		}
 	}
 

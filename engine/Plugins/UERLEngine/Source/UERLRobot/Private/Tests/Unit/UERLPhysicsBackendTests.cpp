@@ -74,6 +74,22 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("WriteControl failure populates OutError"), Error.IsEmpty());
 
 	Error.Reset();
+	const int32 ImpulseSlots[1] = { 0 };
+	const FVector ImpulseDeltas[1] = { FVector(1.0, 0.0, 0.0) };
+	TestFalse(
+		TEXT("Unbound Chaos backend rejects ApplyRootImpulses cleanly"),
+		ChaosBackend->ApplyRootImpulses(ImpulseSlots, ImpulseDeltas, Error));
+	TestFalse(TEXT("ApplyRootImpulses failure populates OutError"), Error.IsEmpty());
+
+	Error.Reset();
+	const float StaticFrics[1] = { 0.8f };
+	const float DynFrics[1] = { 0.6f };
+	TestFalse(
+		TEXT("Unbound Chaos backend rejects SetSlotFriction cleanly"),
+		ChaosBackend->SetSlotFriction(ImpulseSlots, StaticFrics, DynFrics, Error));
+	TestFalse(TEXT("SetSlotFriction failure populates OutError"), Error.IsEmpty());
+
+	Error.Reset();
 	FUERLSlotResetBatch ResetBatch;
 	TestFalse(
 		TEXT("Null-world Chaos backend rejects ResetSlots cleanly"),

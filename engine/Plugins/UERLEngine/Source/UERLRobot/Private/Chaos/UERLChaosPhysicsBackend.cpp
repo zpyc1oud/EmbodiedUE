@@ -125,6 +125,98 @@ namespace
 			return true;
 		}
 
+		bool ApplyRootImpulses(
+			TConstArrayView<int32> SlotIndices,
+			TConstArrayView<FVector> WorldVelocityDeltasMetersPerSec,
+			FString& OutError) override
+		{
+			if (!Registry.IsBound())
+			{
+				OutError = TEXT("Chaos backend ApplyRootImpulses called before BindSlots");
+				return false;
+			}
+			if (SlotIndices.Num() != WorldVelocityDeltasMetersPerSec.Num())
+			{
+				OutError = TEXT("Chaos backend ApplyRootImpulses array lengths do not match");
+				return false;
+			}
+			const FUERLPhysicsModel& Model = Registry.Model();
+			if (!Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex)
+				|| Model.Topology.BodyMotionTypes[Model.RootBodyIndex] != EUERLBodyMotionType::Simulated)
+			{
+				OutError = TEXT("Chaos backend ApplyRootImpulses requires a simulated root body");
+				return false;
+			}
+			TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
+			for (const int32 SlotIdx : SlotIndices)
+			{
+				if (!Slots.IsValidIndex(SlotIdx) || !Slots[SlotIdx].Component.IsValid())
+				{
+					OutError = FString::Printf(TEXT("Chaos backend ApplyRootImpulses invalid SlotIndex %d"), SlotIdx);
+					return false;
+				}
+			}
+			const FName RootBodyName = Model.BodyNames[Model.RootBodyIndex];
+			for (int32 Row = 0; Row < SlotIndices.Num(); ++Row)
+			{
+				const FVector DeltaCm = WorldVelocityDeltasMetersPerSec[Row] * UERLPhysicsUnits::MetersToCm;
+				Slots[SlotIndices[Row]].Component->AddImpulse(DeltaCm, RootBodyName, true);
+			}
+			OutError.Reset();
+			return true;
+		}
+
+		bool SetSlotFriction(
+			TConstArrayView<int32> SlotIndices,
+			TConstArrayView<float> StaticFrictions,
+			TConstArrayView<float> DynamicFrictions,
+			FString& OutError) override
+		{
+			if (!Registry.IsBound())
+			{
+				OutError = TEXT("Chaos backend SetSlotFriction called before BindSlots");
+				return false;
+			}
+			if (SlotIndices.Num() != StaticFrictions.Num() || SlotIndices.Num() != DynamicFrictions.Num())
+			{
+				OutError = TEXT("Chaos backend SetSlotFriction array lengths do not match");
+				return false;
+			}
+			TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
+			for (const int32 SlotIdx : SlotIndices)
+			{
+				if (!Slots.IsValidIndex(SlotIdx) || !Slots[SlotIdx].Component.IsValid())
+				{
+					OutError = FString::Printf(TEXT("Chaos backend SetSlotFriction invalid SlotIndex %d"), SlotIdx);
+					return false;
+				}
+			}
+			const FUERLPhysicsModel& Model = Registry.Model();
+			for (int32 Row = 0; Row < SlotIndices.Num(); ++Row)
+			{
+				FUERLChaosSlotCache& Slot = Slots[SlotIndices[Row]];
+				USkeletalMeshComponent* Comp = Slot.Component.Get();
+				if (!Slot.FrictionMaterial.IsValid())
+				{
+					const FBodyInstance* RootBody = Slot.BodyInstances.IsValidIndex(Model.RootBodyIndex)
+						? Slot.BodyInstances[Model.RootBodyIndex] : nullptr;
+					Slot.FrictionMaterial.Reset(NewObject<UPhysicalMaterial>(
+						Comp,
+						NAME_None,
+						RF_Transient,
+						RootBody ? RootBody->GetSimplePhysicalMaterial() : nullptr));
+				}
+				UPhysicalMaterial* Material = Slot.FrictionMaterial.Get();
+				Material->StaticFriction = StaticFrictions[Row];
+				Material->Friction = DynamicFrictions[Row];
+				Material->FrictionCombineMode = EFrictionCombineMode::Multiply;
+				Material->bOverrideFrictionCombineMode = true;
+				Comp->SetPhysMaterialOverride(Material);
+			}
+			OutError.Reset();
+			return true;
+		}
+
 		bool ResetSlots(
 			const FUERLSlotResetBatch& Batch,
 			FString& OutError) override
@@ -270,20 +362,4 @@ bool IsUERLValidPhysicsPrimitive(const UPrimitiveComponent* Component)
 {
 	const FBodyInstance* BodyInstance = Component ? Component->GetBodyInstance() : nullptr;
 	return BodyInstance != nullptr && BodyInstance->IsValidBodyInstance();
-}
-
-void ApplyUERLRobotFrictionMaterial(
-	USkeletalMeshComponent& Component,
-	FName RootBodyName,
-	float StaticFriction,
-	float DynamicFriction)
-{
-	const FBodyInstance* RootBody = Component.GetBodyInstance(RootBodyName);
-	UPhysicalMaterial* Material = NewObject<UPhysicalMaterial>(
-		&Component, NAME_None, RF_Transient, RootBody ? RootBody->GetSimplePhysicalMaterial() : nullptr);
-	Material->StaticFriction = StaticFriction;
-	Material->Friction = DynamicFriction;
-	Material->FrictionCombineMode = EFrictionCombineMode::Multiply;
-	Material->bOverrideFrictionCombineMode = true;
-	Component.SetPhysMaterialOverride(Material);
 }

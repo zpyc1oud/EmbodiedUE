@@ -241,16 +241,8 @@ FTransform ObserveGenericRobotBodyWorldTransform(
 				Slot.PhysicsState->BodyPosMeters[Offset] * UERLPhysicsUnits::MetersToCm);
 		}
 	}
-	FBodyInstance* BodyInstance = (Slot.BodyInstances && Slot.BodyInstances->IsValidIndex(BodyIndex))
-		? (*Slot.BodyInstances)[BodyIndex]
-		: nullptr;
-	checkf(BodyInstance, TEXT("generic Robot ground query has no cached body instance"));
-	FTransform WorldTransform = BodyInstance->GetUnrealWorldTransform();
-	if (BodyIndex == Topology.RootBodyIndex)
-	{
-		WorldTransform = RecoverGenericRobotRootWorld(Slot.RootCanonicalSlotTransform, WorldTransform);
-	}
-	return WorldTransform;
+	checkf(false, TEXT("generic Robot body transform query requires populated FUERLPhysicsState"));
+	return FTransform::Identity;
 }
 
 bool BuildGenericRobotTerrainQueryBatch(

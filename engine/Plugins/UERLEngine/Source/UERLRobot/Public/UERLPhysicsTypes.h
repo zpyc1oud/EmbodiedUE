@@ -89,7 +89,6 @@ struct UERLROBOT_API FUERLPhysicsModel
 
 	/** Full actuator configs for backend drive / solver-step command evaluation. */
 	TArray<FUERLActuatorConfig> Actuators;
-	bool bEnableSolverStepCallback = false;
 
 	FUERLSolverIterationSpec Iterations;
 };

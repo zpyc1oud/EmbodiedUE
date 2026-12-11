@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "GameFramework/Actor.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -271,6 +272,7 @@ void FUERLChaosSlotRegistry::Unbind()
 	SimCallbackHost.Unregister();
 	for (FUERLChaosSlotCache& Cache : SlotCaches)
 	{
+		Cache.FrictionMaterial.Reset();
 		Cache.Lease.Release();
 	}
 	SlotCaches.Reset();
@@ -293,7 +295,6 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
 		CachedModel.Actuators = NewModel.Actuators;
-		CachedModel.bEnableSolverStepCallback = NewModel.bEnableSolverStepCallback;
 		for (FUERLChaosSlotCache& Cache : SlotCaches)
 		{
 			Cache.CachedTargets.SetNumZeroed(CachedModel.Actuators.Num());
@@ -373,7 +374,10 @@ void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCach
 	Query.GroundTraceChannel = Slot.GroundTraceChannel;
 	TArray<UPrimitiveComponent*, TInlineAllocator<8>> Components;
 	ResolveUERLPermittedGroundComponents(Query, Components);
-	Slot.PermittedGroundComponents.Append(Components.GetData(), Components.Num());
+	for (UPrimitiveComponent* Comp : Components)
+	{
+		Slot.PermittedGroundComponents.Add(Comp);
+	}
 }
 
 bool ReadUERLChaosRootNotifyRigidBodyCollision(const USkeletalMeshComponent* Component)
@@ -391,7 +395,6 @@ bool InitializeUERLChaosRobotBodies(
 	int32 SlotId,
 	const FTransform& CanonicalFrame,
 	const FQuat& SlotGroundRotation,
-	TArray<FBodyInstance*>& OutBodyInstances,
 	TArray<FUERLGenericRobotCanonicalBody>& OutCanonicalBodies,
 	FString& OutError)
 {
@@ -431,7 +434,8 @@ bool InitializeUERLChaosRobotBodies(
 		}
 	}
 
-	OutBodyInstances.Reset(Topology.BodyNames.Num());
+	TArray<FBodyInstance*, TInlineAllocator<32>> BodyInstances;
+	BodyInstances.Reserve(Topology.BodyNames.Num());
 	for (const FName BodyName : Topology.BodyNames)
 	{
 		FBodyInstance* Body = Component.GetBodyInstance(BodyName);
@@ -459,14 +463,14 @@ bool InitializeUERLChaosRobotBodies(
 				*BodyName.ToString(), SlotId);
 			return false;
 		}
-		OutBodyInstances.Add(Body);
+		BodyInstances.Add(Body);
 	}
 
 	OutCanonicalBodies.Reset(Topology.BodyNames.Num());
 	const FQuat InvGroundRot = SlotGroundRotation.Inverse();
 	for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
 	{
-		FBodyInstance* Body = OutBodyInstances[BodyIndex];
+		FBodyInstance* Body = BodyInstances[BodyIndex];
 		FUERLGenericRobotCanonicalBody& Canonical = OutCanonicalBodies.AddDefaulted_GetRef();
 		Canonical.SlotTransform = Body->GetUnrealWorldTransform().GetRelativeTransform(CanonicalFrame);
 		Canonical.SlotLinearVelocity = InvGroundRot.RotateVector(Body->GetUnrealWorldVelocity());

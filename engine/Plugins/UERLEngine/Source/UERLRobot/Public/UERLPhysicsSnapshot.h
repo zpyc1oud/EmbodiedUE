@@ -5,7 +5,6 @@
 
 class AActor;
 class UPrimitiveComponent;
-class USkeletalMeshComponent;
 class UWorld;
 
 /** Read-only facts about the World and its active Chaos physics configuration. */
@@ -68,10 +67,3 @@ UERLROBOT_API void NeutralizeUERLGroundFriction(UPrimitiveComponent& Ground);
 
 /** Return true when a PrimitiveComponent has a live, valid physics BodyInstance. */
 UERLROBOT_API bool IsUERLValidPhysicsPrimitive(const UPrimitiveComponent* Component);
-
-/** Apply a transient Multiply-combined friction material override to a Robot mesh. */
-UERLROBOT_API void ApplyUERLRobotFrictionMaterial(
-	USkeletalMeshComponent& Component,
-	FName RootBodyName,
-	float StaticFriction,
-	float DynamicFriction);

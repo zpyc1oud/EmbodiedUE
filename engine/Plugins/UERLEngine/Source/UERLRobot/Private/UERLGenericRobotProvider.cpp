@@ -37,7 +37,6 @@ namespace
 			TWeakObjectPtr<USkeletalMeshComponent> Component;
 			TArray<int32> BoneIndices;
 			TArray<int32> ConstraintIndices;
-			TArray<FBodyInstance*> BodyInstances;
 			FVector Origin = FVector::ZeroVector;
 			FQuat GroundRotation = FQuat::Identity;
 			FUERLSlotCollisionProfile CollisionProfile;
@@ -188,7 +187,6 @@ namespace
 				Slot.Component = Item.Component;
 				Slot.BoneIndices = MoveTemp(Item.BoneIndices);
 				Slot.ConstraintIndices = MoveTemp(Item.ConstraintIndices);
-				Slot.BodyInstances = MoveTemp(Item.BodyInstances);
 				Slot.Origin = Item.Origin;
 				Slot.GroundRotation = Item.GroundRotation;
 				Slot.CollisionProfile = Item.CollisionProfile;
@@ -367,7 +365,6 @@ namespace
 			FUERLPhysicsModel CandidateModel = PhysicsModel;
 			CandidateModel.Actuators.Reset(NewActuators.Num());
 			CandidateModel.Actuators.Append(NewActuators.GetData(), NewActuators.Num());
-			CandidateModel.bEnableSolverStepCallback = bSolverStepCommands && !NewActuators.IsEmpty();
 			if (PhysicsBackend.IsValid()
 				&& !PhysicsBackend->NotifyModelChanged(EUERLPhysicsModelFlags::Actuators, CandidateModel, OutError))
 			{
@@ -436,25 +433,24 @@ namespace
 				OutError = TEXT("generic SkeletalMesh Robot only accepts ground_friction and root_push events");
 				return false;
 			}
-			if (!Topology.BodyMotionTypes.IsValidIndex(Topology.RootBodyIndex)
-				|| Topology.BodyMotionTypes[Topology.RootBodyIndex] != EUERLBodyMotionType::Simulated)
+			if (!PhysicsBackend.IsValid())
 			{
-				OutError = TEXT("generic SkeletalMesh Robot root body is not simulated");
+				OutError = TEXT("generic SkeletalMesh Robot has no active physics backend for root_push");
 				return false;
 			}
-			const FName RootBodyName = Topology.BodyNames[Topology.RootBodyIndex];
+			TArray<FVector, TInlineAllocator<64>> WorldDeltasMeters;
+			WorldDeltasMeters.Reserve(Event.SlotIds.Num());
 			for (int32 Row = 0; Row < Event.SlotIds.Num(); ++Row)
 			{
 				const int32 SlotId = Event.SlotIds[Row];
-				if (!Slots.IsValidIndex(SlotId) || !Slots[SlotId].Component.IsValid())
+				if (!Slots.IsValidIndex(SlotId))
 				{
 					OutError = FString::Printf(TEXT("root_push references invalid Robot Slot %d"), SlotId);
 					return false;
 				}
-				const FVector WorldVelocityDelta = Slots[SlotId].GroundRotation.RotateVector(Event.Values[Row]) * 100.0;
-				Slots[SlotId].Component->AddImpulse(WorldVelocityDelta, RootBodyName, true);
+				WorldDeltasMeters.Add(Slots[SlotId].GroundRotation.RotateVector(Event.Values[Row]));
 			}
-			return true;
+			return PhysicsBackend->ApplyRootImpulses(Event.SlotIds, WorldDeltasMeters, OutError);
 		}
 
 		virtual bool ResetSlots(const FUERLResetBatch& Reset, FString& OutError) override
@@ -807,25 +803,21 @@ namespace
 		 */
 		bool ApplyGroundFriction(const FUERLEventBatch& Event, FString& OutError)
 		{
-			const FName RootBodyName = Topology.BodyNames[Topology.RootBodyIndex];
+			if (!PhysicsBackend.IsValid())
+			{
+				OutError = TEXT("generic SkeletalMesh Robot has no active physics backend for ground_friction");
+				return false;
+			}
+			TArray<float, TInlineAllocator<64>> StaticFrictions;
+			TArray<float, TInlineAllocator<64>> DynamicFrictions;
+			StaticFrictions.Reserve(Event.SlotIds.Num());
+			DynamicFrictions.Reserve(Event.SlotIds.Num());
 			for (int32 Row = 0; Row < Event.SlotIds.Num(); ++Row)
 			{
-				const int32 SlotId = Event.SlotIds[Row];
-				if (!Slots.IsValidIndex(SlotId) || !Slots[SlotId].Component.IsValid())
-				{
-					OutError = FString::Printf(TEXT("ground_friction references invalid Robot Slot %d"), SlotId);
-					return false;
-				}
+				StaticFrictions.Add(static_cast<float>(Event.Values[Row].X));
+				DynamicFrictions.Add(static_cast<float>(Event.Values[Row].Y));
 			}
-			for (int32 Row = 0; Row < Event.SlotIds.Num(); ++Row)
-			{
-				ApplyUERLRobotFrictionMaterial(
-					*Slots[Event.SlotIds[Row]].Component.Get(),
-					RootBodyName,
-					static_cast<float>(Event.Values[Row].X),
-					static_cast<float>(Event.Values[Row].Y));
-			}
-			return true;
+			return PhysicsBackend->SetSlotFriction(Event.SlotIds, StaticFrictions, DynamicFrictions, OutError);
 		}
 
 		FUERLRobotObservationSlotView MakeObservationSlotView(const FSlot& Slot) const
@@ -833,7 +825,6 @@ namespace
 			FUERLRobotObservationSlotView View;
 			View.Component = Slot.Component.Get();
 			View.Owner = Slot.Owner.Get();
-			View.BodyInstances = &Slot.BodyInstances;
 			View.SlotIndex = static_cast<int32>(&Slot - Slots.GetData());
 			View.PhysicsState = (CachedPhysicsState.NumSlots == Slots.Num()) ? &CachedPhysicsState : nullptr;
 			View.PhysicsContacts = (CachedPhysicsContacts.NumSlots == Slots.Num()) ? &CachedPhysicsContacts : nullptr;
@@ -867,6 +858,16 @@ namespace
 
 		FTransform ObservedBodyWorldTransform(const FSlot& Slot, int32 BodyIndex) const
 		{
+			const int32 SlotId = static_cast<int32>(&Slot - Slots.GetData());
+			if (PhysicsBackend.IsValid() && Slots.IsValidIndex(SlotId)
+				&& (CachedPhysicsState.NumSlots != Slots.Num()
+					|| !CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(SlotId)
+					|| CachedPhysicsState.SlotUpdatedFrame[SlotId] < 0))
+			{
+				FString ReadError;
+				const int32 SingleSlot[1] = { SlotId };
+				PhysicsBackend->ReadBatchState(SingleSlot, CachedPhysicsState, ReadError);
+			}
 			return ObserveGenericRobotBodyWorldTransform(
 				MakeObservationSlotView(Slot), Topology, BodyIndex);
 		}
@@ -881,7 +882,6 @@ namespace
 			PhysicsModel.BodyNames = Topology.BodyNames;
 			PhysicsModel.Topology = Topology;
 			PhysicsModel.Actuators = Actuators;
-			PhysicsModel.bEnableSolverStepCallback = bSolverStepCommands && !Actuators.IsEmpty();
 
 			OutBindings.Reset(Slots.Num());
 			PhysicsModel.SlotRootCanonicalTransform.Reserve(Slots.Num());

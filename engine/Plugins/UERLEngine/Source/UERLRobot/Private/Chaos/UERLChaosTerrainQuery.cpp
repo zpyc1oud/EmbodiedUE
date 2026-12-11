@@ -2,13 +2,13 @@
 
 #include "Chaos/UERLChaosSlotRegistry.h"
 #include "Chaos/UERLGroundQuery.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 
 namespace
 {
-
 	bool ComponentsMatch(
 		TConstArrayView<UPrimitiveComponent*> A,
 		TConstArrayView<UPrimitiveComponent*> B)
@@ -25,6 +25,20 @@ namespace
 			}
 		}
 		return true;
+	}
+
+	void ResolveLivePermittedComponents(
+		const FUERLChaosSlotCache& Slot,
+		TArray<UPrimitiveComponent*, TInlineAllocator<8>>& OutLive)
+	{
+		OutLive.Reset();
+		for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Slot.PermittedGroundComponents)
+		{
+			if (UPrimitiveComponent* LiveComp = WeakComp.Get())
+			{
+				OutLive.Add(LiveComp);
+			}
+		}
 	}
 
 	bool ValidateTerrainQueryRequest(
@@ -60,6 +74,7 @@ namespace
 			return false;
 		}
 		const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
+		TArray<UPrimitiveComponent*, TInlineAllocator<8>> LiveComps;
 		for (int32 ReqIdx = 0; ReqIdx < Request.SlotIndices.Num(); ++ReqIdx)
 		{
 			const int32 SlotIdx = Request.SlotIndices[ReqIdx];
@@ -72,13 +87,15 @@ namespace
 				Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::ExplicitBinding
 				|| (Slots[SlotIdx].CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
 					&& Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned);
-			if (Request.RaysPerSlot[ReqIdx] > 0
-				&& bRequiresPermittedGround
-				&& Slots[SlotIdx].PermittedGroundComponents.IsEmpty())
+			if (Request.RaysPerSlot[ReqIdx] > 0 && bRequiresPermittedGround)
 			{
-				OutError = FString::Printf(
-					TEXT("Chaos backend QueryBatchTerrain failed: Slot %d has no training terrain owner."), SlotIdx);
-				return false;
+				ResolveLivePermittedComponents(Slots[SlotIdx], LiveComps);
+				if (LiveComps.IsEmpty())
+				{
+					OutError = FString::Printf(
+						TEXT("Chaos backend QueryBatchTerrain failed: Slot %d has no live training terrain owner."), SlotIdx);
+					return false;
+				}
 			}
 		}
 		return true;
@@ -113,6 +130,7 @@ bool ExecuteChaosTerrainQuery(
 		int32 SlotIdx = INDEX_NONE;
 		int32 RayStart = 0;
 		int32 RayCount = 0;
+		TArray<UPrimitiveComponent*, TInlineAllocator<8>> LiveComponents;
 	};
 	TArray<FSlotRaySpan, TInlineAllocator<64>> PreparedSpans;
 	TArray<FSlotRaySpan, TInlineAllocator<16>> WorldTraceSpans;
@@ -124,16 +142,21 @@ bool ExecuteChaosTerrainQuery(
 		const int32 SlotIdx = Request.SlotIndices[ReqIdx];
 		const int32 RayCount = Request.RaysPerSlot[ReqIdx];
 		const FUERLChaosSlotCache& Slot = Slots[SlotIdx];
+		FSlotRaySpan Span;
+		Span.SlotIdx = SlotIdx;
+		Span.RayStart = RayCursor;
+		Span.RayCount = RayCount;
+		ResolveLivePermittedComponents(Slot, Span.LiveComponents);
 		const bool bUsePrepared = Scene != nullptr
 			&& Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned
-			&& !Slot.PermittedGroundComponents.IsEmpty();
+			&& !Span.LiveComponents.IsEmpty();
 		if (bUsePrepared)
 		{
-			PreparedSpans.Add({ SlotIdx, RayCursor, RayCount });
+			PreparedSpans.Add(MoveTemp(Span));
 		}
 		else
 		{
-			WorldTraceSpans.Add({ SlotIdx, RayCursor, RayCount });
+			WorldTraceSpans.Add(MoveTemp(Span));
 		}
 		RayCursor += RayCount;
 	}
@@ -141,7 +164,7 @@ bool ExecuteChaosTerrainQuery(
 	TArray<FHitResult> ScratchHits;
 
 	// Single hoisted physics read lock for all prepared-shape slots, deduplicating
-	// shared terrain targets across slots that reference the same ground primitives.
+	// shared terrain targets across slots that reference the same live ground primitives.
 	if (!PreparedSpans.IsEmpty())
 	{
 		FPhysicsCommand::ExecuteRead(Scene, [&]()
@@ -159,7 +182,7 @@ bool ExecuteChaosTerrainQuery(
 				const FUERLPreparedGroundTargets* PreparedPtr = nullptr;
 				for (const FPreparedGroup& Group : Cache)
 				{
-					if (ComponentsMatch(Group.Components, Slot.PermittedGroundComponents))
+					if (ComponentsMatch(Group.Components, Span.LiveComponents))
 					{
 						PreparedPtr = &Group.Targets;
 						break;
@@ -168,8 +191,8 @@ bool ExecuteChaosTerrainQuery(
 				if (!PreparedPtr)
 				{
 					FPreparedGroup& Group = Cache.AddDefaulted_GetRef();
-					Group.Components = Slot.PermittedGroundComponents;
-					PrepareUERLPermittedGroundTargets_AssumesLocked(Slot.PermittedGroundComponents, Group.Targets);
+					Group.Components = Span.LiveComponents;
+					PrepareUERLPermittedGroundTargets_AssumesLocked(Span.LiveComponents, Group.Targets);
 					PreparedPtr = &Group.Targets;
 				}
 
@@ -180,7 +203,7 @@ bool ExecuteChaosTerrainQuery(
 				Query.Purpose = Slot.TerrainQueryPurpose;
 				Query.GroundTraceChannel = Slot.GroundTraceChannel;
 				Query.ScratchHits = &ScratchHits;
-				Query.PermittedComponents = Slot.PermittedGroundComponents;
+				Query.PermittedComponents = Span.LiveComponents;
 
 				for (int32 LocalRay = 0; LocalRay < Span.RayCount; ++LocalRay)
 				{
@@ -212,7 +235,7 @@ bool ExecuteChaosTerrainQuery(
 		Query.Purpose = Slot.TerrainQueryPurpose;
 		Query.GroundTraceChannel = Slot.GroundTraceChannel;
 		Query.ScratchHits = &ScratchHits;
-		Query.PermittedComponents = Slot.PermittedGroundComponents;
+		Query.PermittedComponents = Span.LiveComponents;
 
 		for (int32 LocalRay = 0; LocalRay < Span.RayCount; ++LocalRay)
 		{
@@ -227,7 +250,6 @@ bool ExecuteChaosTerrainQuery(
 				OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * UERLPhysicsUnits::CmToMeters);
 				OutResult.HitValid[Idx] = 1;
 			}
-
 		}
 	}
 

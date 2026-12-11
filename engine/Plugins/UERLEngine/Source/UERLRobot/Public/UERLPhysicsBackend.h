@@ -41,6 +41,19 @@ public:
 		const FUERLPhysicsControl& Control,
 		FString& OutError) = 0;
 
+	/** Apply SI world-space velocity deltas (m/s) to the simulated root body of each listed slot. */
+	virtual bool ApplyRootImpulses(
+		TConstArrayView<int32> SlotIndices,
+		TConstArrayView<FVector> WorldVelocityDeltasMetersPerSec,
+		FString& OutError) = 0;
+
+	/** Update static and dynamic friction for each listed slot, reusing a per-slot material. */
+	virtual bool SetSlotFriction(
+		TConstArrayView<int32> SlotIndices,
+		TConstArrayView<float> StaticFrictions,
+		TConstArrayView<float> DynamicFrictions,
+		FString& OutError) = 0;
+
 	/** Atomically validate and reset one or more slots' body states and contact history. */
 	virtual bool ResetSlots(
 		const FUERLSlotResetBatch& Batch,
@@ -61,7 +74,7 @@ public:
 		FUERLPhysicsState& OutState,
 		FString& OutError) const = 0;
 
-	/** Batch-read 3D SI contact forces, normals, support flags, and contact ages under one read lock. */
+	/** Batch-read 3D SI contact forces, normals, support flags, and contact ages. */
 	virtual bool ReadBatchContacts(
 		TConstArrayView<int32> SlotIndices,
 		double SolverStepSeconds,
@@ -74,7 +87,7 @@ public:
 		FUERLTerrainQueryBatchResult& OutResult,
 		FString& OutError) const = 0;
 
-	/** Read completed step clock (draining any active solver-step callback queues across all slots). */
+	/** Read completed step clock from the solver callback output buffer. */
 	virtual bool ReadStepClock(
 		FUERLSolverClockSnapshot& OutClock,
 		FString& OutError) const = 0;
