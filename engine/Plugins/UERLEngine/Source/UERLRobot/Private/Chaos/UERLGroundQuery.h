@@ -79,3 +79,15 @@ bool QueryUERLGroundHitsBatch_Locked(
 	const TCHAR* QueryName,
 	TArray<FVector>& OutImpactPointsCm,
 	FString& OutError);
+
+struct FUERLTerrainQueryBatchRequest;
+struct FUERLTerrainQueryBatchResult;
+class FUERLChaosSlotRegistry;
+
+/** Execute a batched terrain raycast across Slots under a single Chaos physics read lock. */
+bool ExecuteChaosTerrainQuery(
+	UWorld& World,
+	const FUERLChaosSlotRegistry& Registry,
+	const FUERLTerrainQueryBatchRequest& Request,
+	FUERLTerrainQueryBatchResult& OutResult,
+	FString& OutError);

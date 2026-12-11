@@ -5,6 +5,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PreviewScene.h"
@@ -544,6 +545,247 @@ bool FUERLChaosBackendPartialReadPreservationTest::RunTest(const FString& Parame
 	TestTrue(TEXT("Slot 0 X is -3.0m"), FMath::IsNearlyEqual(Slot0After.X, -3.0, 0.25));
 	TestTrue(TEXT("Slot 1 sentinel preserved across partial read"), Slot1After.Equals(Slot1Sentinel, 1.0e-6));
 	TestEqual(TEXT("Slot 0 updated frame matches latest solver frame"), State.SlotUpdatedFrame[0], State.SolverFrame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendDestroyedTerrainOwnerTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.DestroyedTerrainOwnerFailsCleanly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendDestroyedTerrainOwnerTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	AActor* Floor = SpawnWorldStaticFloor(*World, 0.0);
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, Floor, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLTerrainQueryBatchRequest Req;
+	Req.SlotIndices = { 0 };
+	Req.RaysPerSlot = { 1 };
+	Req.ProbeStartsMeters = { FVector(0.0, 0.0, 1.0) };
+	Req.ProbeEndsMeters = { FVector(0.0, 0.0, -1.0) };
+	FUERLTerrainQueryBatchResult Res;
+	TestTrue(TEXT("Live terrain owner hits floor"), Backend->QueryBatchTerrain(Req, Res, Error));
+	TestEqual(TEXT("Live terrain ray hit is valid"), static_cast<int32>(Res.HitValid[0]), 1);
+
+	Floor->Destroy();
+	Error.Reset();
+	TestFalse(TEXT("Destroyed terrain owner fails cleanly via weak pointer"),
+		Backend->QueryBatchTerrain(Req, Res, Error));
+	TestTrue(TEXT("Destroyed terrain error is explicit"),
+		Error.Contains(TEXT("no training terrain owner")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendRootImpulseTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.ApplyRootImpulsesChangesVelocity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 500.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	// Mismatched array lengths must fail cleanly.
+	Error.Reset();
+	TestFalse(TEXT("ApplyRootImpulses rejects mismatched array sizes"),
+		Backend->ApplyRootImpulses({ 0 }, {}, Error));
+	TestFalse(TEXT("ApplyRootImpulses error is populated"), Error.IsEmpty());
+
+	FUERLPhysicsState BeforeState;
+	TestTrue(TEXT("ReadBatchState before impulse succeeds"), Backend->ReadBatchState({ 0 }, BeforeState, Error));
+	const FVector VelBefore = BeforeState.BodyLinVelMeters[BeforeState.BodyOffset(0, Model.RootBodyIndex)];
+
+	const FVector DeltaVelMps(2.5, -1.5, 0.0);
+	TestTrue(TEXT("ApplyRootImpulses succeeds"),
+		Backend->ApplyRootImpulses({ 0 }, { DeltaVelMps }, Error));
+	TestTrue(TEXT("StepSubsteps advances after impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+	++GFrameCounter;
+
+	FUERLPhysicsState AfterState;
+	TestTrue(TEXT("ReadBatchState after impulse succeeds"), Backend->ReadBatchState({ 0 }, AfterState, Error));
+	const FVector VelAfter = AfterState.BodyLinVelMeters[AfterState.BodyOffset(0, Model.RootBodyIndex)];
+	TestTrue(TEXT("Root linear velocity X increases by impulse delta"),
+		(VelAfter.X - VelBefore.X) > 1.0);
+	TestTrue(TEXT("Root linear velocity Y decreases by impulse delta"),
+		(VelAfter.Y - VelBefore.Y) < -0.5);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendFrictionReuseTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.SetSlotFrictionReusesMaterial",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendFrictionReuseTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TestTrue(TEXT("First SetSlotFriction succeeds"),
+		Backend->SetSlotFriction({ 0 }, { 0.85f }, { 0.45f }, Error));
+	FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+	UPhysicalMaterial* FirstMat = RootBody ? RootBody->GetSimplePhysicalMaterial() : nullptr;
+	if (!TestNotNull(TEXT("First SetSlotFriction assigns physical material"), FirstMat))
+	{
+		return false;
+	}
+	TestTrue(TEXT("First static friction matches 0.85"), FMath::IsNearlyEqual(FirstMat->StaticFriction, 0.85f, 1.0e-4f));
+	TestTrue(TEXT("First dynamic friction matches 0.45"), FMath::IsNearlyEqual(FirstMat->Friction, 0.45f, 1.0e-4f));
+
+	TestTrue(TEXT("Second SetSlotFriction succeeds"),
+		Backend->SetSlotFriction({ 0 }, { 1.35f }, { 0.65f }, Error));
+	UPhysicalMaterial* SecondMat = RootBody->GetSimplePhysicalMaterial();
+	TestEqual(TEXT("SetSlotFriction reuses per-slot UPhysicalMaterial instance"), SecondMat, FirstMat);
+	TestTrue(TEXT("Updated static friction matches 1.35"), FMath::IsNearlyEqual(SecondMat->StaticFriction, 1.35f, 1.0e-4f));
+	TestTrue(TEXT("Updated dynamic friction matches 0.65"), FMath::IsNearlyEqual(SecondMat->Friction, 0.65f, 1.0e-4f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendSingleLockResetVelocityTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.SingleLockResetZeroesVelocityAndRestoresPose",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendSingleLockResetVelocityTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 500.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	// Capture initial body transforms before perturbing.
+	TArray<FTransform> InitialBodyTransforms;
+	InitialBodyTransforms.Reserve(Model.BodiesPerSlot);
+	for (const FName& BodyName : Model.BodyNames)
+	{
+		FBodyInstance* Body = Fix.Mesh->GetBodyInstance(BodyName);
+		InitialBodyTransforms.Add(Body ? Body->GetUnrealWorldTransform() : FTransform::Identity);
+	}
+
+	TestTrue(TEXT("Perturb root velocity before reset"),
+		Backend->ApplyRootImpulses({ 0 }, { FVector(4.0, 0.0, 0.0) }, Error));
+	TestTrue(TEXT("StepSubsteps moves robot"), Backend->StepSubsteps(4, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
+	++GFrameCounter;
+
+	FUERLPhysicsState PerturbedState;
+	TestTrue(TEXT("ReadBatchState after perturbation succeeds"), Backend->ReadBatchState({ 0 }, PerturbedState, Error));
+	const FVector PerturbedVel = PerturbedState.BodyLinVelMeters[PerturbedState.BodyOffset(0, Model.RootBodyIndex)];
+	TestTrue(TEXT("Robot gained non-trivial velocity before reset"), PerturbedVel.Size() > 0.5);
+
+	FUERLSlotResetBatch ResetBatch;
+	FUERLSlotResetEntry Entry;
+	Entry.SlotIndex = 0;
+	Entry.bResetOwnerTransform = true;
+	Entry.TargetOwnerWorld = FTransform(FVector(0.0, 0.0, 500.0));
+	Entry.bResetComponentTransform = true;
+	Entry.TargetComponentWorld = FTransform(FVector(0.0, 0.0, 500.0));
+	Entry.BodyWorldTransforms = InitialBodyTransforms;
+	Entry.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Entry.BodyAngVelRad.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	ResetBatch.Entries = { Entry };
+	TestTrue(TEXT("Single-lock ResetSlots restores pose and zeroes velocity"),
+		Backend->ResetSlots(ResetBatch, Error));
+
+	FUERLPhysicsState ResetState;
+	TestTrue(TEXT("ReadBatchState after reset succeeds"), Backend->ReadBatchState({ 0 }, ResetState, Error));
+	const FVector ResetPos = ResetState.BodyPosMeters[ResetState.BodyOffset(0, Model.RootBodyIndex)];
+	const FVector ResetLinVel = ResetState.BodyLinVelMeters[ResetState.BodyOffset(0, Model.RootBodyIndex)];
+	const FVector ResetAngVel = ResetState.BodyAngVelRad[ResetState.BodyOffset(0, Model.RootBodyIndex)];
+	TestTrue(TEXT("Root position restored to X=0.0m"), FMath::IsNearlyEqual(ResetPos.X, 0.0, 0.05));
+	TestTrue(TEXT("Root linear velocity zeroed by single-lock reset"), ResetLinVel.IsNearlyZero(1.0e-3));
+	TestTrue(TEXT("Root angular velocity zeroed by single-lock reset"), ResetAngVel.IsNearlyZero(1.0e-3));
 	return true;
 }
 
