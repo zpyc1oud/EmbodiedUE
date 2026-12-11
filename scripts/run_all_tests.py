@@ -295,6 +295,10 @@ def main(argv: list[str] | None = None) -> int:
         for stage_index, command, log, expected_names in auto_commands:
             status = run.run(stage_index, command)
             if status:
+                if log.is_file():
+                    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                        if "Result={Fail" in line or "LogAutomationController: Error:" in line:
+                            print(line, flush=True)
                 return status
             status = run.check_automation(
                 stage_index,

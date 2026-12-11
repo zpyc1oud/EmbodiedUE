@@ -69,6 +69,7 @@ namespace
 				return false;
 			}
 			if (Request.RaysPerSlot[ReqIdx] > 0
+				&& Slots[SlotIdx].CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
 				&& Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned
 				&& Slots[SlotIdx].PermittedGroundComponents.IsEmpty())
 			{
@@ -223,11 +224,7 @@ bool ExecuteChaosTerrainQuery(
 				OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * UERLPhysicsUnits::CmToMeters);
 				OutResult.HitValid[Idx] = 1;
 			}
-			else if (!RayError.IsEmpty())
-			{
-				OutError = MoveTemp(RayError);
-				return false;
-			}
+
 		}
 	}
 
