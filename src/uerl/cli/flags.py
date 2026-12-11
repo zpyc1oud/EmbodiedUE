@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..host import HostProfile, resolve_host_profile
@@ -44,8 +45,9 @@ def apply_common_flags(
     """Copy set flags into overrides, rejecting a dotted path for the same field."""
 
     merged = dict(overrides)
+    parsed = vars(args)
     for name in names:
-        value = getattr(args, name)
+        value = parsed[name]
         if value is None:
             continue
         path = _FLAG_PATHS[name]
@@ -72,6 +74,41 @@ def resolve_host_flags(args: argparse.Namespace) -> HostProfile:
     )
 
 
+def build_host_launch_overrides(
+    args: argparse.Namespace,
+    direct_overrides: dict[str, str],
+    map_name: str,
+    *,
+    extra_worker_args: Sequence[str] = (),
+) -> dict[str, str]:
+    """Build UE Worker launch overrides unless attaching to a running session."""
+    if direct_overrides.get("session.mode") == "attach":
+        return {}
+    from ..core.config import PresentationMode
+    from ..core.config.snapshot import decode_worker_args, encode_worker_args
+    from ..training import build_launch_overrides
+
+    host = resolve_host_flags(args)
+    launch_overrides = build_launch_overrides(
+        ue_executable=host.ue_executable,
+        project=host.project,
+        map_name=map_name,
+        presentation=PresentationMode(args.presentation),
+        window_size=(args.res_x, args.res_y),
+    )
+    explicit_port = direct_overrides.get("session.port")
+    if explicit_port is not None or extra_worker_args:
+        worker_args = decode_worker_args(launch_overrides["session.worker_args"])
+        if explicit_port is not None:
+            worker_args = [
+                f"-uerlport={explicit_port}" if item.startswith("-uerlport=") else item for item in worker_args
+            ]
+        if extra_worker_args:
+            worker_args.extend(extra_worker_args)
+        launch_overrides["session.worker_args"] = encode_worker_args(worker_args)
+    return launch_overrides
+
+
 __all__ = [
     "EXPORT_FLAGS",
     "PLAY_FLAGS",
@@ -79,5 +116,6 @@ __all__ = [
     "add_common_flags",
     "add_host_flags",
     "apply_common_flags",
+    "build_host_launch_overrides",
     "resolve_host_flags",
 ]

@@ -7,9 +7,6 @@
   },
   "py_complexity": {
     "src/uerl/assets/robots/base.py::to_robot_config": 16,
-    "src/uerl/cli/deploy.py::main": 34,
-    "src/uerl/cli/play.py::main": 30,
-    "src/uerl/cli/train.py::main": 16,
     "src/uerl/core/codec/batch.py::parse": 20,
     "src/uerl/core/codec/json.py::canonical_json": 18,
     "src/uerl/core/codec/json.py::encode": 17,
@@ -89,7 +86,6 @@
     "engine/Plugins/UERLTraining/Source/UERLTransport/Private/UERLSocketBridgeCodec.cpp": 14,
     "engine/Plugins/UERLTraining/Source/UERLTransport/Private/UERLSocketBridgeServer.cpp": 2,
     "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLTerrainGenerator.cpp": 4,
-    "src/uerl/cli/new.py": 2,
     "src/uerl/core/mdp/lib/_cache.py": 5,
     "src/uerl/core/mdp/lib/commands.py": 12,
     "src/uerl/core/mdp/lib/events.py": 2,
@@ -101,10 +97,6 @@
   },
   "py_reflection": {
     "src/uerl/assets/robots/base.py": 2,
-    "src/uerl/cli/deploy.py": 2,
-    "src/uerl/cli/flags.py": 1,
-    "src/uerl/cli/host_check.py": 1,
-    "src/uerl/cli/play.py": 1,
     "src/uerl/core/inputs/contracts.py": 1,
     "src/uerl/core/mdp/lib/events.py": 1,
     "src/uerl/tasks/controllers.py": 1,
