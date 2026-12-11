@@ -8,8 +8,6 @@
 
 namespace
 {
-	constexpr double MetersToCm = 100.0;
-	constexpr double CmToMeters = 0.01;
 
 	bool ComponentsMatch(
 		TConstArrayView<UPrimitiveComponent*> A,
@@ -174,15 +172,15 @@ bool ExecuteChaosTerrainQuery(
 				for (int32 LocalRay = 0; LocalRay < Span.RayCount; ++LocalRay)
 				{
 					const int32 Idx = Span.RayStart + LocalRay;
-					const FVector StartCm = Request.ProbeStartsMeters[Idx] * MetersToCm;
-					const FVector EndCm = Request.ProbeEndsMeters[Idx] * MetersToCm;
+					const FVector StartCm = Request.ProbeStartsMeters[Idx] * UERLPhysicsUnits::MetersToCm;
+					const FVector EndCm = Request.ProbeEndsMeters[Idx] * UERLPhysicsUnits::MetersToCm;
 					FVector ImpactCm = FVector::ZeroVector;
 					FString RayError;
 					if (QueryUERLGroundHit_PreparedLocked(
 						Query, *PreparedPtr, StartCm, EndCm, TEXT("ChaosBackendTerrainQuery"), ImpactCm, RayError))
 					{
-						OutResult.HitPointMeters[Idx] = ImpactCm * CmToMeters;
-						OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, ImpactCm) * CmToMeters);
+						OutResult.HitPointMeters[Idx] = ImpactCm * UERLPhysicsUnits::CmToMeters;
+						OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, ImpactCm) * UERLPhysicsUnits::CmToMeters);
 						OutResult.HitValid[Idx] = 1;
 					}
 				}
@@ -206,14 +204,14 @@ bool ExecuteChaosTerrainQuery(
 		for (int32 LocalRay = 0; LocalRay < Span.RayCount; ++LocalRay)
 		{
 			const int32 Idx = Span.RayStart + LocalRay;
-			const FVector StartCm = Request.ProbeStartsMeters[Idx] * MetersToCm;
-			const FVector EndCm = Request.ProbeEndsMeters[Idx] * MetersToCm;
+			const FVector StartCm = Request.ProbeStartsMeters[Idx] * UERLPhysicsUnits::MetersToCm;
+			const FVector EndCm = Request.ProbeEndsMeters[Idx] * UERLPhysicsUnits::MetersToCm;
 			FHitResult Hit;
 			FString RayError;
 			if (QueryUERLGroundHit(Query, World, StartCm, EndCm, TEXT("ChaosBackendTerrainQuery"), Hit, RayError))
 			{
-				OutResult.HitPointMeters[Idx] = Hit.ImpactPoint * CmToMeters;
-				OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * CmToMeters);
+				OutResult.HitPointMeters[Idx] = Hit.ImpactPoint * UERLPhysicsUnits::CmToMeters;
+				OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * UERLPhysicsUnits::CmToMeters);
 				OutResult.HitValid[Idx] = 1;
 			}
 		}

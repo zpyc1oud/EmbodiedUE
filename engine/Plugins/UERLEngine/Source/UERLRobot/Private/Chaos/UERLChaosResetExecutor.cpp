@@ -10,7 +10,6 @@
 
 namespace
 {
-	constexpr double MetersToCm = 100.0;
 
 	bool ValidateResetEntry(
 		const FUERLSlotResetEntry& Entry,
@@ -114,7 +113,7 @@ bool ExecuteChaosResetSlots(
 					Body->ClearForces();
 					Body->ClearTorques();
 					Body->SetBodyTransform(Entry.BodyWorldTransforms[BodyIdx], ETeleportType::TeleportPhysics, false);
-					Body->SetLinearVelocity(Entry.BodyLinVelMeters[BodyIdx] * MetersToCm, false);
+					Body->SetLinearVelocity(Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, false);
 					Body->SetAngularVelocityInRadians(Entry.BodyAngVelRad[BodyIdx], false);
 				}
 			}

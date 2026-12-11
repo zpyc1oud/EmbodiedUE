@@ -8,7 +8,6 @@
 
 namespace
 {
-	constexpr double CmToMeters = 0.01;
 
 	bool ApplyRootResetInMemory(
 		const FUERLRobotResetSlotRef& Slot,
@@ -302,7 +301,7 @@ namespace
 		for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 		{
 			Entry.BodyWorldTransforms[BodyIndex] = WorkingBodies[BodyIndex].Transform;
-			Entry.BodyLinVelMeters[BodyIndex] = WorkingBodies[BodyIndex].LinearVelocity * CmToMeters;
+			Entry.BodyLinVelMeters[BodyIndex] = WorkingBodies[BodyIndex].LinearVelocity * UERLPhysicsUnits::CmToMeters;
 			Entry.BodyAngVelRad[BodyIndex] = WorkingBodies[BodyIndex].AngularVelocity;
 		}
 		Entry.InitialActuatorTargets = OutPlan.NewTargets;

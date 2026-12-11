@@ -8,8 +8,6 @@
 
 namespace
 {
-	constexpr double MetersToCm = 100.0;
-	constexpr double CmToMeters = 0.01;
 	constexpr double DeploymentProbeStartHeightM = 1.0;
 	constexpr double TrainingClearanceStartHeightM = 2.0;
 	constexpr double ClearanceEndDepthM = 20.0;
@@ -70,7 +68,7 @@ namespace
 			return false;
 		}
 		const double BodyZMeters = State.BodyPosMeters[State.BodyOffset(SIdx, BodyIndex)].Z;
-		const double HitZMeters = (*Slot.GroundClearanceWorldHits)[BodyIndex].Z * CmToMeters;
+		const double HitZMeters = (*Slot.GroundClearanceWorldHits)[BodyIndex].Z * UERLPhysicsUnits::CmToMeters;
 		OutValue = static_cast<float>(BodyZMeters - HitZMeters);
 		return true;
 	}
@@ -105,7 +103,7 @@ namespace
 					TEXT("generic Robot terrain-height query has no initial hit at scan index %d"), Index);
 				return false;
 			}
-			const double HitZMeters = (*Slot.TerrainHeightWorldHits)[Index].Z * CmToMeters;
+			const double HitZMeters = (*Slot.TerrainHeightWorldHits)[Index].Z * UERLPhysicsUnits::CmToMeters;
 			(*Slot.TerrainHeightValues)[Index] = static_cast<float>(HitZMeters - RootZMeters);
 		}
 		return true;
@@ -240,7 +238,7 @@ FTransform ObserveGenericRobotBodyWorldTransform(
 		{
 			return FTransform(
 				Slot.PhysicsState->BodyRot[Offset],
-				Slot.PhysicsState->BodyPosMeters[Offset] * MetersToCm);
+				Slot.PhysicsState->BodyPosMeters[Offset] * UERLPhysicsUnits::MetersToCm);
 		}
 	}
 	FBodyInstance* BodyInstance = (Slot.BodyInstances && Slot.BodyInstances->IsValidIndex(BodyIndex))
@@ -367,7 +365,7 @@ void ApplyGenericRobotTerrainQueryBatchResult(
 					&& Slot.GroundClearanceWorldHits && Slot.GroundClearanceHitValid
 					&& Slot.GroundClearanceWorldHits->IsValidIndex(Entry.BodyIndex))
 				{
-					(*Slot.GroundClearanceWorldHits)[Entry.BodyIndex] = Result.HitPointMeters[Cursor] * MetersToCm;
+					(*Slot.GroundClearanceWorldHits)[Entry.BodyIndex] = Result.HitPointMeters[Cursor] * UERLPhysicsUnits::MetersToCm;
 					(*Slot.GroundClearanceHitValid)[Entry.BodyIndex] = 1;
 				}
 				++Cursor;
@@ -380,7 +378,7 @@ void ApplyGenericRobotTerrainQueryBatchResult(
 						&& Slot.TerrainHeightWorldHits && Slot.TerrainHeightHitValid
 						&& Slot.TerrainHeightWorldHits->IsValidIndex(ScanIdx))
 					{
-						(*Slot.TerrainHeightWorldHits)[ScanIdx] = Result.HitPointMeters[Cursor] * MetersToCm;
+						(*Slot.TerrainHeightWorldHits)[ScanIdx] = Result.HitPointMeters[Cursor] * UERLPhysicsUnits::MetersToCm;
 						(*Slot.TerrainHeightHitValid)[ScanIdx] = 1;
 					}
 					++Cursor;
@@ -404,7 +402,7 @@ bool WriteGenericRobotObservationFields(
 		TEXT("generic Robot observation requires populated FUERLPhysicsState from IUERLPhysicsBackend"));
 	OutError.Reset();
 
-	const FVector OriginMeters = Slot.Origin * CmToMeters;
+	const FVector OriginMeters = Slot.Origin * UERLPhysicsUnits::CmToMeters;
 	const FQuat InvObservationRotation = Slot.ObservationRotation.Inverse();
 
 	for (int32 PlanIndex = 0; PlanIndex < Plan.Num(); ++PlanIndex)

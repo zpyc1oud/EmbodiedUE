@@ -14,7 +14,6 @@
 
 namespace
 {
-	constexpr double CmToMeters = 0.01;
 	constexpr float GroundSupportForceThresholdN = 1.0e-3f;
 	constexpr double GroundSupportNormalCosThreshold = 0.5;
 
@@ -100,9 +99,9 @@ bool ReadChaosBatchState(
 					}
 				}
 				const int32 Offset = OutState.BodyOffset(SlotIdx, BodyIdx);
-				OutState.BodyPosMeters[Offset] = ObservedTM.GetLocation() * CmToMeters;
+				OutState.BodyPosMeters[Offset] = ObservedTM.GetLocation() * UERLPhysicsUnits::CmToMeters;
 				OutState.BodyRot[Offset] = ObservedTM.GetRotation();
-				OutState.BodyLinVelMeters[Offset] = Body->GetUnrealWorldVelocity_AssumesLocked() * CmToMeters;
+				OutState.BodyLinVelMeters[Offset] = Body->GetUnrealWorldVelocity_AssumesLocked() * UERLPhysicsUnits::CmToMeters;
 				OutState.BodyAngVelRad[Offset] = Body->GetUnrealWorldAngularVelocityInRadians_AssumesLocked();
 			}
 			OutState.RootTransformValid[SlotIdx] = bRootValid ? 1 : 0;
@@ -138,7 +137,7 @@ bool ReadChaosBatchState(
 							ChildFrame.GetLocation())
 						- Slot.BodyInstances[ParentIdx]->GetUnrealWorldVelocityAtPoint_AssumesLocked(
 							ParentFrame.GetLocation());
-					OutState.JointVel[JOffset] = static_cast<float>(FVector::DotProduct(RelVel, AxisWorld) * CmToMeters);
+					OutState.JointVel[JOffset] = static_cast<float>(FVector::DotProduct(RelVel, AxisWorld) * UERLPhysicsUnits::CmToMeters);
 				}
 				else
 				{

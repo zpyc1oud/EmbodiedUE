@@ -9,6 +9,12 @@
 class AActor;
 class USkeletalMeshComponent;
 
+namespace UERLPhysicsUnits
+{
+	inline constexpr double MetersToCm = 100.0;
+	inline constexpr double CmToMeters = 0.01;
+}
+
 /** Bitmask for incremental hot-updates to a bound physics model. */
 enum class EUERLPhysicsModelFlags : uint32
 {
