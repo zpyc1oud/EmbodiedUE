@@ -24,6 +24,7 @@ namespace
 			FPreviewScene::ConstructionValues()
 				.SetCreateDefaultLighting(false)
 				.SetCreatePhysicsScene(true)
+				.ShouldSimulatePhysics(true)
 				.SetTransactional(false)
 				.SetEditor(false));
 	}
