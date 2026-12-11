@@ -44,6 +44,7 @@ def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
             connection, _ = listener.accept()
             with connection:
                 connection.settimeout(5.0)
+                connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 request = FrameHeader.unpack(_recv_exact(connection, HEADER_SIZE))
                 hello = strict_loads(_recv_exact(connection, request.payload_length))
                 assert request.message == HELLO
@@ -73,7 +74,7 @@ def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
         finally:
             listener.close()
 
-    thread = threading.Thread(target=serve)
+    thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     session = SocketBridgeSession("127.0.0.1", port, connect_timeout_s=5.0, request_timeout_s=5.0)
     try:
@@ -83,7 +84,7 @@ def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
     finally:
         session.close()
         listener.close()
-        thread.join(timeout=5.0)
+        thread.join(timeout=6.0)
 
     assert _state(session) == BridgeState.CLOSED
     assert not thread.is_alive()

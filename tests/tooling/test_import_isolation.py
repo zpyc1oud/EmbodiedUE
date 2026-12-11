@@ -64,6 +64,7 @@ for path in sorted(Path("src/uerl/cli").glob("*.py")):
     if path.name != "__init__.py":
         importlib.import_module(f"uerl.cli.{path.stem}")
 assert "torch" not in sys.modules, "importing uerl.cli.* must not eagerly import torch"
+assert "rsl_rl" not in sys.modules, "importing uerl.cli.* must not eagerly import rsl_rl"
 
 session_src = Path("src/uerl/core/codec/session.py").read_text(encoding="utf-8")
 tree = ast.parse(session_src)
@@ -72,6 +73,8 @@ for node in ast.walk(tree):
     if isinstance(node, ast.Import):
         imported_names.update(alias.name for alias in node.names)
     elif isinstance(node, ast.ImportFrom):
+        if node.module:
+            imported_names.add(node.module.split(".")[0])
         imported_names.update(alias.name for alias in node.names)
 assert "socket" not in imported_names
 assert "SocketTransport" not in imported_names

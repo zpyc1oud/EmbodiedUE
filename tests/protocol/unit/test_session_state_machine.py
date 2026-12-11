@@ -175,8 +175,9 @@ def test_real_session_connect_close_and_protocol_rejection_invariants() -> None:
         transport_factory=lambda _h, _p, _t: out_of_order_transport,
     )
     out_of_order_session.connect()
-    with pytest.raises(BridgeProtocolError, match="Describe"):
+    with pytest.raises(BridgeProtocolError) as out_of_order_exc:
         out_of_order_session.initialize({})
+    assert out_of_order_exc.value.code == "STATE_VIOLATION"
     assert _state(out_of_order_session) == BridgeState.FAILED
     assert out_of_order_transport.closed is True
     out_of_order_session.close()
@@ -188,7 +189,8 @@ def test_real_session_connect_close_and_protocol_rejection_invariants() -> None:
         0,
         transport_factory=lambda _h, _p, _t: bad_transport,
     )
-    with pytest.raises(BridgeProtocolError, match="unsupported protocol"):
+    with pytest.raises(BridgeProtocolError) as bad_ver_exc:
         bad_session.connect()
+    assert bad_ver_exc.value.code == "VERSION_UNSUPPORTED"
     assert _state(bad_session) == BridgeState.FAILED
     assert bad_transport.closed is True

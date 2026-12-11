@@ -966,7 +966,7 @@ def _check_cpp_policy_core_confinement(repo_root: Path) -> list[BoundaryViolatio
 
 
 _CPP_AUTOMATION_TEST_RE = re.compile(
-    r'IMPLEMENT_(?:SIMPLE|COMPLEX)_AUTOMATION_TEST\s*\(\s*\w+\s*,\s*"([^"]+)"',
+    r'IMPLEMENT_(?:CUSTOM_)?(?:SIMPLE|COMPLEX)_AUTOMATION_TEST\s*\(\s*\w+(?:\s*,\s*\w+)?\s*,\s*"([^"]+)"',
     re.DOTALL,
 )
 _CPP_TEST_TIER_TO_FOLDER: dict[str, str] = {
@@ -977,19 +977,25 @@ _CPP_TEST_TIER_TO_FOLDER: dict[str, str] = {
 }
 
 
+def _cpp_test_tier_folder(rel_parts: tuple[str, ...]) -> tuple[bool, str | None]:
+    for idx in range(len(rel_parts) - 1):
+        if rel_parts[idx] == "Private" and rel_parts[idx + 1] == "Tests":
+            folder = rel_parts[idx + 2] if idx + 2 < len(rel_parts) - 1 else None
+            return True, folder
+    return False, None
+
+
 def _check_cpp_test_layout_parity(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
     plugins_root = repo_root / "engine/Plugins"
     if not plugins_root.is_dir():
         return violations
 
-    for path in sorted(plugins_root.rglob("Private/Tests/**/*.cpp")):
+    for path in sorted(plugins_root.rglob("Private/**/*.cpp")):
         if not path.is_file():
             continue
         rel = _rel(repo_root, path)
-        parts = path.parts
-        tests_idx = parts.index("Tests")
-        folder = parts[tests_idx + 1] if tests_idx + 1 < len(parts) - 1 else None
+        in_tests_dir, folder = _cpp_test_tier_folder(path.relative_to(plugins_root).parts)
         cleaned = _strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig"))
         for match in _CPP_AUTOMATION_TEST_RE.finditer(cleaned):
             tag = match.group(1)
@@ -997,19 +1003,26 @@ def _check_cpp_test_layout_parity(repo_root: Path) -> list[BoundaryViolation]:
             tag_parts = tag.split(".")
             tier = tag_parts[1] if len(tag_parts) > 1 else ""
             expected_folder = _CPP_TEST_TIER_TO_FOLDER.get(tier)
-            if expected_folder is None:
+            if len(tag_parts) < 4 or tag_parts[0] != "UERL" or expected_folder is None:
                 violations.append(
                     BoundaryViolation(
                         RULE_CPP_TEST_LAYOUT_PARITY,
                         "error",
                         rel,
                         line_no,
-                        f"Automation test '{tag}' has unrecognized tier segment '{tier}'.",
+                        (
+                            f"Automation test '{tag}' does not match "
+                            "UERL.{Unit|Integration|E2E|Harness}.<Domain>.<Case>."
+                        ),
                         "Name tests as UERL.{Unit|Integration|E2E|Harness}.<Domain>.<Case>.",
                     )
                 )
-            elif folder != expected_folder:
-                actual_dir = f"Private/Tests/{folder}/" if folder else "Private/Tests/"
+            elif not in_tests_dir or folder != expected_folder:
+                actual_dir = (
+                    f"Private/Tests/{folder}/"
+                    if (in_tests_dir and folder)
+                    else ("Private/Tests/" if in_tests_dir else "Private/ (outside Private/Tests/)")
+                )
                 violations.append(
                     BoundaryViolation(
                         RULE_CPP_TEST_LAYOUT_PARITY,

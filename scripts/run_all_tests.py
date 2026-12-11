@@ -138,6 +138,7 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
         ("Docs", [python_executable, "scripts/check_docs.py"]),
         ("Policy Zoo", [python_executable, "scripts/validate_policy_zoo.py"]),
         ("Protocol Codegen", [python_executable, "scripts/generate_protocol.py", "--check"]),
+        ("Session State Chart", [python_executable, "scripts/generate_state_chart.py", "--check"]),
         ("Anti-Slop", [python_executable, "scripts/check_slop.py"]),
         ("Ruff", [python_executable, "-m", "ruff", "check"]),
         ("Ruff format", [python_executable, "-m", "ruff", "format", "--check"]),
@@ -236,7 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     # Stage family 0: Python unit / protocol / integration / parity / tooling.
     if not args.ue_automation_only:
         if len(py_shards) <= 1:
-            status = run.run(0, [sys.executable, "-m", "pytest", "-q"])
+            status = run.run(
+                0, [sys.executable, "-m", "pytest", "-q", "--strict-markers", "--strict-config", "-o", "addopts="]
+            )
         else:
             py_tasks = [
                 (
@@ -249,6 +252,10 @@ def main(argv: list[str] | None = None) -> int:
                         "no:cacheprovider",
                         f"--basetemp={run.directory / f'tmp-py-{idx + 1}'}",
                         "-q",
+                        "--strict-markers",
+                        "--strict-config",
+                        "-o",
+                        "addopts=",
                         *shard,
                     ],
                 )

@@ -8,6 +8,7 @@
 
 #include "Misc/Paths.h"
 #include "UERLPolicyController.h"
+#include "../UERLPolicyControllerTestSupport.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"

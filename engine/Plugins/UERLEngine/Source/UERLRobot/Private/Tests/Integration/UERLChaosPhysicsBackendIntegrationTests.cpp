@@ -507,12 +507,14 @@ bool FUERLChaosBackendPartialReadPreservationTest::RunTest(const FString& Parame
 	const FVector Slot1Initial = State.BodyPosMeters[State.BodyOffset(1, Model.RootBodyIndex)];
 	TestTrue(TEXT("Slot 1 initial X is +3.0m"), FMath::IsNearlyEqual(Slot1Initial.X, 3.0, 0.25));
 
-	// Partial read of only Slot 0 must preserve Slot 1's cached entry in State.
+	// Overwrite Slot 1's entry with a sentinel so we prove ReadBatchState({0}) does not touch Slot 1.
+	const FVector Slot1Sentinel(999.0, -888.0, 777.0);
+	State.BodyPosMeters[State.BodyOffset(1, Model.RootBodyIndex)] = Slot1Sentinel;
 	TestTrue(TEXT("Partial ReadBatchState({0}) succeeds"), Backend->ReadBatchState({ 0 }, State, Error));
 	const FVector Slot0After = State.BodyPosMeters[State.BodyOffset(0, Model.RootBodyIndex)];
 	const FVector Slot1After = State.BodyPosMeters[State.BodyOffset(1, Model.RootBodyIndex)];
 	TestTrue(TEXT("Slot 0 X is -3.0m"), FMath::IsNearlyEqual(Slot0After.X, -3.0, 0.25));
-	TestTrue(TEXT("Slot 1 cached state preserved across partial read"), Slot1After.Equals(Slot1Initial, 1.0e-6));
+	TestTrue(TEXT("Slot 1 sentinel preserved across partial read"), Slot1After.Equals(Slot1Sentinel, 1.0e-6));
 	return true;
 }
 

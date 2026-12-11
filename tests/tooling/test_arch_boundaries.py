@@ -339,3 +339,26 @@ def test_cpp_test_layout_parity_enforces_tier_folder_alignment(tmp_path: Path) -
     assert not report.ok
     flagged = {Path(item.path).name for item in report.violations}
     assert flagged == {"MisplacedIntegrationTests.cpp", "FlatTests.cpp", "BadTagTests.cpp"}
+
+
+def test_cpp_test_layout_parity_handles_ancestor_tests_dir_and_stray_files(tmp_path: Path) -> None:
+    repo = tmp_path / "Tests" / "EmbodiedUE"
+    private_root = repo / "engine/Plugins/UERLEngine/Source/UERLRobot/Private"
+    (private_root / "Tests/Unit").mkdir(parents=True)
+    (private_root / "Tests/Unit/GoodCustomTests.cpp").write_text(
+        'IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCustom, FBase, "UERL.Unit.Robot.Custom", 0)\n',
+        encoding="utf-8",
+    )
+    (private_root / "StrayTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStray, "UERL.Unit.Robot.Stray", 0)\n',
+        encoding="utf-8",
+    )
+    (private_root / "Tests/Unit/BadPrefixTests.cpp").write_text(
+        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBadPrefix, "Other.Unit.Robot.BadPrefix", 0)\n',
+        encoding="utf-8",
+    )
+
+    report = run_boundary_checks(repo, only_rules=frozenset({RULE_CPP_TEST_LAYOUT_PARITY}))
+    assert not report.ok
+    flagged = {Path(item.path).name for item in report.violations}
+    assert flagged == {"StrayTests.cpp", "BadPrefixTests.cpp"}

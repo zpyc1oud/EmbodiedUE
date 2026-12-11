@@ -36,7 +36,8 @@ jobs:
 
       - name: Clean stale untracked source files
         shell: pwsh
-        run: git clean -fd engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
+        run: git clean -fd engine/Source engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue artifacts/ci-ue-run, engine/Saved/Logs
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
@@ -57,25 +58,25 @@ jobs:
       - name: Run full UE Automation & E2E suite
         shell: pwsh
         run: |
-          uv run --no-sync python scripts/run_all_tests.py --fast --no-progress --timeout 2400 --output-dir artifacts/ci-ue-run
+          uv run --no-sync python scripts/run_all_tests.py --fast --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
 
       - name: Run UE DataValidation
         shell: pwsh
         run: |
           $uproject = (Resolve-Path engine/UERLHost.uproject).Path
-          & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $uproject -run=DataValidation -unattended -nullrhi -nosound -NoSplash
+          & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $uproject -run=DataValidation -unattended -nullrhi -nosound -NoSplash -notraceserver -trace=none -traceautostart=false
 
       - name: Run Windows iterative Cook smoke
         shell: pwsh
         run: |
           $uproject = (Resolve-Path engine/UERLHost.uproject).Path
-          & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $uproject -run=Cook -targetplatform=Windows -iterate -unattended -nullrhi -nosound -NoSplash
+          & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $uproject -run=Cook -targetplatform=Windows -iterate -unattended -nullrhi -nosound -NoSplash -notraceserver -trace=none -traceautostart=false
 
       - name: Package plugin (release mode only)
         if: ${{ inputs.mode == 'release' }}
         shell: pwsh
         run: |
-          uv run --no-sync python scripts/package_plugin.py --output artifacts/ci-ue-run/UERLEngine-release.zip
+          uv run --no-sync python scripts/package_plugin.py --output artifacts/ci-ue-run/UERLEngine-release --zip artifacts/ci-ue-run/UERLEngine-release.zip
 
       - name: Upload UE release verification artifacts
         if: always()

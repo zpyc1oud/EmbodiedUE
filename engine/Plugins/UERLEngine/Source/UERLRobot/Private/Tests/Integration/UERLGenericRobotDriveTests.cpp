@@ -1269,8 +1269,13 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 			++GFrameCounter;
 		}
 		TArray<float> RestoredState;
-		TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
-			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0]));
+		if (!TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
+			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0])))
+		{
+			Runtime.Reset();
+			PreviewScene.Reset();
+			return false;
+		}
 		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores active PT tracking back toward settled target"), Label),
 			MovedThigh - RestoredState[0] > 0.10f);
 

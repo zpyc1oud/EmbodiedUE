@@ -44,3 +44,22 @@ def test_docs_only_edit_skips_pytest_and_ue() -> None:
 
 def test_cli_json_output_exits_zero() -> None:
     assert main(["--files", "scripts/dev.py", "--json"]) == 0
+
+
+def test_cpp_transport_edit_routes_e2e_smoke() -> None:
+    plan = plan_impacted_tests(["engine/Plugins/UERLTraining/Source/UERLTransport/Private/UERLSocketServer.cpp"])
+    assert plan.run_ue_automation is True
+    assert plan.run_e2e_smoke is True
+
+
+def test_cli_edit_targets_existing_import_isolation_test() -> None:
+    plan = plan_impacted_tests(["src/uerl/cli/main.py"])
+    assert "tests/tooling/test_import_isolation.py" in plan.pytest_targets
+    assert "tests/tooling/test_lightweight_host_import.py" not in plan.pytest_targets
+
+
+def test_e2e_script_and_test_edits_route_e2e_smoke() -> None:
+    assert plan_impacted_tests(["scripts/run_e2e.py"]).run_e2e_smoke is True
+    assert plan_impacted_tests(["scripts/test_runner_support.py"]).run_e2e_smoke is True
+    assert plan_impacted_tests(["tests/e2e/test_session_lifecycle.py"]).run_e2e_smoke is True
+    assert plan_impacted_tests(["tests/e2e/test_boss_arena.py"]).run_boss_arena is True

@@ -59,9 +59,12 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
                 "scripts/run_all_tests.py",
                 "scripts/run_e2e.py",
                 "scripts/select_impacted_tests.py",
+                "scripts/test_runner_support.py",
                 ".github/workflows/ue-windows-checks.yml",
             }:
                 run_ue_automation = True
+            if path in {"scripts/run_e2e.py", "scripts/test_runner_support.py"}:
+                run_e2e_smoke = True
         if path.startswith("src/uerl/core/codec/"):
             run_boundary_check = True
             run_ue_automation = True
@@ -70,9 +73,7 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
         elif path.startswith("src/uerl/cli/"):
             run_docs_check = True
             run_boundary_check = True
-            pytest_targets.update(
-                {"tests/python/unit/test_cli_main.py", "tests/tooling/test_lightweight_host_import.py"}
-            )
+            pytest_targets.update({"tests/python/unit/test_cli_main.py", "tests/tooling/test_import_isolation.py"})
             pytest_targets.add("tests/python/unit")
         elif path.startswith("src/uerl/core/mdp/"):
             run_boundary_check = True
@@ -93,12 +94,18 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
             run_ue_automation = True
             run_boss_arena = True
             run_boundary_check = True
+        elif path.startswith("tests/e2e/"):
+            run_ue_automation = True
+            if "boss_arena" in path:
+                run_boss_arena = True
+            else:
+                run_e2e_smoke = True
         elif path.startswith("tests/"):
             pytest_targets.add(path if path.endswith(".py") else "tests/tooling")
         elif path.startswith(
             (
                 "engine/Plugins/UERLTraining/Source/UERLWorker/",
-                "engine/Plugins/UERLEngine/Source/UERLTransport/",
+                "engine/Plugins/UERLTraining/Source/UERLTransport/",
             )
         ):
             run_ue_automation = True
@@ -162,7 +169,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  pytest: {' '.join(plan.pytest_targets)}")
 
     if args.execute and plan.pytest_targets:
-        result = subprocess.run([sys.executable, "-m", "pytest", "-q", *plan.pytest_targets], cwd=REPO_ROOT)
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-o", "addopts=", *plan.pytest_targets], cwd=REPO_ROOT
+        )
         return result.returncode
     return 0
 

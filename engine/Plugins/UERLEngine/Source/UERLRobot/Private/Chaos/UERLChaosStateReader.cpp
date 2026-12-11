@@ -58,8 +58,27 @@ namespace
 		if (!bSharedWorldObjectTrace)
 		{
 			FHitResult Hit;
-			return World.LineTraceSingleByChannel(Hit, Start, End, TraceChannel, QueryParams)
-				&& IsSupportHit(Hit);
+			if (!World.LineTraceSingleByChannel(Hit, Start, End, TraceChannel, QueryParams))
+			{
+				return false;
+			}
+			if (IsSupportHit(Hit))
+			{
+				return true;
+			}
+			ScratchHits.Reset();
+			if (!World.LineTraceMultiByChannel(ScratchHits, Start, End, TraceChannel, QueryParams))
+			{
+				return false;
+			}
+			for (const FHitResult& MultiHit : ScratchHits)
+			{
+				if (IsSupportHit(MultiHit))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 		static const FCollisionObjectQueryParams SharedObjectParams(ECC_WorldStatic);
 		FHitResult SingleHit;
@@ -104,9 +123,15 @@ namespace
 			BodyWorld = RecoverGenericRobotRootWorld(Model.SlotRootCanonicalTransform[SlotIdx], BodyWorld);
 		}
 		const FPhysicsActorHandle ActorHandle = Body->GetPhysicsActorHandle();
-		const FBox BodyBounds = ActorHandle
-			? FPhysicsInterface::GetBounds_AssumesLocked(ActorHandle)
-			: FBox(EForceInit::ForceInitToZero);
+		if (!ActorHandle)
+		{
+			return;
+		}
+		const FBox BodyBounds = FPhysicsInterface::GetBounds_AssumesLocked(ActorHandle);
+		if (!BodyBounds.IsValid)
+		{
+			return;
+		}
 		OutProbes.Add({ SlotIdx, BodyIdx, BodyWorld, BodyBounds });
 	}
 
@@ -120,6 +145,10 @@ namespace
 		static const FCollisionQueryParams BaseQueryParams(SCENE_QUERY_STAT(UERLRobotFootSupport), false);
 		for (const FBodySupportProbe& Probe : SupportProbes)
 		{
+			if (!Probe.BodyBounds.IsValid)
+			{
+				continue;
+			}
 			const FUERLChaosSlotCache& Slot = Slots[Probe.SlotIdx];
 			const FVector GroundUp = Slot.Frame.GroundRotation.RotateVector(FVector::UpVector).GetSafeNormal();
 			const bool bDeploymentChannel =

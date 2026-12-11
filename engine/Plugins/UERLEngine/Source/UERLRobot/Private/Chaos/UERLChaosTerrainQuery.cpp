@@ -68,9 +68,12 @@ namespace
 				OutError = FString::Printf(TEXT("Chaos backend QueryBatchTerrain invalid SlotIndex %d"), SlotIdx);
 				return false;
 			}
+			const bool bRequiresPermittedGround =
+				Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::ExplicitBinding
+				|| (Slots[SlotIdx].CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
+					&& Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned);
 			if (Request.RaysPerSlot[ReqIdx] > 0
-				&& Slots[SlotIdx].CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
-				&& Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned
+				&& bRequiresPermittedGround
 				&& Slots[SlotIdx].PermittedGroundComponents.IsEmpty())
 			{
 				OutError = FString::Printf(
