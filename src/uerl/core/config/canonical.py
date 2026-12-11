@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..codec import canonical_json as _canonical_json
+from ._coercion import read_dataclass_field
 
 
 def to_jsonable(value: Any) -> Any:
@@ -27,7 +28,7 @@ def to_jsonable(value: Any) -> Any:
     """
 
     if is_dataclass(value):
-        return {item.name: to_jsonable(getattr(value, item.name)) for item in fields(value)}
+        return {item.name: to_jsonable(read_dataclass_field(value, item.name)) for item in fields(value)}
     if isinstance(value, StrEnum):
         return value.value
     if isinstance(value, Path):
