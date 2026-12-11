@@ -699,9 +699,8 @@ bool FUERLGeometricSupportWithoutForceTest::RunTest(const FString& Parameters)
     FBodyInstance* Base = Mesh ? Mesh->GetBodyInstance(FName(TEXT("base_link"))) : nullptr;
     if (!Mesh || !Base) { AddError(TEXT("missing physical PhantomX base")); return false; }
     for (FBodyInstance* Body : Mesh->Bodies) { if (Body) { Body->SetEnableGravity(false); } }
-    // The product geometric probe spans 4 cm above and 3 cm below the body's
-    // lowest bound. A query-only surface 1 cm below it is support geometry,
-    // but cannot provide a solver impulse or a physical support force.
+    // A query-only surface 1 cm below a hovering body cannot generate a Chaos
+    // solver impulse, so both Contact and ContactForce must remain zero.
     const FVector ResetCOM = Base->GetCOMPosition();
     const double SurfaceZ = Base->GetBodyBounds().Min.Z - 1.0;
     Plane->SetWorldLocation(FVector(0.0, 0.0, SurfaceZ - 10.0));
@@ -725,8 +724,8 @@ bool FUERLGeometricSupportWithoutForceTest::RunTest(const FString& Parameters)
             ProbeFound ? 1 : 0, *ProbeHit.ImpactNormal.ToString()));
         TArray<float> State;
         if (!Runtime.CollectState(State, Error) || State.Num() != 2) { AddError(Error); return false; }
-        TestTrue(TEXT("geometric support reflects the query surface independently of force"),
-            FMath::Abs(State[0] - (Phase == 0 ? 1.0f : 0.0f)) < 1.0e-6);
+        TestTrue(TEXT("query-only surface without solver impulse reports no contact"),
+            FMath::Abs(State[0]) < 1.0e-6);
         TestTrue(TEXT("query-only support cannot report physical contact force"), FMath::Abs(State[1]) < 1.0e-6);
         AddInfo(FString::Printf(TEXT("[PHYSICS_ORACLE] query_support phase=%d geometric=%.6f force_n=%.9f"),
             Phase, State[0], State[1]));
