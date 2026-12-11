@@ -902,7 +902,7 @@ void FUERLChaosSimCallbackHost::Unregister()
 		Impl->TargetsPerSlot = 0;
 		Impl->bHasCompletedClock = false;
 		Impl->CachedClock = FUERLSolverClockSnapshot();
-		Impl->ResetContactBuffers(0, 0);
+		Impl->ResetContactBuffers(0, 0, 0);
 	}
 }
 
