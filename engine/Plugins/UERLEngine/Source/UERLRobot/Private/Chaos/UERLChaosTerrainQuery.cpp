@@ -60,11 +60,20 @@ namespace
 			return false;
 		}
 		const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
-		for (const int32 SlotIdx : Request.SlotIndices)
+		for (int32 ReqIdx = 0; ReqIdx < Request.SlotIndices.Num(); ++ReqIdx)
 		{
+			const int32 SlotIdx = Request.SlotIndices[ReqIdx];
 			if (!Slots.IsValidIndex(SlotIdx))
 			{
 				OutError = FString::Printf(TEXT("Chaos backend QueryBatchTerrain invalid SlotIndex %d"), SlotIdx);
+				return false;
+			}
+			if (Request.RaysPerSlot[ReqIdx] > 0
+				&& Slots[SlotIdx].TerrainQueryPurpose == EUERLTerrainQueryPurpose::TrainingOwned
+				&& Slots[SlotIdx].PermittedGroundComponents.IsEmpty())
+			{
+				OutError = FString::Printf(
+					TEXT("Chaos backend QueryBatchTerrain failed: Slot %d has no training terrain owner."), SlotIdx);
 				return false;
 			}
 		}
@@ -213,6 +222,11 @@ bool ExecuteChaosTerrainQuery(
 				OutResult.HitPointMeters[Idx] = Hit.ImpactPoint * UERLPhysicsUnits::CmToMeters;
 				OutResult.HitDistanceMeters[Idx] = static_cast<float>(FVector::Dist(StartCm, Hit.ImpactPoint) * UERLPhysicsUnits::CmToMeters);
 				OutResult.HitValid[Idx] = 1;
+			}
+			else if (!RayError.IsEmpty())
+			{
+				OutError = MoveTemp(RayError);
+				return false;
 			}
 		}
 	}
