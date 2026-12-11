@@ -57,7 +57,7 @@ struct UERLROBOT_API FUERLSolverIterationSpec
 {
 	uint8 MinPositionIterations = 32;
 	uint8 MinVelocityIterations = 8;
-	uint8 MinProjectionIterations = 1;
+	uint8 MinProjectionIterations = 0;
 };
 
 /**

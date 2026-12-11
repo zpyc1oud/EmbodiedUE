@@ -4,7 +4,10 @@
 #include "Chaos/Collision/ParticleCollisions.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/UERLChaosSlotRegistry.h"
+#include "CollisionQueryParams.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -27,6 +30,152 @@ namespace
 		}
 		return OtherState == Chaos::EObjectStateType::Static
 			|| OtherState == Chaos::EObjectStateType::Kinematic;
+	}
+
+	struct FBodySupportProbe
+	{
+		int32 SlotIdx = 0;
+		int32 BodyIdx = 0;
+		FTransform BodyWorld = FTransform::Identity;
+		FBox BodyBounds = FBox(EForceInit::ForceInitToZero);
+	};
+
+	bool TestFootSupportRay(
+		const UWorld& World,
+		const FVector& Start,
+		const FVector& End,
+		const FVector& GroundUp,
+		bool bSharedWorldObjectTrace,
+		ECollisionChannel TraceChannel,
+		const FCollisionQueryParams& QueryParams,
+		TArray<FHitResult>& ScratchHits)
+	{
+		auto IsSupportHit = [GroundUp](const FHitResult& Hit)
+		{
+			return Hit.bBlockingHit
+				&& FVector::DotProduct(Hit.ImpactNormal, GroundUp) >= GroundSupportNormalCosThreshold;
+		};
+		if (!bSharedWorldObjectTrace)
+		{
+			FHitResult Hit;
+			return World.LineTraceSingleByChannel(Hit, Start, End, TraceChannel, QueryParams)
+				&& IsSupportHit(Hit);
+		}
+		static const FCollisionObjectQueryParams SharedObjectParams(ECC_WorldStatic);
+		FHitResult SingleHit;
+		if (!World.LineTraceSingleByObjectType(SingleHit, Start, End, SharedObjectParams, QueryParams))
+		{
+			return false;
+		}
+		if (IsSupportHit(SingleHit))
+		{
+			return true;
+		}
+		ScratchHits.Reset();
+		if (!World.LineTraceMultiByObjectType(ScratchHits, Start, End, SharedObjectParams, QueryParams))
+		{
+			return false;
+		}
+		for (const FHitResult& Hit : ScratchHits)
+		{
+			if (IsSupportHit(Hit))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void CaptureBodySupportProbe_AssumesLocked(
+		const FUERLPhysicsModel& Model,
+		const FUERLChaosSlotCache& Slot,
+		int32 SlotIdx,
+		int32 BodyIdx,
+		TArray<FBodySupportProbe, TInlineAllocator<64>>& OutProbes)
+	{
+		FBodyInstance* Body = Slot.BodyInstances[BodyIdx];
+		if (!Body)
+		{
+			return;
+		}
+		FTransform BodyWorld = Body->GetUnrealWorldTransform_AssumesLocked(true, true);
+		if (BodyIdx == Model.RootBodyIndex && Model.SlotRootCanonicalTransform.IsValidIndex(SlotIdx))
+		{
+			BodyWorld = RecoverGenericRobotRootWorld(Model.SlotRootCanonicalTransform[SlotIdx], BodyWorld);
+		}
+		const FPhysicsActorHandle ActorHandle = Body->GetPhysicsActorHandle();
+		const FBox BodyBounds = ActorHandle
+			? FPhysicsInterface::GetBounds_AssumesLocked(ActorHandle)
+			: FBox(EForceInit::ForceInitToZero);
+		OutProbes.Add({ SlotIdx, BodyIdx, BodyWorld, BodyBounds });
+	}
+
+	void ResolveBodySupportProbes(
+		const UWorld& World,
+		const TArray<FUERLChaosSlotCache>& Slots,
+		TConstArrayView<FBodySupportProbe> SupportProbes,
+		FUERLPhysicsContacts& OutContacts)
+	{
+		TArray<FHitResult> ScratchHits;
+		static const FCollisionQueryParams BaseQueryParams(SCENE_QUERY_STAT(UERLRobotFootSupport), false);
+		for (const FBodySupportProbe& Probe : SupportProbes)
+		{
+			const FUERLChaosSlotCache& Slot = Slots[Probe.SlotIdx];
+			const FVector GroundUp = Slot.Frame.GroundRotation.RotateVector(FVector::UpVector).GetSafeNormal();
+			const bool bDeploymentChannel =
+				Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic;
+			const bool bSharedWorldObjectTrace =
+				!bDeploymentChannel && Slot.CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld;
+			const ECollisionChannel TraceChannel = bDeploymentChannel
+				? Slot.GroundTraceChannel
+				: (bSharedWorldObjectTrace ? ECC_WorldStatic : Slot.CollisionProfile.Channel());
+
+			FCollisionQueryParams QueryParams(BaseQueryParams);
+			if (AActor* Owner = Slot.Owner.Get())
+			{
+				QueryParams.AddIgnoredActor(Owner);
+			}
+
+			const FVector BodyLocation = Probe.BodyWorld.GetLocation();
+			const FVector BoundsCenter = Probe.BodyBounds.GetCenter();
+			const FVector BoundsExtent = Probe.BodyBounds.GetExtent();
+			const double LowestBoundsProjection =
+				FVector::DotProduct(BoundsCenter, GroundUp)
+				- FMath::Abs(GroundUp.X) * BoundsExtent.X
+				- FMath::Abs(GroundUp.Y) * BoundsExtent.Y
+				- FMath::Abs(GroundUp.Z) * BoundsExtent.Z;
+			const double BodyProjection = FVector::DotProduct(BodyLocation, GroundUp);
+			const FVector BottomProbe = BodyLocation + GroundUp * (LowestBoundsProjection - BodyProjection);
+			const FVector Start = BottomProbe + GroundUp * 4.0;
+			const FVector End = BottomProbe - GroundUp * 3.0;
+
+			if (TestFootSupportRay(
+				World, Start, End, GroundUp, bSharedWorldObjectTrace, TraceChannel, QueryParams, ScratchHits))
+			{
+				const int32 Offset = OutContacts.BodyOffset(Probe.SlotIdx, Probe.BodyIdx);
+				OutContacts.bGroundSupported[Offset] = 1;
+				OutContacts.bInContact[Offset] = 1;
+			}
+		}
+	}
+
+	void UpdateSlotContactAges(
+		TConstArrayView<int32> SlotIndices,
+		int32 BodiesPerSlot,
+		TArray<FUERLChaosSlotCache>& Slots,
+		FUERLPhysicsContacts& OutContacts)
+	{
+		for (const int32 SlotIdx : SlotIndices)
+		{
+			FUERLChaosSlotCache& Slot = Slots[SlotIdx];
+			for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
+			{
+				const int32 Offset = OutContacts.BodyOffset(SlotIdx, BodyIdx);
+				const bool bInContact = OutContacts.bInContact[Offset] != 0;
+				Slot.ContactAgeSteps[BodyIdx] = bInContact ? (Slot.ContactAgeSteps[BodyIdx] + 1) : 0;
+				OutContacts.ContactAgeSteps[Offset] = Slot.ContactAgeSteps[BodyIdx];
+			}
+		}
 	}
 }
 
@@ -223,7 +372,6 @@ namespace
 		double InvCmDt,
 		const FVector& GroundUp,
 		int32 Offset,
-		int32& InOutAgeSteps,
 		FUERLPhysicsContacts& OutContacts)
 	{
 		const FVector NetForce = NetImpulse * InvCmDt;
@@ -241,9 +389,6 @@ namespace
 		OutContacts.ContactNormal[Offset] = WeightedNormal;
 		OutContacts.bInContact[Offset] = bInContact ? 1 : 0;
 		OutContacts.bGroundSupported[Offset] = bSupported ? 1 : 0;
-
-		InOutAgeSteps = bInContact ? (InOutAgeSteps + 1) : 0;
-		OutContacts.ContactAgeSteps[Offset] = InOutAgeSteps;
 	}
 }
 
@@ -286,6 +431,8 @@ bool ReadChaosBatchContacts(
 	}
 
 	const double InvCmDt = 1.0 / (100.0 * SolverStepSeconds);
+	TArray<FBodySupportProbe, TInlineAllocator<64>> SupportProbes;
+	SupportProbes.Reserve(SlotIndices.Num() * Model.BodiesPerSlot);
 
 	FPhysicsCommand::ExecuteRead(Scene, [&]()
 	{
@@ -304,17 +451,25 @@ bool ReadChaosBatchContacts(
 				FVector NetImpulse = FVector::ZeroVector;
 				const bool bAnyValidContact = AccumulateBodyContactImpulse(
 					BodyParticles[BodyIdx], RobotParticles, Slot.CollisionIsolation.Mode, NetImpulse);
+				const int32 Offset = OutContacts.BodyOffset(SlotIdx, BodyIdx);
 				WriteBodyContactOutputs(
 					NetImpulse,
 					bAnyValidContact,
 					InvCmDt,
 					GroundUp,
-					OutContacts.BodyOffset(SlotIdx, BodyIdx),
-					Slot.ContactAgeSteps[BodyIdx],
+					Offset,
 					OutContacts);
+
+				if (OutContacts.bGroundSupported[Offset] == 0)
+				{
+					CaptureBodySupportProbe_AssumesLocked(Model, Slot, SlotIdx, BodyIdx, SupportProbes);
+				}
 			}
 		}
 	});
+
+	ResolveBodySupportProbes(World, Slots, SupportProbes, OutContacts);
+	UpdateSlotContactAges(SlotIndices, Model.BodiesPerSlot, Slots, OutContacts);
 
 	OutError.Reset();
 	return true;
