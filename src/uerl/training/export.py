@@ -170,6 +170,12 @@ def _export_policy_artifact(
         convert_model_from_external_data(model)
         onnx_bytes = model.SerializeToString()
 
+        referenced_state_fields = frozenset(observation_plan.state_requirements)
+        policy_input_requirements = tuple(
+            requirement
+            for requirement in input_requirements
+            if any(field.name in referenced_state_fields for field in requirement.fields)
+        )
         artifact = PolicyArtifact(
             format_version=ARTIFACT_FORMAT_VERSION,
             task_id=task_id,
@@ -181,7 +187,7 @@ def _export_policy_artifact(
             onnx=onnx_bytes,
             metadata=metadata,
             timing=timing,
-            input_requirements=input_requirements,
+            input_requirements=policy_input_requirements,
         )
         artifact.validate()
         artifact.write(Path(output))

@@ -361,6 +361,13 @@ class PolicyArtifact:
                 code="ARTIFACT_OBS_WIDTH_MISMATCH",
                 path="observation_plan.group_widths.policy",
             )
+        extra_groups = sorted(name for name in self.observation_plan.groups if name != "policy")
+        if extra_groups:
+            raise ConfigError(
+                f"deployable policy artifact must only contain the 'policy' observation group, got {extra_groups!r}",
+                code="ARTIFACT_OBS_WIDTH_MISMATCH",
+                path="observation_plan.groups",
+            )
         policy_width = self.observation_plan.group_widths["policy"]
         if policy_width != input_width:
             raise ConfigError(

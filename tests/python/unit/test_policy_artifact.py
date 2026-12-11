@@ -512,3 +512,35 @@ def test_parity_corpus_artifact_round_trips() -> None:
     assert model.graph.input[0].type.tensor_type.shape.dim[-1].dim_value == 4
     assert model.graph.output[0].type.tensor_type.shape.dim[-1].dim_value == 2
     artifact.validate()
+
+
+def test_artifact_validate_rejects_non_policy_observation_groups() -> None:
+    """Deployable .uerlpol artifacts must never carry training-only critic/privileged groups."""
+
+    leaked_plan = ObservationPlan(
+        state_requirements=("robot.joint.left_c1.joint_position", "robot.root.linear_velocity"),
+        ops=(
+            PlanOp(
+                op="select",
+                inputs=(),
+                output="joint",
+                width=4,
+                params={"field": "robot.joint.left_c1.joint_position"},
+            ),
+            PlanOp(
+                op="select",
+                inputs=(),
+                output="priv",
+                width=3,
+                params={"field": "robot.root.linear_velocity"},
+            ),
+        ),
+        groups={"policy": ("joint",), "critic": ("joint", "priv")},
+        group_widths={"policy": 4, "critic": 7},
+        plan_version=PLAN_VERSION,
+    )
+    artifact = _make_artifact(obs_width=4, act_width=2, observation_plan=leaked_plan)
+    with pytest.raises(ConfigError) as exc_info:
+        artifact.validate()
+    assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
+    assert "critic" in str(exc_info.value)

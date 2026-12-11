@@ -806,6 +806,7 @@ void FUERLPolicyController::Reset()
 	if (PendingPipeline.IsValid())
 	{
 		PendingPipeline->ClearHistoryBuffers();
+		CrossfadeElapsedSeconds = 0.0f;
 	}
 	for (float& Value : UnionRawState) { Value = 0.0f; }
 	for (float& Value : AppliedTargets) { Value = 0.0f; }
