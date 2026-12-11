@@ -625,6 +625,10 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 		AddError(Error);
 		return false;
 	}
+	if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+	{
+		Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+	}
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
 	if (!Backend->BindSlots(Model, Bindings, Error))
 	{
@@ -736,6 +740,10 @@ bool FUERLChaosBackendSingleLockResetVelocityTest::RunTest(const FString& Parame
 	{
 		AddError(Error);
 		return false;
+	}
+	if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+	{
+		Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
 	}
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
 	if (!Backend->BindSlots(Model, Bindings, Error))
