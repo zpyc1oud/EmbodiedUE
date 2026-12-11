@@ -23,7 +23,6 @@
 
 #include "UERLBatchBinding.h"
 #include "UERLGenericRobotCommandApplier.h"
-#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLRegistry.h"
@@ -971,6 +970,7 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	FloorComp->SetCollisionObjectType(ECC_WorldDynamic);
 	FloorComp->SetCollisionResponseToAllChannels(ECR_Ignore);
 	FloorComp->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	FloorComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	FloorComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 	FloorComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 
@@ -1008,11 +1008,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 		AuthoredMesh->GetCollisionResponseToChannel(ECC_Visibility), ECR_Overlap);
 	TestEqual(TEXT("deployment preserves WorldDynamic block response"),
 		AuthoredMesh->GetCollisionResponseToChannel(ECC_WorldDynamic), ECR_Block);
-	const UERLGenericRobotContactListener* Listener = ClaimHost->FindComponentByClass<UERLGenericRobotContactListener>();
-	if (TestNotNull(TEXT("deployment registers a contact listener"), Listener))
-	{
-		TestTrue(TEXT("contact listener is transient"), Listener->HasAnyFlags(RF_Transient));
-	}
 	TestTrue(TEXT("deployment leaves authored instance components unchanged"), ClaimHost->GetInstanceComponents().IsEmpty());
 
 	TArray<float> Targets;
@@ -1266,14 +1261,24 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 			Runtime.CollectState(RagdollState, Error) && RagdollState.Num() == 1 && FMath::IsFinite(RagdollState[0]));
 
 		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores"), Label), Runtime.SetTorqueScale(1.0f, Error));
-		for (int32 Frame = 0; Frame < 10; ++Frame)
+		Targets[ThighActuatorIndex] = SettledThigh;
+		TestTrue(FString::Printf(TEXT("%s return targets apply after TorqueScale=1"), Label),
+			Runtime.ApplyActuatorTargets(Targets, Error));
+		for (int32 Frame = 0; Frame < MoveFrames; ++Frame)
 		{
 			World->Tick(ELevelTick::LEVELTICK_All, FrameDt);
 			++GFrameCounter;
 		}
 		TArray<float> RestoredState;
-		TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
-			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0]));
+		if (!TestTrue(FString::Printf(TEXT("%s state finite after TorqueScale=1 restore"), Label),
+			Runtime.CollectState(RestoredState, Error) && RestoredState.Num() == 1 && FMath::IsFinite(RestoredState[0])))
+		{
+			Runtime.Reset();
+			PreviewScene.Reset();
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("%s TorqueScale=1 restores active PT tracking back toward settled target"), Label),
+			MovedThigh - RestoredState[0] > 0.10f);
 
 		Runtime.Reset();
 		PreviewScene.Reset();

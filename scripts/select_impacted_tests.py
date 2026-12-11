@@ -1,7 +1,7 @@
-"""Select the minimal tiered Python and UE test subset impacted by changed paths.
+"""Select the minimal verification routing impacted by changed repository paths.
 
-Avoids running the full 2400s UE suite for localized edits by mapping changed
-repository paths to L0/L1 pytest targets and L2 UE Automation filter groups.
+Maps changed paths to Tier 1 Python targets and Tier 2 Windows PR routing flags
+(UE Automation, Python-UE E2E smoke, and BossArena verification).
 """
 
 from __future__ import annotations
@@ -18,24 +18,25 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True, slots=True)
 class ImpactedTestPlan:
-    """Tiered verification plan derived from changed repository paths."""
+    """PR verification routing derived from changed repository paths."""
 
     changed_files: tuple[str, ...]
-    tier: str
     pytest_targets: tuple[str, ...]
-    ue_automation_filters: tuple[str, ...]
-    requires_ue_build: bool
+    run_ue_automation: bool
+    run_e2e_smoke: bool
+    run_boss_arena: bool
     run_docs_check: bool
     run_boundary_check: bool
 
 
 def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
-    """Map repository-relative changed paths to a minimal tiered verification plan."""
+    """Map repository-relative changed paths to a minimal verification routing plan."""
 
     normalized = tuple(sorted({p.replace("\\", "/").lstrip("./") for p in changed_files if p.strip()}))
     pytest_targets: set[str] = set()
-    ue_filters: set[str] = set()
-    requires_ue_build = False
+    run_ue_automation = False
+    run_e2e_smoke = False
+    run_boss_arena = False
     run_docs_check = False
     run_boundary_check = False
 
@@ -46,73 +47,82 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
                 pytest_targets.add("tests/tooling/test_feature_map.py")
             if path == "docs/session-state-chart.md":
                 pytest_targets.add("tests/protocol/unit/test_session_state_machine.py")
-        if path.startswith("scripts/") or path in {"pyproject.toml", ".github/workflows/static-checks.yml"}:
+        if path.startswith("scripts/") or path in {
+            "pyproject.toml",
+            ".github/workflows/static-checks.yml",
+            ".github/workflows/ue-windows-checks.yml",
+            ".github/workflows/ue-windows-release.yml",
+        }:
             run_boundary_check = True
             pytest_targets.add("tests/tooling")
+            if path in {
+                "scripts/run_all_tests.py",
+                "scripts/run_e2e.py",
+                "scripts/select_impacted_tests.py",
+                "scripts/test_runner_support.py",
+                ".github/workflows/ue-windows-checks.yml",
+            }:
+                run_ue_automation = True
+            if path in {"scripts/run_e2e.py", "scripts/test_runner_support.py"}:
+                run_e2e_smoke = True
         if path.startswith("src/uerl/core/codec/"):
             run_boundary_check = True
+            run_ue_automation = True
+            run_e2e_smoke = True
             pytest_targets.add("tests/protocol")
-            ue_filters.add("UERL.Unit.Transport")
         elif path.startswith("src/uerl/cli/"):
             run_docs_check = True
             run_boundary_check = True
-            pytest_targets.update(
-                {"tests/python/unit/test_cli_main.py", "tests/tooling/test_lightweight_host_import.py"}
-            )
+            pytest_targets.update({"tests/python/unit/test_cli_main.py", "tests/tooling/test_import_isolation.py"})
             pytest_targets.add("tests/python/unit")
         elif path.startswith("src/uerl/core/mdp/"):
             run_boundary_check = True
+            run_ue_automation = True
             pytest_targets.update(
                 {"tests/parity", "tests/python/unit/test_plan_operators.py", "tests/python/unit/test_plan_executor.py"}
             )
-            ue_filters.add("UERL.Unit.Policy")
         elif path.startswith("src/uerl/policy/"):
             run_boundary_check = True
+            run_ue_automation = True
             pytest_targets.update({"tests/parity/test_artifact_parity.py", "tests/python/unit/test_policy_artifact.py"})
-            ue_filters.add("UERL.Unit.Policy")
         elif path.startswith("src/uerl/"):
             run_boundary_check = True
             pytest_targets.add("tests/python/unit")
         elif path.startswith("demos/BossArena/training/"):
             pytest_targets.add("demos/BossArena/training/tests")
+        elif path.startswith("demos/BossArena/Source/"):
+            run_ue_automation = True
+            run_boss_arena = True
+            run_boundary_check = True
+        elif path.startswith("tests/e2e/"):
+            run_ue_automation = True
+            if "boss_arena" in path:
+                run_boss_arena = True
+            else:
+                run_e2e_smoke = True
         elif path.startswith("tests/"):
             pytest_targets.add(path if path.endswith(".py") else "tests/tooling")
-        elif path.startswith("engine/Plugins/UERLEngine/Source/UERLPolicy"):
-            requires_ue_build = True
+        elif path.startswith(
+            (
+                "engine/Plugins/UERLTraining/Source/UERLWorker/",
+                "engine/Plugins/UERLTraining/Source/UERLTransport/",
+            )
+        ):
+            run_ue_automation = True
+            run_e2e_smoke = True
             run_boundary_check = True
-            ue_filters.add("UERL.Unit.Policy")
             pytest_targets.add("tests/tooling/test_arch_boundaries.py")
-        elif path.startswith("engine/Plugins/UERLEngine/Source/UERLRobot"):
-            requires_ue_build = True
+        elif path.startswith("engine/"):
+            run_ue_automation = True
             run_boundary_check = True
-            ue_filters.add("UERL.Unit.Robot")
             pytest_targets.add("tests/tooling/test_arch_boundaries.py")
-        elif path.startswith("engine/Plugins/UERLEngine/Source/"):
-            requires_ue_build = True
-            run_boundary_check = True
-            ue_filters.add("UERL.Unit")
-            pytest_targets.add("tests/tooling/test_arch_boundaries.py")
-        elif path.startswith("engine/Plugins/UERLTraining/Source/"):
-            requires_ue_build = True
-            run_boundary_check = True
-            ue_filters.add("UERL.Unit.Worker")
-            pytest_targets.add("tests/tooling/test_arch_boundaries.py")
-
-    if requires_ue_build:
-        tier = "L2-targeted-ue"
-    elif pytest_targets and all(t.startswith(("tests/tooling", "tests/protocol")) for t in pytest_targets):
-        tier = "L0-instant"
-    elif pytest_targets:
-        tier = "L1-fast-python"
-    else:
-        tier = "L0-docs-only"
 
     return ImpactedTestPlan(
         changed_files=normalized,
-        tier=tier,
         pytest_targets=tuple(sorted(pytest_targets)),
-        ue_automation_filters=tuple(sorted(ue_filters)),
-        requires_ue_build=requires_ue_build,
+        run_ue_automation=run_ue_automation,
+        run_e2e_smoke=run_e2e_smoke,
+        run_boss_arena=run_boss_arena,
         run_docs_check=run_docs_check,
         run_boundary_check=run_boundary_check,
     )
@@ -149,18 +159,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(asdict(plan), indent=2))
     else:
-        print(f"Tier: {plan.tier} ({len(plan.changed_files)} changed file(s))")
+        print(f"Changed files: {len(plan.changed_files)}")
         print(
-            f"  boundary_check: {plan.run_boundary_check} | "
-            f"docs_check: {plan.run_docs_check} | ue_build: {plan.requires_ue_build}"
+            f"  boundary_check: {plan.run_boundary_check} | docs_check: {plan.run_docs_check} | "
+            f"ue_automation: {plan.run_ue_automation} | e2e_smoke: {plan.run_e2e_smoke} | "
+            f"boss_arena: {plan.run_boss_arena}"
         )
         if plan.pytest_targets:
             print(f"  pytest: {' '.join(plan.pytest_targets)}")
-        if plan.ue_automation_filters:
-            print(f"  ue_filters: {', '.join(plan.ue_automation_filters)}")
 
     if args.execute and plan.pytest_targets:
-        result = subprocess.run([sys.executable, "-m", "pytest", "-q", *plan.pytest_targets], cwd=REPO_ROOT)
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-o", "addopts=", *plan.pytest_targets], cwd=REPO_ROOT
+        )
         return result.returncode
     return 0
 

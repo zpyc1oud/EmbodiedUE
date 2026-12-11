@@ -68,3 +68,26 @@ bool QueryUERLGroundHit(
 	const TCHAR* QueryName,
 	FHitResult& OutHit,
 	FString& OutError);
+
+/** Execute a batch of prepared-shape raycasts under a single physics read lock. */
+bool QueryUERLGroundHitsBatch_Locked(
+	UWorld* World,
+	TConstArrayView<UPrimitiveComponent*> PermittedComponents,
+	const FUERLGroundQueryContext& Query,
+	TConstArrayView<FVector> StartsCm,
+	TConstArrayView<FVector> EndsCm,
+	const TCHAR* QueryName,
+	TArray<FVector>& OutImpactPointsCm,
+	FString& OutError);
+
+struct FUERLTerrainQueryBatchRequest;
+struct FUERLTerrainQueryBatchResult;
+class FUERLChaosSlotRegistry;
+
+/** Execute a batched terrain raycast across Slots under a single Chaos physics read lock. */
+bool ExecuteChaosTerrainQuery(
+	UWorld& World,
+	const FUERLChaosSlotRegistry& Registry,
+	const FUERLTerrainQueryBatchRequest& Request,
+	FUERLTerrainQueryBatchResult& OutResult,
+	FString& OutError);

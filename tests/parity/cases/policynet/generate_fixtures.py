@@ -194,8 +194,8 @@ def _export_onnx(model: nn.Module, in_width: int) -> bytes:
         str(path),
         input_names=["obs"],
         output_names=["actions"],
-        dynamo=False,
-        opset_version=13,
+        opset_version=18,
+        external_data=False,
     )
     data = path.read_bytes()
     path.unlink(missing_ok=True)

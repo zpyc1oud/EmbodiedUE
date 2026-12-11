@@ -1,47 +1,34 @@
 #include "UERLGenericRobotResetApplier.h"
-#include "Chaos/UERLChaosBodyOps.h"
 
 #include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotResetJoints.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "PhysicsEngine/BodyInstance.h"
 
 namespace
 {
-	bool SetRootReset(
-		FUERLRobotResetSlotRef& Slot,
+
+	bool ApplyRootResetInMemory(
+		const FUERLRobotResetSlotRef& Slot,
 		const FUERLRobotTopology& Topology,
+		const FVector& SlotOrigin,
+		const FQuat& SlotGroundRotation,
 		const TArray<double>* RootPoseValues,
 		const TArray<double>* RootVelocityValues,
-		bool bApply,
+		TArray<FUERLGenericBodyState>& InOutBodies,
+		FTransform& OutRobotRootWorld,
+		bool& bOutResetComponentTransform,
 		FString& OutError)
 	{
-		checkf(Slot.Component && Slot.BoneIndices && Slot.Origin && Slot.GroundRotation
-			&& Slot.CanonicalBodies, TEXT("generic Robot root reset Slot view is incomplete"));
 		if (!Topology.BodyNames.IsValidIndex(Topology.RootBodyIndex)
-			|| !Slot.BoneIndices->IsValidIndex(Topology.RootBodyIndex))
+			|| !InOutBodies.IsValidIndex(Topology.RootBodyIndex))
 		{
 			OutError = TEXT("generic Robot root reset has no valid root body");
 			return false;
 		}
-		const FName RootName = Topology.BodyNames[Topology.RootBodyIndex];
-		FBodyInstance* RootInstance = FindUERLChaosBody(Slot.Component, RootName);
-		if (!RootInstance)
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot root reset has no body instance for '%s'"), *RootName.ToString());
-			return false;
-		}
-
-		FUERLGenericBodyState CurrentRoot;
-		CurrentRoot.Transform = RootInstance->GetUnrealWorldTransform();
-		CurrentRoot.LinearVelocity = RootInstance->GetUnrealWorldVelocity();
-		CurrentRoot.AngularVelocity = RootInstance->GetUnrealWorldAngularVelocityInRadians();
+		const FUERLGenericBodyState CurrentRoot = InOutBodies[Topology.RootBodyIndex];
 		FUERLGenericBodyState TargetRoot = CurrentRoot;
-		FTransform RobotRootWorld;
-		bool bResetRobotRootTransform = false;
 		if (RootPoseValues)
 		{
 			const TArray<double>& Values = *RootPoseValues;
@@ -59,15 +46,15 @@ namespace
 				static_cast<float>(Values[0] * 100.0),
 				static_cast<float>(Values[1] * 100.0),
 				static_cast<float>(Values[2] * 100.0));
-			RobotRootWorld.SetLocation(*Slot.Origin + Slot.GroundRotation->RotateVector(LocalPosition));
-			RobotRootWorld.SetRotation((*Slot.GroundRotation * LocalRotation).GetNormalized());
-			bResetRobotRootTransform = true;
+			OutRobotRootWorld.SetLocation(SlotOrigin + SlotGroundRotation.RotateVector(LocalPosition));
+			OutRobotRootWorld.SetRotation((SlotGroundRotation * LocalRotation).GetNormalized());
+			bOutResetComponentTransform = true;
 			checkf(
-				Slot.CanonicalBodies->IsValidIndex(Topology.RootBodyIndex),
+				Slot.CanonicalBodies && Slot.CanonicalBodies->IsValidIndex(Topology.RootBodyIndex),
 				TEXT("generic Robot root reset has no canonical reference transform"));
 			TargetRoot.Transform = ComposeGenericRootBodyWorld(
 				(*Slot.CanonicalBodies)[Topology.RootBodyIndex].SlotTransform,
-				RobotRootWorld);
+				OutRobotRootWorld);
 		}
 		if (RootVelocityValues)
 		{
@@ -80,46 +67,12 @@ namespace
 				static_cast<float>(Values[3]),
 				static_cast<float>(Values[4]),
 				static_cast<float>(Values[5]));
-			TargetRoot.LinearVelocity = Slot.GroundRotation->RotateVector(LocalLinear);
-			TargetRoot.AngularVelocity = Slot.GroundRotation->RotateVector(LocalAngular);
+			TargetRoot.LinearVelocity = SlotGroundRotation.RotateVector(LocalLinear);
+			TargetRoot.AngularVelocity = SlotGroundRotation.RotateVector(LocalAngular);
 		}
-		TArray<FUERLGenericBodyState> RebasedBodies;
-		RebasedBodies.Reserve(Topology.BodyNames.Num());
-		for (const FName BodyName : Topology.BodyNames)
+		for (int32 BodyIndex = 0; BodyIndex < InOutBodies.Num(); ++BodyIndex)
 		{
-			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, BodyName);
-			if (!BodyInstance)
-			{
-				OutError = FString::Printf(
-					TEXT("generic Robot root reset has no body instance for '%s'"), *BodyName.ToString());
-				return false;
-			}
-			FUERLGenericBodyState Body;
-			Body.Transform = BodyInstance->GetUnrealWorldTransform();
-			Body.LinearVelocity = BodyInstance->GetUnrealWorldVelocity();
-			Body.AngularVelocity = BodyInstance->GetUnrealWorldAngularVelocityInRadians();
-			RebasedBodies.Add(RebaseGenericBodyState(Body, CurrentRoot, TargetRoot));
-		}
-		if (!bApply)
-		{
-			return true;
-		}
-		if (bResetRobotRootTransform)
-		{
-			Slot.Component->SetWorldLocationAndRotation(
-				RobotRootWorld.GetLocation(),
-				RobotRootWorld.GetRotation().Rotator(),
-				false,
-				nullptr,
-				ETeleportType::TeleportPhysics);
-		}
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			FBodyInstance* BodyInstance = FindUERLChaosBody(Slot.Component, Topology.BodyNames[BodyIndex]);
-			const FUERLGenericBodyState& Rebased = RebasedBodies[BodyIndex];
-			BodyInstance->SetBodyTransform(Rebased.Transform, ETeleportType::TeleportPhysics, false);
-			BodyInstance->SetLinearVelocity(Rebased.LinearVelocity, false);
-			BodyInstance->SetAngularVelocityInRadians(Rebased.AngularVelocity, false);
+			InOutBodies[BodyIndex] = RebaseGenericBodyState(InOutBodies[BodyIndex], CurrentRoot, TargetRoot);
 		}
 		return true;
 	}
@@ -132,9 +85,8 @@ namespace
 		TArray<double>& OutRootVelocityValues,
 		TArray<bool>& OutRootVelocitySet,
 		bool bValidateJoints,
-		FUERLRobotResetSlotRef* Slot,
+		const FUERLRobotResetSlotRef* Slot,
 		const FUERLRobotTopology* Topology,
-		TConstArrayView<int32> ParentBodyIndices,
 		FString& OutError)
 	{
 		OutRootPoseValues.Reset();
@@ -192,8 +144,7 @@ namespace
 					|| Binding.TargetType == TEXT("joint_velocity")))
 			{
 				checkf(Slot && Topology, TEXT("joint reset validation requires Slot and Topology"));
-				if (!SetGenericRobotJointReset(
-					*Slot, *Topology, ParentBodyIndices, Binding, Value, OutError, false))
+				if (!ValidateGenericRobotJointReset(*Slot, *Topology, Binding, Value, OutError))
 				{
 					return false;
 				}
@@ -222,181 +173,184 @@ namespace
 		}
 		return true;
 	}
-}
 
-bool ResetGenericRobotSlots(
-	TArrayView<FUERLRobotResetSlotRef> Slots,
-	const FUERLRobotTopology& Topology,
-	TConstArrayView<int32> ParentBodyIndices,
-	TConstArrayView<FUERLActuatorConfig> Actuators,
-	TConstArrayView<FUERLResetBinding> ResetBindings,
-	const FUERLResetBatch& Reset,
-	FString& OutError)
-{
-	// Validate the complete batch before changing any body.  This keeps a
-	// malformed override or missing runtime joint from partially committing
-	// an earlier Slot reset.
-	for (const FUERLResetRow& Row : Reset.Rows)
+	struct FComputedSlotReset
 	{
-		FUERLRobotResetSlotRef* Slot = Slots.IsValidIndex(Row.SlotId) ? &Slots[Row.SlotId] : nullptr;
-		if (!Slot || !Slot->Owner || !Slot->Component)
-		{
-			OutError = FString::Printf(TEXT("missing generic Robot body for reset Slot %d"), Row.SlotId);
-			return false;
-		}
-		checkf(
-			Slot->CanonicalBodies && Slot->CanonicalBodies->Num() == Topology.BodyNames.Num(),
-			TEXT("generic Robot canonical body state count does not match topology"));
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			checkf(
-				FindUERLChaosBody(Slot->Component, Topology.BodyNames[BodyIndex]),
-				TEXT("generic Robot reset body %d is missing"), BodyIndex);
-		}
+		int32 SlotId = INDEX_NONE;
+		FVector NewOrigin = FVector::ZeroVector;
+		FQuat NewGroundRotation = FQuat::Identity;
+		TArray<float> NewTargets;
+		FUERLSlotResetEntry Entry;
+	};
+
+	bool ParseResetRowOverrides(
+		const FUERLRobotResetSlotRef& Slot,
+		const FUERLRobotTopology& Topology,
+		TConstArrayView<FUERLResetBinding> ResetBindings,
+		const FUERLResetRow& Row,
+		TArray<double>& OutRootPoseValues,
+		TArray<double>& OutRootVelocityValues,
+		FString& OutError)
+	{
 		if (Row.Values.IsEmpty())
 		{
-			continue;
+			return true;
 		}
 		if (Row.Values.Num() != ResetBindings.Num())
 		{
 			OutError = TEXT("generic Robot reset override vector does not match the negotiated bindings");
 			return false;
 		}
-		TArray<double> RootPoseValues;
 		TArray<bool> RootPoseSet;
-		TArray<double> RootVelocityValues;
 		TArray<bool> RootVelocitySet;
-		if (!CollectRootOverride(
-			ResetBindings, Row, RootPoseValues, RootPoseSet, RootVelocityValues, RootVelocitySet,
-			true, Slot, &Topology, ParentBodyIndices, OutError))
-		{
-			return false;
-		}
-		if (!RequireCompleteRootOverride(
-			RootPoseValues, RootPoseSet, TEXT("generic Robot root_pose reset is incomplete"), OutError)
-			|| !RequireCompleteRootOverride(
-				RootVelocityValues, RootVelocitySet,
-				TEXT("generic Robot root_velocity reset is incomplete"), OutError))
-		{
-			return false;
-		}
-		if (RootPoseValues.Num()
-			&& !SetRootReset(*Slot, Topology, &RootPoseValues, nullptr, false, OutError))
-		{
-			return false;
-		}
-		if (RootVelocityValues.Num()
-			&& !SetRootReset(*Slot, Topology, nullptr, &RootVelocityValues, false, OutError))
-		{
-			return false;
-		}
+		return CollectRootOverride(
+			ResetBindings, Row, OutRootPoseValues, RootPoseSet, OutRootVelocityValues, RootVelocitySet,
+			true, &Slot, &Topology, OutError)
+			&& RequireCompleteRootOverride(
+				OutRootPoseValues, RootPoseSet, TEXT("generic Robot root_pose reset is incomplete"), OutError)
+			&& RequireCompleteRootOverride(
+				OutRootVelocityValues, RootVelocitySet,
+				TEXT("generic Robot root_velocity reset is incomplete"), OutError);
 	}
+
+	bool BuildSingleSlotResetPlan(
+		const FUERLRobotResetSlotRef& Slot,
+		const FUERLRobotTopology& Topology,
+		TConstArrayView<int32> ParentBodyIndices,
+		TConstArrayView<FUERLActuatorConfig> Actuators,
+		TConstArrayView<FUERLResetBinding> ResetBindings,
+		const FUERLResetRow& Row,
+		FComputedSlotReset& OutPlan,
+		FString& OutError)
+	{
+		const int32 NumBodies = Topology.BodyNames.Num();
+		checkf(
+			Slot.CanonicalBodies->Num() == NumBodies,
+			TEXT("generic Robot canonical body state count does not match topology"));
+
+		TArray<double> RootPoseValues;
+		TArray<double> RootVelocityValues;
+		if (!ParseResetRowOverrides(Slot, Topology, ResetBindings, Row, RootPoseValues, RootVelocityValues, OutError))
+		{
+			return false;
+		}
+
+		OutPlan.SlotId = Row.SlotId;
+		if (Slot.bPreserveOwnerTransform)
+		{
+			const FTransform ExistingOwnerTransform = Slot.Owner->GetActorTransform();
+			OutPlan.NewOrigin = ExistingOwnerTransform.GetLocation();
+			OutPlan.NewGroundRotation = FRotator(0.0f, ExistingOwnerTransform.Rotator().Yaw, 0.0f).Quaternion();
+		}
+		else
+		{
+			OutPlan.NewOrigin = Row.Origin;
+			OutPlan.NewGroundRotation = Row.bHasGroundRotation
+				? Row.GroundRotation
+				: FQuat::FindBetweenNormals(FVector::UpVector, Row.GroundNormal.GetSafeNormal());
+		}
+
+		const FTransform SlotFrame(OutPlan.NewGroundRotation, OutPlan.NewOrigin);
+		TArray<FUERLGenericBodyState> WorkingBodies;
+		WorkingBodies.SetNum(NumBodies);
+		for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
+		{
+			const FUERLGenericRobotCanonicalBody& Canonical = (*Slot.CanonicalBodies)[BodyIndex];
+			WorkingBodies[BodyIndex].Transform = Canonical.SlotTransform * SlotFrame;
+			WorkingBodies[BodyIndex].LinearVelocity = OutPlan.NewGroundRotation.RotateVector(Canonical.SlotLinearVelocity);
+			WorkingBodies[BodyIndex].AngularVelocity = OutPlan.NewGroundRotation.RotateVector(Canonical.SlotAngularVelocity);
+		}
+
+		FTransform TargetComponentWorld = FTransform::Identity;
+		bool bResetComponentTransform = false;
+		if ((!RootPoseValues.IsEmpty()
+			&& !ApplyRootResetInMemory(
+				Slot, Topology, OutPlan.NewOrigin, OutPlan.NewGroundRotation, &RootPoseValues, nullptr,
+				WorkingBodies, TargetComponentWorld, bResetComponentTransform, OutError))
+			|| !ApplyGenericRobotJointResetBindings(
+				Slot, Topology, ParentBodyIndices, ResetBindings, Row, TEXT("joint_position"), WorkingBodies, OutError)
+			|| (!RootVelocityValues.IsEmpty()
+				&& !ApplyRootResetInMemory(
+					Slot, Topology, OutPlan.NewOrigin, OutPlan.NewGroundRotation, nullptr, &RootVelocityValues,
+					WorkingBodies, TargetComponentWorld, bResetComponentTransform, OutError))
+			|| !ApplyGenericRobotJointResetBindings(
+				Slot, Topology, ParentBodyIndices, ResetBindings, Row, TEXT("joint_velocity"), WorkingBodies, OutError))
+		{
+			return false;
+		}
+
+		OutPlan.NewTargets.SetNum(Actuators.Num());
+		for (int32 ActuatorIndex = 0; ActuatorIndex < Actuators.Num(); ++ActuatorIndex)
+		{
+			OutPlan.NewTargets[ActuatorIndex] = Actuators[ActuatorIndex].TargetMode == TEXT("position")
+				? static_cast<float>(Actuators[ActuatorIndex].DefaultPosition) : 0.0f;
+		}
+
+		FUERLSlotResetEntry& Entry = OutPlan.Entry;
+		Entry.SlotIndex = Row.SlotId;
+		Entry.SlotFrame.OriginCm = OutPlan.NewOrigin;
+		Entry.SlotFrame.GroundRotation = OutPlan.NewGroundRotation;
+		Entry.bUpdateSlotFrame = true;
+		Entry.bResetOwnerTransform = !Slot.bPreserveOwnerTransform;
+		Entry.TargetOwnerWorld = SlotFrame;
+		Entry.bResetComponentTransform = bResetComponentTransform;
+		Entry.TargetComponentWorld = TargetComponentWorld;
+		Entry.BodyWorldTransforms.SetNum(NumBodies);
+		Entry.BodyLinVelMeters.SetNum(NumBodies);
+		Entry.BodyAngVelRad.SetNum(NumBodies);
+		for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
+		{
+			Entry.BodyWorldTransforms[BodyIndex] = WorkingBodies[BodyIndex].Transform;
+			Entry.BodyLinVelMeters[BodyIndex] = WorkingBodies[BodyIndex].LinearVelocity * UERLPhysicsUnits::CmToMeters;
+			Entry.BodyAngVelRad[BodyIndex] = WorkingBodies[BodyIndex].AngularVelocity;
+		}
+		Entry.InitialActuatorTargets = OutPlan.NewTargets;
+		return true;
+	}
+}
+
+bool BuildGenericRobotResetBatch(
+	TArrayView<FUERLRobotResetSlotRef> Slots,
+	const FUERLRobotTopology& Topology,
+	TConstArrayView<int32> ParentBodyIndices,
+	TConstArrayView<FUERLActuatorConfig> Actuators,
+	TConstArrayView<FUERLResetBinding> ResetBindings,
+	const FUERLResetBatch& Reset,
+	FUERLSlotResetBatch& OutBatch,
+	FString& OutError)
+{
+	OutBatch.Entries.Reset(Reset.Rows.Num());
+	TArray<FComputedSlotReset> Computed;
+	Computed.Reserve(Reset.Rows.Num());
 
 	for (const FUERLResetRow& Row : Reset.Rows)
 	{
 		FUERLRobotResetSlotRef* Slot = Slots.IsValidIndex(Row.SlotId) ? &Slots[Row.SlotId] : nullptr;
 		if (!Slot || !Slot->Owner || !Slot->Component || !Slot->Origin || !Slot->GroundRotation
-			|| !Slot->CanonicalBodies || !Slot->Targets || !Slot->ContactState || !Slot->bTerrainBoundary)
+			|| !Slot->CanonicalBodies || !Slot->Targets || !Slot->bTerrainBoundary)
 		{
 			OutError = FString::Printf(TEXT("missing generic Robot body for reset Slot %d"), Row.SlotId);
 			return false;
 		}
-		if (Slot->bPreserveOwnerTransform)
-		{
-			const FTransform ExistingOwnerTransform = Slot->Owner->GetActorTransform();
-			*Slot->Origin = ExistingOwnerTransform.GetLocation();
-			*Slot->GroundRotation = FRotator(
-				0.0f,
-				ExistingOwnerTransform.Rotator().Yaw,
-				0.0f).Quaternion();
-		}
-		else
-		{
-			*Slot->Origin = Row.Origin;
-			*Slot->GroundRotation = Row.bHasGroundRotation
-				? Row.GroundRotation
-				: FQuat::FindBetweenNormals(FVector::UpVector, Row.GroundNormal.GetSafeNormal());
-		}
-		*Slot->bTerrainBoundary = false;
-		if (!Slot->bPreserveOwnerTransform)
-		{
-			Slot->Owner->SetActorLocationAndRotation(
-				*Slot->Origin,
-				Slot->GroundRotation->Rotator(),
-				false,
-				nullptr,
-				ETeleportType::TeleportPhysics);
-		}
-		const FTransform SlotFrame(*Slot->GroundRotation, *Slot->Origin);
-		checkf(
-			Slot->CanonicalBodies->Num() == Topology.BodyNames.Num(),
-			TEXT("generic Robot canonical body state count does not match topology"));
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			FBodyInstance* Body = FindUERLChaosBody(Slot->Component, Topology.BodyNames[BodyIndex]);
-			checkf(Body, TEXT("generic Robot reset body %d is missing"), BodyIndex);
-			const FUERLGenericRobotCanonicalBody& Canonical = (*Slot->CanonicalBodies)[BodyIndex];
-			Body->ClearForces();
-			Body->ClearTorques();
-			Body->SetBodyTransform(
-				Canonical.SlotTransform * SlotFrame, ETeleportType::TeleportPhysics, false);
-			Body->SetLinearVelocity(
-				Slot->GroundRotation->RotateVector(Canonical.SlotLinearVelocity), false);
-			Body->SetAngularVelocityInRadians(
-				Slot->GroundRotation->RotateVector(Canonical.SlotAngularVelocity), false);
-		}
-		Slot->Targets->SetNum(Actuators.Num());
-		for (int32 ActuatorIndex = 0; ActuatorIndex < Actuators.Num(); ++ActuatorIndex)
-		{
-			(*Slot->Targets)[ActuatorIndex] = Actuators[ActuatorIndex].TargetMode == TEXT("position")
-				? static_cast<float>(Actuators[ActuatorIndex].DefaultPosition) : 0.0f;
-		}
-		if (!Row.Values.IsEmpty() && Row.Values.Num() != ResetBindings.Num())
-		{
-			OutError = TEXT("generic Robot reset override vector does not match the negotiated bindings");
-			return false;
-		}
-		TArray<double> RootPoseValues;
-		TArray<bool> RootPoseSet;
-		TArray<double> RootVelocityValues;
-		TArray<bool> RootVelocitySet;
-		if (!Row.Values.IsEmpty()
-			&& !CollectRootOverride(
-				ResetBindings, Row, RootPoseValues, RootPoseSet, RootVelocityValues, RootVelocitySet,
-				false, nullptr, nullptr, ParentBodyIndices, OutError))
+		FComputedSlotReset& Plan = Computed.AddDefaulted_GetRef();
+		if (!BuildSingleSlotResetPlan(
+			*Slot, Topology, ParentBodyIndices, Actuators, ResetBindings, Row, Plan, OutError))
 		{
 			return false;
 		}
-		if (!RequireCompleteRootOverride(
-			RootPoseValues, RootPoseSet, TEXT("generic Robot root_pose reset is incomplete"), OutError)
-			|| !RequireCompleteRootOverride(
-				RootVelocityValues, RootVelocitySet,
-				TEXT("generic Robot root_velocity reset is incomplete"), OutError))
-		{
-			return false;
-		}
-		if (RootPoseValues.Num()
-			&& !SetRootReset(*Slot, Topology, &RootPoseValues, nullptr, true, OutError))
-		{
-			return false;
-		}
-		if (!ApplyGenericRobotJointResetBindings(
-			*Slot, Topology, ParentBodyIndices, ResetBindings, Row, TEXT("joint_position"), OutError))
-		{
-			return false;
-		}
-		if (RootVelocityValues.Num()
-			&& !SetRootReset(*Slot, Topology, nullptr, &RootVelocityValues, true, OutError))
-		{
-			return false;
-		}
-		if (!ApplyGenericRobotJointResetBindings(
-			*Slot, Topology, ParentBodyIndices, ResetBindings, Row, TEXT("joint_velocity"), OutError))
-		{
-			return false;
-		}
-		Slot->Component->WakeAllRigidBodies();
-		Slot->ContactState->Clear();
 	}
+
+	// Commit provider-side metadata and hand off the validated batch to the physics backend.
+	for (FComputedSlotReset& Plan : Computed)
+	{
+		FUERLRobotResetSlotRef& Slot = Slots[Plan.SlotId];
+		*Slot.Origin = Plan.NewOrigin;
+		*Slot.GroundRotation = Plan.NewGroundRotation;
+		*Slot.bTerrainBoundary = false;
+		*Slot.Targets = MoveTemp(Plan.NewTargets);
+		OutBatch.Entries.Add(MoveTemp(Plan.Entry));
+	}
+
+	OutError.Reset();
 	return true;
 }

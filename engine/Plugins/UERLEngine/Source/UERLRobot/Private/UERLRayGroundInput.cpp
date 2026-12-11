@@ -1,12 +1,10 @@
 #include "UERLRayGroundInput.h"
-#include "Chaos/UERLChaosBodyOps.h"
 
 #include "Chaos/UERLGroundQuery.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
-#include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -200,38 +198,27 @@ namespace UERLRayGroundPrivate
 			{
 				ResolveUERLPermittedGroundComponents(Query, PermittedComps);
 			}
-			bool bTraceOk = true;
-			FString TraceError;
-			ExecuteUERLChaosPhysicsRead(Slot->World.Get(), [&]()
+			TArray<FVector, TInlineAllocator<32>> StartsCm;
+			TArray<FVector, TInlineAllocator<32>> EndsCm;
+			StartsCm.Reserve(Parameters.Offsets.Num());
+			EndsCm.Reserve(Parameters.Offsets.Num());
+			for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
 			{
-				FUERLPreparedGroundTargets PreparedTargets;
-				PrepareUERLPermittedGroundTargets_AssumesLocked(PermittedComps, PreparedTargets);
-				for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
-				{
-					const FVector2D& XY = Parameters.Offsets[Index];
-					const FVector Probe = Position + Rotation.RotateVector(FVector(XY.X * 100.0, XY.Y * 100.0, 0.0));
-					FVector ImpactPoint = FVector::ZeroVector;
-					if (!QueryUERLGroundHit_PreparedLocked(
-						Query,
-						PreparedTargets,
-						Probe + FVector::UpVector * (Parameters.StartHeightM * 100.0),
-						Probe - FVector::UpVector * (Parameters.EndDepthM * 100.0),
-						TEXT("declared-ray"),
-						ImpactPoint,
-						TraceError))
-					{
-						TraceError = FString::Printf(TEXT("ray %d: %s"), Index, *TraceError);
-						bTraceOk = false;
-						return;
-					}
-					const double HeightM = (ImpactPoint.Z - Position.Z) / 100.0;
-					Values[Index] = static_cast<float>(Parameters.Output == TEXT("height") ? HeightM : -HeightM);
-				}
-			});
-			if (!bTraceOk)
+				const FVector2D& XY = Parameters.Offsets[Index];
+				const FVector Probe = Position + Rotation.RotateVector(FVector(XY.X * 100.0, XY.Y * 100.0, 0.0));
+				StartsCm.Add(Probe + FVector::UpVector * (Parameters.StartHeightM * 100.0));
+				EndsCm.Add(Probe - FVector::UpVector * (Parameters.EndDepthM * 100.0));
+			}
+			TArray<FVector> ImpactPointsCm;
+			if (!QueryUERLGroundHitsBatch_Locked(
+				Slot->World.Get(), PermittedComps, Query, StartsCm, EndsCm, TEXT("declared-ray"), ImpactPointsCm, OutError))
 			{
-				OutError = MoveTemp(TraceError);
 				return false;
+			}
+			for (int32 Index = 0; Index < Parameters.Offsets.Num(); ++Index)
+			{
+				const double HeightM = (ImpactPointsCm[Index].Z - Position.Z) / 100.0;
+				Values[Index] = static_cast<float>(Parameters.Output == TEXT("height") ? HeightM : -HeightM);
 			}
 			return true;
 		}

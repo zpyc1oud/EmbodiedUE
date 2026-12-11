@@ -57,8 +57,8 @@ def export_onnx() -> bytes:
         str(path),
         input_names=["obs"],
         output_names=["actions"],
-        dynamo=False,
-        opset_version=13,
+        opset_version=18,
+        external_data=False,
     )
     data: bytes = path.read_bytes()
     path.unlink(missing_ok=True)

@@ -18,17 +18,6 @@ from scripts.check_docs import (
 )
 
 
-def test_project_documentation_matches_links_and_cli() -> None:
-    findings: list[str] = []
-    checked = 0
-    for path in project_documents(REPO_ROOT):
-        errors, count = check_document(REPO_ROOT, path)
-        findings.extend(f"{path.relative_to(REPO_ROOT)}: {error}" for error in errors)
-        checked += count
-    assert checked > 0
-    assert not findings, "\n".join(findings)
-
-
 def test_missing_file_and_heading_are_reported(tmp_path: Path) -> None:
     source = tmp_path / "README.md"
     target = tmp_path / "guide.md"

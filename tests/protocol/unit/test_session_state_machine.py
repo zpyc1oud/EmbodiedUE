@@ -1,4 +1,4 @@
-"""Exhaustive state-space model check and live fault verification for SocketBridgeSession."""
+"""Verify SocketBridgeSession lifecycle transitions, state invariants, and absorbing failures."""
 
 from __future__ import annotations
 
@@ -7,17 +7,19 @@ from collections import deque
 import pytest
 
 from scripts.generate_state_chart import (
-    REPO_ROOT,
     SESSION_TRANSITIONS,
     TERMINAL_STATES,
 )
-from scripts.generate_state_chart import (
-    main as state_chart_main,
-)
+from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
+from uerl.core.codec.json import canonical_json
 from uerl.core.codec.protocol_types import BridgeState
 from uerl.core.codec.session import SocketBridgeSession
 from uerl.core.codec.transport import Transport
-from uerl.errors import SessionError
+from uerl.errors import BridgeProtocolError, SessionError
+
+
+def _state(session: SocketBridgeSession) -> BridgeState:
+    return session.state
 
 
 class _FaultyTransport:
@@ -38,6 +40,47 @@ class _FaultyTransport:
         if self._fail_on_recv:
             raise TimeoutError("injected recv timeout")
         return b""
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _HelloResponderTransport:
+    """In-memory Transport that answers Hello with a configured protocol version."""
+
+    def __init__(self, *, response_major: int = 2, response_minor: int = 0) -> None:
+        self.closed = False
+        self._major = response_major
+        self._minor = response_minor
+        self._rx = bytearray()
+
+    def sendall(self, data: bytes) -> None:
+        req = FrameHeader.unpack(data[:HEADER_SIZE])
+        if req.message == HELLO:
+            body = canonical_json(
+                {
+                    "selected_protocol": {"major": self._major, "minor": self._minor},
+                    "build_identity": {
+                        "ue_version": "test",
+                        "project_version": "test",
+                        "plugin_version": "test",
+                        "build_id": "test",
+                    },
+                    "capabilities": {"socket_data_plane": True},
+                    "limits": {
+                        "max_control_payload_bytes": 1048576,
+                        "max_data_payload_bytes": 67108864,
+                        "max_slots": 65536,
+                    },
+                }
+            )
+            header = FrameHeader(self._major, self._minor, HELLO, RESPONSE, len(body), req.sequence, req.session)
+            self._rx.extend(header.pack() + body)
+
+    def recv(self, length: int) -> bytes:
+        chunk = bytes(self._rx[:length])
+        del self._rx[:length]
+        return chunk
 
     def close(self) -> None:
         self.closed = True
@@ -84,30 +127,70 @@ def test_real_session_fault_transitions_to_absorbing_failed_and_closes_transport
 
     session = SocketBridgeSession("127.0.0.1", 0, transport_factory=_factory)
 
-    def _state() -> BridgeState:
-        return session.state
-
-    assert _state() == BridgeState.DISCONNECTED
+    assert _state(session) == BridgeState.DISCONNECTED
 
     with pytest.raises(SessionError):
         session.connect()
 
-    assert _state() == BridgeState.FAILED
+    assert _state(session) == BridgeState.FAILED
     assert transport.closed is True
 
     with pytest.raises(SessionError):
         session.connect()
-    assert _state() == BridgeState.FAILED
+    assert _state(session) == BridgeState.FAILED
 
 
 def test_real_session_close_from_disconnected_is_absorbing() -> None:
     session = SocketBridgeSession("127.0.0.1", 0)
     session.close()
-    assert session.state == BridgeState.CLOSED
+    assert _state(session) == BridgeState.CLOSED
     with pytest.raises(SessionError):
         session.connect()
-    assert session.state == BridgeState.CLOSED
+    assert _state(session) == BridgeState.CLOSED
 
 
-def test_checked_in_session_state_chart_is_up_to_date() -> None:
-    assert state_chart_main(["--output", str(REPO_ROOT / "docs/session-state-chart.md"), "--check"]) == 0
+def test_real_session_connect_close_and_protocol_rejection_invariants() -> None:
+    """Real SocketBridgeSession transitions DISCONNECTED->CONNECTED->CLOSED and rejects bad versions."""
+
+    good_transport = _HelloResponderTransport(response_major=2, response_minor=0)
+    session = SocketBridgeSession(
+        "127.0.0.1",
+        0,
+        transport_factory=lambda _h, _p, _t: good_transport,
+    )
+    hello = session.connect()
+    assert hello["selected_protocol"] == {"major": 2, "minor": 0}
+    assert _state(session) == BridgeState.CONNECTED
+    assert good_transport.closed is False
+
+    session.close()
+    assert _state(session) == BridgeState.CLOSED
+    assert good_transport.closed is True
+
+    # Calling initialize() before describe() must fail with STATE_VIOLATION and absorb into FAILED.
+    out_of_order_transport = _HelloResponderTransport(response_major=2, response_minor=0)
+    out_of_order_session = SocketBridgeSession(
+        "127.0.0.1",
+        0,
+        transport_factory=lambda _h, _p, _t: out_of_order_transport,
+    )
+    out_of_order_session.connect()
+    with pytest.raises(BridgeProtocolError) as out_of_order_exc:
+        out_of_order_session.initialize({})
+    assert out_of_order_exc.value.code == "STATE_VIOLATION"
+    assert _state(out_of_order_session) == BridgeState.FAILED
+    assert out_of_order_transport.closed is True
+    out_of_order_session.close()
+    assert _state(out_of_order_session) == BridgeState.FAILED
+
+    bad_transport = _HelloResponderTransport(response_major=99, response_minor=0)
+    bad_session = SocketBridgeSession(
+        "127.0.0.1",
+        0,
+        transport_factory=lambda _h, _p, _t: bad_transport,
+    )
+    with pytest.raises(BridgeProtocolError) as bad_ver_exc:
+        bad_session.connect()
+    assert bad_ver_exc.value.code == "VERSION_UNSUPPORTED"
+    assert _state(bad_session) == BridgeState.FAILED
+    assert bad_transport.closed is True

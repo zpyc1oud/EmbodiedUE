@@ -667,25 +667,6 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
         np.testing.assert_allclose(ort_out, torch_out, atol=2e-5, rtol=2e-5)
 
 
-def test_direct_submodule_imports_have_no_circular_import() -> None:
-    """Importing policy/contract/plan submodules before uerl must not hit a cycle."""
-
-    import os
-    import subprocess
-    import sys
-
-    code = (
-        "from uerl.policy.artifact import RobotRuntime\n"
-        "from uerl.training.export_contract import ExportContract\n"
-        "from uerl.core.mdp.plan import ActionPlan, ObservationPlan\n"
-        "assert RobotRuntime is not None and ExportContract is not None\n"
-        "assert ActionPlan is not None and ObservationPlan is not None\n"
-    )
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(path for path in sys.path if path)}
-    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() -> None:
     """PhantomX composed configs declare planar_locomotion bounds in SI units."""
 

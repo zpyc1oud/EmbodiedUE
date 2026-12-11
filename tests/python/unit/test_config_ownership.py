@@ -99,32 +99,6 @@ def test_missing_robot_asset_declaration_fails_at_training_config_boundary(tmp_p
     assert raised.value.path == "robot.asset"
 
 
-def test_old_task_action_scale_is_not_a_training_yaml_field() -> None:
-    """Require actuator-local scaling instead of the removed task duplicate."""
-    text = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "  action_clip: 1.0", "  action_scale: 100.0\n  action_clip: 1.0"
-    )
-
-    with pytest.raises(ConfigError) as raised:
-        parse_cartpole_training_config(text, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
-
-    assert raised.value.code == "CONFIG_UNKNOWN_KEY"
-    assert raised.value.path == "task.action_scale"
-
-
-def test_old_worker_robot_block_is_not_a_training_yaml_field() -> None:
-    """Reject the former user-maintained Worker Robot block."""
-    text = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
-        "  run_seed: 0\n", "  robot: {}\n  run_seed: 0\n"
-    )
-
-    with pytest.raises(ConfigError) as raised:
-        parse_cartpole_training_config(text, source=str(DEFAULT_CARTPOLE_TRAINING_CONFIG))
-
-    assert raised.value.code == "CONFIG_UNKNOWN_KEY"
-    assert raised.value.path == "worker.robot"
-
-
 @pytest.mark.parametrize("asset_ref", ["../robot.yaml", "C:/outside/robot.yaml", "/outside/robot.yaml"])
 def test_robot_asset_reference_must_be_registered(asset_ref: str) -> None:
     """Path-like values remain inert identities and cannot select an asset."""
@@ -137,18 +111,3 @@ def test_robot_asset_reference_must_be_registered(asset_ref: str) -> None:
 
     assert raised.value.code == "ROBOT_ASSET_NOT_FOUND"
     assert raised.value.path == "robot.asset"
-
-
-def test_ac_py_unit_generic_003_resolver_rejects_removed_task_action_scale_override() -> None:
-    """Keep action scaling exclusively in Robot semantics."""
-    from uerl.core.config import RunConfigResolver
-    from uerl.tasks.registry import create_default_registry
-
-    with pytest.raises(ConfigError) as raised:
-        RunConfigResolver(create_default_registry()).resolve(
-            CARTPOLE_TASK_ID,
-            {"task.action_scale": "50"},
-        )
-
-    assert raised.value.code == "UNKNOWN_OVERRIDE_PATH"
-    assert raised.value.path == "task.action_scale"

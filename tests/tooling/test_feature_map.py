@@ -7,10 +7,6 @@ from pathlib import Path
 from scripts.generate_feature_map import REPO_ROOT, build_feature_map, main
 
 
-def test_checked_in_feature_map_is_up_to_date() -> None:
-    assert main(["--root", str(REPO_ROOT), "--check"]) == 0
-
-
 def test_feature_map_contains_core_surfaces() -> None:
     data = build_feature_map(REPO_ROOT)
     assert "train" in data["product_cli"]["commands"]

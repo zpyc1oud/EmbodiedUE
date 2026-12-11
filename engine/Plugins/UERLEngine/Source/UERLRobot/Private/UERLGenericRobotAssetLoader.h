@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "PhysicsEngine/ConstraintDrives.h"
-#include "Chaos/UERLGenericRobotContactListener.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
@@ -12,8 +11,6 @@ class AActor;
 class UPhysicalMaterial;
 class USkeletalMeshComponent;
 class UWorld;
-struct FBodyInstance;
-struct FConstraintInstance;
 
 /** Canonical body pose/velocity sampled in Slot space at spawn. */
 struct FUERLGenericRobotCanonicalBody
@@ -21,16 +18,6 @@ struct FUERLGenericRobotCanonicalBody
 	FTransform SlotTransform = FTransform::Identity;
 	FVector SlotLinearVelocity = FVector::ZeroVector;
 	FVector SlotAngularVelocity = FVector::ZeroVector;
-};
-
-/** Per-body authored iteration settings restored after a component claim. */
-struct FUERLGenericRobotClaimedIterations
-{
-	FName BodyName;
-	uint8 Position = 0;
-	uint8 Velocity = 0;
-	uint8 Projection = 0;
-	bool bOverride = false;
 };
 
 /** Per-constraint authored angular drive settings restored after a component claim. */
@@ -45,12 +32,8 @@ struct FUERLGenericRobotSpawnedSlot
 {
 	TWeakObjectPtr<AActor> Owner;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
-	TWeakObjectPtr<UERLGenericRobotContactListener> ContactListener;
-	TUniquePtr<FGenericRobotContactState> ContactState;
 	TArray<int32> BoneIndices;
 	TArray<int32> ConstraintIndices;
-	TArray<FBodyInstance*> BodyInstances;
-	TArray<FConstraintInstance*> Constraints;
 	FVector Origin = FVector::ZeroVector;
 	FQuat GroundRotation = FQuat::Identity;
 	FUERLSlotCollisionProfile CollisionProfile;
@@ -80,10 +63,8 @@ struct FUERLGenericRobotSpawnedSlot
 	TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
 	FTransform ClaimedRelativeTransform = FTransform::Identity;
 	bool bClaimedSimulatePhysics = false;
-	TArray<TPair<FName, uint8>> ClaimedSleepTypes;
 	TArray<TPair<int32, bool>> ClaimedProjection;
 	TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
-	TArray<FUERLGenericRobotClaimedIterations> ClaimedIterations;
 	TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
 };
 

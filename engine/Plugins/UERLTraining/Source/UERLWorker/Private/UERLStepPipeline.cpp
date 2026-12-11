@@ -1,7 +1,7 @@
 #include "UERLStepPipeline.h"
 
 #include "UERLSessionConfig.h"
-#include "UERLPhysicsSnapshot.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLWorkerLog.h"
 #include "UERLWorkerRuntime.h"
 
@@ -10,8 +10,6 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "PBDRigidsSolver.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 UUERLStepPipeline::UUERLStepPipeline() = default;
@@ -53,6 +51,7 @@ bool UUERLStepPipeline::ActivateForWorker()
 		return false;
 	}
 
+	PhysicsBackend = CreateUERLChaosPhysicsBackend(BoundWorld.Get());
 	RunStartupGateChecks();
 	RegisterPhysicsTicks();
 	bReady = bTicksRegistered;
@@ -63,8 +62,10 @@ bool UUERLStepPipeline::ActivateForWorker()
 		return false;
 	}
 
-	UE_LOG(LogUERLWorker, Display, TEXT("[VERIFY] Worker World '%s' ready gate=%s"),
-		*BoundWorld->GetName(), bGatePassed ? TEXT("PASS") : *GateFailure);
+	UE_LOG(LogUERLWorker, Display, TEXT("[VERIFY] Worker World '%s' ready backend=%s gate=%s"),
+		*BoundWorld->GetName(),
+		PhysicsBackend.IsValid() ? TEXT("Chaos") : TEXT("none"),
+		bGatePassed ? TEXT("PASS") : *GateFailure);
 
 	if (FUERLWorkerRuntime::Get().GetConfig().PresentationMode == EUERLPresentationMode::Viewport && !ViewportObserver)
 	{
@@ -82,6 +83,7 @@ void UUERLStepPipeline::DeactivateForWorker()
 		ViewportObserver.Reset();
 	}
 	UnregisterPhysicsTicks();
+	PhysicsBackend.Reset();
 	FUERLWorkerRuntime::Get().UnbindPipeline(this);
 	bReady = false;
 	bGatePassed = false;
@@ -248,8 +250,7 @@ bool UUERLStepPipeline::CanRunSingleFrameSubsteps() const
 		|| Runtime.GetActiveStepDecimation() <= 1
 		|| Runtime.RequiresCommandsEveryPhysicsFrame()
 		|| !BoundWorld
-		|| !BoundWorld->GetPhysicsScene()
-		|| !BoundWorld->GetPhysicsScene()->GetSolver())
+		|| !PhysicsBackend.IsValid())
 	{
 		return false;
 	}
@@ -329,12 +330,11 @@ void UUERLStepPipeline::OnPrePhysics()
 	if (bFirstPhysicsFrame && CanRunSingleFrameSubsteps())
 	{
 		const int32 BatchFrames = Runtime.GetActiveStepDecimation();
-		Chaos::FPhysicsSolver* Solver = BoundWorld->GetPhysicsScene()->GetSolver();
-		// Cast through float to match FChaosScene::SetUpForFrame(float InDeltaSeconds) bit-for-bit.
-		const Chaos::FReal StepDt = static_cast<Chaos::FReal>(static_cast<float>(Runtime.GetPhysicsDt()));
-		for (int32 Substep = 0; Substep < BatchFrames - 1; ++Substep)
+		FString StepError;
+		if (!PhysicsBackend->StepSubsteps(BatchFrames - 1, Runtime.GetPhysicsDt(), StepError))
 		{
-			Solver->AdvanceAndDispatch_External(StepDt);
+			Runtime.FailActiveStep(StepError);
+			return;
 		}
 		PendingBatchFrames = BatchFrames;
 	}

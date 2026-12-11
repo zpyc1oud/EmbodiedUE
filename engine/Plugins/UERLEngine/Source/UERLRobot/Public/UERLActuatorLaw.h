@@ -4,6 +4,14 @@
 
 namespace UERLRobot
 {
+	/** Explicit control law mode so pure-effort (kp=0, kd=0) never aliases passive joints. */
+	enum class EUERLActuatorLawMode : uint8
+	{
+		Position,
+		Effort,
+		Passive,
+	};
+
 	/** Configure one scalar actuator in SI units for the unified control law. */
 	struct FUERLActuatorLawConfig
 	{
@@ -13,19 +21,21 @@ namespace UERLRobot
 		double Damping = 0.0;
 		/** Absolute effort clamp. */
 		double EffortLimit = 0.0;
+		/** Control mode determining how Target is interpreted. */
+		EUERLActuatorLawMode Mode = EUERLActuatorLawMode::Position;
 	};
 
 	/**
 	 * Compute one clamped effort from one indexed target and measured joint state.
 	 *
-	 * Positive stiffness interprets Target as a position target. With zero
-	 * stiffness and positive damping, Target is the effort feed-forward value;
-	 * with both gains zero, the actuator is passive. All three cases share this
-	 * one calculation and one effort limit.
+	 * Position mode applies Stiffness * (Target - Position) - Damping * Velocity.
+	 * Effort mode applies Target - Damping * Velocity (including pure torque when Damping == 0).
+	 * Passive mode ignores Target and applies -Damping * Velocity.
 	 */
 	UERLROBOT_API double ComputeUnifiedActuatorEffort(
 		const FUERLActuatorLawConfig& Config,
 		double Target,
 		double Position,
-		double Velocity);
+		double Velocity,
+		double Feedforward = 0.0);
 }

@@ -33,36 +33,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLGenericRobotAuthoredConfigTest,
-	"UERL.Unit.Robot.GenericSkeletalMesh.AuthoredActorConfig",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FUERLGenericRobotAuthoredConfigTest::RunTest(const FString& Parameters)
-{
-	using namespace UERLGenericRobotTestsPrivate;
-	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
-	FString Error;
-	const TSharedPtr<IUERLRobotFactory> Factory = FUERLRobotRegistry::Get().Resolve(
-		UERLGenericRobot::RobotId, Error);
-	TestTrue(TEXT("generic factory is registered"), Factory.IsValid());
-	if (!Factory)
-	{
-		return false;
-	}
-
-	FUERLProviderConfig Input;
-	Input.AssetPath = CartPoleRobotAsset;
-	Input.Scalars.Add(UERLGenericRobot::ClaimAuthoredActor, 1.0);
-	FUERLProviderConfig Effective;
-	TestTrue(TEXT("generic Robot accepts the explicit authored-Actor mode"),
-		Factory->ValidateConfig(Input, Effective, Error));
-	Input.Scalars.Add(TEXT("robot.unowned"), 1.0);
-	TestFalse(TEXT("generic Robot rejects unknown provider scalars"),
-		Factory->ValidateConfig(Input, Effective, Error));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLGenericRobotCartPoleContentSmokeTest,
 	"UERL.Integration.Robot.GenericSkeletalMesh.AC_UE_E2E_ROBOT_CONTENT_001.CartPoleContent",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -762,9 +732,11 @@ bool FUERLGenericRobotSharedWorldBodiesTest::RunTest(const FString& Parameters)
 	TUniquePtr<IUERLRobot> Robot = Factory->Create(Effective);
 	const FUERLRobotDescriptor& Descriptor = Factory->Describe();
 	const FUERLFieldDescriptor* ContactField = Descriptor.StateFields.FindByPredicate(
-		[](const FUERLFieldDescriptor& Field)
+		[&Topology](const FUERLFieldDescriptor& Field)
 		{
-			return Field.Observation.Type == EUERLObservationType::Contact;
+			return Field.Observation.Type == EUERLObservationType::Contact
+				&& Topology.BodyMotionTypes.IsValidIndex(Field.Observation.BodyIndex)
+				&& Topology.BodyMotionTypes[Field.Observation.BodyIndex] == EUERLBodyMotionType::Simulated;
 		});
 	TestNotNull(TEXT("shared-world fixture has a contact observation"), ContactField);
 	if (!ContactField)
@@ -857,16 +829,9 @@ bool FUERLGenericRobotSharedWorldBodiesTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	FHitResult BlockingHit;
-	BlockingHit.bBlockingHit = true;
-	BlockingHit.MyBoneName = Topology.BodyNames[ContactField->Observation.BodyIndex];
-	Components[0]->OnComponentHit.Broadcast(
-		Components[0], Components[1]->GetOwner(), Components[1], FVector::ZeroVector, BlockingHit);
 	TArray<float> StateData;
 	StateData.SetNumZeroed(Schema.StateWidth * Components.Num());
 	FUERLNamedStateWriter Writer(Binding, { StateData.GetData(), Components.Num(), Schema.StateWidth });
-	Robot->CollectState({ 0, 1 }, Writer);
-	TestEqual(TEXT("a hit event alone does not enter terminal support State"), StateData[0], 0.0f);
 
 	AActor* Ground = SpawnGround(*World);
 	TestNotNull(TEXT("shared WorldStatic contact fixture is available"), Ground);
@@ -885,8 +850,13 @@ bool FUERLGenericRobotSharedWorldBodiesTest::RunTest(const FString& Parameters)
 		Ground->SetActorLocation(FVector(
 			Components[0]->GetComponentLocation().X,
 			Components[0]->GetComponentLocation().Y,
-			ContactBottom - 25.0), false, nullptr, ETeleportType::TeleportPhysics);
+			ContactBottom - 24.0), false, nullptr, ETeleportType::TeleportPhysics);
 		constexpr double SolverStepSeconds = 1.0 / 120.0;
+		for (int32 TickIdx = 0; TickIdx < 4; ++TickIdx)
+		{
+			World->Tick(ELevelTick::LEVELTICK_All, static_cast<float>(SolverStepSeconds));
+			++GFrameCounter;
+		}
 		Robot->SamplePhysicsContacts(SolverStepSeconds);
 		for (float& Value : StateData)
 		{

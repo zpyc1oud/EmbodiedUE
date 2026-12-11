@@ -4,6 +4,7 @@
 #include "Engine/EngineTypes.h"
 
 class AActor;
+class UPrimitiveComponent;
 class UWorld;
 
 /** Read-only facts about the World and its active Chaos physics configuration. */
@@ -60,3 +61,9 @@ UERLROBOT_API bool MeasureUERLWorldStaticClearanceMeters(
 	FString& OutError,
 	const AActor* IgnoreActor = nullptr,
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic);
+
+/** Make a ground surface pass the Robot's friction through unchanged in Chaos. */
+UERLROBOT_API void NeutralizeUERLGroundFriction(UPrimitiveComponent& Ground);
+
+/** Return true when a PrimitiveComponent has a live, valid physics BodyInstance. */
+UERLROBOT_API bool IsUERLValidPhysicsPrimitive(const UPrimitiveComponent* Component);

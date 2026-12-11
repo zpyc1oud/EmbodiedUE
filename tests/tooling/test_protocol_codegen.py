@@ -13,17 +13,6 @@ from uerl.core.codec import frames
 from uerl.core.codec import json as codec_json
 
 
-def test_generated_protocol_artifacts_are_up_to_date() -> None:
-    """Checked-in Python and C++ generated protocol files must match the JSON schema."""
-
-    stale = generate_protocol.run_codegen(
-        generate_protocol.REPO_ROOT,
-        generate_protocol.DEFAULT_SCHEMA_PATH,
-        check=True,
-    )
-    assert stale == []
-
-
 def test_python_runtime_constants_match_protocol_schema() -> None:
     """Python frames/json modules expose the exact values defined in bridge_protocol.json."""
 

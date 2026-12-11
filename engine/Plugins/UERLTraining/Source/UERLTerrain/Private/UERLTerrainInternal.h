@@ -1,10 +1,56 @@
 #pragma once
 
+#include "UERLSubTerrainGenerator.h"
 #include "UERLTerrainTypes.h"
 
 namespace UERLTerrainInternal
 {
 	inline constexpr double CentimetresPerMetre = 100.0;
+
+	using FValidateParamsFn = bool (*)(const FJsonObject&, FString&);
+	using FGeneratePatchFn = bool (*)(const FUERLSubTerrainRequest&, FUERLTerrainPatch&, FString&);
+
+	inline TSharedRef<IUERLSubTerrainGenerator> MakeSubTerrainGenerator(
+		FName InId,
+		FValidateParamsFn InValidateFn,
+		FGeneratePatchFn InGenerateFn)
+	{
+		class FUERLBoundSubTerrainGenerator final : public IUERLSubTerrainGenerator
+		{
+		public:
+			FUERLBoundSubTerrainGenerator(
+				FName InGeneratorId,
+				FValidateParamsFn InValidate,
+				FGeneratePatchFn InGenerate)
+				: GeneratorId(InGeneratorId)
+				, ValidateFn(InValidate)
+				, GenerateFn(InGenerate)
+			{
+			}
+
+			virtual FName Id() const override { return GeneratorId; }
+
+			virtual bool ValidateParams(const FJsonObject& Params, FString& OutError) const override
+			{
+				return ValidateFn(Params, OutError);
+			}
+
+			virtual bool Generate(
+				const FUERLSubTerrainRequest& Request,
+				FUERLTerrainPatch& OutPatch,
+				FString& OutError) const override
+			{
+				return GenerateFn(Request, OutPatch, OutError);
+			}
+
+		private:
+			FName GeneratorId;
+			FValidateParamsFn ValidateFn;
+			FGeneratePatchFn GenerateFn;
+		};
+
+		return MakeShared<FUERLBoundSubTerrainGenerator>(InId, InValidateFn, InGenerateFn);
+	}
 
 	FName PrimitiveId(EUERLTerrainPrimitive Primitive);
 

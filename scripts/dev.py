@@ -35,7 +35,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     "test": {
         "all": ("scripts.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
         "e2e": ("scripts.run_e2e", "Run targeted or sharded UE E2E test suites."),
-        "impacted": ("scripts.select_impacted_tests", "Select minimal L0/L1/L2 tests from git diff."),
+        "impacted": ("scripts.select_impacted_tests", "Select PR verification routing from git diff."),
     },
     "evidence": {
         "render": ("scripts.generate_pr_evidence", "Render deterministic PR validation Markdown from summary.yaml."),

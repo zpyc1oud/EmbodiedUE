@@ -3,7 +3,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
-#include "PhysicsEngine/BodyInstance.h"
+#include "UERLPhysicsSnapshot.h"
 #include "UERLTerrainGenerator.h"
 
 namespace UERLSharedMap
@@ -41,12 +41,11 @@ namespace
 			ActorIt->GetComponents(Components);
 			for (const UPrimitiveComponent* Component : Components)
 			{
-				const FBodyInstance* BodyInstance = Component->GetBodyInstance();
 				const FBoxSphereBounds& Bounds = Component->Bounds;
 				const FVector ComponentMin = Bounds.Origin - Bounds.BoxExtent;
 				const FVector ComponentMax = Bounds.Origin + Bounds.BoxExtent;
 				if (Component->IsRegistered()
-					&& BodyInstance && BodyInstance->IsValidBodyInstance()
+					&& IsUERLValidPhysicsPrimitive(Component)
 					&& Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision
 					&& Component->GetCollisionObjectType() == ECC_WorldStatic)
 				{
@@ -107,13 +106,12 @@ namespace
 					bool bActorAdded = false;
 					for (UPrimitiveComponent* Component : Components)
 					{
-						const FBodyInstance* BodyInstance = Component ? Component->GetBodyInstance() : nullptr;
 						if (Component
 							&& Component->IsRegistered()
 							&& Component->IsQueryCollisionEnabled()
 							&& Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision
 							&& Component->GetCollisionObjectType() == ECC_WorldStatic
-							&& BodyInstance && BodyInstance->IsValidBodyInstance()
+							&& IsUERLValidPhysicsPrimitive(Component)
 							&& (Component->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block
 								|| Component->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block))
 						{

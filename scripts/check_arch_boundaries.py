@@ -13,6 +13,7 @@ Checks run locally (pre-commit) and in CI without Unreal Engine:
   - UE_BLUEPRINT_ABI_HYGIENE: Require Category= on exposed UFUNCTION/UPROPERTY in UERLEngine headers.
   - CPP_NNE_CONFINEMENT: Ban UE::NNE / NNERuntime headers & types in UERLEngine Public headers.
   - CPP_POLICY_CORE_CONFINEMENT: Keep UERLPolicyCore.* free of UWorld/AActor/GameFramework headers.
+  - CPP_TEST_LAYOUT_PARITY: Enforce C++ automation test tier tag vs Private/Tests/{Unit,Integration,E2E}/ parity.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ RULE_CPP_HEADER_HYGIENE = "CPP_HEADER_HYGIENE"
 RULE_UE_BLUEPRINT_ABI_HYGIENE = "UE_BLUEPRINT_ABI_HYGIENE"
 RULE_CPP_NNE_CONFINEMENT = "CPP_NNE_CONFINEMENT"
 RULE_CPP_POLICY_CORE_CONFINEMENT = "CPP_POLICY_CORE_CONFINEMENT"
+RULE_CPP_TEST_LAYOUT_PARITY = "CPP_TEST_LAYOUT_PARITY"
 
 ALL_RULES: tuple[str, ...] = (
     RULE_UE_PLUGIN_SPLIT,
@@ -55,6 +57,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_UE_BLUEPRINT_ABI_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,
     RULE_CPP_POLICY_CORE_CONFINEMENT,
+    RULE_CPP_TEST_LAYOUT_PARITY,
 )
 
 ENGINE_FORBIDDEN_PLUGINS = frozenset({"UERLTraining", "ProceduralMeshComponent", "AIModule", "StateTreeModule"})
@@ -133,12 +136,17 @@ _STALE_SCAN_SKIP_FILES = frozenset(
 _CPP_OP_NAME_ASSIGN_RE = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.Name\s*=\s*TEXT\(\s*"([^"]+)"\s*\)\s*;')
 _CPP_OP_REGISTER_RE = re.compile(r"\bRegisterPlanOperator\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;")
 _CPP_CHAOS_SURFACE_RE = re.compile(
-    r"\b(?:FPhysicsCommand|GetBodyInstance|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight)\b"
+    r"\b(?:FPhysicsCommand|FBodyInstance|FPhysicsActorHandle|GetBodyInstance|AddImpulse"
+    r"|SetAllBodiesSimulatePhysics|SetAllBodiesPhysicsBlendWeight"
+    r"|AdvanceAndDispatch_External|PBDRigidsSolver\.h|PhysInterface_Chaos\.h)\b"
 )
 _CPP_CHAOS_NAMESPACE_RE = re.compile(r"\bChaos::")
 _CPP_CHAOS_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_ALLOWED_FILES = frozenset(
-    {"engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp"}
+    {
+        "engine/Plugins/UERLEngine/Source/UERLProvider/Public/UERLSlotCollisionPlan.h",
+        "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
+    }
 )
 _CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
@@ -459,7 +467,7 @@ def _imported_modules(path: Path) -> list[tuple[int, str]]:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imports.append((node.lineno, alias.name))
-        elif isinstance(node, ast.ImportFrom):
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
             module = node.module or ""
             if module:
                 imports.append((node.lineno, module))
@@ -502,6 +510,24 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
                             line_no,
                             f"Forbidden import '{imported}'.",
                             remediation,
+                        )
+                    )
+    uerl_root = repo_root / "src/uerl"
+    if uerl_root.is_dir():
+        for py_file in sorted(uerl_root.rglob("*.py")):
+            rel = _rel(repo_root, py_file)
+            if rel.startswith("src/uerl/training/rsl_rl/"):
+                continue
+            for line_no, imported in _imported_modules(py_file):
+                if imported == "rsl_rl" or imported.startswith("rsl_rl."):
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_PY_PACKAGE_DIRECTION,
+                            "error",
+                            rel,
+                            line_no,
+                            f"Forbidden direct rsl_rl import '{imported}'.",
+                            "Confine direct rsl_rl imports to src/uerl/training/rsl_rl/.",
                         )
                     )
     return violations
@@ -691,11 +717,17 @@ def _is_chaos_namespace_allowed(rel_path: str) -> bool:
 
 def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
-    engine_source = repo_root / "engine/Plugins/UERLEngine/Source"
-    if not engine_source.is_dir():
-        return violations
-
-    cpp_files = sorted(p for p in engine_source.rglob("*") if p.is_file() and p.suffix.lower() in {".h", ".cpp"})
+    plugin_sources = (
+        repo_root / "engine/Plugins/UERLEngine/Source",
+        repo_root / "engine/Plugins/UERLTraining/Source",
+    )
+    cpp_files = sorted(
+        p
+        for src_root in plugin_sources
+        if src_root.is_dir()
+        for p in src_root.rglob("*")
+        if p.is_file() and p.suffix.lower() in {".h", ".cpp"}
+    )
     for path in cpp_files:
         if _is_cpp_test_file(path):
             continue
@@ -937,6 +969,83 @@ def _check_cpp_policy_core_confinement(repo_root: Path) -> list[BoundaryViolatio
     return violations
 
 
+_CPP_AUTOMATION_TEST_RE = re.compile(
+    r'IMPLEMENT_(?:CUSTOM_)?(?:SIMPLE|COMPLEX)_AUTOMATION_TEST\s*\(\s*\w+(?:\s*,\s*\w+)?\s*,\s*"([^"]+)"',
+    re.DOTALL,
+)
+_CPP_TEST_TIER_TO_FOLDER: dict[str, str] = {
+    "Unit": "Unit",
+    "Integration": "Integration",
+    "E2E": "E2E",
+    "Harness": "E2E",
+}
+
+
+def _cpp_test_tier_folder(rel_parts: tuple[str, ...]) -> tuple[bool, str | None]:
+    for idx in range(len(rel_parts) - 1):
+        if rel_parts[idx] == "Private" and rel_parts[idx + 1] == "Tests":
+            folder = rel_parts[idx + 2] if idx + 2 < len(rel_parts) - 1 else None
+            return True, folder
+    return False, None
+
+
+def _check_cpp_test_layout_parity(repo_root: Path) -> list[BoundaryViolation]:
+    violations: list[BoundaryViolation] = []
+    plugins_root = repo_root / "engine/Plugins"
+    if not plugins_root.is_dir():
+        return violations
+
+    for path in sorted(plugins_root.rglob("Private/**/*.cpp")):
+        if not path.is_file():
+            continue
+        rel = _rel(repo_root, path)
+        in_tests_dir, folder = _cpp_test_tier_folder(path.relative_to(plugins_root).parts)
+        cleaned = _strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig"))
+        for match in _CPP_AUTOMATION_TEST_RE.finditer(cleaned):
+            tag = match.group(1)
+            line_no = cleaned.count("\n", 0, match.start()) + 1
+            tag_parts = tag.split(".")
+            tier = tag_parts[1] if len(tag_parts) > 1 else ""
+            expected_folder = _CPP_TEST_TIER_TO_FOLDER.get(tier)
+            if len(tag_parts) < 4 or tag_parts[0] != "UERL" or expected_folder is None:
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_TEST_LAYOUT_PARITY,
+                        "error",
+                        rel,
+                        line_no,
+                        (
+                            f"Automation test '{tag}' does not match "
+                            "UERL.{Unit|Integration|E2E|Harness}.<Domain>.<Case>."
+                        ),
+                        "Name tests as UERL.{Unit|Integration|E2E|Harness}.<Domain>.<Case>.",
+                    )
+                )
+            elif not in_tests_dir or folder != expected_folder:
+                actual_dir = (
+                    f"Private/Tests/{folder}/"
+                    if (in_tests_dir and folder)
+                    else ("Private/Tests/" if in_tests_dir else "Private/ (outside Private/Tests/)")
+                )
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_TEST_LAYOUT_PARITY,
+                        "error",
+                        rel,
+                        line_no,
+                        (
+                            f"Automation test '{tag}' (tier '{tier}') is under {actual_dir}; "
+                            f"expected Private/Tests/{expected_folder}/."
+                        ),
+                        (
+                            f"Move test into Private/Tests/{expected_folder}/ "
+                            "or update its tier tag to match its execution tier."
+                        ),
+                    )
+                )
+    return violations
+
+
 def run_boundary_checks(
     repo_root: Path = REPO_ROOT,
     *,
@@ -960,6 +1069,7 @@ def run_boundary_checks(
         RULE_UE_BLUEPRINT_ABI_HYGIENE: _check_ue_blueprint_abi_hygiene,
         RULE_CPP_NNE_CONFINEMENT: _check_cpp_nne_confinement,
         RULE_CPP_POLICY_CORE_CONFINEMENT: _check_cpp_policy_core_confinement,
+        RULE_CPP_TEST_LAYOUT_PARITY: _check_cpp_test_layout_parity,
     }
     for rule in selected:
         violations.extend(dispatch[rule](repo_root))

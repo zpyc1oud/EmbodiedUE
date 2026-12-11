@@ -7,8 +7,6 @@ import pytest
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.tasks.registry import create_default_registry
 
-pytestmark = pytest.mark.l1_fast
-
 
 def _registered_task_ids() -> tuple[str, ...]:
     registry = create_default_registry(external_tasks=())

@@ -21,6 +21,7 @@ def _run(command: list[str], cwd: Path, *, env: dict[str, str] | None = None) ->
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
+@pytest.mark.slow
 def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Path) -> None:
     # Stage only Python distribution inputs: the checkout/UE content cannot mask missing resources.
     project = tmp_path / "framework"

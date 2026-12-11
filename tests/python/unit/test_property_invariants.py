@@ -45,8 +45,6 @@ from uerl.policy.artifact import (
     RobotRuntimeActuator,
 )
 
-pytestmark = pytest.mark.l1_fast
-
 
 def _make_tiny_onnx(input_width: int, output_width: int) -> bytes:
     """Build a valid minimal MatMul+Add ONNX graph for arbitrary widths."""

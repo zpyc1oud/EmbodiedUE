@@ -182,7 +182,7 @@ bool FUERLPolicyRuntimeHost::Start(
 	}
 
 	FUERLPhysicsSnapshot Snapshot;
-	if (!GetPhysicsBackend(World).ReadWorldSnapshot(&Owner, Snapshot, OutError))
+	if (!ReadUERLPhysicsSnapshot(World, &Owner, Snapshot, OutError))
 	{
 		Fault(OutError);
 		return false;
@@ -220,7 +220,8 @@ bool FUERLPolicyRuntimeHost::Start(
 	if (PolicyAsset.Overview.bFloatingBase)
 	{
 		double ClearanceMeters = 0.0;
-		if (!GetPhysicsBackend(World).MeasureGroundClearanceMeters(
+		if (!MeasureUERLWorldStaticClearanceMeters(
+			World,
 			TargetMesh.GetComponentLocation(),
 			Config.GroundNormal,
 			ClearanceMeters,
@@ -356,7 +357,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	}
 
 	FUERLPhysicsSnapshot Snapshot;
-	if (!GetPhysicsBackend(World).ReadWorldSnapshot(&Owner, Snapshot, OutError))
+	if (!ReadUERLPhysicsSnapshot(World, &Owner, Snapshot, OutError))
 	{
 		LastError = OutError;
 		return false;
@@ -842,16 +843,6 @@ void FUERLPolicyRuntimeHost::Fault(const FString& Error)
 	}
 }
 
-const IUERLPhysicsBackend& FUERLPolicyRuntimeHost::GetPhysicsBackend(UWorld& World)
-{
-	if (!PhysicsBackend.IsValid() || BackendWorld.Get() != &World)
-	{
-		PhysicsBackend = CreateUERLChaosPhysicsBackend(&World);
-		BackendWorld = &World;
-	}
-	return *PhysicsBackend;
-}
-
 void FUERLPolicyRuntimeHost::RefreshSolverBaseline(UWorld& World)
 {
 	StepAccumulator.SetBaseline(INDEX_NONE, 0.0);
@@ -862,7 +853,7 @@ void FUERLPolicyRuntimeHost::RefreshSolverBaseline(UWorld& World)
 		StepAccumulator.SetBaseline(Clock.Frame, Clock.SolverTime);
 		return;
 	}
-	if (GetPhysicsBackend(World).ReadSolverClock(Clock, Error))
+	if (ReadUERLSolverClock(World, Clock, Error))
 	{
 		StepAccumulator.SetBaseline(Clock.Frame, Clock.SolverTime);
 	}

@@ -1,6 +1,6 @@
 #include "UERLGenericRobotAssetLoader.h"
 
-#include "Chaos/UERLChaosBodyOps.h"
+#include "Chaos/UERLChaosSlotRegistry.h"
 #include "UERLGenericRobotCommandApplier.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
@@ -13,36 +13,11 @@
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
-#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace
-{
-	/** Compose bone-to-component RefSkeleton transform iteratively from leaf bone up to root. */
-	FTransform ComputeRefBoneComponentTransform(const FReferenceSkeleton& RefSkeleton, int32 BoneIndex)
-	{
-		if (!RefSkeleton.IsValidIndex(BoneIndex))
-		{
-			return FTransform::Identity;
-		}
-		const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
-		FTransform CompTransform = RefPose[BoneIndex];
-		int32 IterBoneIndex = BoneIndex;
-		do
-		{
-			const int32 ParentIndex = RefSkeleton.GetParentIndex(IterBoneIndex);
-			if (ParentIndex != INDEX_NONE && RefPose.IsValidIndex(ParentIndex))
-			{
-				CompTransform = CompTransform * RefPose[ParentIndex];
-			}
-			IterBoneIndex = ParentIndex;
-		} while (RefSkeleton.IsValidIndex(IterBoneIndex));
-		return CompTransform;
-	}
-}
 
 bool ResolveGenericRobotRuntimeConstraintIndices(
 	USkeletalMeshComponent& Component,
@@ -109,17 +84,6 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 		if (Slot.bHasClaimedSettings && Slot.Component.IsValid())
 		{
 			USkeletalMeshComponent* Component = Slot.Component.Get();
-			RestoreUERLChaosBodySleepTypes(*Component, Slot.ClaimedSleepTypes);
-			for (const FUERLGenericRobotClaimedIterations& Saved : Slot.ClaimedIterations)
-			{
-				if (FBodyInstance* Body = FindUERLChaosBody(Component, Saved.BodyName))
-				{
-					Body->SetPositionSolverIterationCount(Saved.Position);
-					Body->SetVelocitySolverIterationCount(Saved.Velocity);
-					Body->SetProjectionSolverIterationCount(Saved.Projection);
-					Body->SetOverrideIterationCounts(Saved.bOverride);
-				}
-			}
 			if (Component->GetPhysicsMaterialOverride() != Slot.ClaimedPhysMaterialOverride.Get())
 			{
 				Component->SetPhysMaterialOverride(Slot.ClaimedPhysMaterialOverride.Get());
@@ -178,14 +142,6 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 			if (Slot.bPreserveOwnerTransform && Slot.Owner.IsValid())
 			{
 				Slot.Owner->SetActorTransform(Slot.ClaimedTransform, false, nullptr, ETeleportType::TeleportPhysics);
-			}
-		}
-		if (Slot.ContactListener.IsValid())
-		{
-			Slot.ContactListener->Unbind();
-			if (!Slot.bOwnsActor)
-			{
-				Slot.ContactListener->DestroyComponent();
 			}
 		}
 		if (Slot.bOwnsActor && Slot.Owner.IsValid())
@@ -306,9 +262,7 @@ bool SpawnGenericRobotSlots(
 		const FName ClaimedCollisionProfile = bOwnsActor ? NAME_None : Component->GetCollisionProfileName();
 		const TEnumAsByte<EComponentMobility::Type> ClaimedMobility = Component->Mobility;
 		const TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = Component->GetCollisionEnabled();
-		const FBodyInstance* RootBodyInstance = FindUERLChaosBody(Component);
-		const bool bClaimedNotifyRigidBodyCollision = RootBodyInstance
-			? RootBodyInstance->bNotifyRigidBodyCollision : false;
+		const bool bClaimedNotifyRigidBodyCollision = ReadUERLChaosRootNotifyRigidBodyCollision(Component);
 		const bool bClaimedGravityEnabled = Component->IsGravityEnabled();
 		const bool bClaimedTickEnabled = Component->IsComponentTickEnabled();
 		const bool bClaimedSimulatePhysics = Component->IsSimulatingPhysics();
@@ -366,42 +320,8 @@ bool SpawnGenericRobotSlots(
 			Component->RegisterComponent();
 		}
 		const bool bComponentIsOwnerRoot = !bOwnsActor && Owner && Owner->GetRootComponent() == Component;
-		SetUERLChaosAllBodiesSimulatePhysics(*Component, false);
 		const bool bFloatingRoot = Topology.BodyMotionTypes.IsValidIndex(Topology.RootBodyIndex)
 			&& Topology.BodyMotionTypes[Topology.RootBodyIndex] == EUERLBodyMotionType::Simulated;
-		if (bFloatingRoot)
-		{
-			Component->PhysicsTransformUpdateMode = EPhysicsTransformUpdateMode::SimulationUpatesComponentTransform;
-		}
-		Component->SetSimulatePhysics(bFloatingRoot);
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			const bool bSimulated = Topology.BodyMotionTypes.IsValidIndex(BodyIndex)
-				&& Topology.BodyMotionTypes[BodyIndex] == EUERLBodyMotionType::Simulated;
-			Component->SetBodySimulatePhysics(Topology.BodyNames[BodyIndex], bSimulated);
-		}
-		if (!bOwnsActor)
-		{
-			// USkeletalMeshComponent::SetSkeletalMesh on an already-registered component recreates physics
-			// bodies before InitAnim populates RefPose transforms, leaving bodies at identity bone frames.
-			// Sync claimed bodies to the mesh RefSkeleton pose in-place (preserving authored body/constraint
-			// overrides) before SetRootBodyIndex and CanonicalBodies capture.
-			const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
-			const FTransform ComponentWorld = Component->GetComponentTransform();
-			for (const FName BodyName : Topology.BodyNames)
-			{
-				const int32 BoneIndex = RefSkeleton.FindBoneIndex(BodyName);
-				FBodyInstance* Body = FindUERLChaosBody(Component, BodyName);
-				if (Body && BoneIndex != INDEX_NONE)
-				{
-					const FTransform RefBoneWorld =
-						ComputeRefBoneComponentTransform(RefSkeleton, BoneIndex) * ComponentWorld;
-					Body->SetBodyTransform(RefBoneWorld, ETeleportType::TeleportPhysics, false);
-					Body->SetLinearVelocity(FVector::ZeroVector, false);
-					Body->SetAngularVelocityInRadians(FVector::ZeroVector, false);
-				}
-			}
-		}
 		if (bFloatingRoot)
 		{
 			Component->PrimaryComponentTick.bCanEverTick = true;
@@ -437,38 +357,23 @@ bool SpawnGenericRobotSlots(
 		Slot.ClaimedAttachParent = ClaimedAttachParent;
 		Slot.ClaimedRelativeTransform = ClaimedRelativeTransform;
 		Slot.ClaimedPhysMaterialOverride.Reset(bOwnsActor ? nullptr : Component->GetPhysicsMaterialOverride());
-		Slot.BodyInstances.Reserve(Topology.BodyNames.Num());
-		for (const FName BodyName : Topology.BodyNames)
+		const FTransform SlotFrame(SlotGroundRotation, PlacementOrigin);
+		const FTransform CanonicalFrame = !bOwnsActor && bFloatingRoot
+			? Component->GetComponentTransform() : SlotFrame;
+		if (!InitializeUERLChaosRobotBodies(
+			*Component,
+			Topology,
+			bOwnsActor,
+			Context.bPreserveAuthoredCollisionProfile,
+			Context.CollisionProfile,
+			Context.SlotId,
+			CanonicalFrame,
+			SlotGroundRotation,
+			Slot.CanonicalBodies,
+			OutError))
 		{
-			FBodyInstance* Body = FindUERLChaosBody(Component, BodyName);
-			if (!Body)
-			{
-				OutError = FString::Printf(
-					TEXT("generic Robot body '%s' has no runtime body instance for Slot %d"),
-					*BodyName.ToString(), Context.SlotId);
-				DestroyGenericRobotSpawnedSlots(OutSlots);
-				return false;
-			}
-			if (Context.bPreserveAuthoredCollisionProfile)
-			{
-				if (Body->GetPhysicsActorHandle() == nullptr)
-				{
-					OutError = FString::Printf(
-						TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
-						*BodyName.ToString(), Context.SlotId);
-					DestroyGenericRobotSpawnedSlots(OutSlots);
-					return false;
-				}
-			}
-			else if (!Context.CollisionProfile.ApplyRobotBody(*Body))
-			{
-				OutError = FString::Printf(
-					TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
-					*BodyName.ToString(), Context.SlotId);
-				DestroyGenericRobotSpawnedSlots(OutSlots);
-				return false;
-			}
-			Slot.BodyInstances.Add(Body);
+			DestroyGenericRobotSpawnedSlots(OutSlots);
+			return false;
 		}
 
 		Slot.Origin = PlacementOrigin;
@@ -507,12 +412,10 @@ bool SpawnGenericRobotSlots(
 			DestroyGenericRobotSpawnedSlots(OutSlots);
 			return false;
 		}
-		Slot.Constraints.Reserve(Slot.ConstraintIndices.Num());
 		for (const int32 ConstraintIndex : Slot.ConstraintIndices)
 		{
 			FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(ConstraintIndex);
 			checkf(Constraint, TEXT("generic Robot runtime constraint %d is missing"), ConstraintIndex);
-			Slot.Constraints.Add(Constraint);
 			if (!bOwnsActor)
 			{
 				Slot.ClaimedProjection.Emplace(ConstraintIndex, Constraint->IsProjectionEnabled());
@@ -531,54 +434,11 @@ bool SpawnGenericRobotSlots(
 			Constraint->SetAngularVelocityDriveSLERP(false);
 		}
 		ConfigureGenericRobotRevoluteAngularDrives(*Component, Slot.ConstraintIndices, Actuators);
-		Slot.ContactState = MakeUnique<FGenericRobotContactState>(Topology.BodyNames.Num());
-		UERLGenericRobotContactListener* ContactListener = NewObject<UERLGenericRobotContactListener>(
-			Owner, NAME_None, RF_Transient);
-		ContactListener->Bind(
-			*Component,
-			*Slot.ContactState,
-			Context.CollisionProfile.Scope(),
-			Context.EnvironmentActors,
-			Topology.BodyNames);
-		ContactListener->RegisterComponent();
-		Slot.ContactListener = ContactListener;
-		const FTransform SlotFrame(Slot.GroundRotation, Slot.Origin);
-		// Floating root_pose is the mesh frame. A claimed mount belongs to its
-		// world placement, not to the intrinsic body reference used by reset
-		// and root observation recovery. Fixed bases retain the mounting frame.
-		const FTransform CanonicalFrame = !bOwnsActor && bFloatingRoot
-			? Component->GetComponentTransform() : SlotFrame;
-		Slot.CanonicalBodies.Reserve(Topology.BodyNames.Num());
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			FBodyInstance* Body = Slot.BodyInstances[BodyIndex];
-			checkf(Body, TEXT("generic Robot canonical body '%s' is missing"), *Topology.BodyNames[BodyIndex].ToString());
-			FUERLGenericRobotCanonicalBody& Canonical = Slot.CanonicalBodies.AddDefaulted_GetRef();
-			Canonical.SlotTransform = Body->GetUnrealWorldTransform().GetRelativeTransform(CanonicalFrame);
-			Canonical.SlotLinearVelocity = Slot.GroundRotation.Inverse().RotateVector(
-				Body->GetUnrealWorldVelocity());
-			Canonical.SlotAngularVelocity = Slot.GroundRotation.Inverse().RotateVector(
-				Body->GetUnrealWorldAngularVelocityInRadians());
-		}
-		// Changing a Chaos joint drive target does not wake a sleeping island, so a
-		// Robot that settles under an unchanged command would ignore the next one.
-		for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
-		{
-			const FName BodyName = Topology.BodyNames[BodyIndex];
-			FBodyInstance* Body = Slot.BodyInstances[BodyIndex];
-			ConfigureUERLChaosBodyForControl(
-				World,
-				*Body,
-				BodyName,
-				!bOwnsActor,
-				Slot.ClaimedSleepTypes,
-				Slot.ClaimedIterations);
-		}
 		Component->WakeAllRigidBodies();
 		if (!FApp::CanEverRender())
 		{
 			Component->SetComponentTickEnabled(false);
-			SetUERLChaosAllBodiesPhysicsBlendWeight(*Component, 0.0f);
+			FinalizeUERLChaosHeadlessBodyBlend(*Component);
 		}
 	}
 	return true;
