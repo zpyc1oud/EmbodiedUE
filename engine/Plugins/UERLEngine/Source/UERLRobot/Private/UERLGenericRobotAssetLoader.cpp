@@ -126,9 +126,8 @@ namespace UERLGenericRobotAssetLoaderDetail
 			}
 			OutComponent = ExplicitClaimedComponent;
 			OutOwner = ExplicitClaimedComponent->GetOwner();
-			return true;
 		}
-		for (TActorIterator<AActor> ActorIt(&World); ActorIt; ++ActorIt)
+		for (TActorIterator<AActor> ActorIt(&World); !OutComponent && ActorIt; ++ActorIt)
 		{
 			TInlineComponentArray<USkeletalMeshComponent*> Components(*ActorIt);
 			for (USkeletalMeshComponent* Candidate : Components)

@@ -265,7 +265,7 @@ bool UERLGenericRobot::BuildGenericRobotStateFields(
 	OutFields.Reset();
 	OutError.Reset();
 	TSet<FName> Names;
-	OutFields.Reserve(Topology.BodyNames.Num() * 5 + Topology.Joints.Num() * 2 + 1);
+	OutFields.Reserve(Topology.BodyNames.Num() * UE_ARRAY_COUNT(BodyObservationSpecs) + Topology.Joints.Num() * 2 + 1);
 	for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
 	{
 		const FName BodyName = Topology.BodyNames[BodyIndex];
