@@ -21,10 +21,5 @@ public class UERLTerrain : ModuleRules
 			"Json",
 			"ProceduralMeshComponent",
 		});
-
-		if (Target.bBuildEditor)
-		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
-		}
 	}
 }

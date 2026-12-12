@@ -56,6 +56,12 @@ jobs:
           if (-not $env:UE_ROOT) { throw "UE_ROOT environment variable is not set on this runner." }
           & "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development (Resolve-Path engine/UERLHost.uproject).Path -WaitMutex
 
+      - name: Build UERLHost (Game target, WITH_EDITOR=0)
+        shell: pwsh
+        run: |
+          if (-not $env:UE_ROOT) { throw "UE_ROOT environment variable is not set on this runner." }
+          & "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" UERLHost Win64 Development (Resolve-Path engine/UERLHost.uproject).Path -WaitMutex
+
       - name: Run full UE Automation & E2E suite
         shell: pwsh
         run: |

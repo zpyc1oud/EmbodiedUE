@@ -60,7 +60,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_CPP_TEST_LAYOUT_PARITY,
 )
 
-ENGINE_FORBIDDEN_PLUGINS = frozenset({"UERLTraining", "ProceduralMeshComponent", "AIModule", "StateTreeModule"})
+ENGINE_ALLOWED_PLUGINS = frozenset({"NNERuntimeORT", "DataValidation"})
 ENGINE_FORBIDDEN_MODULES = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain"})
 RUNTIME_FORBIDDEN_DEPS = frozenset(
     {
@@ -71,6 +71,8 @@ RUNTIME_FORBIDDEN_DEPS = frozenset(
         "Networking",
         "UERLPolicyEditor",
         "UERLRobotEditor",
+        "UnrealEd",
+        "NNERuntimeORT",
     }
 )
 EDITOR_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain", "Sockets", "Networking"})
@@ -284,16 +286,17 @@ def _check_plugin_split(repo_root: Path) -> list[BoundaryViolation]:
         )
 
     engine_plugins = {str(item["Name"]): bool(item.get("Enabled", False)) for item in engine_data.get("Plugins", [])}
-    leaked_plugins = sorted(set(engine_plugins) & ENGINE_FORBIDDEN_PLUGINS)
-    if leaked_plugins:
+    disallowed_plugins = sorted(set(engine_plugins) - ENGINE_ALLOWED_PLUGINS)
+    if disallowed_plugins:
+        allowed_list = ", ".join(sorted(ENGINE_ALLOWED_PLUGINS))
         violations.append(
             BoundaryViolation(
                 RULE_UE_PLUGIN_SPLIT,
                 "error",
                 _rel(repo_root, engine_uplugin),
                 None,
-                f"UERLEngine.uplugin lists forbidden plugin dependencies: {leaked_plugins}",
-                "UERLEngine may depend only on NNERuntimeORT.",
+                f"UERLEngine.uplugin lists disallowed plugin dependencies: {disallowed_plugins}",
+                f"UERLEngine.uplugin may depend only on allowlisted plugins ({allowed_list}).",
             )
         )
     if engine_plugins.get("NNERuntimeORT") is not True:
@@ -348,7 +351,8 @@ def _check_build_closure(repo_root: Path) -> list[BoundaryViolation]:
                         _rel(repo_root, build_cs),
                         None,
                         f"{module} dependency closure includes forbidden modules: {leaked}",
-                        "Remove reverse dependencies on UERLTraining, Sockets/Networking, or Editor modules.",
+                        "Remove reverse dependencies on UERLTraining, Sockets/Networking, Editor/UnrealEd modules, "
+                        "or direct NNERuntimeORT link deps (use NNE + UERLEngine.uplugin).",
                     )
                 )
 
