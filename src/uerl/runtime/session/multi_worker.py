@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import socket
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
-from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -113,18 +111,6 @@ def partition_slot_ranges(total_slots: int, num_workers: int) -> list[tuple[int,
     return ranges
 
 
-def _allocate_distinct_ports(count: int) -> list[int]:
-    """Bind ``count`` TCP sockets simultaneously so all assigned ports are distinct."""
-
-    with ExitStack() as stack:
-        sockets = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) for _ in range(count)]
-        ports: list[int] = []
-        for probe in sockets:
-            probe.bind(("127.0.0.1", 0))
-            ports.append(int(probe.getsockname()[1]))
-        return ports
-
-
 def _replace_port_arg(worker_args: tuple[str, ...], port: int) -> tuple[str, ...]:
     updated: list[str] = []
     replaced = False
@@ -199,9 +185,12 @@ class MultiWorkerDirectSession:
                 path="session.presentation_mode",
             )
         ranges = partition_slot_ranges(config.worker.slot_count, num_workers)
-        ports = (port_allocator or _allocate_distinct_ports)(num_workers)
-        if len(ports) != num_workers or len(set(ports)) != num_workers:
-            raise ConfigError("multi-worker port allocator returned duplicate or incomplete ports")
+        if port_allocator is None:
+            ports = [0] * num_workers
+        else:
+            ports = port_allocator(num_workers)
+            if len(ports) != num_workers or len(set(ports)) != num_workers:
+                raise ConfigError("multi-worker port allocator returned duplicate or incomplete ports")
 
         make_worker = worker_factory or (lambda cfg, dev: UEWorkerSession.open(cfg, device=dev))
 

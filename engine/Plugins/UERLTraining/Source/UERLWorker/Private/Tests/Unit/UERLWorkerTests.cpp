@@ -282,6 +282,23 @@ bool FUERLSessionCommandLineTest::RunTest(const FString& Parameters)
 		UUERLSessionSubsystem::ParseCommandLine(
 			TEXT("-uerlport=7781 -uerlpresentation=none -nullrhi"), Config, Error),
 		EUERLCommandLineParseResult::Invalid);
+
+	TestEqual(TEXT("ephemeral port 0 with -uerlportfile is accepted"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=0 -uerlportfile=C:/run/worker.port -uerlpresentation=none -nullrhi -unattended -nosound"),
+			Config, Error),
+		EUERLCommandLineParseResult::Valid);
+	TestEqual(TEXT("ephemeral port 0 is retained"), Config.Bridge.Port, 0);
+	TestEqual(TEXT("port file path is retained"), Config.PortFilePath, FString(TEXT("C:/run/worker.port")));
+
+	TestEqual(TEXT("negative port is rejected"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=-1 -uerlpresentation=none -nullrhi -unattended -nosound"), Config, Error),
+		EUERLCommandLineParseResult::Invalid);
+	TestEqual(TEXT("port above 65535 is rejected"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=65536 -uerlpresentation=none -nullrhi -unattended -nosound"), Config, Error),
+		EUERLCommandLineParseResult::Invalid);
 	AddInfo(TEXT("[VERIFY] AC-U5-UNIT-001: launch, viewport, and attach contracts are explicit"));
 	return true;
 }

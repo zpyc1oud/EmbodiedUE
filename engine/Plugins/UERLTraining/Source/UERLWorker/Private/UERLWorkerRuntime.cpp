@@ -8,13 +8,51 @@
 
 #include "Engine/World.h"
 #include "HAL/Event.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "UObject/Package.h"
 
 #include <limits>
+
+namespace
+{
+	bool WritePortFileAtomic(const FString& PortFilePath, int32 BoundPort, FString& OutError)
+	{
+		const FString ParentDir = FPaths::GetPath(PortFilePath);
+		if (!ParentDir.IsEmpty() && !IFileManager::Get().MakeDirectory(*ParentDir, /*Tree=*/true))
+		{
+			OutError = FString::Printf(TEXT("cannot create parent directory '%s'"), *ParentDir);
+			return false;
+		}
+		const FString TempPath = PortFilePath + TEXT(".tmp");
+		const FString Content = FString::Printf(TEXT("%d\n"), BoundPort);
+		if (!FFileHelper::SaveStringToFile(
+			Content,
+			*TempPath,
+			FFileHelper::EEncodingOptions::ForceAnsi))
+		{
+			IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true);
+			OutError = FString::Printf(TEXT("failed to write temporary port file '%s'"), *TempPath);
+			return false;
+		}
+		if (!IFileManager::Get().Move(
+			*PortFilePath,
+			*TempPath,
+			/*bReplace=*/true,
+			/*bEvenIfReadOnly=*/true))
+		{
+			IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true);
+			OutError = FString::Printf(TEXT("failed to rename '%s' to '%s'"), *TempPath, *PortFilePath);
+			return false;
+		}
+		return true;
+	}
+}
 
 FUERLWorkerRuntime& FUERLWorkerRuntime::Get()
 {
@@ -81,8 +119,27 @@ bool FUERLWorkerRuntime::Activate(const FUERLWorkerLaunchConfig& Config, FSessio
 		return false;
 	}
 
-	UE_LOG(LogUERLWorker, Display, TEXT("[FLOW] Worker Runtime activated bootstrap_port=%d; awaiting wire config"),
-		LaunchConfig.Bridge.Port);
+	const int32 BoundPort = BridgeServer.GetBoundPort();
+	if (BoundPort <= 0)
+	{
+		UE_LOG(LogUERLWorker, Error, TEXT("[VERIFY] Bridge activation resolved invalid bound port %d"), BoundPort);
+		Deactivate();
+		return false;
+	}
+	if (!LaunchConfig.PortFilePath.IsEmpty())
+	{
+		FString PortFileError;
+		if (!WritePortFileAtomic(LaunchConfig.PortFilePath, BoundPort, PortFileError))
+		{
+			UE_LOG(LogUERLWorker, Error, TEXT("[VERIFY] Port file handoff failed for '%s': %s"),
+				*LaunchConfig.PortFilePath, *PortFileError);
+			Deactivate();
+			return false;
+		}
+	}
+
+	UE_LOG(LogUERLWorker, Display, TEXT("[FLOW] Worker Runtime activated bound_port=%d; awaiting wire config"),
+		BoundPort);
 	return true;
 }
 

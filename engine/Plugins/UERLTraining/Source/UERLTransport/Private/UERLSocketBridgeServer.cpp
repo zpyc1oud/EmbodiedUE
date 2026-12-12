@@ -94,7 +94,8 @@ public:
 		}
 		Transport = MakeUERLSocketTransport();
 		if (!Transport || !Transport->Listen(Config.Port, OutError)) { CloseTransport(); return false; }
-		UE_LOG(LogUERLTransport, Display, TEXT("[FLOW] SocketBridge listening 127.0.0.1:%d"), Config.Port);
+		BoundPort.Store(Transport->GetBoundPort());
+		UE_LOG(LogUERLTransport, Display, TEXT("[FLOW] SocketBridge listening 127.0.0.1:%d"), BoundPort.Load());
 		bStopRequested = false;
 		bGracefulShutdown = false;
 		bTerminalErrorResponseSent = false;
@@ -125,6 +126,7 @@ public:
 	}
 
 	bool IsRunning() const { return Thread != nullptr && !bStopRequested; }
+	int32 GetBoundPort() const { return BoundPort.Load(); }
 
 	virtual uint32 Run() override
 	{
@@ -171,6 +173,7 @@ private:
 
 	void CloseTransport()
 	{
+		BoundPort.Store(0);
 		if (Transport) { Transport->Close(); Transport.Reset(); }
 	}
 
@@ -961,6 +964,7 @@ private:
 	FRunnableThread* Thread = nullptr;
 	TUniquePtr<IUERLTransport> Transport;
 	TUniquePtr<FArchive> PerformanceLog;
+	TAtomic<int32> BoundPort{ 0 };
 	FThreadSafeBool bStopRequested{ false };
 	bool bGracefulShutdown = false;
 	bool bTerminalErrorResponseSent = false;
@@ -998,3 +1002,4 @@ bool FUERLBridgeServer::Start(
 
 void FUERLBridgeServer::Stop() { Impl->Shutdown(); }
 bool FUERLBridgeServer::IsRunning() const { return Impl->IsRunning(); }
+int32 FUERLBridgeServer::GetBoundPort() const { return Impl->GetBoundPort(); }

@@ -431,7 +431,7 @@ def test_launch_failure_reclaims_owned_worker(tmp_path: Path, failure: str) -> N
     bridge = FailingBridge()
     config = replace(
         _config(tmp_path / "run"),
-        session=SessionConfig(mode=LaunchMode.LAUNCH, worker_executable=Path("Worker.exe")),
+        session=SessionConfig(mode=LaunchMode.LAUNCH, worker_executable=Path("Worker.exe"), port=7777),
     )
 
     def _open_and_close() -> None:

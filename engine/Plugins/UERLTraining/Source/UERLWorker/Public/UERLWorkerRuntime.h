@@ -65,6 +65,8 @@ public:
 	bool IsActive() const { return bActive; }
 	/** Return the launch configuration used by the active runtime. */
 	const FUERLWorkerLaunchConfig& GetConfig() const { return LaunchConfig; }
+	/** Return the actual TCP port bound by the Bridge listener, or 0 when inactive. */
+	int32 GetBoundPort() const { return BridgeServer.GetBoundPort(); }
 
 	/** Return the current Worker lifecycle phase. */
 	EUERLWorkerPhase GetPhase() const { return Phase.Load(); }

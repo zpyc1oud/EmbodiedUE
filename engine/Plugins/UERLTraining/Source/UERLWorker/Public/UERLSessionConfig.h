@@ -53,6 +53,8 @@ struct FUERLWorkerLaunchConfig
 	EUERLPresentationMode PresentationMode = EUERLPresentationMode::None;
 	/** Select whether the Worker may terminate the hosting UE process. */
 	EUERLSessionOwnership Ownership = EUERLSessionOwnership::Process;
+	/** Optional path where the bound TCP port is published atomically after listen(). */
+	FString PortFilePath;
 
 	/** Validate the process/session configuration before activation. */
 	bool IsValid() const { return Bridge.IsValid(); }

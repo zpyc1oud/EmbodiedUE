@@ -1,10 +1,14 @@
 #include "Async/Async.h"
 #include "Engine/Engine.h"
 #include "HAL/Event.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "Templates/Atomic.h"
 #include "Templates/UniquePtr.h"
 #include "UERLFrameGate.h"
@@ -16,23 +20,17 @@
 
 namespace UERLWorkerConcurrencyTestsPrivate
 {
-	bool ActivateRuntimeOnFreePort(FUERLWorkerRuntime& Runtime)
+	bool ActivateRuntimeOnFreePort(FUERLWorkerRuntime& Runtime, const FString& PortFilePath = FString())
 	{
 		Runtime.Deactivate();
-		for (int32 Port = 47890; Port < 47930; ++Port)
-		{
-			FUERLWorkerLaunchConfig Config;
-			Config.Bridge.Port = Port;
-			Config.Bridge.HandshakeTimeoutMs = 5000;
-			Config.Bridge.RequestTimeoutMs = 5000;
-			Config.PresentationMode = EUERLPresentationMode::None;
-			Config.Ownership = EUERLSessionOwnership::Attached;
-			if (Runtime.Activate(Config, [](EUERLSessionEndReason) {}))
-			{
-				return true;
-			}
-		}
-		return false;
+		FUERLWorkerLaunchConfig Config;
+		Config.Bridge.Port = 0;
+		Config.Bridge.HandshakeTimeoutMs = 5000;
+		Config.Bridge.RequestTimeoutMs = 5000;
+		Config.PresentationMode = EUERLPresentationMode::None;
+		Config.Ownership = EUERLSessionOwnership::Attached;
+		Config.PortFilePath = PortFilePath;
+		return Runtime.Activate(Config, [](EUERLSessionEndReason) {}) && Runtime.GetBoundPort() > 0;
 	}
 
 	FUERLWorkerProjection MakeTestProjection(int32 NumSlots, int32 ActionWidth, int32 StateWidth)
@@ -179,7 +177,7 @@ bool FUERLWorkerSubmitAndWaitTimeoutSafetyTest::RunTest(const FString& Parameter
 		FUERLBridgeRequest Request;
 		Request.Type = EUERLBridgeRequestType::Step;
 		Request.Sequence = 2;
-		Request.TimeoutMs = 40;
+		Request.TimeoutMs = 200;
 		Request.StepDecimation = 1;
 		Request.Actions = { CallerActions->GetData(), 2, 3 };
 		Request.States = { CallerStates->GetData(), 2, 4 };
@@ -269,6 +267,45 @@ bool FUERLFrameGateExitWakeupTest::RunTest(const FString& Parameters)
 	Runtime.Deactivate();
 	FApp::SetDeltaTime(OriginalDeltaTime);
 	AddInfo(TEXT("[VERIFY] PR-2: UUERLFrameGate wakes immediately and returns true on engine exit"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLWorkerAtomicPortFileTest,
+	"UERL.Unit.Worker.AtomicPortFileHandoff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLWorkerAtomicPortFileTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLWorkerConcurrencyTestsPrivate;
+
+	const FString TestDir = FPaths::Combine(
+		FPlatformProcess::UserTempDir(),
+		FString::Printf(TEXT("uerl_portfile_test_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	const FString PortFilePath = FPaths::Combine(TestDir, TEXT("bridge.port"));
+	const FString TempFilePath = PortFilePath + TEXT(".tmp");
+
+	FUERLWorkerRuntime& Runtime = FUERLWorkerRuntime::Get();
+	const bool bActivated = ActivateRuntimeOnFreePort(Runtime, PortFilePath);
+	TestTrue(TEXT("Worker runtime activates with Port=0 and PortFilePath"), bActivated);
+
+	if (bActivated)
+	{
+		const int32 BoundPort = Runtime.GetBoundPort();
+		TestTrue(TEXT("Runtime exposes positive bound port"), BoundPort > 0 && BoundPort <= 65535);
+		TestTrue(TEXT("Port file exists after Activate"), IFileManager::Get().FileExists(*PortFilePath));
+		TestFalse(TEXT("Temporary .tmp file is not left behind"), IFileManager::Get().FileExists(*TempFilePath));
+
+		FString RawContent;
+		TestTrue(TEXT("Port file is readable"), FFileHelper::LoadFileToString(RawContent, *PortFilePath));
+		const int32 ParsedPort = FCString::Atoi(*RawContent.TrimStartAndEnd());
+		TestEqual(TEXT("Port file content matches GetBoundPort()"), ParsedPort, BoundPort);
+	}
+
+	Runtime.Deactivate();
+	TestEqual(TEXT("GetBoundPort resets to 0 after Deactivate"), Runtime.GetBoundPort(), 0);
+	IFileManager::Get().DeleteDirectory(*TestDir, /*RequireExists=*/false, /*Tree=*/true);
+	AddInfo(TEXT("[VERIFY] PR-3: Worker runtime publishes Port=0 bound port atomically via -uerlportfile"));
 	return true;
 }
 

@@ -164,4 +164,45 @@ bool FUERLSocketReadExactInterruptStressTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLSocketEphemeralPortTest,
+	"UERL.Unit.Transport.SocketEphemeralPort",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLSocketEphemeralPortTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLTransportConcurrencyTestsPrivate;
+
+	FNoopBridgeHandler Handler;
+	FUERLBridgeCapabilities Capabilities;
+
+	FUERLBridgeServerConfig Config;
+	Config.Port = 0;
+	Config.HandshakeTimeoutMs = 5000;
+	Config.RequestTimeoutMs = 5000;
+	TestTrue(TEXT("Config with Port=0 is valid"), Config.IsValid());
+
+	FUERLBridgeServer Server;
+	TestEqual(TEXT("GetBoundPort is 0 before Start"), Server.GetBoundPort(), 0);
+
+	FString Error;
+	if (!TestTrue(TEXT("SocketBridge starts on ephemeral port 0"), Server.Start(Config, Capabilities, Handler, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const int32 BoundPort = Server.GetBoundPort();
+	TestTrue(TEXT("ephemeral port resolves to valid positive port"), BoundPort > 0 && BoundPort <= 65535);
+
+	FSocket* Client = ConnectLoopbackClient(BoundPort);
+	TestNotNull(TEXT("loopback client connects to resolved ephemeral port"), Client);
+	DestroyClientSocket(Client);
+
+	Server.Stop();
+	TestEqual(TEXT("GetBoundPort resets to 0 after Stop"), Server.GetBoundPort(), 0);
+	AddInfo(TEXT("[VERIFY] PR-3: Port=0 binds OS ephemeral port, exposes GetBoundPort(), and resets on Stop()"));
+	return true;
+}
+
 #endif

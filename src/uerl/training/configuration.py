@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import socket
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -55,7 +54,7 @@ def build_launch_overrides(
         ue_executable: Path to ``UnrealEditor-Cmd.exe``.
         project: UE project containing the UERL plugin.
         map_name: UE map argument passed to the Worker.
-        port: Bridge port; a free local port is reserved when omitted.
+        port: Bridge port; defaults to 0 so the UE Worker binds an OS ephemeral port.
         presentation: Worker presentation mode. ``NONE`` launches a headless
             Null-RHI Worker; ``VIEWPORT`` installs the UERL observer; ``GAMEPLAY``
             preserves the map's PlayerController and Pawn in a visible window.
@@ -82,7 +81,7 @@ def build_launch_overrides(
                 "and follow docs/how-to/optional-egypt-demo.md. No replacement map was selected."
             )
 
-    bridge_port = port if port is not None else _free_port()
+    bridge_port = 0 if port is None else port
     target_args = [map_name] if _is_standalone_worker_executable(ue_executable) else [str(project), map_name, "-game"]
     worker_args = [
         *target_args,
@@ -146,11 +145,3 @@ def build_run_config(
     """Resolve one registered Task through the shared Config boundary."""
 
     return resolve_run_config(task_id, None, overrides or {}).config
-
-
-def _free_port() -> int:
-    """Reserve one local TCP port for a launched UE Worker."""
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
