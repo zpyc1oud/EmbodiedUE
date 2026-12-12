@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
-from uerl import UERLDirectEnv
+from uerl import UERLDirectEnv, UEWorkerSession
 from uerl.core.config.models import DirectTaskConfig
 from uerl.core.config.robot import RobotSpec
 from uerl.core.direct import (
@@ -460,3 +460,53 @@ def test_cartpole_rejects_malformed_policy_batches_before_session(register: Call
         torch.testing.assert_close(session.step_commands[0], torch.full((_SLOT_COUNT, 1), 100.0))
     finally:
         wrapper.close()
+
+
+@pytest.mark.parametrize("inputs", ["missing", "invalid", "empty", "resolved"])
+def test_training_records_the_single_bound_managers_clean_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inputs: str
+) -> None:
+    """Training noise must not rebuild the Task, leak into export or fabricate Worker inputs."""
+    from unittest.mock import Mock
+
+    import uerl.training.runner as module
+    from uerl.core.inputs import InputField, InputSpec, ResolvedInput
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training import build_run_config, run_training
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
+
+    session = _ScriptedCartPoleSession()
+    resolved = ResolvedInput(
+        spec=InputSpec(name="hinge_pos", provider_id="uerl.test", provider_version=1),
+        fields=(InputField("hinge_pos.value", (1,), "radians", "local", "joint_position", "input"),),
+    )
+    if inputs != "missing":
+        value = {"resolved": (resolved,), "empty": (), "invalid": (resolved, None)}[inputs]
+        monkeypatch.setattr(session, "input_requirements", value, raising=False)
+    registry = Mock(wraps=create_default_registry())
+    runner = Mock()
+    monkeypatch.setattr(module, "create_default_registry", lambda: registry)
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
+    monkeypatch.setattr(module, "UERLOnPolicyRunner", runner)
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={"worker.slot_count": str(_SLOT_COUNT), "logging.run_directory": str(tmp_path)},
+    )
+    run_training(config)
+
+    registry.create_task.assert_called_once_with(config.task_id, config.task)
+    assert session.close_calls == 1
+    task = runner.call_args.args[0].direct_env.task
+    assert task.capabilities.export.status is CapabilityStatus.UNKNOWN
+    path = tmp_path / EXPORT_CONTRACT_FILENAME
+    if inputs in {"missing", "invalid"}:
+        assert not path.exists()
+        return
+    contract = load_export_contract(path)
+    assert contract.task_id == config.task_id
+    assert contract.robot_id == config.worker.robot_id
+    assert contract.observation_plan == task.observation_plan
+    assert contract.action_plan == task.action_plan
+    assert contract.observation_group_widths == {"policy": 4}
+    assert contract.num_actions == 1
+    assert contract.input_requirements == ((resolved,) if inputs == "resolved" else ())

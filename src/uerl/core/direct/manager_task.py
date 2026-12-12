@@ -261,18 +261,37 @@ class ManagerBasedTask(DirectTask):
         return extras
 
     @property
-    def capabilities(self) -> TaskCapabilities:
-        """Report train/evaluate/export support for a ManagerBasedTask."""
-
-        manager_ready = (
+    def _managers_ready(self) -> bool:
+        return (
             self._actions is not None
             and self._observations is not None
             and self._terminations is not None
             and self._rewards is not None
         )
-        custom_action = type(self).preprocess_actions is not ManagerBasedTask.preprocess_actions
-        custom_observation = type(self).build_observations is not ManagerBasedTask.build_observations
-        if not manager_ready:
+
+    @property
+    def clean_policy_plans(self) -> tuple[ObservationPlan, ActionPlan] | None:
+        """Return the bound policy-only plans, independent of rollout noise.
+
+        Recording these declarations does not certify the live, noisy policy.
+        Custom Python execution, plans or capability checks cannot be inferred.
+        """
+        cls = type(self)
+        if (
+            not self._managers_ready
+            or cls.preprocess_actions is not ManagerBasedTask.preprocess_actions
+            or cls.build_observations is not ManagerBasedTask.build_observations
+            or cls.observation_plan is not ManagerBasedTask.observation_plan
+            or cls.action_plan is not ManagerBasedTask.action_plan
+            or cls.capabilities is not ManagerBasedTask.capabilities
+        ):
+            return None
+        return self.observation_plan, self.action_plan
+
+    @property
+    def capabilities(self) -> TaskCapabilities:
+        """Report train/evaluate/export support for the live ManagerBasedTask."""
+        if not self._managers_ready:
             return TaskCapabilities(
                 train=TaskCapability(
                     CapabilityStatus.UNKNOWN,
@@ -289,37 +308,18 @@ class ManagerBasedTask(DirectTask):
             )
 
         runtime_capability = TaskCapability(CapabilityStatus.SUPPORTED)
-        custom_execution = tuple(
-            name
-            for name, overridden in (
-                ("preprocess_actions", custom_action),
-                ("build_observations", custom_observation),
-            )
-            if overridden
-        )
-        custom_plan = (
-            type(self).observation_plan is not ManagerBasedTask.observation_plan
-            or type(self).action_plan is not ManagerBasedTask.action_plan
-        )
-        if custom_execution:
+        if self.clean_policy_plans is None:
             plan_capability = TaskCapability(
                 CapabilityStatus.UNKNOWN,
-                "Python execution override(s) "
-                + ", ".join(custom_execution)
-                + " may differ from Manager plans; plan equivalence is not established",
+                "custom Python execution, plan or capability overrides may differ from Manager plans",
             )
-        elif self._observations is not None and self._observations.corruption_enabled:
+        elif self._require_observations().corruption_enabled:
             plan_capability = TaskCapability(
                 CapabilityStatus.UNKNOWN,
                 "training-only observation corruption is enabled; disable corruption before export",
             )
-        elif not custom_plan:
-            plan_capability = TaskCapability(CapabilityStatus.SUPPORTED)
         else:
-            plan_capability = TaskCapability(
-                CapabilityStatus.UNKNOWN,
-                "custom plan properties are present, but their execution equivalence is not established",
-            )
+            plan_capability = TaskCapability(CapabilityStatus.SUPPORTED)
         return TaskCapabilities(
             train=runtime_capability,
             evaluate=runtime_capability,

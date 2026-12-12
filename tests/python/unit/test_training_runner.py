@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -18,11 +18,8 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
-from uerl.core.config.robot import RobotSpec
 from uerl.core.config.snapshot import decode_worker_args
 from uerl.core.direct.curriculum import CurriculumManager, CurriculumTerm
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.tasks.phantomx.evaluation import PhantomXEvaluationResult
 from uerl.training import (
@@ -616,7 +613,8 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
             calls["log_dir"] = log_dir
             calls["device"] = device
 
-        def load(self, path: str, *, map_location: str) -> None:
+        def load(self, path: str, *, map_location: str, restore_curriculum: bool) -> None:
+            assert restore_curriculum is True
             calls["checkpoint"] = path
             calls["map_location"] = map_location
 
@@ -833,9 +831,9 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
         assert path.read_text() == "keep"
 
 
-def test_training_debug_marks_setup_failure_incomplete_and_closes_worker(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("stage", ["open", "bind", "wrap", "runner", "close"])
+def test_training_failure_closes_only_the_last_owner_and_marks_trace_incomplete(
+    stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import yaml
 
@@ -843,205 +841,31 @@ def test_training_debug_marks_setup_failure_incomplete_and_closes_worker(
 
     config = _config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))
+    raw, env, vec = Mock(), Mock(), Mock()
+    task = Mock(robot_spec=None)
+    task.schema.as_request.return_value = {}
     registry = Mock()
-    raw = Mock()
+    registry.create_task.return_value = task
     monkeypatch.setattr(module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw))
-    monkeypatch.setattr(module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup failed")))
+    for name, target, method, result in (
+        ("open", UEWorkerSession, "open", raw),
+        ("bind", module, "UERLDirectEnv", env),
+        ("wrap", module, "UERLVecEnvWrapper", vec),
+        ("runner", module, "UERLOnPolicyRunner", Mock()),
+    ):
+        fn = Mock(return_value=result)
+        if stage == name:
+            fn.side_effect = RuntimeError(stage)
+        monkeypatch.setattr(target, method, fn)
+    if stage == "close":
+        vec.close.side_effect = RuntimeError(stage)
     path = tmp_path / "trace.yaml"
-    with pytest.raises(RuntimeError, match="env setup failed"):
+    with pytest.raises(RuntimeError, match=stage):
         run_training(config, debug_trace_path=path)
-    raw.close.assert_called_once_with("training_setup_failed")
+
+    assert raw.close.call_count == int(stage == "bind")
+    assert env.close.call_count == int(stage == "wrap")
+    assert vec.close.call_count == int(stage in {"runner", "close"})
     records = list(yaml.safe_load_all(path.read_text()))
     assert records[-1]["kind"] == "footer"
     assert records[-1]["complete"] is False
-
-
-def test_run_training_persists_clean_export_contract_with_observation_noise(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Persist export_contract.yaml via a clean Task clone when noise marks export unknown."""
-
-    import torch
-    from tensordict import TensorDict
-
-    import uerl.training.runner as module
-    from uerl.core.config.robot import (
-        ObsType,
-        RobotTopology,
-        merge_robot_spec,
-        parse_robot_config,
-    )
-    from uerl.core.direct import ObservationShapeTable
-    from uerl.core.direct.capabilities import CapabilityStatus, TaskCapabilities, TaskCapability
-    from uerl.core.inputs import InputField, InputSpec, ResolvedInput
-    from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
-
-    robot_cfg = parse_robot_config(
-        """
-actuators:
-  - joint: hinge
-    stiffness: 1.0
-    damping: 0.1
-    effort_limit: 10.0
-    default_pos: 0.0
-    action_scale: 1.0
-observations:
-  - type: joint_position
-    joint: hinge
-reset:
-  distributions: []
-"""
-    )
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": "/Game/Robots/Test/SKM_Test",
-            "body_names": ["base", "hinge_body"],
-            "body_motion_types": ["kinematic", "simulated"],
-            "root_body_index": 0,
-            "fixed_base": True,
-            "joints": [
-                {
-                    "name": "hinge",
-                    "parent_body_index": 0,
-                    "child_body_index": 1,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                    "parent_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                }
-            ],
-        }
-    )
-    robot_spec: RobotSpec = merge_robot_spec(robot_cfg, topology)
-    obs_plan = ObservationPlan(
-        state_requirements=("robot.joint.hinge.joint_position",),
-        ops=(
-            PlanOp(
-                op="select",
-                inputs=(),
-                output="hinge_pos",
-                width=4,
-                params={"field": "robot.joint.hinge.joint_position"},
-            ),
-        ),
-        groups={"policy": ("hinge_pos",)},
-        group_widths={"policy": 4},
-        plan_version=PLAN_VERSION,
-    )
-    act_plan = ActionPlan(
-        ops=(
-            PlanOp(op="policy_action", inputs=(), output="raw", width=1),
-            PlanOp(op="clip", inputs=("raw",), output="cmd", width=1, params={"low": -1.0, "high": 1.0}),
-        ),
-        command_fields=("cmd",),
-        policy_width=1,
-        plan_version=PLAN_VERSION,
-    )
-
-    class _NoisyExportTask(ManagerBasedTask):
-        def __init__(self) -> None:
-            super().__init__(cfg_factory=lambda _spec: cast(Any, None))
-            self._noisy = False
-
-        def load_managers(
-            self,
-            robot_spec: RobotSpec,
-            observation_shapes: ObservationShapeTable | None,
-        ) -> None:
-            del robot_spec, observation_shapes
-
-        def enable_observation_corruption(self, generator: torch.Generator) -> None:
-            del generator
-            self._noisy = True
-
-        @property
-        def observation_plan(self) -> ObservationPlan:
-            return obs_plan
-
-        @property
-        def action_plan(self) -> ActionPlan:
-            return act_plan
-
-        @property
-        def control_interface(self) -> Any:
-            from uerl.policy.artifact import ControlInterface
-
-            return ControlInterface(kind="custom", channels=())
-
-        @property
-        def capabilities(self) -> TaskCapabilities:
-            export_cap = (
-                TaskCapability(CapabilityStatus.UNKNOWN, "observation corruption disables export check")
-                if self._noisy
-                else TaskCapability(CapabilityStatus.SUPPORTED)
-            )
-            return TaskCapabilities(
-                train=TaskCapability(CapabilityStatus.SUPPORTED),
-                evaluate=TaskCapability(CapabilityStatus.SUPPORTED),
-                export=export_cap,
-            )
-
-    class _Registry:
-        def resolve(self, task_id: str) -> object:
-            del task_id
-            return type("_Reg", (), {"event_manager_factory": None, "robot_id": "robot"})()
-
-        def create_task(self, task_id: str, cfg: object) -> _NoisyExportTask:
-            del task_id, cfg
-            return _NoisyExportTask()
-
-        def create_curriculum(self, *args: object, **kwargs: object) -> None:
-            del args, kwargs
-            return None
-
-    run_dir = tmp_path / "run"
-    config = replace(_config(run_dir), runner=replace(_config(run_dir).runner, checkpoint=None, max_iterations=1))
-    raw_session = Mock()
-    raw_session.input_requirements = (
-        ResolvedInput(
-            spec=InputSpec(name="hinge_pos", provider_id="uerl.test", provider_version=1),
-            fields=(
-                InputField(
-                    name="hinge_pos.value",
-                    shape=(1,),
-                    unit="radians",
-                    frame="local",
-                    semantic="joint_position",
-                    source="input",
-                ),
-            ),
-        ),
-    )
-
-    def fake_direct_env(adapter: object, task: _NoisyExportTask, **kwargs: object) -> Mock:
-        del adapter, kwargs
-        task.bind_robot_spec(robot_spec, observation_shapes=ObservationShapeTable({ObsType.JOINT_POSITION: ()}))
-        return Mock()
-
-    vec_env = Mock()
-    vec_env.get_observations.return_value = TensorDict({"policy": torch.zeros((2, 4))}, batch_size=[2])
-    runner_inst = Mock()
-    runner_inst.log_dir = str(run_dir / "rsl_rl")
-
-    monkeypatch.setattr(module, "create_default_registry", _Registry)
-    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(module, "UERLDirectEnv", fake_direct_env)
-    monkeypatch.setattr(module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(module, "UERLOnPolicyRunner", Mock(return_value=runner_inst))
-
-    run_training(config)
-
-    contract = load_export_contract(run_dir / EXPORT_CONTRACT_FILENAME)
-    assert contract.task_id == config.task_id
-    assert contract.robot_id == "robot"
-    assert contract.observation_group_widths == {"policy": 4}
-    assert contract.num_actions == 1
-    assert len(contract.input_requirements) == 1
