@@ -212,8 +212,9 @@ def _run_environment(
         if trace_recorder is not None and isinstance(task, ManagerBasedTask):
             trace_recorder.set_deployment_state_fields(tuple(task.observation_plan.state_requirements))
         owner = UERLVecEnvWrapper(owner, cfg=config)
-        reason = f"{label}_complete"
+        reason = f"{label}_failed"
         yield owner
+        reason = f"{label}_complete"
     finally:
         owner.close(reason)
 

@@ -269,6 +269,21 @@ class ManagerBasedTask(DirectTask):
             and self._rewards is not None
         )
 
+    def _policy_overrides(self) -> tuple[str, ...]:
+        """Identify custom hooks that prevent proving equivalence to the compiled plans."""
+        cls = type(self)
+        return tuple(
+            name
+            for name, changed in (
+                ("preprocess_actions", cls.preprocess_actions is not ManagerBasedTask.preprocess_actions),
+                ("build_observations", cls.build_observations is not ManagerBasedTask.build_observations),
+                ("observation_plan", cls.observation_plan is not ManagerBasedTask.observation_plan),
+                ("action_plan", cls.action_plan is not ManagerBasedTask.action_plan),
+                ("capabilities", cls.capabilities is not ManagerBasedTask.capabilities),
+            )
+            if changed
+        )
+
     @property
     def clean_policy_plans(self) -> tuple[ObservationPlan, ActionPlan] | None:
         """Return the bound policy-only plans, independent of rollout noise.
@@ -276,15 +291,7 @@ class ManagerBasedTask(DirectTask):
         Recording these declarations does not certify the live, noisy policy.
         Custom Python execution, plans or capability checks cannot be inferred.
         """
-        cls = type(self)
-        if (
-            not self._managers_ready
-            or cls.preprocess_actions is not ManagerBasedTask.preprocess_actions
-            or cls.build_observations is not ManagerBasedTask.build_observations
-            or cls.observation_plan is not ManagerBasedTask.observation_plan
-            or cls.action_plan is not ManagerBasedTask.action_plan
-            or cls.capabilities is not ManagerBasedTask.capabilities
-        ):
+        if not self._managers_ready or self._policy_overrides():
             return None
         return self.observation_plan, self.action_plan
 
@@ -308,10 +315,11 @@ class ManagerBasedTask(DirectTask):
             )
 
         runtime_capability = TaskCapability(CapabilityStatus.SUPPORTED)
-        if self.clean_policy_plans is None:
+        if overrides := self._policy_overrides():
             plan_capability = TaskCapability(
                 CapabilityStatus.UNKNOWN,
-                "custom Python execution, plan or capability overrides may differ from Manager plans",
+                f"Python override(s) {', '.join(overrides)} may differ from Manager plans; "
+                "plan equivalence is not established",
             )
         elif self._require_observations().corruption_enabled:
             plan_capability = TaskCapability(

@@ -866,6 +866,8 @@ def test_training_failure_closes_only_the_last_owner_and_marks_trace_incomplete(
     assert raw.close.call_count == int(stage == "bind")
     assert env.close.call_count == int(stage == "wrap")
     assert vec.close.call_count == int(stage in {"runner", "close"})
+    if stage == "runner":
+        vec.close.assert_called_once_with("training_failed")
     records = list(yaml.safe_load_all(path.read_text()))
     assert records[-1]["kind"] == "footer"
     assert records[-1]["complete"] is False

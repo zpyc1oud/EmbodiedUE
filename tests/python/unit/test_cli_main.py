@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from uerl import training
-from uerl.application.run_config import RunConfig
 from uerl.cli import check, runs
 from uerl.cli import config as config_cli
 from uerl.cli import export as export_cli
@@ -295,27 +294,17 @@ def test_missing_run_directory_reports_the_resolved_path(
     assert "[FAIL] Run directory not found" in capsys.readouterr().out
 
 
-def test_export_missing_robot_runtime_reports_yaml_input(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_export_missing_robot_runtime_reports_yaml_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import torch
+
+    from uerl.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+
+    config = build_run_config(CARTPOLE_TASK_ID, overrides={"session.mode": "attach", "worker.slot_count": "1"})
+    snapshot = resolved_config_to_yaml(config)
     checkpoint = tmp_path / "model_final.pt"
-    checkpoint.write_bytes(b"checkpoint placeholder")
-    config = build_run_config(
-        CARTPOLE_TASK_ID,
-        overrides={"session.mode": "attach", "worker.slot_count": "1"},
-    )
-
-    class RunConfigSource:
-        def resolve(self, overrides: dict[str, str]) -> RunConfig:
-            del overrides
-            return RunConfig(config, config.normalized_hash, False, "test Run config")
-
-    source = RunConfigSource()
+    torch.save({"infos": {CHECKPOINT_CONFIG_KEY: snapshot}}, checkpoint)
+    (tmp_path / "resolved_config.yaml").write_text(snapshot, encoding="utf-8")
     (tmp_path / "export_contract.yaml").write_text("schema_version: 2\n", encoding="utf-8")
-    monkeypatch.setattr(export_cli, "find_run_directory_for_checkpoint", lambda _: tmp_path)
-    monkeypatch.setattr(export_cli, "load_run_config_source", lambda *args, **kwargs: source)
 
     with pytest.raises(SystemExit) as error:
         export_cli.main(
