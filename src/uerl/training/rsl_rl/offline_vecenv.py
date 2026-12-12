@@ -11,6 +11,7 @@ from rsl_rl.runners import OnPolicyRunner
 from tensordict import TensorDict
 
 from ...core.config import ResolvedRunConfig
+from ...errors import ConfigError
 from ..configuration import ENVIRONMENT_DEVICE
 from ..export_contract import ExportContract
 from .config import build_rsl_rl_train_config, resolve_runner_device
@@ -46,5 +47,10 @@ def load_actor_for_export(contract: ExportContract, config: ResolvedRunConfig, c
     """Load actor weights and normalization only, not a training continuation."""
     device = resolve_runner_device(config.runner.device)
     runner = OnPolicyRunner(_ContractVecEnv(contract, config), build_rsl_rl_train_config(config), device=device)
-    runner.load(str(checkpoint), map_location=device, load_cfg={"actor": True})
+    try:
+        runner.load(str(checkpoint), map_location=device, load_cfg={"actor": True})
+    except KeyError as exc:
+        if exc.args not in (("actor_state_dict",), ("infos",)):
+            raise
+        raise ConfigError("missing export checkpoint field", code="INVALID_CHECKPOINT", path=exc.args[0]) from exc
     return runner

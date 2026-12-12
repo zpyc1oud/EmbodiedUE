@@ -557,9 +557,17 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     assert schema_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
 
-@pytest.mark.parametrize("include_training_state", [False, True])
+@pytest.mark.parametrize(
+    ("keep_keys", "missing"),
+    [
+        (None, None),
+        (("actor_state_dict", "infos"), None),
+        (("actor_state_dict",), "infos"),
+        (("infos",), "actor_state_dict"),
+    ],
+)
 def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
-    tmp_path: Path, include_training_state: bool
+    tmp_path: Path, keep_keys: tuple[str, ...] | None, missing: str | None
 ) -> None:
     """Export one real normalized checkpoint offline and verify ONNX parity."""
 
@@ -568,12 +576,6 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     class _TrainDirectEnvStub:
         def curriculum_state_dict(self) -> dict[str, object]:
             return {}
-
-        def load_curriculum_state_dict(self, state: object) -> None:
-            del state
-
-        def load_random_state_dict(self, state: object) -> None:
-            del state
 
     class _TrainVecEnvStub(VecEnv):  # type: ignore[misc]
         def __init__(self) -> None:
@@ -621,10 +623,10 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     runner.alg.actor.update_normalization(sample_obs)
     checkpoint = tmp_path / "model_final.pt"
     runner.save(str(checkpoint), infos={"uerl_direct_env_random": {"seed": 7}})
-    if not include_training_state:
+    if keep_keys is not None:
         # No optimizer, critic, iteration or curriculum is consumed by the exported actor.
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
-        torch.save({"actor_state_dict": payload["actor_state_dict"], "infos": payload["infos"]}, checkpoint)
+        torch.save({name: payload[name] for name in keep_keys}, checkpoint)
 
     contract = ExportContract(
         task_id=train_cfg.task_id,
@@ -650,15 +652,26 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     export_params["obs_normalization"] = True
     export_cfg = replace(export_cfg, runner=replace(export_cfg.runner, parameters=export_params))
 
-    artifact = export_policy_offline(
-        contract=contract,
-        checkpoint=checkpoint,
-        config=export_cfg,
-        output=output,
-        metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=2),
-        timing=_timing(),
-    )
+    def export() -> PolicyArtifact:
+        return export_policy_offline(
+            contract=contract,
+            checkpoint=checkpoint,
+            config=export_cfg,
+            output=output,
+            metadata=_metadata(),
+            robot_runtime=_robot_runtime(actuator_count=2),
+            timing=_timing(),
+        )
+
+    if missing is not None:
+        with pytest.raises(ConfigError) as error:
+            export()
+        assert error.value.code == "INVALID_CHECKPOINT"
+        assert error.value.path == missing
+        assert not output.exists()
+        return
+
+    artifact = export()
     reloaded = PolicyArtifact.read(output)
     assert reloaded.task_id == artifact.task_id
 
