@@ -1492,3 +1492,156 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
 
     env.close()
     assert events[-1] == "close"
+
+
+def test_include_terminal_info_skips_double_observation_computation_when_no_reset() -> None:
+    """include_terminal_info=True builds observations once on non-reset steps and twice on reset steps."""
+
+    session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.4]))
+    task = _LifecycleTask(max_episode_steps=10)
+    env = UERLDirectEnv(session, task, include_terminal_info=True)
+    assert len(task.observed_previous_actions) == 1
+
+    # Non-reset step (any_reset == False): build_observations must run exactly once.
+    obs_no_reset, _rew, terminated, truncated, info_no_reset = env.step(torch.tensor([[0.5], [-0.5]]))
+    assert not bool((terminated | truncated).any())
+    assert len(task.observed_previous_actions) == 2
+    assert torch.equal(obs_no_reset["policy"], torch.tensor([[0.2], [0.3]]))
+    assert torch.equal(info_no_reset["terminal_observation"]["policy"], torch.tensor([[0.2], [0.3]]))
+    assert torch.equal(info_no_reset["terminal_raw_state"]["state.value"], torch.tensor([[0.2], [0.3]]))
+
+    # Verify terminal_observation is cloned (no aliasing with returned obs or internal cache).
+    obs_no_reset["policy"].fill_(-9.0)
+    assert torch.equal(info_no_reset["terminal_observation"]["policy"], torch.tensor([[0.2], [0.3]]))
+    assert torch.equal(env.get_observations()["policy"], torch.tensor([[0.2], [0.3]]))
+
+    # Reset step (any_reset == True): build_observations runs twice (pre-reset terminal + post-reset).
+    session.transition = _state([1.5, 0.2])
+    obs_reset, _rew, terminated, truncated, info_reset = env.step(torch.tensor([[0.25], [0.75]]))
+    assert bool((terminated | truncated).any())
+    assert len(task.observed_previous_actions) == 4
+    assert torch.equal(info_reset["terminal_observation"]["policy"], torch.tensor([[1.5], [0.2]]))
+    assert torch.equal(obs_reset["policy"], torch.tensor([[0.1], [0.2]]))
+
+    env.close()
+
+
+def test_include_terminal_info_preserves_transition_command_when_command_resamples() -> None:
+    """Non-reset steps reuse terminal obs only when command is unchanged; resampling keeps both exact."""
+
+    class _ResamplingCommand:
+        def __init__(self) -> None:
+            self.velocity = torch.tensor([[0.25, 0.0, 0.0], [0.25, 0.0, 0.0]])
+            self.should_resample = False
+
+        def channels(self) -> Mapping[str, int]:
+            return {"velocity": 3}
+
+        def current(self) -> Mapping[str, torch.Tensor]:
+            return {"velocity": self.velocity}
+
+        def reset(self, mask: torch.Tensor, _state: Mapping[str, torch.Tensor]) -> None:
+            self.velocity[mask] = torch.tensor([0.25, 0.0, 0.0])
+
+        def note_control_dt(self, _dt: float) -> None:
+            if self.should_resample:
+                self.velocity[:, 0] = 1.0
+
+        def update(self, _state: Mapping[str, torch.Tensor]) -> None:
+            pass
+
+    class _CountingCommandTask(_LifecycleTask):
+        def __init__(self, command: _ResamplingCommand) -> None:
+            super().__init__(max_episode_steps=100)
+            self.build_obs_calls = 0
+            self.use_command_source(command)
+
+        def build_observations(
+            self,
+            raw_state: Mapping[str, torch.Tensor],
+            state_valid: torch.Tensor,
+            previous_policy_actions: torch.Tensor,
+            control_frame_dt: torch.Tensor | None = None,
+            episode_elapsed_s: torch.Tensor | None = None,
+        ) -> Mapping[str, torch.Tensor]:
+            del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
+            self.build_obs_calls += 1
+            velocity = self.published_velocity()
+            assert velocity is not None
+            return {"policy": velocity[:, :1].clone()}
+
+    command = _ResamplingCommand()
+    task = _CountingCommandTask(command)
+    env = UERLDirectEnv(
+        _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1])),
+        task,
+        include_terminal_info=True,
+    )
+    assert task.build_obs_calls == 1
+
+    # Non-reset step where command DOES NOT change: build_observations runs once, no aliasing.
+    obs_same, _rew, term_same, trunc_same, info_same = env.step(torch.zeros(2, 1))
+    assert not bool((term_same | trunc_same).any())
+    assert task.build_obs_calls == 2
+    assert torch.equal(obs_same["policy"], torch.full((2, 1), 0.25))
+    assert torch.equal(info_same["terminal_observation"]["policy"], torch.full((2, 1), 0.25))
+    obs_same["policy"].fill_(-9.0)
+    assert torch.equal(info_same["terminal_observation"]["policy"], torch.full((2, 1), 0.25))
+
+    # Non-reset step where command RESAMPLES: terminal_observation keeps old command, obs has new command.
+    command.should_resample = True
+    obs_resampled, _rew, term_res, trunc_res, info_res = env.step(torch.zeros(2, 1))
+    assert not bool((term_res | trunc_res).any())
+    assert task.build_obs_calls == 4
+    assert torch.equal(info_res["terminal_observation"]["policy"], torch.full((2, 1), 0.25))
+    assert torch.equal(obs_resampled["policy"], torch.full((2, 1), 1.0))
+
+    env.close()
+
+
+def test_include_terminal_info_recomputes_when_non_velocity_command_channel_updates() -> None:
+    """Non-velocity command channels (such as pose_2d) must recompute obs on update."""
+
+    class _Pose2dChannelCommand:
+        def __init__(self) -> None:
+            self.pose_2d = torch.tensor([[2.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
+
+        def channels(self) -> Mapping[str, int]:
+            return {"pose_2d": 3}
+
+        def current(self) -> Mapping[str, torch.Tensor]:
+            return {"pose_2d": self.pose_2d}
+
+        def reset(self, mask: torch.Tensor, _state: Mapping[str, torch.Tensor]) -> None:
+            self.pose_2d[mask] = torch.tensor([2.0, 0.0, 0.0])
+
+        def update(self, state: Mapping[str, torch.Tensor]) -> None:
+            self.pose_2d[:, 0] = 2.0 - state["state.value"][:, 0]
+
+    class _PoseTask(_LifecycleTask):
+        def __init__(self, command: _Pose2dChannelCommand) -> None:
+            super().__init__(max_episode_steps=100)
+            self.use_command_source(command)
+
+        def build_observations(
+            self,
+            raw_state: Mapping[str, torch.Tensor],
+            state_valid: torch.Tensor,
+            previous_policy_actions: torch.Tensor,
+            control_frame_dt: torch.Tensor | None = None,
+            episode_elapsed_s: torch.Tensor | None = None,
+        ) -> Mapping[str, torch.Tensor]:
+            del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
+            return {"policy": self.command_source.current()["pose_2d"].clone()}
+
+    task = _PoseTask(_Pose2dChannelCommand())
+    env = UERLDirectEnv(
+        _FakeDirectSession(_state([0.5, 0.5]), _post_reset([0.0, 0.0])),
+        task,
+        include_terminal_info=True,
+    )
+    obs, _rew, term, trunc, info = env.step(torch.zeros(2, 1))
+    assert not bool((term | trunc).any())
+    assert torch.equal(info["terminal_observation"]["policy"], torch.tensor([[2.0, 0.0, 0.0], [2.0, 0.0, 0.0]]))
+    assert torch.equal(obs["policy"], torch.tensor([[1.5, 0.0, 0.0], [1.5, 0.0, 0.0]]))
+    env.close()

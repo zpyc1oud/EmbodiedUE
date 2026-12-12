@@ -82,6 +82,7 @@ class UERLSession:
         self._bridge = bridge
         self._recorder = recorder
         self._state = SessionState.NEW
+        self._aborted = False
         self._initialization: SessionInitialization | None = None
         self._last_shutdown_response: dict[str, Any] | None = None
         self._description: tuple[InitializeDescription, RobotSpec | None] | None = None
@@ -445,9 +446,25 @@ class UERLSession:
         if error is not None:
             raise error
 
+    def abort(self, reason: str = "aborted") -> None:
+        """Immediately abort the Bridge transport and owned Worker without graceful shutdown.
+
+        Safe to call concurrently while another thread is blocked inside an
+        in-flight Bridge exchange; never calls ``bridge.shutdown()`` so it does
+        not contend on the single-request exchange lock.
+        """
+
+        if self._state is SessionState.CLOSED:
+            return
+        self._aborted = True
+        self._state = SessionState.FAILED
+        error = _close_resources(self._controller, self._bridge, reason, abort_process=True)
+        if error is not None:
+            raise error
+
     def _fail(self, reason: str, error: BaseException) -> None:
         self._state = SessionState.FAILED
-        _close_resources(self._controller, self._bridge, reason, error)
+        _close_resources(self._controller, self._bridge, reason, error, abort_process=self._aborted)
 
     def _ensure_state(self, *allowed: SessionState) -> None:
         if self._state not in allowed:
@@ -459,11 +476,15 @@ def _close_resources(
     bridge: IBridgeSession | None,
     reason: str,
     error: BaseException | None = None,
+    *,
+    abort_process: bool = False,
 ) -> BaseException | None:
     """Attempt both Session cleanups and retain the first failure with later notes."""
 
     bridge_cleanup = (("Bridge", bridge.close),) if bridge is not None else ()
-    for resource, close in (*bridge_cleanup, ("Worker", lambda: controller.close(reason))):
+    worker_cleanup = ("Worker", lambda: (controller.abort if abort_process else controller.close)(reason))
+    steps = (worker_cleanup, *bridge_cleanup) if abort_process else (*bridge_cleanup, worker_cleanup)
+    for resource, close in steps:
         try:
             close()
         except BaseException as cleanup_error:

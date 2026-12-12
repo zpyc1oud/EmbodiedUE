@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -434,3 +436,251 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert rc == 0
     assert captured[0]["num_workers"] == 4
+
+
+class _BlockingFaultWorker(_FakeWorkerSession):
+    """Fake worker that either fails immediately or blocks until close() interrupts it."""
+
+    def __init__(
+        self,
+        config: ResolvedRunConfig,
+        spec: RobotSpec,
+        *,
+        fail_on: str | None = None,
+        block_on: str | None = None,
+        block_timeout_s: float = 5.0,
+    ) -> None:
+        super().__init__(config, spec)
+        self._fail_on = fail_on
+        self._block_on = block_on
+        self._block_timeout_s = block_timeout_s
+        self.aborted = threading.Event()
+        self.entered_block = threading.Event()
+        self.unblocked_by_close = False
+
+    def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
+        if self._fail_on == "step":
+            raise SessionError("worker 0 step crashed")
+        if self._block_on == "step":
+            self.entered_block.set()
+            self.unblocked_by_close = self.aborted.wait(timeout=self._block_timeout_s)
+            raise SessionError("sibling step aborted")
+        return super().step(command, step_decimation=step_decimation)
+
+    def reset(
+        self,
+        reset_mask: torch.Tensor,
+        terrain_levels: torch.Tensor | None = None,
+        reset_values: torch.Tensor | None = None,
+    ) -> PostResetState:
+        if self._fail_on == "reset":
+            raise SessionError("worker 0 reset crashed")
+        if self._block_on == "reset":
+            self.entered_block.set()
+            self.unblocked_by_close = self.aborted.wait(timeout=self._block_timeout_s)
+            raise SessionError("sibling reset aborted")
+        return super().reset(reset_mask, terrain_levels=terrain_levels, reset_values=reset_values)
+
+    def close(self, reason: str = "session_close") -> None:
+        super().close(reason)
+        self.aborted.set()
+
+
+@pytest.mark.parametrize("failing_op", ["step", "reset"])
+def test_multi_worker_fails_fast_aborts_blocked_sibling_and_rejects_subsequent_calls(
+    tmp_path: Path,
+    failing_op: str,
+) -> None:
+    workers: dict[int, _BlockingFaultWorker] = {}
+    spec = _robot_spec()
+
+    def make_worker(cfg: ResolvedRunConfig, _dev: object) -> _BlockingFaultWorker:
+        idx = cfg.worker.run_seed - 100
+        worker = _BlockingFaultWorker(
+            cfg,
+            spec,
+            fail_on=failing_op if idx == 0 else None,
+            block_on=failing_op if idx == 1 else None,
+            block_timeout_s=5.0,
+        )
+        workers[idx] = worker
+        return worker
+
+    session = MultiWorkerDirectSession.open(
+        _config(tmp_path / f"fault-{failing_op}", slot_count=4),
+        num_workers=2,
+        worker_factory=make_worker,
+        port_allocator=lambda n: [51000 + i for i in range(n)],
+    )
+    session.initialize_with_robot_spec(
+        SessionSchema((), ()),
+        lambda _s, _o: SessionSchema(({"name": "robot.body.root.body_pose", "dtype": "float32", "shape": [7]},), ()),
+    )
+    session.acknowledge_ready()
+
+    actions = torch.zeros((4, 2), dtype=torch.float32)
+    mask = torch.ones(4, dtype=torch.bool)
+
+    def _invoke() -> object:
+        if failing_op == "step":
+            return session.step(PhysicalCommandBatch({"robot.actuator.target": actions}), step_decimation=4)
+        return session.reset(mask)
+
+    start = time.perf_counter()
+    with pytest.raises(SessionError, match=f"worker 0 {failing_op} crashed"):
+        _invoke()
+    elapsed_s = time.perf_counter() - start
+
+    assert elapsed_s < 0.2
+    assert workers[0].close_calls == ["multi_worker_fault"]
+    assert workers[1].close_calls == ["multi_worker_fault"]
+    assert workers[1].aborted.is_set()
+
+    with pytest.raises(SessionError, match="failed"):
+        session.step(PhysicalCommandBatch({"robot.actuator.target": actions}), step_decimation=4)
+    with pytest.raises(SessionError, match="failed"):
+        session.reset(mask)
+    with pytest.raises(SessionError, match="failed"):
+        session.reset(torch.zeros(4, dtype=torch.bool))
+
+    # Closing an already-failed session is an idempotent no-op.
+    session.close("done")
+    assert workers[0].close_calls == ["multi_worker_fault"]
+    assert workers[1].close_calls == ["multi_worker_fault"]
+
+
+def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention(tmp_path: Path) -> None:
+    """Aborting a live UERLSession unblocks SocketTransport.recv() immediately with no lock contention."""
+    import socket
+    import subprocess
+
+    from uerl.core.codec.frames import HEADER_SIZE, HELLO, PROTOCOL, RESPONSE, FrameHeader
+    from uerl.core.codec.json import canonical_json
+    from uerl.core.codec.session import SocketBridgeSession
+    from uerl.core.codec.transport import SocketTransport
+    from uerl.runtime.session.process import WorkerProcessController
+    from uerl.runtime.session.worker import SessionState
+
+    client_sock, server_sock = socket.socketpair()
+    request_received = threading.Event()
+    stop_server = threading.Event()
+
+    def _recv_exact(sock: socket.socket, size: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining:
+            data = sock.recv(remaining)
+            if not data:
+                return b""
+            chunks.append(data)
+            remaining -= len(data)
+        return b"".join(chunks)
+
+    def _peer_server() -> None:
+        try:
+            raw_header = _recv_exact(server_sock, HEADER_SIZE)
+            if len(raw_header) < HEADER_SIZE:
+                return
+            req_header = FrameHeader.unpack(raw_header)
+            _recv_exact(server_sock, req_header.payload_length)
+            hello_body = canonical_json({"selected_protocol": {"major": PROTOCOL[0], "minor": PROTOCOL[1]}})
+            resp_header = FrameHeader(
+                PROTOCOL[0],
+                PROTOCOL[1],
+                HELLO,
+                RESPONSE,
+                len(hello_body),
+                req_header.sequence,
+                req_header.session,
+                0,
+            )
+            server_sock.sendall(resp_header.pack() + hello_body)
+
+            # Read the subsequent Describe request and intentionally hold the socket open without replying.
+            next_header_bytes = _recv_exact(server_sock, HEADER_SIZE)
+            if len(next_header_bytes) == HEADER_SIZE:
+                next_header = FrameHeader.unpack(next_header_bytes)
+                _recv_exact(server_sock, next_header.payload_length)
+                request_received.set()
+            stop_server.wait(timeout=5.0)
+        except OSError:
+            pass
+
+    class _HungProc:
+        def __init__(self) -> None:
+            self.terminated = False
+            self.killed = False
+            self.wait_calls: list[float | None] = []
+
+        def poll(self) -> int | None:
+            return 0 if (self.terminated or self.killed) else None
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.wait_calls.append(timeout)
+            if self.terminated or self.killed:
+                return 0
+            raise subprocess.TimeoutExpired(cmd=["UERLHost.exe"], timeout=timeout or 0.0)
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def kill(self) -> None:
+            self.killed = True
+
+    hung_proc = _HungProc()
+    server_thread = threading.Thread(target=_peer_server, daemon=True)
+    server_thread.start()
+    try:
+        cfg = _config(tmp_path / "real-socket-abort")
+        controller = WorkerProcessController(
+            popen_factory=cast(PopenFactory, lambda _args, **_kw: hung_proc),
+            close_timeout_s=5.0,
+        )
+        session = UERLSession.open(
+            cfg,
+            process_controller=controller,
+            bridge_factory=lambda _c: SocketBridgeSession(
+                "127.0.0.1",
+                0,
+                transport_factory=lambda _h, _p, _t: SocketTransport(client_sock),
+                connect_timeout_s=2.0,
+                request_timeout_s=5.0,
+                protocol_range=(PROTOCOL[0], 0, PROTOCOL[1]),
+            ),
+        )
+
+        worker_errors: list[BaseException] = []
+
+        def _blocked_describe() -> None:
+            try:
+                session.describe({"state_requirements": [], "action_schema": []})
+            except BaseException as exc:
+                worker_errors.append(exc)
+
+        worker_thread = threading.Thread(target=_blocked_describe, daemon=True)
+        worker_thread.start()
+        assert request_received.wait(timeout=2.0)
+        # Allow the worker thread to enter SocketTransport.recv().
+        time.sleep(0.02)
+
+        start = time.perf_counter()
+        session.abort("multi_worker_fault")
+        worker_thread.join(timeout=2.0)
+        elapsed_s = time.perf_counter() - start
+
+        assert not worker_thread.is_alive()
+        assert elapsed_s < 0.5
+        assert hung_proc.terminated
+        assert hung_proc.wait_calls == []
+        assert session.state is SessionState.FAILED
+        assert len(worker_errors) == 1
+        assert isinstance(worker_errors[0], SessionError)
+        assert "Bridge session permits only one request in flight" not in repr(worker_errors[0])
+        assert not any(
+            "Bridge session permits only one request in flight" in note
+            for note in getattr(worker_errors[0], "__notes__", ())
+        )
+    finally:
+        stop_server.set()
+        server_sock.close()
+        server_thread.join(timeout=2.0)

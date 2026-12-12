@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
@@ -161,6 +162,32 @@ class WorkerProcessController:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=self._close_timeout_s)
+
+    def abort(self, reason: str = "session_abort") -> None:
+        """Immediately terminate an owned process without waiting ``close_timeout_s``.
+
+        Args:
+            reason: Audit text accepted for Session symmetry; process termination
+                itself does not depend on this value.
+
+        Side effects:
+            Clear the ownership handle and immediately terminate/kill a launched
+            process without blocking on graceful exit. Attached processes are
+            never touched. Repeated calls are no-ops.
+        """
+        del reason
+
+        handle, self._handle = self._handle, None
+        if handle is None or handle.ownership is WorkerOwnership.ATTACHED or handle.process is None:
+            return
+        process = handle.process
+        if process.poll() is not None:
+            return
+        with suppress(OSError):
+            process.terminate()
+        if process.poll() is None:
+            with suppress(OSError):
+                process.kill()
 
     def _ensure_empty(self) -> None:
         if self._handle is not None:
