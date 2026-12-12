@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "HAL/ThreadSafeBool.h"
+#include "Templates/Atomic.h"
 #include "Templates/UniquePtr.h"
 
 /** Byte-only transport seam. Protocol state and Frame semantics stay above it. */
@@ -33,7 +34,7 @@ public:
 	virtual bool WriteExact(const uint8* Buffer, int32 NumBytes, double DeadlineSeconds,
 		const FThreadSafeBool& StopRequested) override;
 	virtual void WaitForPeerClose(uint32 TimeoutMs, const FThreadSafeBool& StopRequested) override {}
-	virtual void Interrupt() override { bInterrupted = true; }
+	virtual void Interrupt() override { bInterrupted.Store(true); }
 	virtual void Close() override;
 
 	void Feed(const TArray<uint8>& Bytes) { Incoming.Append(Bytes); }
@@ -43,5 +44,5 @@ private:
 	TArray<uint8> Incoming;
 	TArray<uint8> Outgoing;
 	int32 ReadOffset = 0;
-	bool bInterrupted = false;
+	TAtomic<bool> bInterrupted{ false };
 };

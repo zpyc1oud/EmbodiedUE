@@ -48,6 +48,9 @@ void FUERLWorkerRuntime::BeginStep(FUERLBridgeRequest& Request)
 	}
 
 	ActiveStepRequest = Request;
+	ActiveStepRequest.Actions = { StagedActions.GetData(), Projection.NumSlots, Projection.ActionWidth };
+	ActiveStepRequest.States = { StagedStates.GetData(), Projection.NumSlots, Projection.StateWidth };
+	ActiveStepRequest.Faults = { StagedFaults.GetData(), Projection.NumSlots };
 	ActiveStepRequest.Succeed();
 	ActivePhysicsFrameStartSeconds = 0.0;
 	ActiveStepDecimation = Request.StepDecimation;
@@ -58,6 +61,11 @@ void FUERLWorkerRuntime::BeginStep(FUERLBridgeRequest& Request)
 
 bool FUERLWorkerRuntime::ApplyActiveCommands()
 {
+	if (IsRequestCancelled())
+	{
+		AbortActiveStepForCancel();
+		return false;
+	}
 	if (Phase.Load() != EUERLWorkerPhase::ActiveStep || !Pool)
 	{
 		return false;
@@ -138,6 +146,11 @@ int32 FUERLWorkerRuntime::CompletePhysicsFrames(int32 FrameCount)
 
 void FUERLWorkerRuntime::FinishActiveStep()
 {
+	if (IsRequestCancelled())
+	{
+		AbortActiveStepForCancel();
+		return;
+	}
 	if (Phase.Load() != EUERLWorkerPhase::ActiveStep || !Pool)
 	{
 		return;
@@ -184,6 +197,11 @@ void FUERLWorkerRuntime::FinishActiveStep()
 
 void FUERLWorkerRuntime::FailActiveStep(const FString& Message)
 {
+	if (IsRequestCancelled())
+	{
+		AbortActiveStepForCancel();
+		return;
+	}
 	if (Phase.Load() != EUERLWorkerPhase::ActiveStep)
 	{
 		return;
