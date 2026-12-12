@@ -394,7 +394,7 @@ def test_resolve_runner_device_handles_auto_and_explicit(monkeypatch: pytest.Mon
 
     import torch
 
-    from uerl.training.runner import resolve_runner_device
+    from uerl.training.rsl_rl.config import resolve_runner_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     assert resolve_runner_device("auto") == "cuda:0"

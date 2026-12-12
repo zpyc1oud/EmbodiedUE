@@ -22,7 +22,7 @@ from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.tasks.registry import create_default_registry
 from uerl.training import build_launch_overrides, build_run_config
-from uerl.training.runner import ENVIRONMENT_DEVICE
+from uerl.training.configuration import ENVIRONMENT_DEVICE
 
 pytestmark = pytest.mark.heavy_memory
 

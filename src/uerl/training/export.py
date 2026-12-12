@@ -190,7 +190,7 @@ def export_policy(
     *,
     task: DirectTask,
     runner: _OnnxExporter,
-    output: Path,
+    output: Path | None,
     metadata: ArtifactMetadata,
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
@@ -208,7 +208,7 @@ def export_policy(
     Flow:
       1. ``runner.export_policy_to_onnx(tmp_dir)`` → ``policy.onnx`` (caller loads the checkpoint)
       2. read ONNX bytes and verify ONNX Runtime IO + PyTorch numerical parity
-      3. write ``PolicyArtifact`` to ``output``
+      3. write ``PolicyArtifact`` to ``output`` unless only fingerprinting (``None``)
       4. clean up the temporary directory (success and failure)
 
     ArtifactMetadata has no timestamp fields — determinism is the default when
@@ -253,7 +253,7 @@ def _export_policy_artifact(
     observation_plan: ObservationPlan,
     action_plan: ActionPlan,
     runner: _OnnxExporter,
-    output: Path,
+    output: Path | None,
     metadata: ArtifactMetadata,
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
@@ -312,36 +312,9 @@ def _export_policy_artifact(
             action_width=action_plan.policy_width,
             runner=runner,
         )
-        artifact.write(Path(output))
+        if output is not None:
+            artifact.write(Path(output))
         return artifact
-
-
-class _OfflineDirectEnvStub:
-    """Minimal DirectEnv surface required by ``UERLOnPolicyRunner.load`` during offline export."""
-
-    def curriculum_state_dict(self) -> dict[str, object]:
-        return {}
-
-    def load_curriculum_state_dict(self, state: object) -> None:
-        del state
-
-    def load_random_state_dict(self, state: object) -> None:
-        del state
-
-
-def _build_offline_export_vec_env(contract: ExportContract, config: ResolvedRunConfig) -> Any:
-    """Build a minimal ``VecEnv`` via the confined ``rsl_rl`` adapter package."""
-
-    from uerl.training.rsl_rl.offline_vecenv import build_offline_export_vec_env
-    from uerl.training.runner import ENVIRONMENT_DEVICE
-
-    return build_offline_export_vec_env(
-        direct_env_stub=_OfflineDirectEnvStub(),
-        config=config,
-        num_actions=contract.num_actions,
-        observation_group_widths=contract.observation_group_widths,
-        device=ENVIRONMENT_DEVICE,
-    )
 
 
 def export_policy_offline(
@@ -356,22 +329,9 @@ def export_policy_offline(
 ) -> PolicyArtifact:
     """Export one checkpoint to ``.uerlpol`` using a persisted ``ExportContract`` without starting UE."""
 
-    from uerl.training.rsl_rl import UERLOnPolicyRunner
-    from uerl.training.runner import build_rsl_rl_train_config, resolve_runner_device
+    from .rsl_rl.offline_vecenv import load_actor_for_export
 
-    vec_env = _build_offline_export_vec_env(contract, config)
-    runner_device = resolve_runner_device(config.runner.device)
-    runner = UERLOnPolicyRunner(
-        vec_env,
-        build_rsl_rl_train_config(config),
-        log_dir=None,
-        device=runner_device,
-    )
-    runner.load(
-        str(checkpoint),
-        map_location=runner_device,
-        restore_curriculum=False,
-    )
+    runner = load_actor_for_export(contract, config, checkpoint)
     return _export_policy_artifact(
         observation_plan=contract.observation_plan,
         action_plan=contract.action_plan,

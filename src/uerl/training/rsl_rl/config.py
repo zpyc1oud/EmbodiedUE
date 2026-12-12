@@ -18,6 +18,16 @@ _DEBUG_ALGORITHM_OVERRIDES: dict[str, str] = {
 }
 
 
+def resolve_runner_device(device: str) -> str:
+    """Resolve ``auto`` to ``cuda:0`` when PyTorch CUDA is available, else ``cpu``."""
+
+    if device == "auto":
+        import torch
+
+        return "cuda:0" if torch.cuda.is_available() else "cpu"
+    return device
+
+
 def _task_name(task_id: str) -> str:
     return task_id.lower().replace("-", "_").replace(":", "_")
 

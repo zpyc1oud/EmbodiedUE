@@ -52,7 +52,7 @@ from uerl.training.export_contract import (
     write_export_contract,
 )
 from uerl.training.rsl_rl import UERLOnPolicyRunner
-from uerl.training.runner import build_rsl_rl_train_config
+from uerl.training.rsl_rl.config import build_rsl_rl_train_config
 
 
 def _make_rsl_deterministic_export(
@@ -557,7 +557,10 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     assert schema_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
 
-def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_path: Path) -> None:
+@pytest.mark.parametrize("include_training_state", [False, True])
+def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
+    tmp_path: Path, include_training_state: bool
+) -> None:
     """Export one real normalized checkpoint offline and verify ONNX parity."""
 
     from rsl_rl.env import VecEnv
@@ -618,6 +621,10 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
     runner.alg.actor.update_normalization(sample_obs)
     checkpoint = tmp_path / "model_final.pt"
     runner.save(str(checkpoint), infos={"uerl_direct_env_random": {"seed": 7}})
+    if not include_training_state:
+        # No optimizer, critic, iteration or curriculum is consumed by the exported actor.
+        payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        torch.save({"actor_state_dict": payload["actor_state_dict"], "infos": payload["infos"]}, checkpoint)
 
     contract = ExportContract(
         task_id=train_cfg.task_id,

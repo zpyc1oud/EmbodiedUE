@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from ..core.config import ResolvedRunConfig
-from ..core.config.options import parse_config_options as parse_config_options
 from ..core.config.robot import RobotSpec
 from ..core.direct.env import UERLDirectEnv
 from ..core.direct.manager_task import ManagerBasedTask
@@ -24,28 +23,10 @@ from ..runtime.session import (
 from ..tasks.evaluation import EvaluationSummary, TaskEvaluator
 from ..tasks.registry import TaskRegistry, create_default_registry
 from .checkpoint import TrainingOptions
-from .configuration import (
-    DEFAULT_TRAINING_MAP as DEFAULT_TRAINING_MAP,
-)
-from .configuration import (
-    ENVIRONMENT_DEVICE as ENVIRONMENT_DEVICE,
-)
-from .configuration import (
-    TERRAIN_CURRICULUM_TERM,
-    build_run_curriculum,
-)
-from .configuration import (
-    WORKER_LOCKSTEP_PHYSICS_ARGS as WORKER_LOCKSTEP_PHYSICS_ARGS,
-)
-from .configuration import (
-    build_launch_overrides as build_launch_overrides,
-)
-from .configuration import (
-    build_run_config as build_run_config,
-)
+from .configuration import ENVIRONMENT_DEVICE, TERRAIN_CURRICULUM_TERM, build_run_curriculum
 from .export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_export_contract
 from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
-from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config
+from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config, resolve_runner_device
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 if TYPE_CHECKING:
@@ -62,16 +43,6 @@ class _ObservationCorruptionToggleable(Protocol):
 class _HasInputRequirements(Protocol):
     @property
     def input_requirements(self) -> object: ...
-
-
-def resolve_runner_device(device: str) -> str:
-    """Resolve ``auto`` to ``cuda:0`` when PyTorch CUDA is available, else ``cpu``."""
-
-    if device == "auto":
-        import torch
-
-        return "cuda:0" if torch.cuda.is_available() else "cpu"
-    return device
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,40 +550,29 @@ def _export_policy_onnx_sha1(
     """Fingerprint the exact ONNX payload that the UE artifact must contain."""
 
     import hashlib
-    import tempfile
 
     from ..core.config.manifest import capture_git_identity
     from ..policy.artifact import ArtifactMetadata, ArtifactTiming
     from .export import export_policy, robot_runtime_from_config
 
-    with tempfile.TemporaryDirectory(prefix="uerl-trace-artifact-") as temporary_directory:
-        artifact = export_policy(
-            task=task,
-            runner=runner,
-            output=Path(temporary_directory) / "trace-policy.uerlpol",
-            metadata=ArtifactMetadata(
-                run_hash=config.normalized_hash,
-                git_identity=dict(capture_git_identity()),
-            ),
-            robot_runtime=robot_runtime_from_config(config),
-            timing=ArtifactTiming(
-                config.worker.physics_dt,
-                config.worker.decimation[0],
-                config.worker.decimation[1],
-            ),
-            task_id=config.task_id,
-            robot_id=config.worker.robot_id,
-        )
+    artifact = export_policy(
+        task=task,
+        runner=runner,
+        output=None,
+        metadata=ArtifactMetadata(
+            run_hash=config.normalized_hash,
+            git_identity=dict(capture_git_identity()),
+        ),
+        robot_runtime=robot_runtime_from_config(config),
+        timing=ArtifactTiming(
+            config.worker.physics_dt,
+            config.worker.decimation[0],
+            config.worker.decimation[1],
+        ),
+        task_id=config.task_id,
+        robot_id=config.worker.robot_id,
+    )
     return hashlib.sha1(artifact.onnx).hexdigest()
 
 
-__all__ = [
-    "TrainingResult",
-    "WORKER_LOCKSTEP_PHYSICS_ARGS",
-    "build_launch_overrides",
-    "build_rsl_rl_train_config",
-    "build_run_config",
-    "parse_config_options",
-    "run_evaluation",
-    "run_training",
-]
+__all__ = ["TrainingResult", "run_evaluation", "run_training"]

@@ -2,44 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from uerl import DirectTask
-from uerl.application.run_config import RunConfig
+from uerl.application.run_config import RunConfigSource
 from uerl.cli import export as export_cli
-from uerl.core.config import ResolvedRunConfig
-from uerl.core.direct.capabilities import CapabilityStatus, TaskCapabilities, TaskCapability
 from uerl.runtime import session as session_module
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_registration
 from uerl.training import build_run_config
-
-
-class _UnknownExportTask(DirectTask):
-    """Represent a Manager Task that remains unproven before RobotSpec binding."""
-
-    def __init__(self) -> None:
-        super().__init__()
-
-    @property
-    def capabilities(self) -> TaskCapabilities:
-        return TaskCapabilities(
-            train=TaskCapability(CapabilityStatus.SUPPORTED),
-            evaluate=TaskCapability(CapabilityStatus.SUPPORTED),
-            export=TaskCapability(CapabilityStatus.UNKNOWN, "Manager export equivalence is not established"),
-        )
-
-
-class _RunConfigSource:
-    def __init__(self, config: ResolvedRunConfig) -> None:
-        self.config = config
-
-    def resolve(self, overrides: Mapping[str, str]) -> RunConfig:
-        del overrides
-        return RunConfig(self.config, self.config.normalized_hash, False, "test Run config")
 
 
 def _prepare_saved_run_with_contract(
@@ -51,7 +26,7 @@ def _prepare_saved_run_with_contract(
     write_contract: bool = True,
 ) -> tuple[Path, Path, Path]:
     from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-    from uerl.policy.artifact import ControlInterface, RobotRuntime, RobotRuntimeActuator
+    from uerl.policy.artifact import ControlInterface
     from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_export_contract
 
     run_dir = tmp_path / "run"
@@ -100,38 +75,12 @@ def _prepare_saved_run_with_contract(
             control_interface=ControlInterface(kind="custom", channels=()),
         )
         write_export_contract(run_dir / EXPORT_CONTRACT_FILENAME, contract)
-    source = _RunConfigSource(config)
-    selected_task = task if task is not None else _UnknownExportTask()
-
-    class _CartPoleReg:
-        def resolve(self, task_id: str) -> SimpleNamespace:
-            return SimpleNamespace(task_id=task_id, robot_id=config.worker.robot_id)
-
-        def create_task(self, task_id: str, cfg: object) -> DirectTask:
-            del task_id, cfg
-            return selected_task
-
-        def create_curriculum(self, *args: object, **kwargs: object) -> None:
-            del args, kwargs
-            return None
-
-    monkeypatch.setattr(export_cli, "find_run_directory_for_checkpoint", lambda _: run_dir)
-    monkeypatch.setattr(export_cli, "load_run_config_source", lambda *args, **kwargs: source)
-    monkeypatch.setattr("uerl.tasks.registry.create_default_registry", lambda: _CartPoleReg())
-    monkeypatch.setattr(
-        "uerl.training.robot_runtime_from_config",
-        lambda cfg: RobotRuntime(
-            actuators=(
-                RobotRuntimeActuator(
-                    joint="cart",
-                    stiffness=0.0,
-                    damping=1.0,
-                    effort_limit=100.0,
-                    default_position=0.0,
-                ),
-            )
-        ),
-    )
+    registration = create_cartpole_registration()
+    if task is not None:
+        registration = replace(registration, task_factory=Mock(return_value=task))
+    source = RunConfigSource(registration)
+    monkeypatch.setattr("uerl.application.run_config.find_run_directory_for_checkpoint", lambda _: run_dir)
+    monkeypatch.setattr("uerl.application.run_config.load_run_config_source", lambda *args, **kwargs: source)
     return run_dir, checkpoint, output
 
 
@@ -146,7 +95,7 @@ def test_known_unsupported_export_fails_before_offline_exporter(
         del kwargs
         pytest.fail("known unsupported export reached export_policy_offline")
 
-    monkeypatch.setattr(export_cli, "export_policy_offline", unexpected_export)
+    monkeypatch.setattr("uerl.training.export.export_policy_offline", unexpected_export)
 
     assert export_cli.main(["--checkpoint", str(checkpoint), "--output", str(output)]) == 1
 
@@ -199,7 +148,7 @@ def test_offline_export_skips_session_open_and_defaults_to_uerlpol(
         return fake_artifact
 
     monkeypatch.setattr(session_module.UERLSession, "open", classmethod(unexpected_open))
-    monkeypatch.setattr(export_cli, "export_policy_offline", fake_offline_export)
+    monkeypatch.setattr("uerl.training.export.export_policy_offline", fake_offline_export)
 
     result = export_cli.main(["--checkpoint", str(checkpoint)])
 
