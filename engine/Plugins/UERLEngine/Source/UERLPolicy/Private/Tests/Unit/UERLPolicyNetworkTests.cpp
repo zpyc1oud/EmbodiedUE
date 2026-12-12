@@ -448,6 +448,10 @@ bool FUERLPolicyNetworkTransientLifecycleTest::RunTest(const FString& Parameters
 	}
 
 	FUERLPolicyNetwork Network;
+#if WITH_EDITOR
+	AddExpectedError(TEXT("Failed to load model because protobuf parsing failed"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedError(TEXT("Session creation failed"), EAutomationExpectedErrorFlags::Contains, 1);
+#endif
 	TestFalse(TEXT("corrupt ONNX artifact build fails"), Network.Build(CorruptArtifact, Error));
 	TestFalse(TEXT("corrupt ONNX failure reports an error message"), Error.IsEmpty());
 	TestFalse(TEXT("failed build leaves network unbuilt"), Network.IsBuilt());
