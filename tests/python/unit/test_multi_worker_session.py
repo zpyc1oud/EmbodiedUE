@@ -271,20 +271,6 @@ def test_session_open_omits_perf_log_by_default_and_supports_opt_in(tmp_path: Pa
     assert not any(arg.startswith("-uerlperformancepath=") for arg in launched[0])
     assert list(default_dir.glob("*.jsonl")) == []
 
-    opt_in_dir = tmp_path / "run/opt_in_worker"
-    opt_in_cfg = _config(opt_in_dir)
-    opt_in_controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
-    opt_in_session = UERLSession.open(
-        opt_in_cfg,
-        process_controller=opt_in_controller,
-        bridge_factory=lambda _c: _FakeBridge(),  # type: ignore[arg-type]
-        enable_perf_log=True,
-    )
-    opt_in_session.close("done")
-
-    expected_perf = f"-uerlperformancepath={(opt_in_dir.resolve() / 'worker_stage_latency.jsonl').as_posix()}"
-    assert expected_perf in launched[1]
-
     cfg_opt_in_dir = tmp_path / "run/cfg_opt_in_worker"
     cfg_opt_in = replace(
         _config(cfg_opt_in_dir),
@@ -299,7 +285,7 @@ def test_session_open_omits_perf_log_by_default_and_supports_opt_in(tmp_path: Pa
     cfg_session.close("done")
 
     expected_cfg_perf = f"-uerlperformancepath={(cfg_opt_in_dir.resolve() / 'worker_stage_latency.jsonl').as_posix()}"
-    assert expected_cfg_perf in launched[2]
+    assert expected_cfg_perf in launched[1]
 
     default_profiler = StageProfiler(
         rollout_length=2,
@@ -930,11 +916,11 @@ def test_multi_worker_perf_log_defaults_off_and_propagates_opt_in(tmp_path: Path
     assert len(seen_default) == 2
     assert all(cfg.logging.enable_perf_log is False for cfg in seen_default)
 
+    opt_in_base = _config(tmp_path / "perf-opt-in", slot_count=4)
     session_opt_in = MultiWorkerDirectSession.open(
-        _config(tmp_path / "perf-opt-in", slot_count=4),
+        replace(opt_in_base, logging=replace(opt_in_base.logging, enable_perf_log=True)),
         num_workers=2,
         worker_factory=make_opt_in,
-        enable_perf_log=True,
     )
     session_opt_in.close("done")
     assert len(seen_opt_in) == 2

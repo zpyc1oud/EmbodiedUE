@@ -58,7 +58,7 @@ EUERLCommandLineParseResult UUERLSessionSubsystem::ParseCommandLine(
 	int32 RequestTimeoutMs = static_cast<int32>(OutConfig.Bridge.RequestTimeoutMs);
 	FParse::Value(CommandLine, TEXT("uerlhandshaketimeoutms="), HandshakeTimeoutMs);
 	FParse::Value(CommandLine, TEXT("uerlrequesttimeoutms="), RequestTimeoutMs);
-	FParse::Value(CommandLine, TEXT("uerlperformancepath="), OutConfig.Bridge.PerformancePath);
+	ParsePathCommandLineOption(CommandLine, TEXT("uerlperformancepath="), OutConfig.Bridge.PerformancePath);
 	ParsePathCommandLineOption(CommandLine, TEXT("uerlportfile="), OutConfig.PortFilePath);
 	OutConfig.Bridge.HandshakeTimeoutMs = HandshakeTimeoutMs > 0 ? static_cast<uint32>(HandshakeTimeoutMs) : 0;
 	OutConfig.Bridge.RequestTimeoutMs = RequestTimeoutMs > 0 ? static_cast<uint32>(RequestTimeoutMs) : 0;

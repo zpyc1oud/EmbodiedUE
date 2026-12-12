@@ -133,7 +133,6 @@ class UEWorkerSession:
         process_controller: WorkerProcessController | None = None,
         bridge_factory: BridgeFactory | None = None,
         recorder: RunRecorder | None = None,
-        enable_perf_log: bool | None = None,
     ) -> UEWorkerSession:
         """Launch or attach one UE Worker and return a ready-to-initialize DirectSession."""
 
@@ -142,7 +141,6 @@ class UEWorkerSession:
             process_controller=process_controller or WorkerProcessController(),
             bridge_factory=bridge_factory,
             recorder=recorder,
-            enable_perf_log=enable_perf_log,
         )
         return cls(raw_session, device=device)
 

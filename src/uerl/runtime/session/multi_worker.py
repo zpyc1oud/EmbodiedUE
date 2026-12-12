@@ -169,7 +169,6 @@ class MultiWorkerDirectSession:
         device: str | torch.device = "cpu",
         worker_factory: Callable[[ResolvedRunConfig, str | torch.device], _WorkerAdapter] | None = None,
         port_allocator: Callable[[int], list[int]] | None = None,
-        enable_perf_log: bool | None = None,
     ) -> MultiWorkerDirectSession:
         """Launch ``num_workers`` parallel UE Worker sessions on contiguous slot slices."""
 
@@ -215,9 +214,6 @@ class MultiWorkerDirectSession:
                     logging=replace(
                         config.logging,
                         run_directory=base_dir / f"worker_{index}",
-                        enable_perf_log=(
-                            config.logging.enable_perf_log if enable_perf_log is None else enable_perf_log
-                        ),
                     ),
                 )
             )

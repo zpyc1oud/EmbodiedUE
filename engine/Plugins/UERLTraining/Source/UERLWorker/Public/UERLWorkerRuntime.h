@@ -214,8 +214,6 @@ private:
 	TArray<float> StagedActions;
 	TArray<float> StagedStates;
 	TArray<uint8> StagedFaults;
-	TArray<uint8> StagedResetMask;
-	TArray<uint64> StagedEpisodes;
 	TAtomic<bool> bRequestPending{ false };
 	FEvent* RequestEvent = nullptr;
 	FEvent* DoneEvent = nullptr;
