@@ -43,7 +43,7 @@ UUERLRobotMovementComponent::~UUERLRobotMovementComponent()
 {
 	if (Host.IsValid())
 	{
-		Host->Stop();
+		Host->ShutdownWithoutCallbacks();
 	}
 }
 

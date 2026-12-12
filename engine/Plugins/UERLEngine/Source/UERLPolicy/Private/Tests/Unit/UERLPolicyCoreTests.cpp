@@ -474,5 +474,30 @@ bool FUERLPolicyCoreEndToEndStepTest::RunTest(const FString& Parameters)
 		AssertFloatCloseAtolRtol(*this, FString::Printf(TEXT("Core step %d targets"), StepIndex), Core.Targets, ExpectedTargets, static_cast<float>(Tolerance));
 	}
 
+	// Negative check 3: non-finite observation (injected via command channel) is rejected before Network.Evaluate.
+	if (Core.RequiredCommandChannels.Num() > 0)
+	{
+		FUERLPolicyCommands NaNCommands;
+		for (const FUERLPolicyCommandChannel& Channel : Core.RequiredCommandChannels)
+		{
+			TArray<float> Values;
+			Values.Init(0.0f, Channel.Width);
+			NaNCommands.Set(Channel.Name, Values);
+		}
+		const FUERLPolicyCommandChannel& FirstChannel = Core.RequiredCommandChannels[0];
+		TArray<float> BadValues;
+		BadValues.Init(std::numeric_limits<float>::quiet_NaN(), FirstChannel.Width);
+		NaNCommands.Set(FirstChannel.Name, BadValues);
+
+		TMap<FName, TArray<float>> UnusedDiag;
+		double InferenceMs = 0.0;
+		FString NaNObsErr;
+		TestFalse(
+			TEXT("NaN observation rejected before network inference"),
+			Core.Evaluate(NaNCommands, 0.02, 0.0, false, UnusedDiag, InferenceMs, NaNObsErr));
+		TestTrue(TEXT("NaN observation error mentions observation"), NaNObsErr.Contains(TEXT("observation")));
+		TestEqual(TEXT("Network.Evaluate not called on NaN observation"), InferenceMs, 0.0);
+	}
+
 	return true;
 }

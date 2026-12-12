@@ -30,7 +30,7 @@ UUERLPhysicalControlComponent::~UUERLPhysicalControlComponent()
 {
 	if (Host.IsValid())
 	{
-		Host->Stop();
+		Host->ShutdownWithoutCallbacks();
 	}
 }
 

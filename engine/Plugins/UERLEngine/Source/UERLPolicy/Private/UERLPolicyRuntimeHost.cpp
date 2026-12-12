@@ -283,6 +283,7 @@ void FUERLPolicyRuntimeHost::Stop()
 {
 	if (!bRunning && !Controller.IsInitialized() && !bFaulted)
 	{
+		Callbacks = FUERLPolicyRuntimeCallbacks();
 		return;
 	}
 	++LifecycleGeneration;
@@ -314,7 +315,14 @@ void FUERLPolicyRuntimeHost::Stop()
 	{
 		Callbacks.OnPrimaryTickEnableChanged(false);
 	}
+	Callbacks = FUERLPolicyRuntimeCallbacks();
 	Controller.Shutdown();
+}
+
+void FUERLPolicyRuntimeHost::ShutdownWithoutCallbacks()
+{
+	Callbacks = FUERLPolicyRuntimeCallbacks();
+	Stop();
 }
 
 void FUERLPolicyRuntimeHost::FailActivation(
