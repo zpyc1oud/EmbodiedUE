@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import torch
 from rsl_rl.runners import OnPolicyRunner
@@ -17,6 +17,22 @@ _CURRICULUM_CHECKPOINT_KEY = "uerl_curriculum"
 _DIRECT_ENV_RANDOM_STATE_KEY = "uerl_direct_env_random"
 _TRAINING_OBJECTIVE_KEY = "uerl_training_objective"
 TRAINING_OPTIONS_KEY = "uerl_training_options"
+
+
+@runtime_checkable
+class _RandomStateProvider(Protocol):
+    def random_state_dict(self) -> Mapping[str, object]: ...
+
+
+@runtime_checkable
+class _RandomStateRestorer(Protocol):
+    def load_random_state_dict(self, state: Mapping[str, object]) -> None: ...
+
+
+def _defines_method(obj: object, name: str) -> bool:
+    """Check class MRO so bare unittest.mock.Mock instances do not synthesize hooks."""
+
+    return any(name in cls.__dict__ for cls in type(obj).__mro__)
 
 
 def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str, float]:
@@ -76,8 +92,9 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
         curriculum_state = self.env.direct_env.curriculum_state_dict()
         if curriculum_state:
             checkpoint_infos[_CURRICULUM_CHECKPOINT_KEY] = curriculum_state
-        random_state_method = getattr(type(self.env.direct_env), "random_state_dict", None)
-        if callable(random_state_method):
+        if _defines_method(self.env.direct_env, "random_state_dict") and isinstance(
+            self.env.direct_env, _RandomStateProvider
+        ):
             random_state = self.env.direct_env.random_state_dict()
             if random_state:
                 checkpoint_infos[_DIRECT_ENV_RANDOM_STATE_KEY] = random_state
@@ -110,8 +127,10 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
             state = infos[_DIRECT_ENV_RANDOM_STATE_KEY]
             if not isinstance(state, Mapping):
                 raise ValueError("checkpoint DirectEnv random state must be a mapping")
-            load_random_state_method = getattr(type(self.env.direct_env), "load_random_state_dict", None)
-            if not callable(load_random_state_method):
+            if not (
+                _defines_method(self.env.direct_env, "load_random_state_dict")
+                and isinstance(self.env.direct_env, _RandomStateRestorer)
+            ):
                 raise ValueError("checkpoint contains DirectEnv random state but the environment cannot restore it")
             self.env.direct_env.load_random_state_dict(state)
         return dict(infos) if isinstance(infos, Mapping) else {}

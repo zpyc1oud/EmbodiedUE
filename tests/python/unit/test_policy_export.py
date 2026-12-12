@@ -834,3 +834,152 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
     )
     assert artifact.control_interface == explicit_ci
     assert PolicyArtifact.read(tmp_path / "explicit_ci.uerlpol").control_interface == explicit_ci
+
+
+def _build_recurrent_onnx_bytes(*, multi_input: bool, obs_width: int = 4, act_width: int = 2) -> bytes:
+    """Build a minimal valid ONNX graph with recurrent hidden-state IO tensors."""
+
+    from onnx import TensorProto, helper
+
+    w = np.eye(obs_width, act_width, dtype=np.float32)
+    nodes = [helper.make_node("MatMul", ["obs", "W"], ["actions"])]
+    inputs = [helper.make_tensor_value_info("obs", TensorProto.FLOAT, ["N", obs_width])]
+    if multi_input:
+        inputs.append(helper.make_tensor_value_info("h_in", TensorProto.FLOAT, ["N", act_width]))
+        nodes.append(helper.make_node("Identity", ["h_in"], ["h_out"]))
+    else:
+        nodes.append(helper.make_node("Identity", ["actions"], ["h_out"]))
+    outputs = [
+        helper.make_tensor_value_info("actions", TensorProto.FLOAT, ["N", act_width]),
+        helper.make_tensor_value_info("h_out", TensorProto.FLOAT, ["N", act_width]),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "recurrent_policy",
+        inputs,
+        outputs,
+        [helper.make_tensor("W", TensorProto.FLOAT, list(w.shape), w.flatten().tolist())],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)])
+    return bytes(model.SerializeToString())
+
+
+def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp_path: Path) -> None:
+    """Export runs ORT numerical parity against PyTorch policy and rejects divergent exports."""
+
+    torch.manual_seed(20260913)
+    model = MLPModel(
+        obs=TensorDict({"policy": torch.zeros((1, 4), dtype=torch.float32)}, batch_size=[1]),
+        obs_groups={"actor": ["policy"]},
+        obs_set="actor",
+        output_dim=2,
+        hidden_dims=(8, 8),
+        activation="elu",
+        obs_normalization=True,
+    ).eval()
+    with torch.no_grad():
+        model.obs_normalizer._mean.copy_(torch.tensor([[0.1, -0.2, 0.3, -0.4]]))
+        model.obs_normalizer._std.copy_(torch.tensor([[0.8, 1.2, 0.9, 1.1]]))
+
+    class _ParityRunner:
+        def __init__(self, export_module: torch.nn.Module, ref_model: MLPModel) -> None:
+            self._export_module = export_module
+            self._ref_model = ref_model
+
+        def export_policy_to_onnx(self, path: str, filename: str = "policy.onnx", verbose: bool = False) -> None:
+            del verbose
+            torch.onnx.export(
+                self._export_module.eval(),
+                (torch.zeros((1, 4), dtype=torch.float32),),
+                str(Path(path) / filename),
+                export_params=True,
+                opset_version=18,
+                input_names=["obs"],
+                output_names=["actions"],
+            )
+
+        def get_inference_policy(self, device: str | None = None) -> MLPModel:
+            del device
+            return self._ref_model
+
+    good_out = tmp_path / "parity_ok.uerlpol"
+    artifact = _export_policy_artifact(
+        observation_plan=_observation_plan(4),
+        action_plan=_action_plan(2),
+        runner=_ParityRunner(model.as_onnx(verbose=False), model),
+        output=good_out,
+        metadata=_metadata(),
+        robot_runtime=_robot_runtime(actuator_count=2),
+        timing=_timing(),
+        task_id="cartpole.balance",
+        robot_id="cartpole",
+        control_interface=ControlInterface(kind="custom", channels=()),
+    )
+    assert good_out.is_file()
+    assert PolicyArtifact.read(good_out).onnx == artifact.onnx
+
+    class _ShiftedExport(torch.nn.Module):
+        def __init__(self, base: torch.nn.Module) -> None:
+            super().__init__()
+            self.base = base
+
+        def forward(self, values: torch.Tensor) -> torch.Tensor:
+            return cast(torch.Tensor, self.base(values)) + 0.125
+
+    bad_out = tmp_path / "parity_fail.uerlpol"
+    with pytest.raises(ConfigError) as raised:
+        _export_policy_artifact(
+            observation_plan=_observation_plan(4),
+            action_plan=_action_plan(2),
+            runner=_ParityRunner(_ShiftedExport(model.as_onnx(verbose=False)), model),
+            output=bad_out,
+            metadata=_metadata(),
+            robot_runtime=_robot_runtime(actuator_count=2),
+            timing=_timing(),
+            task_id="cartpole.balance",
+            robot_id="cartpole",
+            control_interface=ControlInterface(kind="custom", channels=()),
+        )
+    assert raised.value.code == "EXPORT_ONNX_PARITY_MISMATCH"
+    assert raised.value.path == "onnx"
+    assert not bad_out.exists()
+
+
+def test_export_policy_rejects_multi_input_and_multi_output_recurrent_models(tmp_path: Path) -> None:
+    """Multi-input and multi-output (recurrent) ONNX graphs are rejected before writing artifacts."""
+
+    multi_in_out = tmp_path / "recurrent_multi_in.uerlpol"
+    with pytest.raises(ConfigError) as in_err:
+        _export_policy_artifact(
+            observation_plan=_observation_plan(4),
+            action_plan=_action_plan(2),
+            runner=_FakeOnnxRunner(_build_recurrent_onnx_bytes(multi_input=True)),
+            output=multi_in_out,
+            metadata=_metadata(),
+            robot_runtime=_robot_runtime(actuator_count=2),
+            timing=_timing(),
+            task_id="cartpole.balance",
+            robot_id="cartpole",
+            control_interface=ControlInterface(kind="custom", channels=()),
+        )
+    assert in_err.value.code == "EXPORT_UNSUPPORTED_RECURRENT_MODEL"
+    assert in_err.value.path == "onnx.input"
+    assert not multi_in_out.exists()
+
+    multi_out_path = tmp_path / "recurrent_multi_out.uerlpol"
+    with pytest.raises(ConfigError) as out_err:
+        _export_policy_artifact(
+            observation_plan=_observation_plan(4),
+            action_plan=_action_plan(2),
+            runner=_FakeOnnxRunner(_build_recurrent_onnx_bytes(multi_input=False)),
+            output=multi_out_path,
+            metadata=_metadata(),
+            robot_runtime=_robot_runtime(actuator_count=2),
+            timing=_timing(),
+            task_id="cartpole.balance",
+            robot_id="cartpole",
+            control_interface=ControlInterface(kind="custom", channels=()),
+        )
+    assert out_err.value.code == "EXPORT_UNSUPPORTED_RECURRENT_MODEL"
+    assert out_err.value.path == "onnx.output"
+    assert not multi_out_path.exists()
