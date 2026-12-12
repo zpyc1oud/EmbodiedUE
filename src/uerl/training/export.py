@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
+
+import numpy as np
 
 from uerl.core.config.models import ResolvedRunConfig
 from uerl.core.direct.manager_task import ManagerBasedTask
@@ -33,6 +35,10 @@ from uerl.training.export_contract import ExportContract
 
 # Default ONNX filename written by RSL-RL ``export_policy_to_onnx``.
 _DEFAULT_ONNX_FILENAME = "policy.onnx"
+_PARITY_PROBE_SEED = 20260912
+_PARITY_PROBE_COUNT = 2
+_DEFAULT_PARITY_ATOL = 1.0e-4
+_DEFAULT_PARITY_RTOL = 1.0e-4
 
 
 def robot_runtime_from_config(config: ResolvedRunConfig) -> RobotRuntime:
@@ -70,6 +76,116 @@ class _OnnxExporter(Protocol):
     ) -> None: ...
 
 
+@runtime_checkable
+class _InferencePolicyProvider(Protocol):
+    """Optional runner surface exposing the PyTorch inference policy for ORT parity checks."""
+
+    def get_inference_policy(self, device: str | None = None) -> Any: ...
+
+
+def _deterministic_probes(obs_width: int) -> tuple[np.ndarray, ...]:
+    """Generate deterministic non-zero float32 probe observations without mutating global RNG."""
+
+    rng = np.random.default_rng(_PARITY_PROBE_SEED)
+    return tuple(rng.standard_normal((1, obs_width)).astype(np.float32) for _ in range(_PARITY_PROBE_COUNT))
+
+
+def _validate_single_io_graph(session: Any) -> tuple[str, str]:
+    """Reject multi-input or multi-output (e.g. recurrent) ONNX graphs and return IO names."""
+
+    inputs = session.get_inputs()
+    if len(inputs) != 1:
+        names = [entry.name for entry in inputs]
+        raise ConfigError(
+            f"exported ONNX model has {len(inputs)} inputs ({names!r}); "
+            "multi-input or recurrent policy models are not supported",
+            code="EXPORT_UNSUPPORTED_RECURRENT_MODEL",
+            path="onnx.input",
+        )
+    outputs = session.get_outputs()
+    if len(outputs) != 1:
+        names = [entry.name for entry in outputs]
+        raise ConfigError(
+            f"exported ONNX model has {len(outputs)} outputs ({names!r}); "
+            "multi-output or recurrent policy models are not supported",
+            code="EXPORT_UNSUPPORTED_RECURRENT_MODEL",
+            path="onnx.output",
+        )
+    return str(inputs[0].name), str(outputs[0].name)
+
+
+def _policy_device(policy: object) -> Any:
+    """Return the torch.device of a Module policy without moving its parameters."""
+
+    import torch
+
+    if isinstance(policy, torch.nn.Module):
+        first_param = next(policy.parameters(), None)
+        if first_param is not None:
+            return first_param.device
+    return torch.device("cpu")
+
+
+def _compare_pytorch_parity(
+    *,
+    runner: _InferencePolicyProvider,
+    probes: tuple[np.ndarray, ...],
+    ort_outputs: list[np.ndarray],
+    atol: float,
+    rtol: float,
+) -> None:
+    """Verify ONNX Runtime outputs match the runner's deterministic PyTorch inference policy."""
+
+    import torch
+    from tensordict import TensorDict
+
+    policy = runner.get_inference_policy()
+    device = _policy_device(policy)
+    with torch.no_grad():
+        for probe, ort_out in zip(probes, ort_outputs, strict=True):
+            obs_td = TensorDict({"policy": torch.from_numpy(probe).to(device)}, batch_size=[1])
+            torch_raw = policy(obs_td)
+            torch_out = np.asarray(torch_raw.detach().cpu().numpy(), dtype=np.float32)
+            if not np.all(np.isfinite(torch_out)) or not np.allclose(ort_out, torch_out, rtol=rtol, atol=atol):
+                max_diff = float(np.max(np.abs(ort_out - torch_out)))
+                raise ConfigError(
+                    f"exported ONNX model failed PyTorch numerical parity check "
+                    f"(max_abs_diff={max_diff:.6g}, atol={atol}, rtol={rtol})",
+                    code="EXPORT_ONNX_PARITY_MISMATCH",
+                    path="onnx",
+                )
+
+
+def _verify_exported_onnx(
+    *,
+    onnx_bytes: bytes,
+    obs_width: int,
+    action_width: int,
+    runner: _OnnxExporter,
+    atol: float = _DEFAULT_PARITY_ATOL,
+    rtol: float = _DEFAULT_PARITY_RTOL,
+) -> None:
+    """Run ONNX Runtime IO checks, forward-pass validation, and PyTorch numerical parity."""
+
+    import onnxruntime as ort
+
+    session = ort.InferenceSession(onnx_bytes, providers=["CPUExecutionProvider"])
+    input_name, output_name = _validate_single_io_graph(session)
+    probes = _deterministic_probes(obs_width)
+    ort_outputs: list[np.ndarray] = []
+    for probe in probes:
+        result = np.asarray(session.run([output_name], {input_name: probe})[0], dtype=np.float32)
+        if result.shape[-1] != action_width or not np.all(np.isfinite(result)):
+            raise ConfigError(
+                f"exported ONNX model produced invalid output shape={result.shape} or non-finite values",
+                code="EXPORT_ONNX_PARITY_MISMATCH",
+                path="onnx",
+            )
+        ort_outputs.append(result)
+    if isinstance(runner, _InferencePolicyProvider):
+        _compare_pytorch_parity(runner=runner, probes=probes, ort_outputs=ort_outputs, atol=atol, rtol=rtol)
+
+
 def export_policy(
     *,
     task: DirectTask,
@@ -91,7 +207,7 @@ def export_policy(
 
     Flow:
       1. ``runner.export_policy_to_onnx(tmp_dir)`` → ``policy.onnx`` (caller loads the checkpoint)
-      2. read ONNX bytes
+      2. read ONNX bytes and verify ONNX Runtime IO + PyTorch numerical parity
       3. write ``PolicyArtifact`` to ``output``
       4. clean up the temporary directory (success and failure)
 
@@ -190,6 +306,12 @@ def _export_policy_artifact(
             input_requirements=policy_input_requirements,
         )
         artifact.validate()
+        _verify_exported_onnx(
+            onnx_bytes=onnx_bytes,
+            obs_width=observation_plan.group_widths["policy"],
+            action_width=action_plan.policy_width,
+            runner=runner,
+        )
         artifact.write(Path(output))
         return artifact
 

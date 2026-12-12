@@ -58,6 +58,18 @@ def _as_str_tuple(value: object, label: str = "string sequence") -> tuple[str, .
     return tuple(str(item) for item in value)
 
 
+def _mapping_pair(
+    task: Mapping[str, Any],
+    ue: Mapping[str, Any],
+    key: str,
+) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
+    left = task.get(key)
+    right = ue.get(key)
+    if not isinstance(left, Mapping) or not isinstance(right, Mapping):
+        return None
+    return left, right
+
+
 def compare_policy_traces(task_path: Path, ue_path: Path) -> dict[str, object]:
     """Compare phase-aligned Task and UE decision rows without a quality threshold."""
 
@@ -195,10 +207,10 @@ def _identity_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list
 
 
 def _clock_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[str]:
-    task_clock = task.get("clock")
-    ue_clock = ue.get("clock")
-    if not isinstance(task_clock, Mapping) or not isinstance(ue_clock, Mapping):
+    pair = _mapping_pair(task, ue, "clock")
+    if pair is None:
         return ["clock metadata is missing"]
+    task_clock, ue_clock = pair
     reasons: list[str] = []
     task_dt = task_clock.get("physics_dt_s")
     ue_dt = ue_clock.get("physics_dt_s")
@@ -214,10 +226,10 @@ def _clock_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[st
 
 
 def _layout_mismatches(task: Mapping[str, Any], ue: Mapping[str, Any]) -> list[str]:
-    task_layout = task.get("field_layout")
-    ue_layout = ue.get("field_layout")
-    if not isinstance(task_layout, Mapping) or not isinstance(ue_layout, Mapping):
+    pair = _mapping_pair(task, ue, "field_layout")
+    if pair is None:
         return ["field layout is missing"]
+    task_layout, ue_layout = pair
     reasons: list[str] = []
     task_state_fields = _layout_state_fields(task_layout, "Task", reasons)
     ue_state_fields = _layout_state_fields(ue_layout, "UE", reasons)
@@ -426,6 +438,47 @@ def _row_metrics(task: Mapping[str, Any], ue: Mapping[str, Any], required_fields
     }
 
 
+def _successor_timing_mismatches(
+    task: Mapping[str, Any],
+    ue_next: Mapping[str, Any],
+) -> tuple[list[str], object, object]:
+    reasons: list[str] = []
+    task_dt = _nested(task, "clocks", "transition_dt_s")
+    ue_dt = _nested(ue_next, "clocks", "physics_elapsed_s")
+    if task_dt is None or ue_dt is None or not _same_clock(task_dt, ue_dt):
+        reasons.append(f"transition window differs (Task={task_dt!r}, UE={ue_dt!r})")
+    task_elapsed = _nested(task, "clocks", "transition_episode_elapsed_s")
+    ue_elapsed = _nested(ue_next, "clocks", "episode_elapsed_s")
+    if task_elapsed is None or ue_elapsed is None or not _same_clock(task_elapsed, ue_elapsed):
+        reasons.append(f"successor episode time differs (Task={task_elapsed!r}, UE={ue_elapsed!r})")
+    if ue_next.get("phase") != "post_window_input":
+        reasons.append(f"successor phase is not post-window (UE={ue_next.get('phase')!r})")
+    return reasons, task_elapsed, ue_elapsed
+
+
+def _successor_state_mismatches(
+    task_state: Mapping[str, Sequence[float]],
+    ue_state: Mapping[str, Sequence[float]],
+    required_fields: Sequence[str],
+) -> list[str]:
+    state_reasons: list[str] = []
+    for name in required_fields:
+        if name not in task_state or name not in ue_state:
+            state_reasons.append(f"successor deployment-required raw state field {name!r} is missing")
+            continue
+        task_values, task_error = _numeric_values(task_state[name], f"Task successor raw state {name!r}")
+        ue_values, ue_error = _numeric_values(ue_state[name], f"UE successor raw state {name!r}")
+        if task_error:
+            state_reasons.append(task_error)
+        if ue_error:
+            state_reasons.append(ue_error)
+        if task_values is not None and ue_values is not None and len(task_values) != len(ue_values):
+            state_reasons.append(
+                f"successor raw state field {name!r} width differs (Task={len(task_values)}, UE={len(ue_values)})"
+            )
+    return state_reasons
+
+
 def _successor_comparison(
     task: Mapping[str, Any],
     ue_rows: Mapping[tuple[int, int], Mapping[str, Any]],
@@ -442,17 +495,7 @@ def _successor_comparison(
     ue_next = ue_rows.get(key)
     if ue_next is None:
         return {"status": "unavailable", "reason": "next UE decision sample is missing"}
-    reasons: list[str] = []
-    task_dt = _nested(task, "clocks", "transition_dt_s")
-    ue_dt = _nested(ue_next, "clocks", "physics_elapsed_s")
-    if task_dt is None or ue_dt is None or not _same_clock(task_dt, ue_dt):
-        reasons.append(f"transition window differs (Task={task_dt!r}, UE={ue_dt!r})")
-    task_elapsed = _nested(task, "clocks", "transition_episode_elapsed_s")
-    ue_elapsed = _nested(ue_next, "clocks", "episode_elapsed_s")
-    if task_elapsed is None or ue_elapsed is None or not _same_clock(task_elapsed, ue_elapsed):
-        reasons.append(f"successor episode time differs (Task={task_elapsed!r}, UE={ue_elapsed!r})")
-    if ue_next.get("phase") != "post_window_input":
-        reasons.append(f"successor phase is not post-window (UE={ue_next.get('phase')!r})")
+    reasons, task_elapsed, ue_elapsed = _successor_timing_mismatches(task, ue_next)
     if reasons:
         return {"status": "not_comparable", "reasons": reasons}
     task_state_value = transition.get("raw_state")
@@ -467,21 +510,7 @@ def _successor_comparison(
             "status": "not_comparable",
             "reasons": [f"successor UE raw state layout is invalid ({exc})"],
         }
-    state_reasons: list[str] = []
-    for name in required_fields:
-        if name not in task_state or name not in ue_state:
-            state_reasons.append(f"successor deployment-required raw state field {name!r} is missing")
-            continue
-        task_values, task_error = _numeric_values(task_state[name], f"Task successor raw state {name!r}")
-        ue_values, ue_error = _numeric_values(ue_state[name], f"UE successor raw state {name!r}")
-        if task_error:
-            state_reasons.append(task_error)
-        if ue_error:
-            state_reasons.append(ue_error)
-        if task_values is not None and ue_values is not None and len(task_values) != len(ue_values):
-            state_reasons.append(
-                f"successor raw state field {name!r} width differs (Task={len(task_values)}, UE={len(ue_values)})"
-            )
+    state_reasons = _successor_state_mismatches(task_state, ue_state, required_fields)
     if state_reasons:
         return {"status": "not_comparable", "reasons": state_reasons}
     metrics = {name: _difference(task_state[name], ue_state[name]) for name in required_fields}

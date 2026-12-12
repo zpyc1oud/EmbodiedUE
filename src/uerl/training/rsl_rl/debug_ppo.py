@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import torch
 from rsl_rl.algorithms import PPO
@@ -10,6 +10,12 @@ from tensordict import TensorDict
 
 from ..debug_trace import TrainingDebugRecorder
 from .time_aware_ppo import TimeAwarePPO
+
+
+@runtime_checkable
+class _HasNormalizerEps(Protocol):
+    @property
+    def eps(self) -> float: ...
 
 
 class _DebugMixin:
@@ -44,7 +50,7 @@ class _DebugMixin:
                     "snapshot": snapshot,
                     "gamma": model.gamma,
                     "lambda": model.lam,
-                    "reference_dt_s": getattr(model, "reference_dt_s", None),
+                    "reference_dt_s": model.reference_dt_s if isinstance(self, TimeAwarePPO) else None,
                     "rollout_length": model.storage.num_transitions_per_env,
                     "learning_epochs": model.num_learning_epochs,
                     "mini_batches": model.num_mini_batches,
@@ -82,7 +88,7 @@ class _DebugMixin:
                 "action_std": model.actor.output_std,
                 "observation_group_order": {"actor": model.actor.obs_groups, "critic": model.critic.obs_groups},
                 "normalizer_epsilon": {
-                    name: getattr(network.obs_normalizer, "eps", None)
+                    name: network.obs_normalizer.eps if isinstance(network.obs_normalizer, _HasNormalizerEps) else None
                     for name, network in (("actor", model.actor), ("critic", model.critic))
                 },
                 "actor_normalizer": model.actor.obs_normalizer.state_dict(),

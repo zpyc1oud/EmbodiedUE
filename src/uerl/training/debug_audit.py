@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import yaml
+
+_STEP_STAGE_KINDS = frozenset(
+    {
+        "policy_decision",
+        "environment_input",
+        "environment_transition",
+        "environment_output",
+        "ppo_transition",
+    }
+)
 
 
 def decode(value: Any) -> Any:
@@ -155,124 +166,146 @@ def audit_step(records: Mapping[str, Any], previous_output: Mapping[str, Any] | 
             _same(f"next step {key}", incoming[key], previous_output[key])
 
 
+@dataclass
+class _TraceAuditState:
+    pending: dict[str, Any] = field(default_factory=dict)
+    previous: Mapping[str, Any] | None = None
+    steps: int = 0
+    returns: int = 0
+    updates: int = 0
+    footer: Mapping[str, Any] | None = None
+    header: Mapping[str, Any] | None = None
+    plans: Mapping[str, Any] | None = None
+    rollout: Mapping[str, Any] | None = None
+    optimizer_steps: int = 0
+    durations: list[float] = field(default_factory=list)
+    rollout_rows: list[dict[str, Any]] = field(default_factory=list)
+    action_checks: int = 0
+    reward_checks: int = 0
+
+    def handle_record(self, record: Mapping[str, Any]) -> None:
+        kind = record["kind"]
+        if self.footer is not None:
+            raise ValueError("events found after footer")
+        if kind == "header":
+            self._handle_header(record)
+            return
+        if self.header is None:
+            raise ValueError("missing header")
+        if kind == "footer":
+            self.footer = record
+            return
+        values = record["values"]
+        if kind in _STEP_STAGE_KINDS:
+            self._handle_step_stage(kind, record["control_step"], values)
+        elif kind == "task_plans":
+            self.plans = values
+        elif kind == "rollout_start":
+            self.rollout = values
+            self.durations = []
+            self.rollout_rows = []
+            self.optimizer_steps = 0
+        elif kind == "ppo_returns":
+            self._handle_ppo_returns(values)
+        elif kind == "optimizer_step":
+            self._handle_optimizer_step(values)
+        elif kind == "ppo_update":
+            self._handle_ppo_update(values)
+
+    def _handle_header(self, record: Mapping[str, Any]) -> None:
+        if self.header is not None or self.steps or self.pending:
+            raise ValueError("duplicate or misplaced header")
+        self.header = record
+        if record["schema_version"] != 1:
+            raise ValueError("unsupported training trace schema")
+
+    def _handle_step_stage(self, kind: str, control_step: int, values: Mapping[str, Any]) -> None:
+        if control_step != self.steps or kind in self.pending:
+            raise ValueError("missing, duplicate, or reordered control step")
+        self.pending[kind] = values
+        if kind != "ppo_transition":
+            return
+        if len(self.pending) != 5:
+            raise ValueError("incomplete control step")
+        audit_step(self.pending, self.previous)
+        if self.plans is not None and self.plans["actions"] is not None:
+            audit_actions(
+                self.plans["actions"],
+                self.pending["policy_decision"]["actions"],
+                self.pending["environment_transition"]["physical_commands"],
+            )
+            self.action_checks += 1
+        if self.pending["environment_transition"]["weighted_reward_terms_compact"] is not None:
+            self.reward_checks += 1
+        self.rollout_rows.append(
+            {key: self.pending["ppo_transition"][key] for key in ("stored_rewards", "stored_values", "dones")}
+        )
+        if self.rollout is None:
+            raise ValueError("missing rollout boundary")
+        duration = float(self.pending["environment_transition"]["transition_dt"])
+        self.durations.append(duration)
+        exponent = 1 if self.rollout["reference_dt_s"] is None else duration / self.rollout["reference_dt_s"]
+        _same("physical discount", self.pending["ppo_transition"]["discount"], self.rollout["gamma"] ** exponent)
+        self.previous = self.pending["environment_output"]
+        self.pending = {}
+        self.steps += 1
+
+    def _handle_ppo_returns(self, values: Mapping[str, Any]) -> None:
+        if self.rollout is None or len(self.durations) != self.rollout["rollout_length"]:
+            raise ValueError("rollout length mismatch")
+        factors = [
+            (self.rollout["gamma"] ** exponent, self.rollout["lambda"] ** exponent)
+            for dt in self.durations
+            for exponent in (1 if self.rollout["reference_dt_s"] is None else dt / self.rollout["reference_dt_s"],)
+        ]
+        _same("physical GAE factors", values["time_factors"], factors)
+        for destination, source in (
+            ("rewards", "stored_rewards"),
+            ("values", "stored_values"),
+            ("dones", "dones"),
+        ):
+            expected = np.stack([row[source] for row in self.rollout_rows])
+            if destination == "dones":
+                expected = expected[..., None]
+            _same(f"rollout {destination}", values[destination], expected)
+        audit_returns(values)
+        self.returns += 1
+
+    def _handle_optimizer_step(self, values: Mapping[str, Any]) -> None:
+        if values["minibatch_update"] != self.optimizer_steps:
+            raise ValueError("optimizer step sequence mismatch")
+        self.optimizer_steps += 1
+        gradients = values["clipped_gradient_statistics"]
+        if not gradients or not all(item["finite"] for item in gradients.values()):
+            raise ValueError("missing or non-finite gradients")
+
+    def _handle_ppo_update(self, values: Mapping[str, Any]) -> None:
+        if (
+            self.rollout is None
+            or values["optimizer_steps"] != self.optimizer_steps
+            or self.optimizer_steps != self.rollout["learning_epochs"] * self.rollout["mini_batches"]
+        ):
+            raise ValueError("optimizer update count mismatch")
+        self.updates += 1
+
+    def finalize(self) -> dict[str, int]:
+        if self.header is None or self.footer is None or not self.footer["complete"] or self.pending:
+            raise ValueError("training capture is incomplete")
+        if self.steps != self.header["max_control_steps"] or self.returns != self.updates or self.updates < 1:
+            raise ValueError("training capture does not contain all requested steps and updates")
+        return {
+            "control_steps": self.steps,
+            "rollouts": self.returns,
+            "updates": self.updates,
+            "action_plan_checks": self.action_checks,
+            "reward_decomposition_checks": self.reward_checks,
+        }
+
+
 def audit_training_trace(path: Path) -> dict[str, int]:
     """Read one control window at a time and reject missing or inconsistent evidence."""
-    pending: dict[str, Any] = {}
-    previous: Mapping[str, Any] | None = None
-    steps = returns = updates = 0
-    footer = None
-    header = None
-    plans = None
-    rollout = None
-    optimizer_steps = 0
-    durations: list[float] = []
-    rollout_rows: list[dict[str, Any]] = []
-    action_checks = reward_checks = 0
+    state = _TraceAuditState()
     with path.open(encoding="utf-8") as stream:
         for raw in yaml.safe_load_all(stream):
-            record = decode(raw)
-            kind = record["kind"]
-            if footer is not None:
-                raise ValueError("events found after footer")
-            if kind == "header":
-                if header is not None or steps or pending:
-                    raise ValueError("duplicate or misplaced header")
-                header = record
-                if record["schema_version"] != 1:
-                    raise ValueError("unsupported training trace schema")
-                continue
-            if header is None:
-                raise ValueError("missing header")
-            if kind == "footer":
-                footer = record
-                continue
-            values = record["values"]
-            if kind in {
-                "policy_decision",
-                "environment_input",
-                "environment_transition",
-                "environment_output",
-                "ppo_transition",
-            }:
-                if record["control_step"] != steps or kind in pending:
-                    raise ValueError("missing, duplicate, or reordered control step")
-                pending[kind] = values
-                if kind == "ppo_transition":
-                    if len(pending) != 5:
-                        raise ValueError("incomplete control step")
-                    audit_step(pending, previous)
-                    if plans is not None and plans["actions"] is not None:
-                        audit_actions(
-                            plans["actions"],
-                            pending["policy_decision"]["actions"],
-                            pending["environment_transition"]["physical_commands"],
-                        )
-                    if plans is not None and plans["actions"] is not None:
-                        action_checks += 1
-                    if pending["environment_transition"]["weighted_reward_terms_compact"] is not None:
-                        reward_checks += 1
-                    rollout_rows.append(
-                        {key: pending["ppo_transition"][key] for key in ("stored_rewards", "stored_values", "dones")}
-                    )
-                    if rollout is None:
-                        raise ValueError("missing rollout boundary")
-                    duration = float(pending["environment_transition"]["transition_dt"])
-                    durations.append(duration)
-                    exponent = 1 if rollout["reference_dt_s"] is None else duration / rollout["reference_dt_s"]
-                    _same("physical discount", pending["ppo_transition"]["discount"], rollout["gamma"] ** exponent)
-                    previous = pending["environment_output"]
-                    pending = {}
-                    steps += 1
-            elif kind == "task_plans":
-                plans = values
-            elif kind == "rollout_start":
-                rollout = values
-                durations = []
-                rollout_rows = []
-                optimizer_steps = 0
-            elif kind == "ppo_returns":
-                if rollout is None or len(durations) != rollout["rollout_length"]:
-                    raise ValueError("rollout length mismatch")
-                factors = [
-                    (rollout["gamma"] ** exponent, rollout["lambda"] ** exponent)
-                    for dt in durations
-                    for exponent in (1 if rollout["reference_dt_s"] is None else dt / rollout["reference_dt_s"],)
-                ]
-                _same("physical GAE factors", values["time_factors"], factors)
-                for destination, source in (
-                    ("rewards", "stored_rewards"),
-                    ("values", "stored_values"),
-                    ("dones", "dones"),
-                ):
-                    expected = np.stack([row[source] for row in rollout_rows])
-                    if destination == "dones":
-                        expected = expected[..., None]
-                    _same(f"rollout {destination}", values[destination], expected)
-                audit_returns(values)
-                returns += 1
-            elif kind == "optimizer_step":
-                if values["minibatch_update"] != optimizer_steps:
-                    raise ValueError("optimizer step sequence mismatch")
-                optimizer_steps += 1
-                gradients = values["clipped_gradient_statistics"]
-                if not gradients or not all(item["finite"] for item in gradients.values()):
-                    raise ValueError("missing or non-finite gradients")
-            elif kind == "ppo_update":
-                if (
-                    rollout is None
-                    or values["optimizer_steps"] != optimizer_steps
-                    or optimizer_steps != rollout["learning_epochs"] * rollout["mini_batches"]
-                ):
-                    raise ValueError("optimizer update count mismatch")
-                updates += 1
-    if header is None or footer is None or not footer["complete"] or pending:
-        raise ValueError("training capture is incomplete")
-    if steps != header["max_control_steps"] or returns != updates or updates < 1:
-        raise ValueError("training capture does not contain all requested steps and updates")
-    return {
-        "control_steps": steps,
-        "rollouts": returns,
-        "updates": updates,
-        "action_plan_checks": action_checks,
-        "reward_decomposition_checks": reward_checks,
-    }
+            state.handle_record(decode(raw))
+    return state.finalize()
