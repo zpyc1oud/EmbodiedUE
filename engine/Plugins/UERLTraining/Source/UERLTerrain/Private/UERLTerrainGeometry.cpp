@@ -54,6 +54,42 @@ namespace UERLTerrainInternal
 		return true;
 	}
 
+	bool HasExactKeysWithOptionalPerlin(
+		const TSharedPtr<FJsonObject>& Object,
+		std::initializer_list<const TCHAR*> BaseKeys,
+		bool bHasPerlin)
+	{
+		static const TCHAR* PerlinKeys[] = {
+			TEXT("perlin_scale"),
+			TEXT("perlin_octaves"),
+			TEXT("perlin_persistence"),
+			TEXT("perlin_lacunarity"),
+		};
+		const int32 ExpectedCount = static_cast<int32>(BaseKeys.size()) + (bHasPerlin ? 4 : 0);
+		if (!Object || Object->Values.Num() != ExpectedCount)
+		{
+			return false;
+		}
+		for (const TCHAR* Name : BaseKeys)
+		{
+			if (!Object->HasField(Name))
+			{
+				return false;
+			}
+		}
+		if (bHasPerlin)
+		{
+			for (const TCHAR* Name : PerlinKeys)
+			{
+				if (!Object->HasField(Name))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	bool ReadNumber(const TSharedPtr<FJsonObject>& Object, const TCHAR* Name, double& OutValue)
 	{
 		return Object && Object->TryGetNumberField(Name, OutValue) && FMath::IsFinite(OutValue);
@@ -71,8 +107,6 @@ namespace UERLTerrainInternal
 		{
 			return false;
 		}
-		double MinValue = 0.0;
-		double MaxValue = 0.0;
 		const TSharedPtr<FJsonValue>& MinJson = (*Values)[0];
 		const TSharedPtr<FJsonValue>& MaxJson = (*Values)[1];
 		if (!MinJson.IsValid() || !MaxJson.IsValid()
@@ -80,8 +114,8 @@ namespace UERLTerrainInternal
 		{
 			return false;
 		}
-		MinValue = MinJson->AsNumber();
-		MaxValue = MaxJson->AsNumber();
+		const double MinValue = MinJson->AsNumber();
+		const double MaxValue = MaxJson->AsNumber();
 		if (!FMath::IsFinite(MinValue) || !FMath::IsFinite(MaxValue) || MinValue > MaxValue)
 		{
 			return false;
@@ -151,14 +185,11 @@ namespace UERLTerrainInternal
 		FString& OutError)
 	{
 		const bool bHasPerlin = HasPerlinFields(Object);
-		if ((!bHasPerlin && !HasExactKeys(Object, {
-			TEXT("noise_range"), TEXT("noise_step"), TEXT("horizontal_scale"),
-			TEXT("vertical_scale"), TEXT("downsampled_scale") }))
-			|| (bHasPerlin && !HasExactKeys(Object, {
-			TEXT("noise_range"), TEXT("noise_step"), TEXT("horizontal_scale"),
-			TEXT("vertical_scale"), TEXT("downsampled_scale"),
-			TEXT("perlin_scale"), TEXT("perlin_octaves"), TEXT("perlin_persistence"),
-			TEXT("perlin_lacunarity") })))
+		if (!HasExactKeysWithOptionalPerlin(
+			Object,
+			{ TEXT("noise_range"), TEXT("noise_step"), TEXT("horizontal_scale"),
+				TEXT("vertical_scale"), TEXT("downsampled_scale") },
+			bHasPerlin))
 		{
 			OutError = TEXT("heightfield params do not match the terrain contract");
 			return false;
@@ -198,12 +229,101 @@ namespace UERLTerrainInternal
 			OutError = TEXT("heightfield downsampled_scale must not be smaller than horizontal_scale");
 			return false;
 		}
-		if (!bHasPerlin)
-		{
-			return true;
-		}
+		return !bHasPerlin || ParsePerlinParameters(Object, Out, OutError);
+	}
 
-		return ParsePerlinParameters(Object, Out, OutError);
+	bool ReadBoxesGridCommonFields(
+		const TSharedPtr<FJsonObject>& Object,
+		FBoxesParameters& Out,
+		FString& OutError)
+	{
+		if (!ReadNumber(Object, TEXT("grid_width"), Out.GridWidth)
+			|| !ReadRange(Object, TEXT("grid_height_range"), Out.HeightRange)
+			|| !ReadBool(Object, TEXT("holes"), Out.bHoles)
+			|| Out.GridWidth <= 0.0)
+		{
+			OutError = TEXT("boxes params contain invalid grid or height values");
+			return false;
+		}
+		return true;
+	}
+
+	bool ParseExplicitBoxesParameters(
+		const TSharedPtr<FJsonObject>& Object,
+		FBoxesParameters& Out,
+		FString& OutError)
+	{
+		if (!HasExactKeys(Object, { TEXT("explicit") }))
+		{
+			OutError = TEXT("boxes explicit params contain unexpected keys");
+			return false;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Explicit = nullptr;
+		if (!Object->TryGetArrayField(TEXT("explicit"), Explicit) || !Explicit)
+		{
+			OutError = TEXT("boxes explicit must be an array");
+			return false;
+		}
+		Out.bExplicit = true;
+		Out.ExplicitBoxes.Reserve(Explicit->Num());
+		for (const TSharedPtr<FJsonValue>& Value : *Explicit)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::Object)
+			{
+				OutError = TEXT("boxes explicit entries must be objects");
+				return false;
+			}
+			const TSharedPtr<FJsonObject> Entry = Value->AsObject();
+			if (!HasExactKeys(Entry, { TEXT("pose"), TEXT("extent") }))
+			{
+				OutError = TEXT("boxes explicit entry does not match the terrain contract");
+				return false;
+			}
+			const TSharedPtr<FJsonValue>* PoseValue = Entry->Values.Find(TEXT("pose"));
+			const TSharedPtr<FJsonValue>* ExtentValue = Entry->Values.Find(TEXT("extent"));
+			TArray<double> Pose;
+			TArray<double> Extent;
+			if (!PoseValue || !ExtentValue || !ReadVector(*PoseValue, 4, Pose) || !ReadVector(*ExtentValue, 3, Extent)
+				|| Extent[0] <= 0.0 || Extent[1] <= 0.0 || Extent[2] <= 0.0)
+			{
+				OutError = TEXT("boxes explicit pose or extent is invalid");
+				return false;
+			}
+			FUERLTerrainBoxSpec& Box = Out.ExplicitBoxes.AddDefaulted_GetRef();
+			Box.CenterMeters = FVector(Pose[0], Pose[1], Pose[2]);
+			Box.ExtentMeters = FVector(Extent[0], Extent[1], Extent[2]);
+			Box.YawRadians = Pose[3];
+		}
+		return true;
+	}
+
+	bool ParseRandomGridBoxesParameters(
+		const TSharedPtr<FJsonObject>& Object,
+		FBoxesParameters& Out,
+		FString& OutError)
+	{
+		if (!HasExactKeys(Object, {
+			TEXT("grid_width"), TEXT("grid_height_range"), TEXT("holes"),
+			TEXT("generator"), TEXT("difficulty") }))
+		{
+			OutError = TEXT("boxes random-grid params do not match the terrain contract");
+			return false;
+		}
+		FString Generator;
+		if (!Object->TryGetStringField(TEXT("generator"), Generator)
+			|| Generator != TEXT("random_grid")
+			|| !ReadNumber(Object, TEXT("difficulty"), Out.Difficulty)
+			|| Out.Difficulty < 0.0 || Out.Difficulty > 1.0)
+		{
+			OutError = TEXT("boxes random-grid generator or difficulty is invalid");
+			return false;
+		}
+		if (!ReadBoxesGridCommonFields(Object, Out, OutError))
+		{
+			return false;
+		}
+		Out.bUseRandomGrid = true;
+		return true;
 	}
 
 	bool ParseBoxesParameters(
@@ -218,96 +338,22 @@ namespace UERLTerrainInternal
 		}
 		if (Object->HasField(TEXT("explicit")))
 		{
-			if (!HasExactKeys(Object, { TEXT("explicit") }))
-			{
-				OutError = TEXT("boxes explicit params contain unexpected keys");
-				return false;
-			}
-			const TArray<TSharedPtr<FJsonValue>>* Explicit = nullptr;
-			if (!Object->TryGetArrayField(TEXT("explicit"), Explicit) || !Explicit)
-			{
-				OutError = TEXT("boxes explicit must be an array");
-				return false;
-			}
-			Out.bExplicit = true;
-			Out.ExplicitBoxes.Reserve(Explicit->Num());
-			for (const TSharedPtr<FJsonValue>& Value : *Explicit)
-			{
-				if (!Value.IsValid() || Value->Type != EJson::Object)
-				{
-					OutError = TEXT("boxes explicit entries must be objects");
-					return false;
-				}
-				const TSharedPtr<FJsonObject> Entry = Value->AsObject();
-				if (!HasExactKeys(Entry, { TEXT("pose"), TEXT("extent") }))
-				{
-					OutError = TEXT("boxes explicit entry does not match the terrain contract");
-					return false;
-				}
-				const TSharedPtr<FJsonValue>* PoseValue = Entry->Values.Find(TEXT("pose"));
-				const TSharedPtr<FJsonValue>* ExtentValue = Entry->Values.Find(TEXT("extent"));
-				TArray<double> Pose;
-				TArray<double> Extent;
-				if (!PoseValue || !ExtentValue || !ReadVector(*PoseValue, 4, Pose) || !ReadVector(*ExtentValue, 3, Extent)
-					|| Extent[0] <= 0.0 || Extent[1] <= 0.0 || Extent[2] <= 0.0)
-				{
-					OutError = TEXT("boxes explicit pose or extent is invalid");
-					return false;
-				}
-				FUERLTerrainBoxSpec& Box = Out.ExplicitBoxes.AddDefaulted_GetRef();
-				Box.CenterMeters = FVector(Pose[0], Pose[1], Pose[2]);
-				Box.ExtentMeters = FVector(Extent[0], Extent[1], Extent[2]);
-				Box.YawRadians = Pose[3];
-			}
-			return true;
+			return ParseExplicitBoxesParameters(Object, Out, OutError);
 		}
 		if (Object->HasField(TEXT("generator")))
 		{
-			if (!HasExactKeys(Object, {
-				TEXT("grid_width"), TEXT("grid_height_range"), TEXT("holes"),
-				TEXT("generator"), TEXT("difficulty") }))
-			{
-				OutError = TEXT("boxes random-grid params do not match the terrain contract");
-				return false;
-			}
-			FString Generator;
-			if (!Object->TryGetStringField(TEXT("generator"), Generator)
-				|| Generator != TEXT("random_grid")
-				|| !ReadNumber(Object, TEXT("difficulty"), Out.Difficulty)
-				|| Out.Difficulty < 0.0 || Out.Difficulty > 1.0)
-			{
-				OutError = TEXT("boxes random-grid generator or difficulty is invalid");
-				return false;
-			}
-			if (!ReadNumber(Object, TEXT("grid_width"), Out.GridWidth)
-				|| !ReadRange(Object, TEXT("grid_height_range"), Out.HeightRange)
-				|| !ReadBool(Object, TEXT("holes"), Out.bHoles)
-				|| Out.GridWidth <= 0.0)
-			{
-				OutError = TEXT("boxes params contain invalid grid or height values");
-				return false;
-			}
-			Out.bUseRandomGrid = true;
-			return true;
+			return ParseRandomGridBoxesParameters(Object, Out, OutError);
 		}
 
 		const bool bHasPerlin = HasPerlinFields(Object);
-		if ((!bHasPerlin && !HasExactKeys(Object, {
-			TEXT("grid_width"), TEXT("grid_height_range"), TEXT("holes") }))
-			|| (bHasPerlin && !HasExactKeys(Object, {
-			TEXT("grid_width"), TEXT("grid_height_range"), TEXT("holes"),
-			TEXT("perlin_scale"), TEXT("perlin_octaves"), TEXT("perlin_persistence"),
-			TEXT("perlin_lacunarity") })))
+		if (!HasExactKeysWithOptionalPerlin(
+			Object, { TEXT("grid_width"), TEXT("grid_height_range"), TEXT("holes") }, bHasPerlin))
 		{
 			OutError = TEXT("boxes params do not match the terrain contract");
 			return false;
 		}
-		if (!ReadNumber(Object, TEXT("grid_width"), Out.GridWidth)
-			|| !ReadRange(Object, TEXT("grid_height_range"), Out.HeightRange)
-			|| !ReadBool(Object, TEXT("holes"), Out.bHoles)
-			|| Out.GridWidth <= 0.0)
+		if (!ReadBoxesGridCommonFields(Object, Out, OutError))
 		{
-			OutError = TEXT("boxes params contain invalid grid or height values");
 			return false;
 		}
 		return !bHasPerlin || ParsePerlinParameters(Object, Out, OutError);
@@ -399,6 +445,22 @@ namespace UERLTerrainInternal
 			/ OpenSimplex2SGradientNormalizer2D;
 	}
 
+	void AccumulateSimplex2SVertex(
+		double& InOutValue,
+		uint64 Seed,
+		uint64 XPrime,
+		uint64 YPrime,
+		float Dx,
+		float Dy)
+	{
+		const float Attn = static_cast<float>(OpenSimplex2SRadiusSquared2D) - Dx * Dx - Dy * Dy;
+		if (Attn > 0.0f)
+		{
+			InOutValue += (Attn * Attn) * (Attn * Attn)
+				* OpenSimplex2SGradientDot(Seed, XPrime, YPrime, Dx, Dy);
+		}
+	}
+
 	double OpenSimplex2S2D(uint64 Seed, double X, double Y)
 	{
 		const double Skew = OpenSimplex2SSkew2D * (X + Y);
@@ -436,110 +498,62 @@ namespace UERLTerrainInternal
 		{
 			if (Xi + XMinusY > 1.0f)
 			{
-				const float Dx2 = Dx0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 2.0);
-				const float Dy2 = Dy0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 1.0);
-				const float A2 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx2 * Dx2 - Dy2 * Dy2;
-				if (A2 > 0.0f)
-				{
-					Value += (A2 * A2) * (A2 * A2)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime + (OpenSimplex2SPrimeX << 1), YsbPrime + OpenSimplex2SPrimeY, Dx2, Dy2);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime + (OpenSimplex2SPrimeX << 1), YsbPrime + OpenSimplex2SPrimeY,
+					Dx0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 2.0),
+					Dy0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 1.0));
 			}
 			else
 			{
-				const float Dx2 = Dx0 - static_cast<float>(OpenSimplex2SUnskew2D);
-				const float Dy2 = Dy0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0);
-				const float A2 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx2 * Dx2 - Dy2 * Dy2;
-				if (A2 > 0.0f)
-				{
-					Value += (A2 * A2) * (A2 * A2)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime, YsbPrime + OpenSimplex2SPrimeY, Dx2, Dy2);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime, YsbPrime + OpenSimplex2SPrimeY,
+					Dx0 - static_cast<float>(OpenSimplex2SUnskew2D),
+					Dy0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0));
 			}
 			if (Yi - XMinusY > 1.0f)
 			{
-				const float Dx3 = Dx0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 1.0);
-				const float Dy3 = Dy0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 2.0);
-				const float A3 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx3 * Dx3 - Dy3 * Dy3;
-				if (A3 > 0.0f)
-				{
-					Value += (A3 * A3) * (A3 * A3)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime + OpenSimplex2SPrimeX, YsbPrime + (OpenSimplex2SPrimeY << 1), Dx3, Dy3);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime + OpenSimplex2SPrimeX, YsbPrime + (OpenSimplex2SPrimeY << 1),
+					Dx0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 1.0),
+					Dy0 - static_cast<float>(3.0 * OpenSimplex2SUnskew2D + 2.0));
 			}
 			else
 			{
-				const float Dx3 = Dx0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0);
-				const float Dy3 = Dy0 - static_cast<float>(OpenSimplex2SUnskew2D);
-				const float A3 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx3 * Dx3 - Dy3 * Dy3;
-				if (A3 > 0.0f)
-				{
-					Value += (A3 * A3) * (A3 * A3)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime + OpenSimplex2SPrimeX, YsbPrime, Dx3, Dy3);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime + OpenSimplex2SPrimeX, YsbPrime,
+					Dx0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0),
+					Dy0 - static_cast<float>(OpenSimplex2SUnskew2D));
 			}
 		}
 		else
 		{
 			if (Xi + XMinusY < 0.0f)
 			{
-				const float Dx2 = Dx0 + static_cast<float>(1.0 + OpenSimplex2SUnskew2D);
-				const float Dy2 = Dy0 + static_cast<float>(OpenSimplex2SUnskew2D);
-				const float A2 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx2 * Dx2 - Dy2 * Dy2;
-				if (A2 > 0.0f)
-				{
-					Value += (A2 * A2) * (A2 * A2)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime - OpenSimplex2SPrimeX, YsbPrime, Dx2, Dy2);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime - OpenSimplex2SPrimeX, YsbPrime,
+					Dx0 + static_cast<float>(1.0 + OpenSimplex2SUnskew2D),
+					Dy0 + static_cast<float>(OpenSimplex2SUnskew2D));
 			}
 			else
 			{
-				const float Dx2 = Dx0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0);
-				const float Dy2 = Dy0 - static_cast<float>(OpenSimplex2SUnskew2D);
-				const float A2 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx2 * Dx2 - Dy2 * Dy2;
-				if (A2 > 0.0f)
-				{
-					Value += (A2 * A2) * (A2 * A2)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime + OpenSimplex2SPrimeX, YsbPrime, Dx2, Dy2);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime + OpenSimplex2SPrimeX, YsbPrime,
+					Dx0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0),
+					Dy0 - static_cast<float>(OpenSimplex2SUnskew2D));
 			}
 			if (Yi < XMinusY)
 			{
-				const float Dx3 = Dx0 + static_cast<float>(OpenSimplex2SUnskew2D);
-				const float Dy3 = Dy0 + static_cast<float>(OpenSimplex2SUnskew2D + 1.0);
-				const float A3 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx3 * Dx3 - Dy3 * Dy3;
-				if (A3 > 0.0f)
-				{
-					Value += (A3 * A3) * (A3 * A3)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime, YsbPrime - OpenSimplex2SPrimeY, Dx3, Dy3);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime, YsbPrime - OpenSimplex2SPrimeY,
+					Dx0 + static_cast<float>(OpenSimplex2SUnskew2D),
+					Dy0 + static_cast<float>(OpenSimplex2SUnskew2D + 1.0));
 			}
 			else
 			{
-				const float Dx3 = Dx0 - static_cast<float>(OpenSimplex2SUnskew2D);
-				const float Dy3 = Dy0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0);
-				const float A3 = static_cast<float>(OpenSimplex2SRadiusSquared2D)
-					- Dx3 * Dx3 - Dy3 * Dy3;
-				if (A3 > 0.0f)
-				{
-					Value += (A3 * A3) * (A3 * A3)
-						* OpenSimplex2SGradientDot(
-							Seed, XsbPrime, YsbPrime + OpenSimplex2SPrimeY, Dx3, Dy3);
-				}
+				AccumulateSimplex2SVertex(
+					Value, Seed, XsbPrime, YsbPrime + OpenSimplex2SPrimeY,
+					Dx0 - static_cast<float>(OpenSimplex2SUnskew2D),
+					Dy0 - static_cast<float>(OpenSimplex2SUnskew2D + 1.0));
 			}
 		}
 		return Value;
@@ -689,6 +703,23 @@ namespace UERLTerrainInternal
 		return T * T * (3.0 - 2.0 * T);
 	}
 
+	double ComputePatchEdgeFade(
+		double LocalX,
+		double LocalY,
+		double PatchSizeX,
+		double PatchSizeY,
+		double BorderWidth)
+	{
+		if (BorderWidth <= 0.0)
+		{
+			return 1.0;
+		}
+		const double DistanceToPatchEdge = FMath::Min(
+			PatchSizeX * 0.5 - FMath::Abs(LocalX),
+			PatchSizeY * 0.5 - FMath::Abs(LocalY));
+		return FMath::Clamp(DistanceToPatchEdge / BorderWidth, 0.0, 1.0);
+	}
+
 	FVector PatchOriginMeters(const FUERLTerrainConfig& Config, int32 Level, const FVector& SlotOriginCm)
 	{
 		const double TierStrideX = Config.CellSize[0] + 2.0 * Config.BorderWidth;
@@ -761,6 +792,91 @@ namespace UERLTerrainInternal
 			BaseVertex + 0, BaseVertex + 4, BaseVertex + 7, BaseVertex + 3);
 	}
 
+	struct FMergedGridCollisionBuilder
+	{
+		FVector PatchOrigin = FVector::ZeroVector;
+		double PatchSizeX = 0.0;
+		double PatchSizeY = 0.0;
+		double GridWidth = 0.0;
+		int32 NumX = 0;
+		int32 NumY = 0;
+		const TArray<double>* Heights = nullptr;
+		const TArray<uint8>* Present = nullptr;
+		FUERLTerrainMeshSpec* OutMesh = nullptr;
+		TArray<int32> TopVertexIndices;
+		TArray<int32> BoundaryVertexIndices;
+
+		int32 CellIndex(int32 X, int32 Y) const
+		{
+			return Y * NumX + X;
+		}
+
+		bool IsCellPresent(int32 X, int32 Y) const
+		{
+			return X >= 0 && X < NumX && Y >= 0 && Y < NumY && (*Present)[CellIndex(X, Y)] != 0;
+		}
+
+		double CellTop(int32 X, int32 Y) const
+		{
+			return IsCellPresent(X, Y) ? FMath::Max(0.0, (*Heights)[CellIndex(X, Y)]) : 0.0;
+		}
+
+		int32 TopVertex(int32 X, int32 Y, int32 Corner) const
+		{
+			return TopVertexIndices[CellIndex(X, Y) * 4 + Corner];
+		}
+
+		int32 BoundaryVertex(int32 X, int32 Y)
+		{
+			const int32 BoundaryIndex = Y * (NumX + 1) + X;
+			int32& VertexIndex = BoundaryVertexIndices[BoundaryIndex];
+			if (VertexIndex == INDEX_NONE)
+			{
+				VertexIndex = OutMesh->VerticesMeters.Num();
+				OutMesh->VerticesMeters.Add(PatchOrigin + FVector(
+					-PatchSizeX * 0.5 + X * GridWidth,
+					-PatchSizeY * 0.5 + Y * GridWidth,
+					0.0));
+			}
+			return VertexIndex;
+		}
+
+		void AppendSideWallIfExposed(
+			int32 NeighborX,
+			int32 NeighborY,
+			double OwnTop,
+			int32 BoundaryAX,
+			int32 BoundaryAY,
+			int32 BoundaryBX,
+			int32 BoundaryBY,
+			int32 NeighborCornerA,
+			int32 NeighborCornerB,
+			int32 OwnCornerA,
+			int32 OwnCornerB,
+			bool bFlipQuadOrder,
+			int32 OwnX,
+			int32 OwnY)
+		{
+			const bool bNeighborPresent = IsCellPresent(NeighborX, NeighborY);
+			if (bNeighborPresent && CellTop(NeighborX, NeighborY) + KINDA_SMALL_NUMBER >= OwnTop)
+			{
+				return;
+			}
+			const int32 LowA = bNeighborPresent ? TopVertex(NeighborX, NeighborY, NeighborCornerA) : BoundaryVertex(BoundaryAX, BoundaryAY);
+			const int32 LowB = bNeighborPresent ? TopVertex(NeighborX, NeighborY, NeighborCornerB) : BoundaryVertex(BoundaryBX, BoundaryBY);
+			const int32 HighA = TopVertex(OwnX, OwnY, OwnCornerA);
+			const int32 HighB = TopVertex(OwnX, OwnY, OwnCornerB);
+			if (bFlipQuadOrder)
+			{
+				AppendIndexedCollisionQuad(*OutMesh, LowA, LowB, HighB, HighA);
+			}
+			else
+			{
+				AppendIndexedCollisionQuad(*OutMesh, LowA, HighA, HighB, LowB);
+			}
+		}
+	};
+
 	void BuildMergedGridCollision(
 		const FUERLTerrainConfig& Config,
 		const FVector& PatchOrigin,
@@ -773,59 +889,38 @@ namespace UERLTerrainInternal
 	{
 		check(Heights.Num() == NumX * NumY);
 		check(Present.Num() == NumX * NumY);
-		const double PatchSizeX = Config.CellSize[0] + 2.0 * Config.BorderWidth;
-		const double PatchSizeY = Config.CellSize[1] + 2.0 * Config.BorderWidth;
-		const auto Index = [NumX](int32 X, int32 Y)
-		{
-			return Y * NumX + X;
-		};
-		const auto Top = [&Heights, &Present, &Index](int32 X, int32 Y)
-		{
-			return Present[Index(X, Y)] ? FMath::Max(0.0, Heights[Index(X, Y)]) : 0.0;
-		};
-		TArray<int32> TopVertexIndices;
-		TopVertexIndices.Init(INDEX_NONE, NumX * NumY * 4);
-		const auto TopVertex = [&TopVertexIndices, &Index](int32 X, int32 Y, int32 Corner)
-		{
-			return TopVertexIndices[Index(X, Y) * 4 + Corner];
-		};
-		TArray<int32> BoundaryVertexIndices;
-		BoundaryVertexIndices.Init(INDEX_NONE, (NumX + 1) * (NumY + 1));
-		const auto BoundaryVertex = [
-			&OutMesh, &BoundaryVertexIndices, &PatchOrigin, PatchSizeX, PatchSizeY, GridWidth, NumX](
-			int32 X, int32 Y)
-		{
-			const int32 BoundaryIndex = Y * (NumX + 1) + X;
-			int32& VertexIndex = BoundaryVertexIndices[BoundaryIndex];
-			if (VertexIndex == INDEX_NONE)
-			{
-				VertexIndex = OutMesh.VerticesMeters.Num();
-				OutMesh.VerticesMeters.Add(PatchOrigin + FVector(
-					-PatchSizeX * 0.5 + X * GridWidth,
-					-PatchSizeY * 0.5 + Y * GridWidth,
-					0.0));
-			}
-			return VertexIndex;
-		};
+		FMergedGridCollisionBuilder Builder;
+		Builder.PatchOrigin = PatchOrigin;
+		Builder.PatchSizeX = Config.CellSize[0] + 2.0 * Config.BorderWidth;
+		Builder.PatchSizeY = Config.CellSize[1] + 2.0 * Config.BorderWidth;
+		Builder.GridWidth = GridWidth;
+		Builder.NumX = NumX;
+		Builder.NumY = NumY;
+		Builder.Heights = &Heights;
+		Builder.Present = &Present;
+		Builder.OutMesh = &OutMesh;
+		Builder.TopVertexIndices.Init(INDEX_NONE, NumX * NumY * 4);
+		Builder.BoundaryVertexIndices.Init(INDEX_NONE, (NumX + 1) * (NumY + 1));
 
 		for (int32 Y = 0; Y < NumY; ++Y)
 		{
-			const double Y0 = -PatchSizeY * 0.5 + Y * GridWidth;
+			const double Y0 = -Builder.PatchSizeY * 0.5 + Y * GridWidth;
 			const double Y1 = Y0 + GridWidth;
 			for (int32 X = 0; X < NumX; ++X)
 			{
-				if (!Present[Index(X, Y)])
+				if (!Builder.IsCellPresent(X, Y))
 				{
 					continue;
 				}
-				const double X0 = -PatchSizeX * 0.5 + X * GridWidth;
+				const double X0 = -Builder.PatchSizeX * 0.5 + X * GridWidth;
 				const double X1 = X0 + GridWidth;
-				const double OwnTop = Top(X, Y);
+				const double OwnTop = Builder.CellTop(X, Y);
 				const int32 CellBaseVertex = OutMesh.VerticesMeters.Num();
-				TopVertexIndices[Index(X, Y) * 4 + 0] = CellBaseVertex;
-				TopVertexIndices[Index(X, Y) * 4 + 1] = CellBaseVertex + 1;
-				TopVertexIndices[Index(X, Y) * 4 + 2] = CellBaseVertex + 2;
-				TopVertexIndices[Index(X, Y) * 4 + 3] = CellBaseVertex + 3;
+				const int32 BaseSlot = Builder.CellIndex(X, Y) * 4;
+				Builder.TopVertexIndices[BaseSlot + 0] = CellBaseVertex;
+				Builder.TopVertexIndices[BaseSlot + 1] = CellBaseVertex + 1;
+				Builder.TopVertexIndices[BaseSlot + 2] = CellBaseVertex + 2;
+				Builder.TopVertexIndices[BaseSlot + 3] = CellBaseVertex + 3;
 				OutMesh.VerticesMeters.Append({
 					PatchOrigin + FVector(X0, Y0, OwnTop),
 					PatchOrigin + FVector(X1, Y0, OwnTop),
@@ -838,55 +933,273 @@ namespace UERLTerrainInternal
 		{
 			for (int32 X = 0; X < NumX; ++X)
 			{
-				if (!Present[Index(X, Y)])
+				if (!Builder.IsCellPresent(X, Y))
 				{
 					continue;
 				}
-				const double OwnTop = Top(X, Y);
+				const double OwnTop = Builder.CellTop(X, Y);
 				AppendIndexedCollisionQuad(OutMesh,
-					TopVertex(X, Y, 0), TopVertex(X, Y, 1),
-					TopVertex(X, Y, 2), TopVertex(X, Y, 3));
+					Builder.TopVertex(X, Y, 0), Builder.TopVertex(X, Y, 1),
+					Builder.TopVertex(X, Y, 2), Builder.TopVertex(X, Y, 3));
+				Builder.AppendSideWallIfExposed(X - 1, Y, OwnTop, X, Y, X, Y + 1, 1, 2, 0, 3, false, X, Y);
+				Builder.AppendSideWallIfExposed(X + 1, Y, OwnTop, X + 1, Y, X + 1, Y + 1, 0, 3, 1, 2, true, X, Y);
+				Builder.AppendSideWallIfExposed(X, Y - 1, OwnTop, X, Y, X + 1, Y, 3, 2, 0, 1, true, X, Y);
+				Builder.AppendSideWallIfExposed(X, Y + 1, OwnTop, X, Y + 1, X + 1, Y + 1, 0, 1, 3, 2, false, X, Y);
+			}
+		}
+	}
 
-				const bool bLeftExposed = X == 0 || !Present[Index(X - 1, Y)]
-					|| Top(X - 1, Y) + KINDA_SMALL_NUMBER < OwnTop;
-				if (bLeftExposed)
+	struct FHeightfieldGridDims
+	{
+		double PatchSizeX = 0.0;
+		double PatchSizeY = 0.0;
+		int32 NumX = 0;
+		int32 NumY = 0;
+		int32 CoarseX = 0;
+		int32 CoarseY = 0;
+		double StepX = 0.0;
+		double StepY = 0.0;
+		double ResetPadding = 0.0;
+	};
+
+	TArray<double> SampleCoarseHeightfieldGrid(
+		const FHeightfieldGridDims& Dims,
+		const FUERLTerrainTierConfig& Tier,
+		const FHeightfieldParameters& Parameters,
+		int32 SlotId)
+	{
+		// When an optional Perlin source is requested, do not anchor it at the
+		// lattice origin. The origin is exactly zero for every Perlin octave,
+		// which makes the reset neighbourhood look artificially flat even when
+		// the patch has non-zero global relief. A seeded phase keeps that legacy
+		// source reproducible while giving every Slot a genuinely random local
+		// view. The default random-uniform path below does not use these phases.
+		const double PerlinPhaseX = UnitSample(Tier.Seed ^ 0x517cc1b727220a95ULL, SlotId, 17, 29);
+		const double PerlinPhaseY = UnitSample(Tier.Seed ^ 0x6c8e9cf570932bd5ULL, SlotId, 31, 47);
+		// Deterministically sample heights on the coarse grid, quantised to
+		// noise_step here. Quantising before interpolation is what keeps the
+		// interpolated surface smooth; quantising afterwards would re-slice it
+		// into visible steps.
+		TArray<double> Coarse;
+		Coarse.SetNumZeroed(Dims.CoarseX * Dims.CoarseY);
+		for (int32 Cy = 0; Cy < Dims.CoarseY; ++Cy)
+		{
+			for (int32 Cx = 0; Cx < Dims.CoarseX; ++Cx)
+			{
+				const double SampleX = -Dims.PatchSizeX * 0.5
+					+ static_cast<double>(Cx) * Dims.PatchSizeX / static_cast<double>(Dims.CoarseX - 1);
+				const double SampleY = -Dims.PatchSizeY * 0.5
+					+ static_cast<double>(Cy) * Dims.PatchSizeY / static_cast<double>(Dims.CoarseY - 1);
+				double Unit = UnitSample(Tier.Seed, SlotId, Cx, Cy);
+				if (Parameters.bUsePerlin)
 				{
-					const bool bBoundary = X == 0 || !Present[Index(X - 1, Y)];
-					AppendIndexedCollisionQuad(OutMesh,
-						bBoundary ? BoundaryVertex(X, Y) : TopVertex(X - 1, Y, 1),
-						TopVertex(X, Y, 0), TopVertex(X, Y, 3),
-						bBoundary ? BoundaryVertex(X, Y + 1) : TopVertex(X - 1, Y, 2));
+					Unit = PerlinUnit(
+						Parameters, Tier.Seed, SlotId, SampleX, SampleY, PerlinPhaseX, PerlinPhaseY);
 				}
-				const bool bRightExposed = X == NumX - 1 || !Present[Index(X + 1, Y)]
-					|| Top(X + 1, Y) + KINDA_SMALL_NUMBER < OwnTop;
-				if (bRightExposed)
+				const double Raw = Parameters.NoiseRange.X
+					+ Unit * (Parameters.NoiseRange.Y - Parameters.NoiseRange.X);
+				Coarse[Cy * Dims.CoarseX + Cx] = Quantize(Raw, Parameters.NoiseStep);
+			}
+		}
+		return Coarse;
+	}
+
+	void InterpolateFineHeightfieldGrid(
+		const FHeightfieldGridDims& Dims,
+		const FUERLTerrainConfig& Config,
+		const FHeightfieldParameters& Parameters,
+		const FVector& PatchOrigin,
+		const TArray<double>& Coarse,
+		TArray<double>& OutHeights,
+		FUERLTerrainMeshSpec& OutMesh)
+	{
+		const int32 VertexCount = Dims.NumX * Dims.NumY;
+		OutHeights.SetNumZeroed(VertexCount);
+		OutMesh.VerticesMeters.Reserve(VertexCount);
+		OutMesh.Normals.Reserve(VertexCount);
+		for (int32 Y = 0; Y < Dims.NumY; ++Y)
+		{
+			const double LocalY = -Dims.PatchSizeY * 0.5 + Y * Dims.StepY;
+			// Map this fine row onto the coarse grid in fractional coordinates.
+			const double Fy = (Dims.NumY <= 1) ? 0.0 : (static_cast<double>(Y) / (Dims.NumY - 1)) * (Dims.CoarseY - 1);
+			const int32 Y0 = FMath::Clamp(FMath::FloorToInt(Fy), 0, Dims.CoarseY - 1);
+			const int32 Y1 = FMath::Min(Y0 + 1, Dims.CoarseY - 1);
+			const double Ty = SmoothStepWeight(Fy - Y0);
+			for (int32 X = 0; X < Dims.NumX; ++X)
+			{
+				const double LocalX = -Dims.PatchSizeX * 0.5 + X * Dims.StepX;
+				const double Fx = (Dims.NumX <= 1) ? 0.0 : (static_cast<double>(X) / (Dims.NumX - 1)) * (Dims.CoarseX - 1);
+				const int32 X0 = FMath::Clamp(FMath::FloorToInt(Fx), 0, Dims.CoarseX - 1);
+				const int32 X1 = FMath::Min(X0 + 1, Dims.CoarseX - 1);
+				const double Tx = SmoothStepWeight(Fx - X0);
+				// Bilinear blend of the four surrounding coarse samples. Before the
+				// final vertical quantisation, smoothstep weights make the surface C1
+				// continuous, so no creases appear along coarse grid lines and there
+				// is no height overshoot. Quantisation is only one vertical step.
+				const double H00 = Coarse[Y0 * Dims.CoarseX + X0];
+				const double H10 = Coarse[Y0 * Dims.CoarseX + X1];
+				const double H01 = Coarse[Y1 * Dims.CoarseX + X0];
+				const double H11 = Coarse[Y1 * Dims.CoarseX + X1];
+				const double Top = FMath::Lerp(H00, H10, Tx);
+				const double Bottom = FMath::Lerp(H01, H11, Tx);
+				double Height = FMath::Lerp(Top, Bottom, Ty);
+				const double EdgeFade = ComputePatchEdgeFade(
+					LocalX, LocalY, Dims.PatchSizeX, Dims.PatchSizeY, Config.BorderWidth);
+				Height = Quantize(Height * EdgeFade, Parameters.VerticalScale);
+				OutHeights[Y * Dims.NumX + X] = Height;
+				OutMesh.VerticesMeters.Add(PatchOrigin + FVector(LocalX, LocalY, Height));
+			}
+		}
+	}
+
+	double ComputeFootprintHeightRange(
+		const FHeightfieldGridDims& Dims,
+		const TArray<double>& Heights,
+		double CenterX,
+		double CenterY,
+		double HalfWidth)
+	{
+		double MinimumHeight = TNumericLimits<double>::Max();
+		double MaximumHeight = TNumericLimits<double>::Lowest();
+		for (int32 Y = 0; Y < Dims.NumY; ++Y)
+		{
+			const double LocalY = -Dims.PatchSizeY * 0.5 + Y * Dims.StepY;
+			if (FMath::Abs(LocalY - CenterY) > HalfWidth)
+			{
+				continue;
+			}
+			for (int32 X = 0; X < Dims.NumX; ++X)
+			{
+				const double LocalX = -Dims.PatchSizeX * 0.5 + X * Dims.StepX;
+				if (FMath::Abs(LocalX - CenterX) <= HalfWidth)
 				{
-					const bool bBoundary = X == NumX - 1 || !Present[Index(X + 1, Y)];
-					AppendIndexedCollisionQuad(OutMesh,
-						bBoundary ? BoundaryVertex(X + 1, Y) : TopVertex(X + 1, Y, 0),
-						bBoundary ? BoundaryVertex(X + 1, Y + 1) : TopVertex(X + 1, Y, 3),
-						TopVertex(X, Y, 2), TopVertex(X, Y, 1));
+					const double Height = Heights[Y * Dims.NumX + X];
+					MinimumHeight = FMath::Min(MinimumHeight, Height);
+					MaximumHeight = FMath::Max(MaximumHeight, Height);
 				}
-				const bool bBackExposed = Y == 0 || !Present[Index(X, Y - 1)]
-					|| Top(X, Y - 1) + KINDA_SMALL_NUMBER < OwnTop;
-				if (bBackExposed)
+			}
+		}
+		return MaximumHeight - MinimumHeight;
+	}
+
+	void RefineIsolatedResetCenter(
+		const FHeightfieldGridDims& Dims,
+		const FUERLTerrainTierConfig& Tier,
+		const TArray<double>& Heights,
+		FVector2D& InOutResetCenter)
+	{
+		// A heightfield reset must start on a locally stable part of the actual
+		// surface. Isolated Slots have one independent reset center, so search a
+		// deterministic neighbourhood and choose the fine-grid candidate with the
+		// smallest height range over the configured reset footprint. This changes
+		// only the recorded spawn sample; the generated mesh remains untouched.
+		const double HalfWidth = Tier.PlatformWidth * 0.5 + Dims.ResetPadding;
+		const double SearchRadius = FMath::Max(2.0, Tier.PlatformWidth * 2.0);
+		const FVector2D RequestedCenter = InOutResetCenter;
+		const double MinimumX = -Dims.PatchSizeX * 0.5 + HalfWidth;
+		const double MaximumX = Dims.PatchSizeX * 0.5 - HalfWidth;
+		const double MinimumY = -Dims.PatchSizeY * 0.5 + HalfWidth;
+		const double MaximumY = Dims.PatchSizeY * 0.5 - HalfWidth;
+		FVector2D BestCenter = RequestedCenter;
+		double BestRange = TNumericLimits<double>::Max();
+		double BestDistanceSquared = TNumericLimits<double>::Max();
+		for (int32 CandidateY = 0; CandidateY < Dims.NumY; ++CandidateY)
+		{
+			const double CandidateLocalY = -Dims.PatchSizeY * 0.5 + CandidateY * Dims.StepY;
+			if (FMath::Abs(CandidateLocalY - RequestedCenter.Y) > SearchRadius
+				|| CandidateLocalY < MinimumY || CandidateLocalY > MaximumY)
+			{
+				continue;
+			}
+			for (int32 CandidateX = 0; CandidateX < Dims.NumX; ++CandidateX)
+			{
+				const double CandidateLocalX = -Dims.PatchSizeX * 0.5 + CandidateX * Dims.StepX;
+				if (FMath::Abs(CandidateLocalX - RequestedCenter.X) > SearchRadius
+					|| CandidateLocalX < MinimumX || CandidateLocalX > MaximumX)
 				{
-					const bool bBoundary = Y == 0 || !Present[Index(X, Y - 1)];
-					AppendIndexedCollisionQuad(OutMesh,
-						bBoundary ? BoundaryVertex(X, Y) : TopVertex(X, Y - 1, 3),
-						bBoundary ? BoundaryVertex(X + 1, Y) : TopVertex(X, Y - 1, 2),
-						TopVertex(X, Y, 1), TopVertex(X, Y, 0));
+					continue;
 				}
-				const bool bFrontExposed = Y == NumY - 1 || !Present[Index(X, Y + 1)]
-					|| Top(X, Y + 1) + KINDA_SMALL_NUMBER < OwnTop;
-				if (bFrontExposed)
+				const double HeightRange = ComputeFootprintHeightRange(
+					Dims, Heights, CandidateLocalX, CandidateLocalY, HalfWidth);
+				const double DistanceSquared = FMath::Square(CandidateLocalX - RequestedCenter.X)
+					+ FMath::Square(CandidateLocalY - RequestedCenter.Y);
+				const bool bBetterRange = HeightRange < BestRange - 1.0e-9;
+				const bool bSameRange = FMath::IsNearlyEqual(HeightRange, BestRange, 1.0e-9);
+				if (bBetterRange || (bSameRange && DistanceSquared < BestDistanceSquared))
 				{
-					const bool bBoundary = Y == NumY - 1 || !Present[Index(X, Y + 1)];
-					AppendIndexedCollisionQuad(OutMesh,
-						bBoundary ? BoundaryVertex(X, Y + 1) : TopVertex(X, Y + 1, 0),
-						TopVertex(X, Y, 3), TopVertex(X, Y, 2),
-						bBoundary ? BoundaryVertex(X + 1, Y + 1) : TopVertex(X, Y + 1, 1));
+					BestCenter = FVector2D(CandidateLocalX, CandidateLocalY);
+					BestRange = HeightRange;
+					BestDistanceSquared = DistanceSquared;
 				}
+			}
+		}
+		InOutResetCenter = BestCenter;
+	}
+
+	void ComputeHeightfieldResetHeights(
+		const FHeightfieldGridDims& Dims,
+		double PlatformWidth,
+		const TArray<double>& Heights,
+		const TArray<FVector2D>& ResetCenters,
+		TArray<double>& OutResetHeights)
+	{
+		const double HalfWidth = PlatformWidth * 0.5 + Dims.ResetPadding;
+		OutResetHeights.Init(TNumericLimits<double>::Lowest(), ResetCenters.Num());
+		for (int32 Y = 0; Y < Dims.NumY; ++Y)
+		{
+			const double LocalY = -Dims.PatchSizeY * 0.5 + Y * Dims.StepY;
+			for (int32 X = 0; X < Dims.NumX; ++X)
+			{
+				const double LocalX = -Dims.PatchSizeX * 0.5 + X * Dims.StepX;
+				const double Height = Heights[Y * Dims.NumX + X];
+				for (int32 CandidateResetIndex = 0;
+					CandidateResetIndex < ResetCenters.Num(); ++CandidateResetIndex)
+				{
+					const FVector2D& Center = ResetCenters[CandidateResetIndex];
+					if (FMath::Abs(LocalX - Center.X) <= HalfWidth
+						&& FMath::Abs(LocalY - Center.Y) <= HalfWidth)
+					{
+						OutResetHeights[CandidateResetIndex] = FMath::Max(
+							OutResetHeights[CandidateResetIndex], Height);
+					}
+				}
+			}
+		}
+	}
+
+	void BuildHeightfieldNormalsAndTriangles(
+		const FHeightfieldGridDims& Dims,
+		const TArray<double>& Heights,
+		FUERLTerrainMeshSpec& OutMesh)
+	{
+		for (int32 Y = 0; Y < Dims.NumY; ++Y)
+		{
+			for (int32 X = 0; X < Dims.NumX; ++X)
+			{
+				const int32 Left = Y * Dims.NumX + FMath::Max(0, X - 1);
+				const int32 Right = Y * Dims.NumX + FMath::Min(Dims.NumX - 1, X + 1);
+				const int32 Down = FMath::Max(0, Y - 1) * Dims.NumX + X;
+				const int32 Up = FMath::Min(Dims.NumY - 1, Y + 1) * Dims.NumX + X;
+				const double Dx = (Heights[Right] - Heights[Left])
+					/ ((Right == Left) ? Dims.StepX : 2.0 * Dims.StepX);
+				const double Dy = (Heights[Up] - Heights[Down])
+					/ ((Up == Down) ? Dims.StepY : 2.0 * Dims.StepY);
+				OutMesh.Normals.Add(FVector(-Dx, -Dy, 1.0).GetSafeNormal());
+			}
+		}
+		OutMesh.Triangles.Reserve((Dims.NumX - 1) * (Dims.NumY - 1) * 6);
+		for (int32 Y = 0; Y < Dims.NumY - 1; ++Y)
+		{
+			for (int32 X = 0; X < Dims.NumX - 1; ++X)
+			{
+				const int32 A = Y * Dims.NumX + X;
+				const int32 B = A + 1;
+				const int32 C = A + Dims.NumX;
+				const int32 D = C + 1;
+				// UProceduralMeshComponent follows UE's left-handed winding
+				// convention. Reverse the row-major order so the visible surface
+				// and collision face upward instead of toward the ground.
+				OutMesh.Triangles.Append({ A, C, B, B, C, D });
 			}
 		}
 	}
@@ -902,225 +1215,37 @@ namespace UERLTerrainInternal
 		FUERLTerrainMeshSpec& OutMesh,
 		FString& OutError)
 	{
-		const double PatchSizeX = Config.CellSize[0] + 2.0 * Config.BorderWidth;
-		const double PatchSizeY = Config.CellSize[1] + 2.0 * Config.BorderWidth;
-
+		FHeightfieldGridDims Dims;
+		Dims.PatchSizeX = Config.CellSize[0] + 2.0 * Config.BorderWidth;
+		Dims.PatchSizeY = Config.CellSize[1] + 2.0 * Config.BorderWidth;
 		// Fine output grid resolves at horizontal_scale; the coarse grid is used to
 		// keep neighboring vertices correlated. Without Perlin fields this is the
 		// Isaac Lab random_uniform_terrain construction: discrete random heights on
 		// a coarse lattice, interpolated into a continuous heightfield, then
 		// quantised only at the final vertical resolution.
-		const int32 NumX = FMath::Max(2, FMath::CeilToInt(PatchSizeX / Parameters.HorizontalScale) + 1);
-		const int32 NumY = FMath::Max(2, FMath::CeilToInt(PatchSizeY / Parameters.HorizontalScale) + 1);
-		const int32 CoarseX = FMath::Max(2, FMath::CeilToInt(PatchSizeX / Parameters.SampleScale) + 1);
-		const int32 CoarseY = FMath::Max(2, FMath::CeilToInt(PatchSizeY / Parameters.SampleScale) + 1);
-		const int64 VertexCount = static_cast<int64>(NumX) * NumY;
+		Dims.NumX = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeX / Parameters.HorizontalScale) + 1);
+		Dims.NumY = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeY / Parameters.HorizontalScale) + 1);
+		Dims.CoarseX = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeX / Parameters.SampleScale) + 1);
+		Dims.CoarseY = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeY / Parameters.SampleScale) + 1);
+		const int64 VertexCount = static_cast<int64>(Dims.NumX) * Dims.NumY;
 		if (VertexCount > MAX_int32 || VertexCount <= 0)
 		{
 			OutError = TEXT("heightfield grid is too large");
 			return false;
 		}
-		const double StepX = PatchSizeX / static_cast<double>(NumX - 1);
-		const double StepY = PatchSizeY / static_cast<double>(NumY - 1);
-		const double ResetPadding = 0.5 * FMath::Max(StepX, StepY);
-		// When an optional Perlin source is requested, do not anchor it at the
-		// lattice origin. The origin is exactly zero for every Perlin octave,
-		// which makes the reset neighbourhood look artificially flat even when
-		// the patch has non-zero global relief. A seeded phase keeps that legacy
-		// source reproducible while giving every Slot a genuinely random local
-		// view. The default random-uniform path below does not use these phases.
-		const double PerlinPhaseX = UnitSample(Tier.Seed ^ 0x517cc1b727220a95ULL, SlotId, 17, 29);
-		const double PerlinPhaseY = UnitSample(Tier.Seed ^ 0x6c8e9cf570932bd5ULL, SlotId, 31, 47);
-		// Deterministically sample heights on the coarse grid, quantised to
-		// noise_step here. Quantising before interpolation is what keeps the
-		// interpolated surface smooth; quantising afterwards would re-slice it
-		// into visible steps.
-		TArray<double> Coarse;
-		Coarse.SetNumZeroed(CoarseX * CoarseY);
-		for (int32 Cy = 0; Cy < CoarseY; ++Cy)
-		{
-			for (int32 Cx = 0; Cx < CoarseX; ++Cx)
-			{
-				const double SampleX = -PatchSizeX * 0.5
-					+ static_cast<double>(Cx) * PatchSizeX / static_cast<double>(CoarseX - 1);
-				const double SampleY = -PatchSizeY * 0.5
-					+ static_cast<double>(Cy) * PatchSizeY / static_cast<double>(CoarseY - 1);
-				double Unit = UnitSample(Tier.Seed, SlotId, Cx, Cy);
-				if (Parameters.bUsePerlin)
-				{
-					Unit = PerlinUnit(
-						Parameters, Tier.Seed, SlotId, SampleX, SampleY, PerlinPhaseX, PerlinPhaseY);
-				}
-				const double Raw = Parameters.NoiseRange.X
-					+ Unit * (Parameters.NoiseRange.Y - Parameters.NoiseRange.X);
-				Coarse[Cy * CoarseX + Cx] = Quantize(Raw, Parameters.NoiseStep);
-			}
-		}
+		Dims.StepX = Dims.PatchSizeX / static_cast<double>(Dims.NumX - 1);
+		Dims.StepY = Dims.PatchSizeY / static_cast<double>(Dims.NumY - 1);
+		Dims.ResetPadding = 0.5 * FMath::Max(Dims.StepX, Dims.StepY);
 
+		const TArray<double> Coarse = SampleCoarseHeightfieldGrid(Dims, Tier, Parameters, SlotId);
 		TArray<double> Heights;
-		Heights.SetNumZeroed(static_cast<int32>(VertexCount));
-		OutMesh.VerticesMeters.Reserve(static_cast<int32>(VertexCount));
-		OutMesh.Normals.Reserve(static_cast<int32>(VertexCount));
-		for (int32 Y = 0; Y < NumY; ++Y)
-		{
-			const double LocalY = -PatchSizeY * 0.5 + Y * StepY;
-			// Map this fine row onto the coarse grid in fractional coordinates.
-			const double Fy = (NumY <= 1) ? 0.0 : (static_cast<double>(Y) / (NumY - 1)) * (CoarseY - 1);
-			const int32 Y0 = FMath::Clamp(FMath::FloorToInt(Fy), 0, CoarseY - 1);
-			const int32 Y1 = FMath::Min(Y0 + 1, CoarseY - 1);
-			const double Ty = SmoothStepWeight(Fy - Y0);
-			for (int32 X = 0; X < NumX; ++X)
-			{
-				const double LocalX = -PatchSizeX * 0.5 + X * StepX;
-				const double Fx = (NumX <= 1) ? 0.0 : (static_cast<double>(X) / (NumX - 1)) * (CoarseX - 1);
-				const int32 X0 = FMath::Clamp(FMath::FloorToInt(Fx), 0, CoarseX - 1);
-				const int32 X1 = FMath::Min(X0 + 1, CoarseX - 1);
-				const double Tx = SmoothStepWeight(Fx - X0);
-				// Bilinear blend of the four surrounding coarse samples. Before the
-				// final vertical quantisation, smoothstep weights make the surface C1
-				// continuous, so no creases appear along coarse grid lines and there
-				// is no height overshoot. Quantisation is only one vertical step.
-				const double H00 = Coarse[Y0 * CoarseX + X0];
-				const double H10 = Coarse[Y0 * CoarseX + X1];
-				const double H01 = Coarse[Y1 * CoarseX + X0];
-				const double H11 = Coarse[Y1 * CoarseX + X1];
-				const double Top = FMath::Lerp(H00, H10, Tx);
-				const double Bottom = FMath::Lerp(H01, H11, Tx);
-				double Height = FMath::Lerp(Top, Bottom, Ty);
-				const double DistanceToPatchEdge = FMath::Min(
-					PatchSizeX * 0.5 - FMath::Abs(LocalX),
-					PatchSizeY * 0.5 - FMath::Abs(LocalY));
-				const double EdgeFade = Config.BorderWidth > 0.0
-					? FMath::Clamp(DistanceToPatchEdge / Config.BorderWidth, 0.0, 1.0)
-					: 1.0;
-				Height = Quantize(Height * EdgeFade, Parameters.VerticalScale);
-				const int32 Index = Y * NumX + X;
-				Heights[Index] = Height;
-				OutMesh.VerticesMeters.Add(PatchOrigin + FVector(LocalX, LocalY, Height));
-			}
-		}
-
-		// A heightfield reset must start on a locally stable part of the actual
-		// surface. Isolated Slots have one independent reset center, so search a
-		// deterministic neighbourhood and choose the fine-grid candidate with the
-		// smallest height range over the configured reset footprint. This changes
-		// only the recorded spawn sample; the generated mesh remains untouched.
+		InterpolateFineHeightfieldGrid(Dims, Config, Parameters, PatchOrigin, Coarse, Heights, OutMesh);
 		if (SlotId != INDEX_NONE && ResetCenters.Num() == 1 && Tier.PlatformWidth > 0.0)
 		{
-			const double HalfWidth = Tier.PlatformWidth * 0.5 + ResetPadding;
-			const double SearchRadius = FMath::Max(2.0, Tier.PlatformWidth * 2.0);
-			const FVector2D RequestedCenter = ResetCenters[0];
-			const double MinimumX = -PatchSizeX * 0.5 + HalfWidth;
-			const double MaximumX = PatchSizeX * 0.5 - HalfWidth;
-			const double MinimumY = -PatchSizeY * 0.5 + HalfWidth;
-			const double MaximumY = PatchSizeY * 0.5 - HalfWidth;
-			FVector2D BestCenter = RequestedCenter;
-			double BestRange = TNumericLimits<double>::Max();
-			double BestDistanceSquared = TNumericLimits<double>::Max();
-			for (int32 CandidateY = 0; CandidateY < NumY; ++CandidateY)
-			{
-				const double CandidateLocalY = -PatchSizeY * 0.5 + CandidateY * StepY;
-				if (FMath::Abs(CandidateLocalY - RequestedCenter.Y) > SearchRadius
-					|| CandidateLocalY < MinimumY || CandidateLocalY > MaximumY)
-				{
-					continue;
-				}
-				for (int32 CandidateX = 0; CandidateX < NumX; ++CandidateX)
-				{
-					const double CandidateLocalX = -PatchSizeX * 0.5 + CandidateX * StepX;
-					if (FMath::Abs(CandidateLocalX - RequestedCenter.X) > SearchRadius
-						|| CandidateLocalX < MinimumX || CandidateLocalX > MaximumX)
-					{
-						continue;
-					}
-					double MinimumHeight = TNumericLimits<double>::Max();
-					double MaximumHeight = TNumericLimits<double>::Lowest();
-					for (int32 Y = 0; Y < NumY; ++Y)
-					{
-						const double LocalY = -PatchSizeY * 0.5 + Y * StepY;
-						if (FMath::Abs(LocalY - CandidateLocalY) > HalfWidth)
-						{
-							continue;
-						}
-						for (int32 X = 0; X < NumX; ++X)
-						{
-							const double LocalX = -PatchSizeX * 0.5 + X * StepX;
-							if (FMath::Abs(LocalX - CandidateLocalX) <= HalfWidth)
-							{
-								const double Height = Heights[Y * NumX + X];
-								MinimumHeight = FMath::Min(MinimumHeight, Height);
-								MaximumHeight = FMath::Max(MaximumHeight, Height);
-							}
-						}
-					}
-					const double HeightRange = MaximumHeight - MinimumHeight;
-					const double DistanceSquared = FMath::Square(CandidateLocalX - RequestedCenter.X)
-						+ FMath::Square(CandidateLocalY - RequestedCenter.Y);
-					const bool bBetterRange = HeightRange < BestRange - 1.0e-9;
-					const bool bSameRange = FMath::IsNearlyEqual(HeightRange, BestRange, 1.0e-9);
-					if (bBetterRange || (bSameRange && DistanceSquared < BestDistanceSquared))
-					{
-						BestCenter = FVector2D(CandidateLocalX, CandidateLocalY);
-						BestRange = HeightRange;
-						BestDistanceSquared = DistanceSquared;
-					}
-				}
-			}
-			ResetCenters[0] = BestCenter;
+			RefineIsolatedResetCenter(Dims, Tier, Heights, ResetCenters[0]);
 		}
-
-		OutResetHeights.Init(TNumericLimits<double>::Lowest(), ResetCenters.Num());
-		for (int32 Y = 0; Y < NumY; ++Y)
-		{
-			const double LocalY = -PatchSizeY * 0.5 + Y * StepY;
-			for (int32 X = 0; X < NumX; ++X)
-			{
-				const double LocalX = -PatchSizeX * 0.5 + X * StepX;
-				const double Height = Heights[Y * NumX + X];
-				for (int32 CandidateResetIndex = 0;
-					CandidateResetIndex < ResetCenters.Num(); ++CandidateResetIndex)
-				{
-					const FVector2D& Center = ResetCenters[CandidateResetIndex];
-					const double HalfWidth = Tier.PlatformWidth * 0.5 + ResetPadding;
-					if (FMath::Abs(LocalX - Center.X) <= HalfWidth
-						&& FMath::Abs(LocalY - Center.Y) <= HalfWidth)
-					{
-						OutResetHeights[CandidateResetIndex] = FMath::Max(
-							OutResetHeights[CandidateResetIndex], Height);
-					}
-				}
-			}
-		}
-		for (int32 Y = 0; Y < NumY; ++Y)
-		{
-			for (int32 X = 0; X < NumX; ++X)
-			{
-				const int32 Left = Y * NumX + FMath::Max(0, X - 1);
-				const int32 Right = Y * NumX + FMath::Min(NumX - 1, X + 1);
-				const int32 Down = FMath::Max(0, Y - 1) * NumX + X;
-				const int32 Up = FMath::Min(NumY - 1, Y + 1) * NumX + X;
-				const double Dx = (Heights[Right] - Heights[Left])
-					/ ((Right == Left) ? StepX : 2.0 * StepX);
-				const double Dy = (Heights[Up] - Heights[Down])
-					/ ((Up == Down) ? StepY : 2.0 * StepY);
-				OutMesh.Normals.Add(FVector(-Dx, -Dy, 1.0).GetSafeNormal());
-			}
-		}
-		OutMesh.Triangles.Reserve((NumX - 1) * (NumY - 1) * 6);
-		for (int32 Y = 0; Y < NumY - 1; ++Y)
-		{
-			for (int32 X = 0; X < NumX - 1; ++X)
-			{
-				const int32 A = Y * NumX + X;
-				const int32 B = A + 1;
-				const int32 C = A + NumX;
-				const int32 D = C + 1;
-				// UProceduralMeshComponent follows UE's left-handed winding
-				// convention. Reverse the row-major order so the visible surface
-				// and collision face upward instead of toward the ground.
-				OutMesh.Triangles.Append({ A, C, B, B, C, D });
-			}
-		}
+		ComputeHeightfieldResetHeights(Dims, Tier.PlatformWidth, Heights, ResetCenters, OutResetHeights);
+		BuildHeightfieldNormalsAndTriangles(Dims, Heights, OutMesh);
 		return true;
 	}
 
@@ -1222,14 +1347,8 @@ namespace UERLTerrainInternal
 					// One cell-centre sample is the canonical discrete raster value.
 					// It preserves spatial correlation without fitting a continuous
 					// surface and avoids four extra noise evaluations per box.
-					Height = SampleDiscreteHeight(LocalX, LocalY);
-					const double DistanceToPatchEdge = FMath::Min(
-						PatchSizeX * 0.5 - FMath::Abs(LocalX),
-						PatchSizeY * 0.5 - FMath::Abs(LocalY));
-					const double EdgeFade = Config.BorderWidth > 0.0
-						? FMath::Clamp(DistanceToPatchEdge / Config.BorderWidth, 0.0, 1.0)
-						: 1.0;
-					Height *= EdgeFade;
+					Height = SampleDiscreteHeight(LocalX, LocalY)
+						* ComputePatchEdgeFade(LocalX, LocalY, PatchSizeX, PatchSizeY, Config.BorderWidth);
 				}
 				else
 				{

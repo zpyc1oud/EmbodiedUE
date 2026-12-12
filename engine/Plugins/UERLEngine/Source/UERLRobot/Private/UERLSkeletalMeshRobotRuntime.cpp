@@ -10,7 +10,7 @@
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 
-namespace
+namespace UERLSkeletalMeshRobotRuntimeDetail
 {
 	const FUERLJointTopology* FindJoint(const FUERLRobotTopology& Topology, FName Name, int32& OutIndex)
 	{
@@ -65,6 +65,223 @@ namespace
 		Binding.Unit = TEXT("m,quat_xyzw");
 		return Binding;
 	}
+
+	int32 ComputeTotalFieldWidth(const TArray<FUERLFieldDescriptor>& Fields)
+	{
+		int32 TotalWidth = 0;
+		for (const FUERLFieldDescriptor& Field : Fields)
+		{
+			TotalWidth += Field.Width;
+		}
+		return TotalWidth;
+	}
+
+	bool PopulateActuatorsAndResetBindings(
+		const FUERLRobotTopology& Topology,
+		const TArray<FUERLSkeletalMeshRuntimeActuator>& Actuators,
+		FUERLProviderConfig& InOutProviderConfig,
+		FString& OutError)
+	{
+		InOutProviderConfig.ResetBindings.Reserve((Topology.bFixedBase ? 0 : 7) + Actuators.Num());
+		if (!Topology.bFixedBase)
+		{
+			for (int32 ComponentIndex = 0; ComponentIndex < 7; ++ComponentIndex)
+			{
+				InOutProviderConfig.ResetBindings.Add(RootResetBinding(
+					InOutProviderConfig.ResetBindings.Num(), Topology.RootBodyIndex, ComponentIndex));
+			}
+		}
+		InOutProviderConfig.Actuators.Reserve(Actuators.Num());
+		for (int32 ActuatorIndex = 0; ActuatorIndex < Actuators.Num(); ++ActuatorIndex)
+		{
+			const FUERLSkeletalMeshRuntimeActuator& Source = Actuators[ActuatorIndex];
+			int32 JointIndex = INDEX_NONE;
+			const FUERLJointTopology* Joint = FindJoint(Topology, Source.JointName, JointIndex);
+			if (!Joint || Joint->DegreesOfFreedom != 1)
+			{
+				OutError = FString::Printf(TEXT("in-game robot has no scalar joint '%s'"), *Source.JointName.ToString());
+				return false;
+			}
+			FUERLActuatorConfig& Actuator = InOutProviderConfig.Actuators.AddDefaulted_GetRef();
+			Actuator.Index = ActuatorIndex;
+			Actuator.JointIndex = JointIndex;
+			Actuator.JointName = Source.JointName;
+			Actuator.CoordinateType = Joint->CoordinateType == EUERLJointCoordinateType::Revolute
+				? TEXT("revolute") : TEXT("prismatic");
+			Actuator.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
+			const bool bPositionTarget = Source.Stiffness > 0.0;
+			Actuator.TargetMode = bPositionTarget ? TEXT("position") : TEXT("effort");
+			Actuator.Unit = bPositionTarget
+				? UERLJointCoordinateUnit(Joint->CoordinateType)
+				: Joint->CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
+			Actuator.Stiffness = Source.Stiffness;
+			Actuator.Damping = Source.Damping;
+			Actuator.EffortLimit = Source.EffortLimit;
+			Actuator.DefaultPosition = Source.DefaultPosition;
+
+			FUERLResetBinding& ResetBinding = InOutProviderConfig.ResetBindings.AddDefaulted_GetRef();
+			ResetBinding.Index = InOutProviderConfig.ResetBindings.Num() - 1;
+			ResetBinding.Name = FName(*FString::Printf(TEXT("runtime.joint.%s"), *Source.JointName.ToString()));
+			ResetBinding.TargetType = TEXT("joint_position");
+			ResetBinding.JointIndex = JointIndex;
+			ResetBinding.BodyIndex = Joint->ChildBodyIndex;
+			ResetBinding.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
+			ResetBinding.Unit = UERLJointCoordinateUnit(Joint->CoordinateType);
+		}
+		return true;
+	}
+
+	bool ResolveRuntimeStateSchema(
+		const FUERLRobotDescriptor& Descriptor,
+		const FUERLSkeletalMeshRobotRuntimeConfig& Config,
+		bool bIncludeMissingFieldNameInError,
+		FUERLHostInputs& InOutHostInputs,
+		FUERLBatchSchema& OutSchema,
+		TArray<FUERLFieldDescriptor>& OutSelectedStateFields,
+		TArray<FUERLFieldDescriptor>& OutSources,
+		TArray<FUERLFieldDescriptor>& OutAvailable,
+		FString& OutError)
+	{
+		OutSchema.ActionFields.Add({ Descriptor.ActionFields[0], 0 });
+		OutSchema.ActionWidth = Descriptor.ActionFields[0].Width;
+		for (const FUERLSkeletalMeshRuntimeObservation& Request : Config.Observations)
+		{
+			const FUERLFieldDescriptor* Field = FindObservation(Descriptor.StateFields, Descriptor.Topology, Request);
+			if (!Field)
+			{
+				OutError = FString::Printf(
+					TEXT("in-game robot observation '%s' for '%s' is unavailable"),
+					UERLObservationTypeName(Request.Type), *Request.TargetName.ToString());
+				return false;
+			}
+			OutSelectedStateFields.Add(*Field);
+		}
+		TArray<FUERLResolvedInput> Inputs = Config.Inputs;
+		if (!ResolveUERLHostInputs(Inputs, Descriptor.StateFields, OutError))
+		{
+			return false;
+		}
+		OutAvailable = Descriptor.StateFields;
+		for (const FUERLResolvedInput& Input : Inputs)
+		{
+			for (const FUERLFieldDescriptor& Field : Input.Fields)
+			{
+				if (!OutAvailable.ContainsByPredicate([&](const FUERLFieldDescriptor& Candidate) { return Candidate.Name == Field.Name; }))
+				{
+					OutAvailable.Add(Field);
+				}
+			}
+		}
+		for (FName Name : Config.StateFieldNames)
+		{
+			const FUERLFieldDescriptor* Field = OutAvailable.FindByPredicate(
+				[&](const FUERLFieldDescriptor& Candidate) { return Candidate.Name == Name; });
+			if (!Field)
+			{
+				OutError = bIncludeMissingFieldNameInError
+					? FString::Printf(TEXT("in-game required input field '%s' is unavailable"), *Name.ToString())
+					: FString(TEXT("in-game required input field is unavailable"));
+				return false;
+			}
+			OutSelectedStateFields.Add(*Field);
+		}
+		OutSources = OutSelectedStateFields;
+		if (!Inputs.IsEmpty())
+		{
+			if (!InOutHostInputs.Configure(Inputs, Descriptor.StateFields, OutSelectedStateFields, OutError))
+			{
+				return false;
+			}
+			OutSources = InOutHostInputs.SourceFields();
+		}
+		// The combined binding also owns actuator columns. With input-only observations,
+		// bind the selected output schema while collecting no Robot state columns.
+		for (const FUERLFieldDescriptor& Field : OutSources.IsEmpty() ? OutSelectedStateFields : OutSources)
+		{
+			OutSchema.StateFields.Add({ Field, OutSchema.StateWidth });
+			OutSchema.StateWidth += Field.Width;
+		}
+		return true;
+	}
+
+	void BuildInitialResetBatches(
+		const FUERLRobotTopology& Topology,
+		const FUERLSkeletalMeshRobotRuntimeConfig& Config,
+		FUERLResetBatch& OutReferenceReset,
+		FUERLResetBatch& OutInitialReset)
+	{
+		FUERLResetRow ResetRow;
+		ResetRow.SlotId = 0;
+		ResetRow.Origin = Config.GroundOrigin;
+		ResetRow.GroundHeight = Config.GroundOrigin.Z;
+		ResetRow.GroundNormal = Config.GroundNormal;
+		if (!Topology.bFixedBase)
+		{
+			ResetRow.Values = {
+				0.0, 0.0, Config.InitialRootHeightMeters,
+				0.0, 0.0, 0.0, 1.0,
+			};
+		}
+		for (const FUERLSkeletalMeshRuntimeActuator& Actuator : Config.Actuators)
+		{
+			ResetRow.Values.Add(Actuator.DefaultPosition);
+		}
+		OutReferenceReset.Rows.Add(MoveTemp(ResetRow));
+		OutInitialReset = OutReferenceReset;
+		const bool bClaimedRootIsActorRoot = Config.bClaimAuthoredActor
+			&& Config.ClaimedMesh != nullptr
+			&& Config.ClaimedMesh->GetOwner() != nullptr
+			&& Config.ClaimedMesh->GetOwner()->GetRootComponent() == Config.ClaimedMesh;
+		if (!Topology.bFixedBase && Config.bClaimAuthoredActor && Config.ClaimedMesh && !bClaimedRootIsActorRoot)
+		{
+			// Non-root claimed resets use the preserved Owner frame, not the ground frame.
+			// Keep ReferenceReset ground-relative for later pose resets, but express
+			// this initial world placement locally so clearance is not added twice.
+			const AActor* Owner = Config.ClaimedMesh->GetOwner();
+			const FQuat OwnerFrameRotation =
+				FRotator(0.0f, Owner->GetActorRotation().Yaw, 0.0f).Quaternion();
+			const FVector DesiredWorldLocation = Config.GroundOrigin
+				+ Config.GroundNormal * (Config.InitialRootHeightMeters * 100.0);
+			const FVector LocalPosition = OwnerFrameRotation.Inverse().RotateVector(
+				DesiredWorldLocation - Owner->GetActorLocation());
+			FUERLResetRow& InitialRow = OutInitialReset.Rows[0];
+			InitialRow.Values[0] = LocalPosition.X / 100.0;
+			InitialRow.Values[1] = LocalPosition.Y / 100.0;
+			InitialRow.Values[2] = LocalPosition.Z / 100.0;
+		}
+		else if (!Topology.bFixedBase && bClaimedRootIsActorRoot)
+		{
+			// Root-owned claimed Pawn: preserve its initial authored yaw on the measured ground plane.
+			FUERLResetRow& InitialRow = OutInitialReset.Rows[0];
+			const FQuat AlignToGround = FQuat::FindBetweenNormals(
+				FVector::UpVector, Config.GroundNormal.GetSafeNormal());
+			const FQuat YawAroundGround(
+				Config.GroundNormal.GetSafeNormal(),
+				FMath::DegreesToRadians(Config.ClaimedMesh->GetComponentRotation().Yaw));
+			InitialRow.GroundRotation = YawAroundGround * AlignToGround;
+			InitialRow.bHasGroundRotation = true;
+		}
+	}
+
+	bool BindHostInputsForSlot(
+		UWorld* World,
+		const FUERLSlotContext& Slot,
+		const TArray<TWeakObjectPtr<AActor>>& GroundActors,
+		IUERLRobot& Robot,
+		FUERLHostInputs& InOutHostInputs,
+		FString& OutError)
+	{
+		if (!InOutHostInputs.IsActive())
+		{
+			return true;
+		}
+		FUERLInputSlotBinding InputBinding;
+		InputBinding.World = World;
+		InputBinding.Slot = Slot;
+		InputBinding.SceneBindings.Add(TEXT("ground"), GroundActors);
+		Robot.FillInputSlotBinding(0, InputBinding);
+		return InOutHostInputs.Bind({ InputBinding }, OutError);
+	}
 }
 
 class FUERLSkeletalMeshRobotRuntime::FImpl
@@ -108,6 +325,7 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	const FUERLSkeletalMeshRobotRuntimeConfig& Config,
 	FString& OutError)
 {
+	using namespace UERLSkeletalMeshRobotRuntimeDetail;
 	Reset();
 	if (Config.AssetPath.IsEmpty() || Config.Actuators.IsEmpty() || (Config.Observations.IsEmpty() && Config.StateFieldNames.IsEmpty())
 		|| !Config.GroundNormal.IsNormalized() || !FMath::IsFinite(Config.InitialRootHeightMeters))
@@ -132,52 +350,9 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 		return false;
 	}
 	const FUERLRobotTopology& Topology = Factory->Describe().Topology;
-
-	ProviderConfig.ResetBindings.Reserve((Topology.bFixedBase ? 0 : 7) + Config.Actuators.Num());
-	if (!Topology.bFixedBase)
+	if (!PopulateActuatorsAndResetBindings(Topology, Config.Actuators, ProviderConfig, OutError))
 	{
-		for (int32 ComponentIndex = 0; ComponentIndex < 7; ++ComponentIndex)
-		{
-			ProviderConfig.ResetBindings.Add(RootResetBinding(
-				ProviderConfig.ResetBindings.Num(), Topology.RootBodyIndex, ComponentIndex));
-		}
-	}
-	ProviderConfig.Actuators.Reserve(Config.Actuators.Num());
-	for (int32 ActuatorIndex = 0; ActuatorIndex < Config.Actuators.Num(); ++ActuatorIndex)
-	{
-		const FUERLSkeletalMeshRuntimeActuator& Source = Config.Actuators[ActuatorIndex];
-		int32 JointIndex = INDEX_NONE;
-		const FUERLJointTopology* Joint = FindJoint(Topology, Source.JointName, JointIndex);
-		if (!Joint || Joint->DegreesOfFreedom != 1)
-		{
-			OutError = FString::Printf(TEXT("in-game robot has no scalar joint '%s'"), *Source.JointName.ToString());
-			return false;
-		}
-		FUERLActuatorConfig& Actuator = ProviderConfig.Actuators.AddDefaulted_GetRef();
-		Actuator.Index = ActuatorIndex;
-		Actuator.JointIndex = JointIndex;
-		Actuator.JointName = Source.JointName;
-		Actuator.CoordinateType = Joint->CoordinateType == EUERLJointCoordinateType::Revolute
-			? TEXT("revolute") : TEXT("prismatic");
-		Actuator.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
-		const bool bPositionTarget = Source.Stiffness > 0.0;
-		Actuator.TargetMode = bPositionTarget ? TEXT("position") : TEXT("effort");
-		Actuator.Unit = bPositionTarget
-			? UERLJointCoordinateUnit(Joint->CoordinateType)
-			: Joint->CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
-		Actuator.Stiffness = Source.Stiffness;
-		Actuator.Damping = Source.Damping;
-		Actuator.EffortLimit = Source.EffortLimit;
-		Actuator.DefaultPosition = Source.DefaultPosition;
-
-		FUERLResetBinding& ResetBinding = ProviderConfig.ResetBindings.AddDefaulted_GetRef();
-		ResetBinding.Index = ProviderConfig.ResetBindings.Num() - 1;
-		ResetBinding.Name = FName(*FString::Printf(TEXT("runtime.joint.%s"), *Source.JointName.ToString()));
-		ResetBinding.TargetType = TEXT("joint_position");
-		ResetBinding.JointIndex = JointIndex;
-		ResetBinding.BodyIndex = Joint->ChildBodyIndex;
-		ResetBinding.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
-		ResetBinding.Unit = UERLJointCoordinateUnit(Joint->CoordinateType);
+		return false;
 	}
 
 	FUERLProviderConfig EffectiveConfig;
@@ -187,48 +362,20 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	}
 	const FUERLRobotDescriptor& Descriptor = Factory->Describe();
 	FUERLBatchSchema Schema;
-	Schema.ActionFields.Add({ Descriptor.ActionFields[0], 0 });
-	Schema.ActionWidth = Descriptor.ActionFields[0].Width;
 	TArray<FUERLFieldDescriptor> SelectedStateFields;
-	for (const FUERLSkeletalMeshRuntimeObservation& Request : Config.Observations)
+	TArray<FUERLFieldDescriptor> Sources;
+	TArray<FUERLFieldDescriptor> Available;
+	if (!ResolveRuntimeStateSchema(
+		Descriptor, Config, false, *Impl->Inputs, Schema, SelectedStateFields, Sources, Available, OutError))
 	{
-		const FUERLFieldDescriptor* Field = FindObservation(Descriptor.StateFields, Descriptor.Topology, Request);
-		if (!Field)
-		{
-			OutError = FString::Printf(
-				TEXT("in-game robot observation '%s' for '%s' is unavailable"),
-				UERLObservationTypeName(Request.Type), *Request.TargetName.ToString());
-			return false;
-		}
-		SelectedStateFields.Add(*Field);
+		return false;
 	}
-	TArray<FUERLResolvedInput> Inputs = Config.Inputs;
-	if (!ResolveUERLHostInputs(Inputs, Descriptor.StateFields, OutError)) { return false; }
-	TArray<FUERLFieldDescriptor> Available = Descriptor.StateFields;
-	for (const auto& Input : Inputs)
+	if (!Impl->Binding.Compile(Schema, Descriptor.ActionFields, Available, OutError))
 	{
-		for (const auto& Field : Input.Fields)
-		{ if (!Available.ContainsByPredicate([&](const auto& F) { return F.Name == Field.Name; })) { Available.Add(Field); } }
+		Reset();
+		return false;
 	}
-	for (FName Name : Config.StateFieldNames)
-	{
-		const auto* Field = Available.FindByPredicate([&](const auto& F) { return F.Name == Name; });
-		if (!Field) { OutError = TEXT("in-game required input field is unavailable"); return false; }
-		SelectedStateFields.Add(*Field);
-	}
-	TArray<FUERLFieldDescriptor> Sources = SelectedStateFields;
-	if (!Inputs.IsEmpty())
-	{
-		if (!Impl->Inputs->Configure(Inputs, Descriptor.StateFields, SelectedStateFields, OutError)) { return false; }
-		Sources = Impl->Inputs->SourceFields();
-	}
-	// The combined binding also owns actuator columns. With input-only observations,
-	// bind the selected output schema while collecting no Robot state columns.
-	for (const auto& Field : Sources.IsEmpty() ? SelectedStateFields : Sources)
-	{ Schema.StateFields.Add({Field, Schema.StateWidth}); Schema.StateWidth += Field.Width; }
-	if (!Impl->Binding.Compile(Schema, Descriptor.ActionFields, Available, OutError)) { Reset(); return false; }
-	Impl->SourceWidth = 0;
-	for (const auto& Field : Sources) { Impl->SourceWidth += Field.Width; }
+	Impl->SourceWidth = ComputeTotalFieldWidth(Sources);
 
 	Impl->Robot = Factory->Create(EffectiveConfig);
 	if (!Impl->Robot->PrepareState(Sources, OutError))
@@ -258,70 +405,16 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 		return false;
 	}
 
-	FUERLResetRow ResetRow;
-	ResetRow.SlotId = 0;
-	ResetRow.Origin = Config.GroundOrigin;
-	ResetRow.GroundHeight = Config.GroundOrigin.Z;
-	ResetRow.GroundNormal = Config.GroundNormal;
-	if (!Topology.bFixedBase)
-	{
-		ResetRow.Values = {
-			0.0, 0.0, Config.InitialRootHeightMeters,
-			0.0, 0.0, 0.0, 1.0,
-		};
-	}
-	for (const FUERLSkeletalMeshRuntimeActuator& Actuator : Config.Actuators)
-	{
-		ResetRow.Values.Add(Actuator.DefaultPosition);
-	}
 	FUERLResetBatch ResetBatch;
-	ResetBatch.Rows.Add(MoveTemp(ResetRow));
-	FUERLResetBatch InitialResetBatch = ResetBatch;
-	const bool bClaimedRootIsActorRoot = Config.bClaimAuthoredActor
-		&& Config.ClaimedMesh != nullptr
-		&& Config.ClaimedMesh->GetOwner() != nullptr
-		&& Config.ClaimedMesh->GetOwner()->GetRootComponent() == Config.ClaimedMesh;
-	if (!Topology.bFixedBase && Config.bClaimAuthoredActor && Config.ClaimedMesh && !bClaimedRootIsActorRoot)
-	{
-		// Non-root claimed resets use the preserved Owner frame, not the ground frame.
-		// Keep ReferenceReset ground-relative for later pose resets, but express
-		// this initial world placement locally so clearance is not added twice.
-		const AActor* Owner = Config.ClaimedMesh->GetOwner();
-		const FQuat OwnerFrameRotation =
-			FRotator(0.0f, Owner->GetActorRotation().Yaw, 0.0f).Quaternion();
-		const FVector DesiredWorldLocation = Config.GroundOrigin
-			+ Config.GroundNormal * (Config.InitialRootHeightMeters * 100.0);
-		const FVector LocalPosition = OwnerFrameRotation.Inverse().RotateVector(
-			DesiredWorldLocation - Owner->GetActorLocation());
-		FUERLResetRow& InitialRow = InitialResetBatch.Rows[0];
-		InitialRow.Values[0] = LocalPosition.X / 100.0;
-		InitialRow.Values[1] = LocalPosition.Y / 100.0;
-		InitialRow.Values[2] = LocalPosition.Z / 100.0;
-	}
-	else if (!Topology.bFixedBase && bClaimedRootIsActorRoot)
-	{
-		// Root-owned claimed Pawn: preserve its initial authored yaw on the measured ground plane.
-		FUERLResetRow& InitialRow = InitialResetBatch.Rows[0];
-		const FQuat AlignToGround = FQuat::FindBetweenNormals(
-			FVector::UpVector, Config.GroundNormal.GetSafeNormal());
-		const FQuat YawAroundGround(
-			Config.GroundNormal.GetSafeNormal(),
-			FMath::DegreesToRadians(Config.ClaimedMesh->GetComponentRotation().Yaw));
-		InitialRow.GroundRotation = YawAroundGround * AlignToGround;
-		InitialRow.bHasGroundRotation = true;
-	}
-	if (!Impl->Robot->ResetSlots(InitialResetBatch, OutError))
+	FUERLResetBatch InitialResetBatch;
+	BuildInitialResetBatches(Topology, Config, ResetBatch, InitialResetBatch);
+	if (!Impl->Robot->ResetSlots(InitialResetBatch, OutError)
+		|| !BindHostInputsForSlot(&World, Slot, Config.TerrainQueryActors, *Impl->Robot, *Impl->Inputs, OutError))
 	{
 		Reset();
 		return false;
 	}
-	if (Impl->Inputs->IsActive())
-	{
-		FUERLInputSlotBinding InputBinding; InputBinding.World = &World; InputBinding.Slot = Slot;
-		InputBinding.SceneBindings.Add(TEXT("ground"), Config.TerrainQueryActors);
-		Impl->Robot->FillInputSlotBinding(0, InputBinding);
-		if (!Impl->Inputs->Bind({InputBinding}, OutError)) { Reset(); return false; }
-	}
+
 	Impl->World = &World;
 	Impl->ClaimedMesh = Config.ClaimedMesh;
 	Impl->GroundQueryIgnoreActor = Config.GroundQueryIgnoreActor;
@@ -332,7 +425,7 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	Impl->bClaimAuthoredActor = Config.bClaimAuthoredActor;
 	Impl->bFixedBase = Topology.bFixedBase;
 	Impl->CurrentTorqueScale = 1.0f;
-	Impl->ReferenceReset = ResetBatch;
+	Impl->ReferenceReset = MoveTemp(ResetBatch);
 	FUERLSolverClockSnapshot Clock;
 	FString ClockError;
 	if (ReadCompletedSolverClock(Clock, ClockError))
@@ -340,8 +433,7 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 		Impl->LastSampledSolverFrame = Clock.Frame;
 	}
 
-	Impl->StateWidth = 0;
-	for (const auto& Field : SelectedStateFields) { Impl->StateWidth += Field.Width; }
+	Impl->StateWidth = ComputeTotalFieldWidth(SelectedStateFields);
 	Impl->ActuatorCount = Schema.ActionWidth;
 	Impl->SelectedStateFields = MoveTemp(SelectedStateFields);
 	Impl->State.SetNumZeroed(Impl->SourceWidth);
@@ -506,6 +598,7 @@ bool FUERLSkeletalMeshRobotRuntime::ReconfigureInPlace(
 	const FUERLSkeletalMeshRobotRuntimeConfig& NewConfig,
 	FString& OutError)
 {
+	using namespace UERLSkeletalMeshRobotRuntimeDetail;
 	OutError.Reset();
 	if (!Impl->Robot || !Impl->World.IsValid())
 	{
@@ -531,51 +624,9 @@ bool FUERLSkeletalMeshRobotRuntime::ReconfigureInPlace(
 	ProviderConfig.Scalars.Add(UERLGenericRobot::SolverStepCommands, 1.0);
 
 	const FUERLRobotTopology& Topology = Impl->Topology;
-	ProviderConfig.ResetBindings.Reserve((Topology.bFixedBase ? 0 : 7) + NewConfig.Actuators.Num());
-	if (!Topology.bFixedBase)
+	if (!PopulateActuatorsAndResetBindings(Topology, NewConfig.Actuators, ProviderConfig, OutError))
 	{
-		for (int32 ComponentIndex = 0; ComponentIndex < 7; ++ComponentIndex)
-		{
-			ProviderConfig.ResetBindings.Add(RootResetBinding(
-				ProviderConfig.ResetBindings.Num(), Topology.RootBodyIndex, ComponentIndex));
-		}
-	}
-	ProviderConfig.Actuators.Reserve(NewConfig.Actuators.Num());
-	for (int32 ActuatorIndex = 0; ActuatorIndex < NewConfig.Actuators.Num(); ++ActuatorIndex)
-	{
-		const FUERLSkeletalMeshRuntimeActuator& Source = NewConfig.Actuators[ActuatorIndex];
-		int32 JointIndex = INDEX_NONE;
-		const FUERLJointTopology* Joint = FindJoint(Topology, Source.JointName, JointIndex);
-		if (!Joint || Joint->DegreesOfFreedom != 1)
-		{
-			OutError = FString::Printf(TEXT("in-game robot has no scalar joint '%s'"), *Source.JointName.ToString());
-			return false;
-		}
-		FUERLActuatorConfig& Actuator = ProviderConfig.Actuators.AddDefaulted_GetRef();
-		Actuator.Index = ActuatorIndex;
-		Actuator.JointIndex = JointIndex;
-		Actuator.JointName = Source.JointName;
-		Actuator.CoordinateType = Joint->CoordinateType == EUERLJointCoordinateType::Revolute
-			? TEXT("revolute") : TEXT("prismatic");
-		Actuator.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
-		const bool bPositionTarget = Source.Stiffness > 0.0;
-		Actuator.TargetMode = bPositionTarget ? TEXT("position") : TEXT("effort");
-		Actuator.Unit = bPositionTarget
-			? UERLJointCoordinateUnit(Joint->CoordinateType)
-			: Joint->CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
-		Actuator.Stiffness = Source.Stiffness;
-		Actuator.Damping = Source.Damping;
-		Actuator.EffortLimit = Source.EffortLimit;
-		Actuator.DefaultPosition = Source.DefaultPosition;
-
-		FUERLResetBinding& ResetBinding = ProviderConfig.ResetBindings.AddDefaulted_GetRef();
-		ResetBinding.Index = ProviderConfig.ResetBindings.Num() - 1;
-		ResetBinding.Name = FName(*FString::Printf(TEXT("runtime.joint.%s"), *Source.JointName.ToString()));
-		ResetBinding.TargetType = TEXT("joint_position");
-		ResetBinding.JointIndex = JointIndex;
-		ResetBinding.BodyIndex = Joint->ChildBodyIndex;
-		ResetBinding.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
-		ResetBinding.Unit = UERLJointCoordinateUnit(Joint->CoordinateType);
+		return false;
 	}
 
 	FUERLProviderConfig EffectiveConfig;
@@ -584,82 +635,27 @@ bool FUERLSkeletalMeshRobotRuntime::ReconfigureInPlace(
 		return false;
 	}
 	const FUERLRobotDescriptor& Descriptor = Factory->Describe();
+	TUniquePtr<FUERLHostInputs> NewHostInputs = MakeUnique<FUERLHostInputs>();
 	FUERLBatchSchema Schema;
-	Schema.ActionFields.Add({ Descriptor.ActionFields[0], 0 });
-	Schema.ActionWidth = Descriptor.ActionFields[0].Width;
 	TArray<FUERLFieldDescriptor> SelectedStateFields;
-	for (const FUERLSkeletalMeshRuntimeObservation& Request : NewConfig.Observations)
-	{
-		const FUERLFieldDescriptor* Field = FindObservation(Descriptor.StateFields, Descriptor.Topology, Request);
-		if (!Field)
-		{
-			OutError = FString::Printf(
-				TEXT("in-game robot observation '%s' for '%s' is unavailable"),
-				UERLObservationTypeName(Request.Type), *Request.TargetName.ToString());
-			return false;
-		}
-		SelectedStateFields.Add(*Field);
-	}
-	TArray<FUERLResolvedInput> Inputs = NewConfig.Inputs;
-	if (!ResolveUERLHostInputs(Inputs, Descriptor.StateFields, OutError))
+	TArray<FUERLFieldDescriptor> Sources;
+	TArray<FUERLFieldDescriptor> Available;
+	if (!ResolveRuntimeStateSchema(
+		Descriptor, NewConfig, true, *NewHostInputs, Schema, SelectedStateFields, Sources, Available, OutError))
 	{
 		return false;
 	}
-	TArray<FUERLFieldDescriptor> Available = Descriptor.StateFields;
-	for (const auto& Input : Inputs)
-	{
-		for (const auto& Field : Input.Fields)
-		{
-			if (!Available.ContainsByPredicate([&](const auto& F) { return F.Name == Field.Name; }))
-			{
-				Available.Add(Field);
-			}
-		}
-	}
-	for (FName Name : NewConfig.StateFieldNames)
-	{
-		const auto* Field = Available.FindByPredicate([&](const auto& F) { return F.Name == Name; });
-		if (!Field)
-		{
-			OutError = FString::Printf(TEXT("in-game required input field '%s' is unavailable"), *Name.ToString());
-			return false;
-		}
-		SelectedStateFields.Add(*Field);
-	}
 
-	TUniquePtr<FUERLHostInputs> NewHostInputs = MakeUnique<FUERLHostInputs>();
-	TArray<FUERLFieldDescriptor> Sources = SelectedStateFields;
-	if (!Inputs.IsEmpty())
-	{
-		if (!NewHostInputs->Configure(Inputs, Descriptor.StateFields, SelectedStateFields, OutError))
-		{
-			return false;
-		}
-		Sources = NewHostInputs->SourceFields();
-	}
-	for (const auto& Field : Sources.IsEmpty() ? SelectedStateFields : Sources)
-	{
-		Schema.StateFields.Add({ Field, Schema.StateWidth });
-		Schema.StateWidth += Field.Width;
-	}
 	FUERLBatchBinding NewBinding;
 	if (!NewBinding.Compile(Schema, Descriptor.ActionFields, Available, OutError))
 	{
 		return false;
 	}
-	if (NewHostInputs->IsActive())
+	const TArray<TWeakObjectPtr<AActor>>& GroundActors =
+		!NewConfig.TerrainQueryActors.IsEmpty() ? NewConfig.TerrainQueryActors : Impl->TerrainQueryActors;
+	if (!BindHostInputsForSlot(Impl->World.Get(), Impl->SlotContext, GroundActors, *Impl->Robot, *NewHostInputs, OutError))
 	{
-		FUERLInputSlotBinding InputBinding;
-		InputBinding.World = Impl->World.Get();
-		InputBinding.Slot = Impl->SlotContext;
-		const TArray<TWeakObjectPtr<AActor>>& GroundActors =
-			!NewConfig.TerrainQueryActors.IsEmpty() ? NewConfig.TerrainQueryActors : Impl->TerrainQueryActors;
-		InputBinding.SceneBindings.Add(TEXT("ground"), GroundActors);
-		Impl->Robot->FillInputSlotBinding(0, InputBinding);
-		if (!NewHostInputs->Bind({ InputBinding }, OutError))
-		{
-			return false;
-		}
+		return false;
 	}
 	if (!Impl->Robot->ReconfigureInPlace(Sources, EffectiveConfig.Actuators, OutError))
 	{
@@ -670,16 +666,8 @@ bool FUERLSkeletalMeshRobotRuntime::ReconfigureInPlace(
 	Impl->Inputs->Release();
 	Impl->Inputs = MoveTemp(NewHostInputs);
 	Impl->Binding = MoveTemp(NewBinding);
-	Impl->SourceWidth = 0;
-	for (const auto& Field : Sources)
-	{
-		Impl->SourceWidth += Field.Width;
-	}
-	Impl->StateWidth = 0;
-	for (const auto& Field : SelectedStateFields)
-	{
-		Impl->StateWidth += Field.Width;
-	}
+	Impl->SourceWidth = ComputeTotalFieldWidth(Sources);
+	Impl->StateWidth = ComputeTotalFieldWidth(SelectedStateFields);
 	Impl->ActuatorCount = Schema.ActionWidth;
 	Impl->SelectedStateFields = MoveTemp(SelectedStateFields);
 	Impl->State.SetNumZeroed(Impl->SourceWidth);

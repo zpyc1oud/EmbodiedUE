@@ -9,8 +9,16 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace
+namespace UERLGenericRobotStateFieldsDetail
 {
+	struct FBodyObservationSpec
+	{
+		EUERLObservationType Type;
+		int32 Width;
+		const TCHAR* Unit;
+		const TCHAR* Semantic;
+	};
+
 	FUERLFieldDescriptor BodyField(
 		const FName BodyName,
 		int32 BodyIndex,
@@ -80,6 +88,131 @@ namespace
 		Fields.Add(MoveTemp(Field));
 		return true;
 	}
+
+	bool ValidateProviderScalars(const FUERLProviderConfig& Input, FString& OutError)
+	{
+		for (const TPair<FName, double>& Pair : Input.Scalars)
+		{
+			if ((Pair.Key != UERLGenericRobot::ClaimAuthoredActor
+					&& Pair.Key != UERLGenericRobot::SolverStepCommands)
+				|| (Pair.Value != 0.0 && Pair.Value != 1.0))
+			{
+				OutError = FString::Printf(
+					TEXT("unknown or non-boolean generic Robot scalar '%s'"), *Pair.Key.ToString());
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ValidateSingleActuatorConfig(
+		const FUERLRobotTopology& Topology,
+		int32 ActuatorIndex,
+		const FUERLActuatorConfig& Actuator,
+		FString& OutError)
+	{
+		if (!Actuator.IsValid() || Actuator.Index != ActuatorIndex)
+		{
+			OutError = TEXT("generic Robot actuator projection is invalid or out of order");
+			return false;
+		}
+		if (!Topology.Joints.IsValidIndex(Actuator.JointIndex)
+			|| Topology.Joints[Actuator.JointIndex].Name != Actuator.JointName)
+		{
+			OutError = FString::Printf(
+				TEXT("generic Robot actuator '%s' does not match reflected topology"),
+				*Actuator.JointName.ToString());
+			return false;
+		}
+		const FUERLJointTopology& Joint = Topology.Joints[Actuator.JointIndex];
+		const TCHAR* ExpectedCoordType = Joint.CoordinateType == EUERLJointCoordinateType::Prismatic
+			? TEXT("prismatic")
+			: (Joint.CoordinateType == EUERLJointCoordinateType::Revolute ? TEXT("revolute") : nullptr);
+		if (ExpectedCoordType != nullptr && Actuator.CoordinateType != ExpectedCoordType)
+		{
+			OutError = TEXT("generic Robot actuator coordinate type does not match topology");
+			return false;
+		}
+		if (Actuator.Coordinate != UERLJointCoordinateName(Joint.Coordinate))
+		{
+			OutError = TEXT("generic Robot actuator coordinate does not match topology");
+			return false;
+		}
+		const FString ExpectedUnit = Actuator.TargetMode == TEXT("position")
+			? UERLJointCoordinateUnit(Joint.CoordinateType)
+			: Joint.CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
+		if (Actuator.Unit != ExpectedUnit)
+		{
+			OutError = FString::Printf(
+				TEXT("generic Robot actuator '%s' has unit '%s', expected '%s'"),
+				*Actuator.JointName.ToString(), *Actuator.Unit, *ExpectedUnit);
+			return false;
+		}
+		const FString ExpectedMode = Actuator.Stiffness > 0.0 ? TEXT("position") : TEXT("effort");
+		if (Actuator.TargetMode != ExpectedMode)
+		{
+			OutError = FString::Printf(
+				TEXT("generic Robot actuator '%s' has target mode '%s', expected '%s'"),
+				*Actuator.JointName.ToString(), *Actuator.TargetMode, *ExpectedMode);
+			return false;
+		}
+		if (Joint.bHasPositionLimit
+			&& (Actuator.DefaultPosition < Joint.LowerLimit || Actuator.DefaultPosition > Joint.UpperLimit))
+		{
+			OutError = FString::Printf(
+				TEXT("generic Robot actuator '%s' default position is outside the joint limit"),
+				*Actuator.JointName.ToString());
+			return false;
+		}
+		if (Actuator.Stiffness == 0.0 && Actuator.Damping == 0.0)
+		{
+			OutError = FString::Printf(
+				TEXT("generic Robot actuator '%s' has zero gains"), *Actuator.JointName.ToString());
+			return false;
+		}
+		return true;
+	}
+
+	bool ValidateResetBindings(
+		const FUERLRobotTopology& Topology,
+		const TArray<FUERLResetBinding>& ResetBindings,
+		FString& OutError)
+	{
+		for (int32 ResetIndex = 0; ResetIndex < ResetBindings.Num(); ++ResetIndex)
+		{
+			const FUERLResetBinding& Binding = ResetBindings[ResetIndex];
+			if (!Binding.IsValid() || Binding.Index != ResetIndex)
+			{
+				OutError = TEXT("generic Robot reset projection is invalid or out of order");
+				return false;
+			}
+			if (Binding.TargetType.StartsWith(TEXT("root")) && Topology.bFixedBase)
+			{
+				OutError = TEXT("generic Robot fixed-base topology rejects root reset targets");
+				return false;
+			}
+			if (!Binding.TargetType.StartsWith(TEXT("joint")))
+			{
+				continue;
+			}
+			if (!Topology.Joints.IsValidIndex(Binding.JointIndex)
+				|| Topology.Joints[Binding.JointIndex].Name.IsNone())
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot reset '%s' does not match reflected topology"),
+					*Binding.Name.ToString());
+				return false;
+			}
+			if (Binding.Coordinate != UERLJointCoordinateName(Topology.Joints[Binding.JointIndex].Coordinate))
+			{
+				OutError = FString::Printf(
+					TEXT("generic Robot reset '%s' coordinate does not match topology"),
+					*Binding.Name.ToString());
+				return false;
+			}
+		}
+		return true;
+	}
 }
 
 FUERLFieldDescriptor UERLGenericRobot::BuildGenericRobotActuatorActionField(
@@ -119,6 +252,16 @@ bool UERLGenericRobot::BuildGenericRobotStateFields(
 	TArray<FUERLFieldDescriptor>& OutFields,
 	FString& OutError)
 {
+	using namespace UERLGenericRobotStateFieldsDetail;
+	static const FBodyObservationSpec BodyObservationSpecs[] = {
+		{ EUERLObservationType::BodyPose, 7, TEXT("m,quat_xyzw"), TEXT("body_pose") },
+		{ EUERLObservationType::BodyLinearVelocity, 3, TEXT("m/s"), TEXT("body_linear_velocity") },
+		{ EUERLObservationType::BodyAngularVelocity, 3, TEXT("rad/s"), TEXT("body_angular_velocity") },
+		{ EUERLObservationType::GroundClearance, 1, TEXT("m"), TEXT("ground_clearance") },
+		{ EUERLObservationType::Contact, 1, TEXT("fraction"), TEXT("contact") },
+		{ EUERLObservationType::ContactForce, 1, TEXT("N"), TEXT("contact_force") },
+	};
+
 	OutFields.Reset();
 	OutError.Reset();
 	TSet<FName> Names;
@@ -126,21 +269,17 @@ bool UERLGenericRobot::BuildGenericRobotStateFields(
 	for (int32 BodyIndex = 0; BodyIndex < Topology.BodyNames.Num(); ++BodyIndex)
 	{
 		const FName BodyName = Topology.BodyNames[BodyIndex];
-		if (!AddUniqueField(OutFields, Names,
-			BodyField(BodyName, BodyIndex, EUERLObservationType::BodyPose, 7, TEXT("m,quat_xyzw"), TEXT("body_pose")), OutError)
-			|| !AddUniqueField(OutFields, Names,
-			BodyField(BodyName, BodyIndex, EUERLObservationType::BodyLinearVelocity, 3, TEXT("m/s"), TEXT("body_linear_velocity")), OutError)
-			|| !AddUniqueField(OutFields, Names,
-			BodyField(BodyName, BodyIndex, EUERLObservationType::BodyAngularVelocity, 3, TEXT("rad/s"), TEXT("body_angular_velocity")), OutError)
-			|| !AddUniqueField(OutFields, Names,
-			BodyField(BodyName, BodyIndex, EUERLObservationType::GroundClearance, 1, TEXT("m"), TEXT("ground_clearance")), OutError)
-			|| !AddUniqueField(OutFields, Names,
-			BodyField(BodyName, BodyIndex, EUERLObservationType::Contact, 1, TEXT("fraction"), TEXT("contact")), OutError)
-			|| !AddUniqueField(OutFields, Names,
-			BodyField(BodyName, BodyIndex, EUERLObservationType::ContactForce, 1, TEXT("N"), TEXT("contact_force")), OutError))
+		for (const FBodyObservationSpec& Spec : BodyObservationSpecs)
 		{
-			OutFields.Reset();
-			return false;
+			if (!AddUniqueField(
+				OutFields,
+				Names,
+				BodyField(BodyName, BodyIndex, Spec.Type, Spec.Width, Spec.Unit, Spec.Semantic),
+				OutError))
+			{
+				OutFields.Reset();
+				return false;
+			}
 		}
 	}
 	if (Topology.BodyNames.IsValidIndex(Topology.RootBodyIndex)
@@ -201,6 +340,7 @@ bool UERLGenericRobot::ValidateGenericRobotProviderConfig(
 	FUERLProviderConfig& OutEffective,
 	FString& OutError)
 {
+	using namespace UERLGenericRobotStateFieldsDetail;
 	InOutDescriptor.StateFields.Reset();
 	InOutDescriptor.Topology = FUERLRobotTopology();
 	if (!FUERLProviderConfig::IsValidAssetPath(Input.AssetPath) || Input.AssetPath.IsEmpty())
@@ -213,15 +353,9 @@ bool UERLGenericRobot::ValidateGenericRobotProviderConfig(
 		OutError = TEXT("generic SkeletalMesh Robot does not accept UE reset distributions");
 		return false;
 	}
-	for (const TPair<FName, double>& Pair : Input.Scalars)
+	if (!ValidateProviderScalars(Input, OutError))
 	{
-		if ((Pair.Key != ClaimAuthoredActor && Pair.Key != SolverStepCommands)
-			|| (Pair.Value != 0.0 && Pair.Value != 1.0))
-		{
-			OutError = FString::Printf(
-				TEXT("unknown or non-boolean generic Robot scalar '%s'"), *Pair.Key.ToString());
-			return false;
-		}
+		return false;
 	}
 	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *Input.AssetPath);
 	if (!Mesh)
@@ -230,8 +364,7 @@ bool UERLGenericRobot::ValidateGenericRobotProviderConfig(
 			TEXT("generic Robot asset is not a loadable USkeletalMesh: '%s'"), *Input.AssetPath);
 		return false;
 	}
-	UPhysicsAsset* PhysicsAsset = Mesh->GetPhysicsAsset();
-	if (!PhysicsAsset)
+	if (!Mesh->GetPhysicsAsset())
 	{
 		OutError = FString::Printf(
 			TEXT("generic Robot SkeletalMesh has no PhysicsAsset: '%s'"), *Input.AssetPath);
@@ -249,102 +382,15 @@ bool UERLGenericRobot::ValidateGenericRobotProviderConfig(
 	}
 	for (int32 ActuatorIndex = 0; ActuatorIndex < Input.Actuators.Num(); ++ActuatorIndex)
 	{
-		const FUERLActuatorConfig& Actuator = Input.Actuators[ActuatorIndex];
-		if (!Actuator.IsValid() || Actuator.Index != ActuatorIndex)
+		if (!ValidateSingleActuatorConfig(
+			InOutDescriptor.Topology, ActuatorIndex, Input.Actuators[ActuatorIndex], OutError))
 		{
-			OutError = TEXT("generic Robot actuator projection is invalid or out of order");
-			return false;
-		}
-		if (!InOutDescriptor.Topology.Joints.IsValidIndex(Actuator.JointIndex)
-			|| InOutDescriptor.Topology.Joints[Actuator.JointIndex].Name != Actuator.JointName)
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' does not match reflected topology"),
-				*Actuator.JointName.ToString());
-			return false;
-		}
-		const FUERLJointTopology& Joint = InOutDescriptor.Topology.Joints[Actuator.JointIndex];
-		if (Joint.CoordinateType == EUERLJointCoordinateType::Prismatic
-			&& Actuator.CoordinateType != TEXT("prismatic"))
-		{
-			OutError = TEXT("generic Robot actuator coordinate type does not match topology");
-			return false;
-		}
-		if (Joint.CoordinateType == EUERLJointCoordinateType::Revolute
-			&& Actuator.CoordinateType != TEXT("revolute"))
-		{
-			OutError = TEXT("generic Robot actuator coordinate type does not match topology");
-			return false;
-		}
-		if (Actuator.Coordinate != UERLJointCoordinateName(Joint.Coordinate))
-		{
-			OutError = TEXT("generic Robot actuator coordinate does not match topology");
-			return false;
-		}
-		const FString ExpectedUnit = Actuator.TargetMode == TEXT("position")
-			? UERLJointCoordinateUnit(Joint.CoordinateType)
-			: Joint.CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
-		if (Actuator.Unit != ExpectedUnit)
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' has unit '%s', expected '%s'"),
-				*Actuator.JointName.ToString(), *Actuator.Unit, *ExpectedUnit);
-			return false;
-		}
-		const FString ExpectedMode = Actuator.Stiffness > 0.0 ? TEXT("position") : TEXT("effort");
-		if (Actuator.TargetMode != ExpectedMode)
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' has target mode '%s', expected '%s'"),
-				*Actuator.JointName.ToString(), *Actuator.TargetMode, *ExpectedMode);
-			return false;
-		}
-		if (Joint.bHasPositionLimit
-			&& (Actuator.DefaultPosition < Joint.LowerLimit || Actuator.DefaultPosition > Joint.UpperLimit))
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' default position is outside the joint limit"),
-				*Actuator.JointName.ToString());
-			return false;
-		}
-		if (Actuator.Stiffness == 0.0 && Actuator.Damping == 0.0)
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' has zero gains"), *Actuator.JointName.ToString());
 			return false;
 		}
 	}
-	for (int32 ResetIndex = 0; ResetIndex < Input.ResetBindings.Num(); ++ResetIndex)
+	if (!ValidateResetBindings(InOutDescriptor.Topology, Input.ResetBindings, OutError))
 	{
-		const FUERLResetBinding& Binding = Input.ResetBindings[ResetIndex];
-		if (!Binding.IsValid() || Binding.Index != ResetIndex)
-		{
-			OutError = TEXT("generic Robot reset projection is invalid or out of order");
-			return false;
-		}
-		if (Binding.TargetType.StartsWith(TEXT("root")) && InOutDescriptor.Topology.bFixedBase)
-		{
-			OutError = TEXT("generic Robot fixed-base topology rejects root reset targets");
-			return false;
-		}
-		if (Binding.TargetType.StartsWith(TEXT("joint"))
-			&& (!InOutDescriptor.Topology.Joints.IsValidIndex(Binding.JointIndex)
-				|| InOutDescriptor.Topology.Joints[Binding.JointIndex].Name.IsNone()))
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot reset '%s' does not match reflected topology"),
-				*Binding.Name.ToString());
-			return false;
-		}
-		if (Binding.TargetType.StartsWith(TEXT("joint"))
-			&& Binding.Coordinate != UERLJointCoordinateName(
-				InOutDescriptor.Topology.Joints[Binding.JointIndex].Coordinate))
-		{
-			OutError = FString::Printf(
-				TEXT("generic Robot reset '%s' coordinate does not match topology"),
-				*Binding.Name.ToString());
-			return false;
-		}
+		return false;
 	}
 	InOutDescriptor.ActionFields.Reset();
 	if (!Input.Actuators.IsEmpty())

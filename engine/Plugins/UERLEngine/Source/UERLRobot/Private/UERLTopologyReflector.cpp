@@ -10,7 +10,7 @@
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
-namespace
+namespace UERLTopologyReflectorDetail
 {
 	void AppendLinearCoordinate(
 		ELinearConstraintMotion Motion,
@@ -180,74 +180,96 @@ namespace
 		}
 		return true;
 	}
-}
 
-bool ReflectPhysicsAssetTopology(
-	const UPhysicsAsset* PhysicsAsset,
-	FUERLRobotTopology& OutTopology,
-	FString& OutError)
-{
-	OutTopology = FUERLRobotTopology();
-	OutError.Reset();
-
-	if (!PhysicsAsset)
+	bool ReflectBodySetups(
+		const TArray<TObjectPtr<USkeletalBodySetup>>& BodySetups,
+		FUERLRobotTopology& OutTopology,
+		TMap<FName, int32>& OutBodyIndexByBone,
+		FString& OutError)
 	{
-		OutError = TEXT("robot asset has no PhysicsAsset to reflect");
-		return false;
-	}
-
-	const TArray<TObjectPtr<USkeletalBodySetup>>& BodySetups = PhysicsAsset->SkeletalBodySetups;
-	if (BodySetups.Num() == 0)
-	{
-		OutError = TEXT("robot PhysicsAsset declares no bodies");
-		return false;
-	}
-
-	TMap<FName, int32> BodyIndexByBone;
-	OutTopology.BodyNames.Reserve(BodySetups.Num());
-	OutTopology.BodyMotionTypes.Reserve(BodySetups.Num());
-	for (const TObjectPtr<USkeletalBodySetup>& BodySetup : BodySetups)
-	{
-		if (!BodySetup || BodySetup->BoneName.IsNone())
+		if (BodySetups.Num() == 0)
 		{
-			OutError = TEXT("robot PhysicsAsset contains a body with no bone name");
+			OutError = TEXT("robot PhysicsAsset declares no bodies");
 			return false;
 		}
-		if (BodyIndexByBone.Contains(BodySetup->BoneName))
+
+		OutTopology.BodyNames.Reserve(BodySetups.Num());
+		OutTopology.BodyMotionTypes.Reserve(BodySetups.Num());
+		for (const TObjectPtr<USkeletalBodySetup>& BodySetup : BodySetups)
+		{
+			if (!BodySetup || BodySetup->BoneName.IsNone())
+			{
+				OutError = TEXT("robot PhysicsAsset contains a body with no bone name");
+				return false;
+			}
+			if (OutBodyIndexByBone.Contains(BodySetup->BoneName))
+			{
+				OutError = FString::Printf(
+					TEXT("robot PhysicsAsset has duplicate body bone '%s'"), *BodySetup->BoneName.ToString());
+				return false;
+			}
+			if (BodySetup->BoneName.ToString().Contains(TEXT(".")))
+			{
+				OutError = FString::Printf(
+					TEXT("robot PhysicsAsset body bone '%s' must not contain '.'"), *BodySetup->BoneName.ToString());
+				return false;
+			}
+
+			OutBodyIndexByBone.Add(BodySetup->BoneName, OutTopology.BodyNames.Num());
+			OutTopology.BodyNames.Add(BodySetup->BoneName);
+			OutTopology.BodyMotionTypes.Add(
+				BodySetup->PhysicsType == PhysType_Kinematic
+					? EUERLBodyMotionType::Kinematic
+					: EUERLBodyMotionType::Simulated);
+		}
+		return true;
+	}
+
+	bool ReflectConstraintFrameAndCoords(
+		const FConstraintInstance& Instance,
+		FUERLJointTopology& InOutJoint,
+		FString& OutError)
+	{
+		ReflectConstraintCoordinates(Instance, InOutJoint);
+		if (InOutJoint.DegreesOfFreedom != 1 || InOutJoint.Coordinate == EUERLJointCoordinate::None)
 		{
 			OutError = FString::Printf(
-				TEXT("robot PhysicsAsset has duplicate body bone '%s'"), *BodySetup->BoneName.ToString());
+				TEXT("constraint '%s' has %d unlocked coordinates, expected exactly one"),
+				*InOutJoint.Name.ToString(), InOutJoint.DegreesOfFreedom);
 			return false;
 		}
-		if (BodySetup->BoneName.ToString().Contains(TEXT(".")))
+		if (!IsFinitePositionLimit(InOutJoint))
 		{
 			OutError = FString::Printf(
-				TEXT("robot PhysicsAsset body bone '%s' must not contain '.'"), *BodySetup->BoneName.ToString());
+				TEXT("constraint '%s' has invalid position limits"), *InOutJoint.Name.ToString());
 			return false;
 		}
 
-		BodyIndexByBone.Add(BodySetup->BoneName, OutTopology.BodyNames.Num());
-		OutTopology.BodyNames.Add(BodySetup->BoneName);
-		OutTopology.BodyMotionTypes.Add(
-			BodySetup->PhysicsType == PhysType_Kinematic
-				? EUERLBodyMotionType::Kinematic
-				: EUERLBodyMotionType::Simulated);
+		const FTransform ChildFrame = Instance.GetRefFrame(EConstraintFrame::Frame1);
+		const FTransform ParentFrame = Instance.GetRefFrame(EConstraintFrame::Frame2);
+		if (ChildFrame.ContainsNaN() || ParentFrame.ContainsNaN()
+			|| !ChildFrame.GetRotation().IsNormalized() || !ParentFrame.GetRotation().IsNormalized())
+		{
+			OutError = FString::Printf(
+				TEXT("constraint '%s' has an invalid constraint frame"), *InOutJoint.Name.ToString());
+			return false;
+		}
+		InOutJoint.ChildFrame.bValid = true;
+		InOutJoint.ChildFrame.PositionMetres = ChildFrame.GetLocation() / 100.0f;
+		InOutJoint.ChildFrame.Rotation = ChildFrame.GetRotation();
+		InOutJoint.ParentFrame.bValid = true;
+		InOutJoint.ParentFrame.PositionMetres = ParentFrame.GetLocation() / 100.0f;
+		InOutJoint.ParentFrame.Rotation = ParentFrame.GetRotation();
+		return true;
 	}
 
-	const TArray<TObjectPtr<UPhysicsConstraintTemplate>>& Constraints = PhysicsAsset->ConstraintSetup;
-	if (Constraints.Num() != OutTopology.BodyNames.Num() - 1)
-	{
-		OutError = FString::Printf(
-			TEXT("robot PhysicsAsset must have exactly one parent constraint per non-root body (bodies=%d, constraints=%d)"),
-			OutTopology.BodyNames.Num(), Constraints.Num());
-		return false;
-	}
-
-	TSet<FName> JointNames;
-	TArray<int32> ParentJointByBody;
-	ParentJointByBody.Init(INDEX_NONE, OutTopology.BodyNames.Num());
-	OutTopology.Joints.Reserve(Constraints.Num());
-	for (const TObjectPtr<UPhysicsConstraintTemplate>& Constraint : Constraints)
+	bool ReflectSingleConstraint(
+		const UPhysicsConstraintTemplate* Constraint,
+		const TMap<FName, int32>& BodyIndexByBone,
+		TSet<FName>& InOutJointNames,
+		TArray<int32>& InOutParentJointByBody,
+		FUERLRobotTopology& OutTopology,
+		FString& OutError)
 	{
 		if (!Constraint)
 		{
@@ -263,7 +285,7 @@ bool ReflectPhysicsAssetTopology(
 			OutError = TEXT("robot PhysicsAsset contains a constraint with no joint name");
 			return false;
 		}
-		if (JointNames.Contains(Joint.Name))
+		if (InOutJointNames.Contains(Joint.Name))
 		{
 			OutError = FString::Printf(
 				TEXT("robot PhysicsAsset has duplicate joint name '%s'"), *Joint.Name.ToString());
@@ -275,7 +297,7 @@ bool ReflectPhysicsAssetTopology(
 				TEXT("robot PhysicsAsset joint name '%s' must not contain '.'"), *Joint.Name.ToString());
 			return false;
 		}
-		JointNames.Add(Joint.Name);
+		InOutJointNames.Add(Joint.Name);
 
 		const int32* ChildIndex = BodyIndexByBone.Find(Instance.ConstraintBone1);
 		const int32* ParentIndex = BodyIndexByBone.Find(Instance.ConstraintBone2);
@@ -294,7 +316,7 @@ bool ReflectPhysicsAssetTopology(
 				TEXT("constraint '%s' cannot connect a body to itself"), *Joint.Name.ToString());
 			return false;
 		}
-		if (ParentJointByBody[*ChildIndex] != INDEX_NONE)
+		if (InOutParentJointByBody[*ChildIndex] != INDEX_NONE)
 		{
 			OutError = FString::Printf(
 				TEXT("body '%s' has more than one parent constraint"), *Instance.ConstraintBone1.ToString());
@@ -303,105 +325,142 @@ bool ReflectPhysicsAssetTopology(
 
 		Joint.ChildBodyIndex = *ChildIndex;
 		Joint.ParentBodyIndex = *ParentIndex;
-		ReflectConstraintCoordinates(Instance, Joint);
-		if (Joint.DegreesOfFreedom != 1 || Joint.Coordinate == EUERLJointCoordinate::None)
+		if (!ReflectConstraintFrameAndCoords(Instance, Joint, OutError))
 		{
-			OutError = FString::Printf(
-				TEXT("constraint '%s' has %d unlocked coordinates, expected exactly one"),
-				*Joint.Name.ToString(), Joint.DegreesOfFreedom);
-			return false;
-		}
-		if (!IsFinitePositionLimit(Joint))
-		{
-			OutError = FString::Printf(
-				TEXT("constraint '%s' has invalid position limits"), *Joint.Name.ToString());
 			return false;
 		}
 
-		const FTransform ChildFrame = Instance.GetRefFrame(EConstraintFrame::Frame1);
-		const FTransform ParentFrame = Instance.GetRefFrame(EConstraintFrame::Frame2);
-		if (ChildFrame.ContainsNaN() || ParentFrame.ContainsNaN()
-			|| !ChildFrame.GetRotation().IsNormalized() || !ParentFrame.GetRotation().IsNormalized())
-		{
-			OutError = FString::Printf(
-				TEXT("constraint '%s' has an invalid constraint frame"), *Joint.Name.ToString());
-			return false;
-		}
-		Joint.ChildFrame.bValid = true;
-		Joint.ChildFrame.PositionMetres = ChildFrame.GetLocation() / 100.0f;
-		Joint.ChildFrame.Rotation = ChildFrame.GetRotation();
-		Joint.ParentFrame.bValid = true;
-		Joint.ParentFrame.PositionMetres = ParentFrame.GetLocation() / 100.0f;
-		Joint.ParentFrame.Rotation = ParentFrame.GetRotation();
-
-		ParentJointByBody[*ChildIndex] = OutTopology.Joints.Num();
+		InOutParentJointByBody[*ChildIndex] = OutTopology.Joints.Num();
 		OutTopology.Joints.Add(MoveTemp(Joint));
+		return true;
 	}
 
-	TArray<int32> RootCandidates;
-	for (int32 BodyIndex = 0; BodyIndex < ParentJointByBody.Num(); ++BodyIndex)
+	bool ValidateTreeRootAndConnectivity(
+		const TArray<int32>& ParentJointByBody,
+		FUERLRobotTopology& InOutTopology,
+		FString& OutError)
 	{
-		if (ParentJointByBody[BodyIndex] == INDEX_NONE)
+		TArray<int32> RootCandidates;
+		for (int32 BodyIndex = 0; BodyIndex < ParentJointByBody.Num(); ++BodyIndex)
 		{
-			RootCandidates.Add(BodyIndex);
-		}
-	}
-	if (RootCandidates.Num() != 1)
-	{
-		OutError = FString::Printf(
-			TEXT("robot PhysicsAsset must have exactly one topology root, found %d"), RootCandidates.Num());
-		return false;
-	}
-	OutTopology.RootBodyIndex = RootCandidates[0];
-
-	TArray<bool> Reachable;
-	Reachable.Init(false, OutTopology.BodyNames.Num());
-	TArray<int32> Pending;
-	Pending.Add(OutTopology.RootBodyIndex);
-	while (Pending.Num() > 0)
-	{
-		const int32 BodyIndex = Pending.Pop(EAllowShrinking::No);
-		if (Reachable[BodyIndex])
-		{
-			continue;
-		}
-		Reachable[BodyIndex] = true;
-		for (const FUERLJointTopology& Joint : OutTopology.Joints)
-		{
-			if (Joint.ParentBodyIndex == BodyIndex && !Reachable[Joint.ChildBodyIndex])
+			if (ParentJointByBody[BodyIndex] == INDEX_NONE)
 			{
-				Pending.Add(Joint.ChildBodyIndex);
+				RootCandidates.Add(BodyIndex);
 			}
 		}
-	}
-	for (int32 BodyIndex = 0; BodyIndex < Reachable.Num(); ++BodyIndex)
-	{
-		if (!Reachable[BodyIndex])
+		if (RootCandidates.Num() != 1)
 		{
 			OutError = FString::Printf(
-				TEXT("robot PhysicsAsset body '%s' is disconnected from the topology root"),
-				*OutTopology.BodyNames[BodyIndex].ToString());
+				TEXT("robot PhysicsAsset must have exactly one topology root, found %d"), RootCandidates.Num());
+			return false;
+		}
+		InOutTopology.RootBodyIndex = RootCandidates[0];
+
+		TArray<bool> Reachable;
+		Reachable.Init(false, InOutTopology.BodyNames.Num());
+		TArray<int32> Pending;
+		Pending.Add(InOutTopology.RootBodyIndex);
+		while (Pending.Num() > 0)
+		{
+			const int32 BodyIndex = Pending.Pop(EAllowShrinking::No);
+			if (Reachable[BodyIndex])
+			{
+				continue;
+			}
+			Reachable[BodyIndex] = true;
+			for (const FUERLJointTopology& Joint : InOutTopology.Joints)
+			{
+				if (Joint.ParentBodyIndex == BodyIndex && !Reachable[Joint.ChildBodyIndex])
+				{
+					Pending.Add(Joint.ChildBodyIndex);
+				}
+			}
+		}
+		for (int32 BodyIndex = 0; BodyIndex < Reachable.Num(); ++BodyIndex)
+		{
+			if (!Reachable[BodyIndex])
+			{
+				OutError = FString::Printf(
+					TEXT("robot PhysicsAsset body '%s' is disconnected from the topology root"),
+					*InOutTopology.BodyNames[BodyIndex].ToString());
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ValidateKinematicRootAndBase(FUERLRobotTopology& InOutTopology, FString& OutError)
+	{
+		int32 KinematicBodyCount = 0;
+		for (int32 BodyIndex = 0; BodyIndex < InOutTopology.BodyMotionTypes.Num(); ++BodyIndex)
+		{
+			if (InOutTopology.BodyMotionTypes[BodyIndex] == EUERLBodyMotionType::Kinematic)
+			{
+				++KinematicBodyCount;
+			}
+		}
+		if (KinematicBodyCount > 1
+			|| (KinematicBodyCount == 1
+				&& InOutTopology.BodyMotionTypes[InOutTopology.RootBodyIndex] != EUERLBodyMotionType::Kinematic))
+		{
+			OutError = TEXT("robot PhysicsAsset allows only one kinematic body and it must be the topology root");
+			return false;
+		}
+		InOutTopology.bFixedBase =
+			InOutTopology.BodyMotionTypes[InOutTopology.RootBodyIndex] == EUERLBodyMotionType::Kinematic;
+		return true;
+	}
+}
+
+bool ReflectPhysicsAssetTopology(
+	const UPhysicsAsset* PhysicsAsset,
+	FUERLRobotTopology& OutTopology,
+	FString& OutError)
+{
+	using namespace UERLTopologyReflectorDetail;
+	OutTopology = FUERLRobotTopology();
+	OutError.Reset();
+
+	if (!PhysicsAsset)
+	{
+		OutError = TEXT("robot asset has no PhysicsAsset to reflect");
+		return false;
+	}
+
+	TMap<FName, int32> BodyIndexByBone;
+	if (!ReflectBodySetups(PhysicsAsset->SkeletalBodySetups, OutTopology, BodyIndexByBone, OutError))
+	{
+		return false;
+	}
+
+	const TArray<TObjectPtr<UPhysicsConstraintTemplate>>& Constraints = PhysicsAsset->ConstraintSetup;
+	if (Constraints.Num() != OutTopology.BodyNames.Num() - 1)
+	{
+		OutError = FString::Printf(
+			TEXT("robot PhysicsAsset must have exactly one parent constraint per non-root body (bodies=%d, constraints=%d)"),
+			OutTopology.BodyNames.Num(), Constraints.Num());
+		return false;
+	}
+
+	TSet<FName> JointNames;
+	TArray<int32> ParentJointByBody;
+	ParentJointByBody.Init(INDEX_NONE, OutTopology.BodyNames.Num());
+	OutTopology.Joints.Reserve(Constraints.Num());
+	for (const TObjectPtr<UPhysicsConstraintTemplate>& Constraint : Constraints)
+	{
+		if (!ReflectSingleConstraint(
+			Constraint.Get(), BodyIndexByBone, JointNames, ParentJointByBody, OutTopology, OutError))
+		{
 			return false;
 		}
 	}
 
-	int32 KinematicBodyCount = 0;
-	for (int32 BodyIndex = 0; BodyIndex < OutTopology.BodyMotionTypes.Num(); ++BodyIndex)
+	if (!ValidateTreeRootAndConnectivity(ParentJointByBody, OutTopology, OutError)
+		|| !ValidateKinematicRootAndBase(OutTopology, OutError))
 	{
-		if (OutTopology.BodyMotionTypes[BodyIndex] == EUERLBodyMotionType::Kinematic)
-		{
-			++KinematicBodyCount;
-		}
-	}
-	if (KinematicBodyCount > 1
-		|| (KinematicBodyCount == 1
-			&& OutTopology.BodyMotionTypes[OutTopology.RootBodyIndex] != EUERLBodyMotionType::Kinematic))
-	{
-		OutError = TEXT("robot PhysicsAsset allows only one kinematic body and it must be the topology root");
 		return false;
 	}
-	OutTopology.bFixedBase =
-		OutTopology.BodyMotionTypes[OutTopology.RootBodyIndex] == EUERLBodyMotionType::Kinematic;
+
 	CanonicalizeTopology(OutTopology);
 
 	UE_LOG(LogUERLRobot, Log,
@@ -425,5 +484,5 @@ bool FUERLTopologyReflector::ReflectSkeletalMesh(
 	{
 		return false;
 	}
-	return ReflectDefaultPositions(*SkeletalMesh, OutTopology, OutError);
+	return UERLTopologyReflectorDetail::ReflectDefaultPositions(*SkeletalMesh, OutTopology, OutError);
 }
