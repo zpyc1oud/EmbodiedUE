@@ -132,7 +132,6 @@ public:
 		if (!Transport || !Transport->Accept(Config.HandshakeTimeoutMs, bStopRequested, AcceptError))
 		{
 			if (!bStopRequested) { UE_LOG(LogUERLTransport, Error, TEXT("[VERIFY] SocketBridge accept failed: %s"), *AcceptError); }
-			CloseTransport();
 			if (!bStopRequested && Handler) { Handler->NotifyBridgeDisconnected(); }
 			return 1;
 		}
@@ -155,7 +154,6 @@ public:
 		{
 			Transport->WaitForPeerClose(FMath::Min(Config.RequestTimeoutMs, 100u), bStopRequested);
 		}
-		CloseTransport();
 		if (Handler)
 		{
 			if (bGracefulShutdown) { Handler->NotifyBridgeShutdownComplete(); }

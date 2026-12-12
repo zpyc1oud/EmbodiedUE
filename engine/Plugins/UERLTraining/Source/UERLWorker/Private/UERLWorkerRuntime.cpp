@@ -52,6 +52,7 @@ bool FUERLWorkerRuntime::Activate(const FUERLWorkerLaunchConfig& Config, FSessio
 	ActiveProjection.DecimationMax = UERLWorkerDefaults::Decimation;
 	Phase.Store(EUERLWorkerPhase::Booting);
 	bBridgeDisconnected.Store(false);
+	bRequestTimedOut.Store(false);
 	bFatalResponsePending.Store(false);
 	bRequestPending.Store(false);
 	RemainingFrames = 0;
@@ -94,17 +95,17 @@ void FUERLWorkerRuntime::Deactivate()
 
 	Phase.Store(EUERLWorkerPhase::ShuttingDown);
 	bBridgeDisconnected.Store(true);
+	bRequestTimedOut.Store(true);
 	CloseFrameGate();
-	if (RequestEvent) { RequestEvent->Trigger(); }
-	if (DoneEvent)
 	{
 		FScopeLock Guard(&RequestMutex);
+		if (RequestEvent) { RequestEvent->Trigger(); }
 		if (bRequestPending.Load())
 		{
 			PendingRequest.Fail(UERLBridgeError::ShuttingDown, TEXT("Worker is shutting down"));
 			bRequestPending.Store(false);
 		}
-		DoneEvent->Trigger();
+		if (DoneEvent) { DoneEvent->Trigger(); }
 	}
 
 	DestroyTrainingResources();
@@ -116,15 +117,18 @@ void FUERLWorkerRuntime::Deactivate()
 		SessionEndedCallback = nullptr;
 	}
 
-	if (RequestEvent)
 	{
-		FPlatformProcess::ReturnSynchEventToPool(RequestEvent);
-		RequestEvent = nullptr;
-	}
-	if (DoneEvent)
-	{
-		FPlatformProcess::ReturnSynchEventToPool(DoneEvent);
-		DoneEvent = nullptr;
+		FScopeLock Guard(&RequestMutex);
+		if (RequestEvent)
+		{
+			FPlatformProcess::ReturnSynchEventToPool(RequestEvent);
+			RequestEvent = nullptr;
+		}
+		if (DoneEvent)
+		{
+			FPlatformProcess::ReturnSynchEventToPool(DoneEvent);
+			DoneEvent = nullptr;
+		}
 	}
 	bActive = false;
 }
@@ -157,12 +161,183 @@ void FUERLWorkerRuntime::UnbindPipeline(UUERLStepPipeline* Pipeline)
 	}
 }
 
+bool FUERLWorkerRuntime::AllocateStagingBuffers(const FUERLWorkerProjection& Projection)
+{
+	const int64 ActionCount = static_cast<int64>(Projection.NumSlots) * Projection.ActionWidth;
+	const int64 StateCount = static_cast<int64>(Projection.NumSlots) * Projection.StateWidth;
+	if (Projection.NumSlots <= 0 || ActionCount <= 0 || ActionCount > MAX_int32
+		|| StateCount <= 0 || StateCount > MAX_int32)
+	{
+		return false;
+	}
+	StagedActions.SetNumZeroed(static_cast<int32>(ActionCount));
+	StagedStates.SetNumZeroed(static_cast<int32>(StateCount));
+	StagedFaults.SetNumZeroed(Projection.NumSlots);
+	StagedResetMask.SetNumZeroed(Projection.NumSlots);
+	StagedEpisodes.SetNumZeroed(Projection.NumSlots);
+	return true;
+}
+
+void FUERLWorkerRuntime::ResetStagingBuffers()
+{
+	FScopeLock Guard(&RequestMutex);
+	StagedActions.Reset();
+	StagedStates.Reset();
+	StagedFaults.Reset();
+	StagedResetMask.Reset();
+	StagedEpisodes.Reset();
+}
+
+bool FUERLWorkerRuntime::HasBatchOutput(EUERLBridgeRequestType Type)
+{
+	return Type == EUERLBridgeRequestType::CommitInitialize
+		|| Type == EUERLBridgeRequestType::Step
+		|| Type == EUERLBridgeRequestType::Reset;
+}
+
+void FUERLWorkerRuntime::BindStagedOutputViewsLocked(
+	const FUERLBridgeRequest& InRequest,
+	FUERLBridgeRequest& OutStagedRequest)
+{
+	if (!HasBatchOutput(InRequest.Type))
+	{
+		return;
+	}
+	if (InRequest.States.IsValid()
+		&& static_cast<int64>(InRequest.States.NumRows) * InRequest.States.NumColumns == StagedStates.Num())
+	{
+		OutStagedRequest.States = { StagedStates.GetData(), InRequest.States.NumRows, InRequest.States.NumColumns };
+	}
+	if (InRequest.Faults.IsValid() && InRequest.Faults.NumRows == StagedFaults.Num())
+	{
+		OutStagedRequest.Faults = { StagedFaults.GetData(), InRequest.Faults.NumRows };
+	}
+}
+
+void FUERLWorkerRuntime::StageRequestInputsLocked(
+	const FUERLBridgeRequest& InRequest,
+	FUERLBridgeRequest& OutStagedRequest)
+{
+	OutStagedRequest = InRequest;
+	OutStagedRequest.Actions = { nullptr, InRequest.Actions.NumRows, InRequest.Actions.NumColumns };
+	OutStagedRequest.States = { nullptr, InRequest.States.NumRows, InRequest.States.NumColumns };
+	OutStagedRequest.Faults = { nullptr, InRequest.Faults.NumRows };
+
+	if (InRequest.Type == EUERLBridgeRequestType::CommitInitialize && InRequest.Projection.IsValid())
+	{
+		AllocateStagingBuffers(InRequest.Projection);
+	}
+	if (InRequest.Type == EUERLBridgeRequestType::Step
+		&& InRequest.Actions.IsValid()
+		&& static_cast<int64>(InRequest.Actions.NumRows) * InRequest.Actions.NumColumns == StagedActions.Num())
+	{
+		FMemory::Memcpy(
+			StagedActions.GetData(),
+			InRequest.Actions.Data,
+			static_cast<SIZE_T>(StagedActions.Num()) * sizeof(float));
+		OutStagedRequest.Actions = { StagedActions.GetData(), InRequest.Actions.NumRows, InRequest.Actions.NumColumns };
+	}
+	if (InRequest.Type == EUERLBridgeRequestType::Reset && StagedResetMask.Num() > 0)
+	{
+		FMemory::Memzero(StagedResetMask.GetData(), StagedResetMask.Num());
+		for (const int32 SlotId : InRequest.ResetSlots)
+		{
+			if (SlotId >= 0 && SlotId < StagedResetMask.Num())
+			{
+				StagedResetMask[SlotId] = 1;
+			}
+		}
+	}
+	BindStagedOutputViewsLocked(InRequest, OutStagedRequest);
+}
+
+void FUERLWorkerRuntime::CopyStagedOutputsLocked(
+	const FUERLBridgeRequest& Completed,
+	FUERLBridgeRequest& InOutRequest) const
+{
+	const FUERLConstBatchView CallerActions = InOutRequest.Actions;
+	const FUERLMutableBatchView CallerStates = InOutRequest.States;
+	const FUERLFaultBatchView CallerFaults = InOutRequest.Faults;
+
+	InOutRequest = Completed;
+	InOutRequest.Actions = CallerActions;
+	InOutRequest.States = CallerStates;
+	InOutRequest.Faults = CallerFaults;
+
+	if (!InOutRequest.bOk)
+	{
+		return;
+	}
+	if (HasBatchOutput(InOutRequest.Type))
+	{
+		if (CallerStates.IsValid()
+			&& static_cast<int64>(CallerStates.NumRows) * CallerStates.NumColumns == StagedStates.Num())
+		{
+			FMemory::Memcpy(
+				CallerStates.Data,
+				StagedStates.GetData(),
+				static_cast<SIZE_T>(StagedStates.Num()) * sizeof(float));
+		}
+		if (CallerFaults.IsValid() && CallerFaults.NumRows == StagedFaults.Num())
+		{
+			FMemory::Memcpy(
+				CallerFaults.Data,
+				StagedFaults.GetData(),
+				static_cast<SIZE_T>(StagedFaults.Num()) * sizeof(uint8));
+		}
+	}
+	if ((InOutRequest.Type == EUERLBridgeRequestType::CommitInitialize
+		|| InOutRequest.Type == EUERLBridgeRequestType::Reset
+		|| InOutRequest.Type == EUERLBridgeRequestType::Shutdown)
+		&& StagedEpisodes.Num() > 0 && Completed.EpisodeIndices.Num() == StagedEpisodes.Num())
+	{
+		InOutRequest.EpisodeIndices = StagedEpisodes;
+	}
+}
+
+void FUERLWorkerRuntime::AbortActiveStepForCancel()
+{
+	RemainingFrames = 0;
+	ActiveStepRequest = FUERLBridgeRequest();
+	if (Phase.Load() != EUERLWorkerPhase::ShuttingDown)
+	{
+		Phase.Store(EUERLWorkerPhase::Failed);
+	}
+}
+
+bool FUERLWorkerRuntime::EnqueueRequestLocked(FUERLBridgeRequest& InOutRequest)
+{
+	if (bRequestPending.Load())
+	{
+		InOutRequest.Fail(UERLBridgeError::AlreadyInflight, TEXT("a Worker request is already pending"));
+		return false;
+	}
+	if (bBridgeDisconnected.Load())
+	{
+		InOutRequest.Fail(UERLBridgeError::TransportFailure, TEXT("Worker session is disconnected"));
+		return false;
+	}
+	bRequestTimedOut.Store(false);
+	StageRequestInputsLocked(InOutRequest, PendingRequest);
+	PendingRequest.bOk = false;
+	PendingRequest.ErrorCode = UERLBridgeError::WorkerFatal;
+	PendingRequest.ErrorMessage.Reset();
+	DoneEvent->Reset();
+	bRequestPending.Store(true);
+	return true;
+}
+
 void FUERLWorkerRuntime::SubmitAndWait(FUERLBridgeRequest& InOutRequest)
 {
 	checkf(!IsInGameThread(), TEXT("Bridge requests must enter the Worker from its I/O thread"));
 	if (!RequestEvent || !DoneEvent || !bActive)
 	{
 		InOutRequest.Fail(UERLBridgeError::ShuttingDown, TEXT("Worker Runtime is inactive"));
+		return;
+	}
+	if (bBridgeDisconnected.Load() || IsEngineExitRequested())
+	{
+		InOutRequest.Fail(UERLBridgeError::TransportFailure, TEXT("Worker session is disconnected or exiting"));
 		return;
 	}
 	if (InOutRequest.Type == EUERLBridgeRequestType::Step)
@@ -176,23 +351,16 @@ void FUERLWorkerRuntime::SubmitAndWait(FUERLBridgeRequest& InOutRequest)
 
 	{
 		FScopeLock Guard(&RequestMutex);
-		if (bRequestPending.Load())
+		if (!EnqueueRequestLocked(InOutRequest))
 		{
-			InOutRequest.Fail(UERLBridgeError::AlreadyInflight, TEXT("a Worker request is already pending"));
 			return;
 		}
-		PendingRequest = InOutRequest;
-		PendingRequest.bOk = false;
-		PendingRequest.ErrorCode = UERLBridgeError::WorkerFatal;
-		PendingRequest.ErrorMessage.Reset();
-		DoneEvent->Reset();
-		bRequestPending.Store(true);
 	}
 	RequestEvent->Trigger();
 
 	bool bCompleted = false;
 	const double Deadline = FPlatformTime::Seconds() + FMath::Max(1u, InOutRequest.TimeoutMs) / 1000.0;
-	while (!(bCompleted = DoneEvent->Wait(FTimespan::FromMilliseconds(50))))
+	while (!(bCompleted = DoneEvent->Wait(FTimespan::FromMilliseconds(10))))
 	{
 		if (bBridgeDisconnected.Load() || IsEngineExitRequested() || FPlatformTime::Seconds() >= Deadline)
 		{
@@ -201,20 +369,32 @@ void FUERLWorkerRuntime::SubmitAndWait(FUERLBridgeRequest& InOutRequest)
 	}
 
 	FScopeLock Guard(&RequestMutex);
-	if (bCompleted || !bRequestPending.Load())
+	FinalizeSubmittedRequestLocked(bCompleted, InOutRequest);
+}
+
+void FUERLWorkerRuntime::FinalizeSubmittedRequestLocked(bool bCompleted, FUERLBridgeRequest& InOutRequest)
+{
+	if ((bCompleted || !bRequestPending.Load()) && !IsRequestCancelled())
 	{
-		InOutRequest = PendingRequest;
+		CopyStagedOutputsLocked(PendingRequest, InOutRequest);
+		return;
 	}
-	else
-	{
-		InOutRequest.Fail(UERLBridgeError::TransportFailure, TEXT("Worker request deadline expired or session stopped"));
-		NotifyBridgeDisconnected();
-	}
+	bRequestTimedOut.Store(true);
+	bBridgeDisconnected.Store(true);
+	bRequestPending.Store(false);
+	InOutRequest.Fail(UERLBridgeError::TransportFailure, TEXT("Worker request deadline expired or session stopped"));
+	if (RequestEvent) { RequestEvent->Trigger(); }
 }
 
 void FUERLWorkerRuntime::NotifyBridgeDisconnected()
 {
 	bBridgeDisconnected.Store(true);
+	WakeRequestWaiter();
+}
+
+void FUERLWorkerRuntime::WakeRequestWaiter()
+{
+	FScopeLock Guard(&RequestMutex);
 	if (RequestEvent) { RequestEvent->Trigger(); }
 }
 
@@ -243,12 +423,12 @@ void FUERLWorkerRuntime::NotifyBridgeShutdownComplete()
 
 bool FUERLWorkerRuntime::TryTakeRequest(FUERLBridgeRequest& OutRequest)
 {
-	if (!bRequestPending.Load())
+	if (!bRequestPending.Load() || IsRequestCancelled())
 	{
 		return false;
 	}
 	FScopeLock Guard(&RequestMutex);
-	if (!bRequestPending.Load())
+	if (!bRequestPending.Load() || IsRequestCancelled())
 	{
 		return false;
 	}
@@ -258,6 +438,10 @@ bool FUERLWorkerRuntime::TryTakeRequest(FUERLBridgeRequest& OutRequest)
 
 void FUERLWorkerRuntime::WaitForRequest(uint32 TimeoutMs)
 {
+	if (IsEngineExitRequested() || bBridgeDisconnected.Load())
+	{
+		return;
+	}
 	if (RequestEvent) { RequestEvent->Wait(TimeoutMs); }
 }
 
@@ -265,7 +449,16 @@ void FUERLWorkerRuntime::CompleteRequest(const FUERLBridgeRequest& Response)
 {
 	{
 		FScopeLock Guard(&RequestMutex);
+		if (IsRequestCancelled())
+		{
+			bRequestPending.Store(false);
+			return;
+		}
 		PendingRequest = Response;
+		if (Response.EpisodeIndices.Num() > 0)
+		{
+			StagedEpisodes = Response.EpisodeIndices;
+		}
 		bRequestPending.Store(false);
 	}
 	if (DoneEvent) { DoneEvent->Trigger(); }
@@ -569,7 +762,16 @@ void FUERLWorkerRuntime::CommitInitialize(FUERLBridgeRequest& Request)
 	}
 
 	Safety.Initialize(Request.Projection.NumSlots, Request.SelectedSchema.StateWidth);
+	{
+		FScopeLock Guard(&RequestMutex);
+		if (StagedStates.Num() != static_cast<int64>(Request.Projection.NumSlots) * Request.Projection.StateWidth)
+		{
+			AllocateStagingBuffers(Request.Projection);
+		}
+	}
 	ActiveInitializeRequest = Request;
+	ActiveInitializeRequest.States = { StagedStates.GetData(), Request.Projection.NumSlots, Request.Projection.StateWidth };
+	ActiveInitializeRequest.Faults = { StagedFaults.GetData(), Request.Projection.NumSlots };
 	ActiveInitializeRequest.Succeed();
 	ClearPreparedState();
 	Request.Succeed();
@@ -580,6 +782,15 @@ void FUERLWorkerRuntime::CommitInitialize(FUERLBridgeRequest& Request)
 
 void FUERLWorkerRuntime::FinishInitializeStabilization()
 {
+	if (IsRequestCancelled())
+	{
+		ActiveInitializeRequest = FUERLBridgeRequest();
+		if (Phase.Load() != EUERLWorkerPhase::ShuttingDown)
+		{
+			Phase.Store(EUERLWorkerPhase::Failed);
+		}
+		return;
+	}
 	if (Phase.Load() != EUERLWorkerPhase::StabilizingInitialize || !Pool)
 	{
 		return;
@@ -723,6 +934,7 @@ void FUERLWorkerRuntime::DestroyTrainingResources()
 	ActiveStepDecimation = UERLWorkerDefaults::Decimation;
 	ActiveInitializeRequest = FUERLBridgeRequest();
 	ActiveStepRequest = FUERLBridgeRequest();
+	ResetStagingBuffers();
 	if (Pool)
 	{
 		Pool->Destroy();
@@ -754,3 +966,26 @@ void FUERLWorkerRuntime::NotifySessionEnded(EUERLSessionEndReason Reason)
 		Callback(Reason);
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FUERLWorkerRuntime::ConfigureStagingForTest(const FUERLWorkerProjection& Projection, EUERLWorkerPhase InitialPhase)
+{
+	FScopeLock Guard(&RequestMutex);
+	ActiveProjection = Projection;
+	AllocateStagingBuffers(Projection);
+	Phase.Store(InitialPhase);
+}
+
+void FUERLWorkerRuntime::StageActiveStepForTest(const FUERLBridgeRequest& Request, int32 InRemainingFrames)
+{
+	ActiveStepRequest = Request;
+	ActiveStepDecimation = FMath::Max(1, InRemainingFrames);
+	RemainingFrames = ActiveStepDecimation;
+	Phase.Store(EUERLWorkerPhase::ActiveStep);
+}
+
+void FUERLWorkerRuntime::CompleteRequestForTest(const FUERLBridgeRequest& Response)
+{
+	CompleteRequest(Response);
+}
+#endif

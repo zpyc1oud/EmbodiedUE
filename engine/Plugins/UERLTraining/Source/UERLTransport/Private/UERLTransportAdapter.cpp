@@ -14,6 +14,7 @@ namespace
 
 		virtual bool Listen(int32 Port, FString& OutError) override
 		{
+			bInterrupted.Store(false);
 			Subsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 			if (!Subsystem) { OutError = TEXT("socket subsystem unavailable"); return false; }
 			TSharedRef<FInternetAddr> Address = Subsystem->CreateInternetAddr();
@@ -35,12 +36,13 @@ namespace
 		virtual bool Accept(uint32 TimeoutMs, const FThreadSafeBool& StopRequested, FString& OutError) override
 		{
 			const double Deadline = FPlatformTime::Seconds() + TimeoutMs / 1000.0;
-			while (!StopRequested && FPlatformTime::Seconds() < Deadline)
+			const FTimespan WaitSlice = FTimespan::FromMilliseconds(10);
+			while (!bInterrupted.Load() && !StopRequested && FPlatformTime::Seconds() < Deadline)
 			{
 				bool bPending = false;
-				if (Listener && Listener->WaitForPendingConnection(bPending, FTimespan::FromMilliseconds(50)) && bPending)
+				if (Listener && Listener->WaitForPendingConnection(bPending, WaitSlice) && bPending)
 				{
-					FScopeLock Lock(&Mutex);
+					if (bInterrupted.Load() || StopRequested) { break; }
 					Connection = Listener->Accept(TEXT("uerl-socket-bridge-session"));
 					if (Connection)
 					{
@@ -50,7 +52,9 @@ namespace
 					}
 				}
 			}
-			OutError = StopRequested ? TEXT("transport stopped") : TEXT("accept deadline expired");
+			OutError = (bInterrupted.Load() || StopRequested)
+				? TEXT("transport stopped")
+				: TEXT("accept deadline expired");
 			return false;
 		}
 
@@ -58,10 +62,12 @@ namespace
 		bool TransferExact(ESocketWaitConditions::Type Condition, int32 NumBytes, double DeadlineSeconds,
 			const FThreadSafeBool& StopRequested, TransferFn&& Transfer)
 		{
+			const FTimespan WaitSlice = FTimespan::FromMilliseconds(10);
 			int32 Total = 0;
-			while (Total < NumBytes && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
+			while (Total < NumBytes && !bInterrupted.Load() && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
 			{
-				if (!Connection || !Connection->Wait(Condition, FTimespan::FromMilliseconds(50))) { continue; }
+				if (!Connection || !Connection->Wait(Condition, WaitSlice)) { continue; }
+				if (bInterrupted.Load() || StopRequested) { return false; }
 				int32 Moved = 0;
 				if (!Transfer(Total, NumBytes - Total, Moved) || Moved <= 0) { return false; }
 				Total += Moved;
@@ -92,12 +98,17 @@ namespace
 		virtual void WaitForPeerClose(uint32 TimeoutMs, const FThreadSafeBool& StopRequested) override
 		{
 			const double Deadline = FPlatformTime::Seconds() + TimeoutMs / 1000.0;
+			const FTimespan WaitSlice = FTimespan::FromMilliseconds(10);
 			uint8 Probe = 0;
-			while (Connection && !StopRequested && FPlatformTime::Seconds() < Deadline)
+			while (Connection && !bInterrupted.Load() && !StopRequested && FPlatformTime::Seconds() < Deadline)
 			{
-				if (!Connection->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(50)))
+				if (!Connection->Wait(ESocketWaitConditions::WaitForRead, WaitSlice))
 				{
 					continue;
+				}
+				if (bInterrupted.Load() || StopRequested)
+				{
+					return;
 				}
 				int32 Read = 0;
 				if (!Connection->Recv(&Probe, 1, Read) || Read <= 0)
@@ -109,21 +120,23 @@ namespace
 
 		virtual void Interrupt() override
 		{
-			FScopeLock Lock(&Mutex);
-			if (Connection) { Connection->Close(); }
-			if (Listener) { Listener->Close(); }
+			bInterrupted.Store(true);
 		}
 
 		virtual void Close() override
 		{
-			FScopeLock Lock(&Mutex);
+			bInterrupted.Store(true);
 			if (Connection && Subsystem)
 			{
 				Connection->SetLinger(true, 1);
 				Connection->Close();
 				Subsystem->DestroySocket(Connection);
 			}
-			if (Listener && Subsystem) { Listener->Close(); Subsystem->DestroySocket(Listener); }
+			if (Listener && Subsystem)
+			{
+				Listener->Close();
+				Subsystem->DestroySocket(Listener);
+			}
 			Connection = nullptr;
 			Listener = nullptr;
 			Subsystem = nullptr;
@@ -133,7 +146,7 @@ namespace
 		ISocketSubsystem* Subsystem = nullptr;
 		FSocket* Listener = nullptr;
 		FSocket* Connection = nullptr;
-		FCriticalSection Mutex;
+		TAtomic<bool> bInterrupted{ false };
 	};
 }
 
@@ -144,20 +157,20 @@ TUniquePtr<IUERLTransport> MakeUERLSocketTransport()
 
 bool FUERLInMemoryTransport::Listen(int32 Port, FString& OutError)
 {
-	bInterrupted = false;
+	bInterrupted.Store(false);
 	ReadOffset = 0;
 	return Port > 0;
 }
 
 bool FUERLInMemoryTransport::Accept(uint32 TimeoutMs, const FThreadSafeBool& StopRequested, FString& OutError)
 {
-	return !StopRequested && !bInterrupted;
+	return !StopRequested && !bInterrupted.Load();
 }
 
 bool FUERLInMemoryTransport::ReadExact(
 	uint8* Buffer, int32 NumBytes, double DeadlineSeconds, const FThreadSafeBool& StopRequested)
 {
-	if (bInterrupted || StopRequested || NumBytes < 0 || Incoming.Num() - ReadOffset < NumBytes) { return false; }
+	if (bInterrupted.Load() || StopRequested || NumBytes < 0 || Incoming.Num() - ReadOffset < NumBytes) { return false; }
 	FMemory::Memcpy(Buffer, Incoming.GetData() + ReadOffset, NumBytes);
 	ReadOffset += NumBytes;
 	return true;
@@ -166,7 +179,7 @@ bool FUERLInMemoryTransport::ReadExact(
 bool FUERLInMemoryTransport::WriteExact(
 	const uint8* Buffer, int32 NumBytes, double DeadlineSeconds, const FThreadSafeBool& StopRequested)
 {
-	if (bInterrupted || StopRequested || NumBytes < 0) { return false; }
+	if (bInterrupted.Load() || StopRequested || NumBytes < 0) { return false; }
 	Outgoing.Append(Buffer, NumBytes);
 	return true;
 }
@@ -176,7 +189,7 @@ void FUERLInMemoryTransport::Close()
 	Incoming.Reset();
 	Outgoing.Reset();
 	ReadOffset = 0;
-	bInterrupted = true;
+	bInterrupted.Store(true);
 }
 
 TArray<uint8> FUERLInMemoryTransport::DrainWritten()

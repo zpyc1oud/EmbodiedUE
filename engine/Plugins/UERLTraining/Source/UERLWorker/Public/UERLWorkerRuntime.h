@@ -99,6 +99,8 @@ public:
 	bool TryTakeRequest(FUERLBridgeRequest& OutRequest);
 	/** Wait for a pending request or the supplied timeout. */
 	void WaitForRequest(uint32 TimeoutMs);
+	/** Wake any Game Thread wait on RequestEvent (e.g., on engine exit). */
+	void WakeRequestWaiter();
 	/** Execute one validated request on the Game Thread and report gate actions. */
 	void ProcessRequestGameThread(FUERLBridgeRequest& Request, bool& bOutReleaseFrame, bool& bOutExit);
 	/** Fail a pending request before it reaches the domain pipeline. */
@@ -109,6 +111,8 @@ public:
 	bool StopForWorkerFailure();
 	/** Return whether the Bridge has disconnected from the Worker. */
 	bool IsBridgeDisconnected() const { return bBridgeDisconnected.Load(); }
+	/** Return whether the active request was cancelled by timeout or disconnect. */
+	bool IsRequestCancelled() const { return bRequestTimedOut.Load() || bBridgeDisconnected.Load(); }
 
 	/** Apply the active command batch before the next physics frame. */
 	bool ApplyActiveCommands();
@@ -128,9 +132,25 @@ public:
 	/** Publish Initialize after one post-spawn Chaos stabilization frame. */
 	void FinishInitializeStabilization();
 
+#if WITH_DEV_AUTOMATION_TESTS
+	void ConfigureStagingForTest(const FUERLWorkerProjection& Projection, EUERLWorkerPhase InitialPhase);
+	void StageActiveStepForTest(const FUERLBridgeRequest& Request, int32 InRemainingFrames);
+	void CompleteRequestForTest(const FUERLBridgeRequest& Response);
+#endif
+
 private:
 	FUERLWorkerRuntime() = default;
 	~FUERLWorkerRuntime();
+
+	bool AllocateStagingBuffers(const FUERLWorkerProjection& Projection);
+	void ResetStagingBuffers();
+	static bool HasBatchOutput(EUERLBridgeRequestType Type);
+	void BindStagedOutputViewsLocked(const FUERLBridgeRequest& InRequest, FUERLBridgeRequest& OutStagedRequest);
+	void StageRequestInputsLocked(const FUERLBridgeRequest& InRequest, FUERLBridgeRequest& OutStagedRequest);
+	void CopyStagedOutputsLocked(const FUERLBridgeRequest& Completed, FUERLBridgeRequest& InOutRequest) const;
+	bool EnqueueRequestLocked(FUERLBridgeRequest& InOutRequest);
+	void FinalizeSubmittedRequestLocked(bool bCompleted, FUERLBridgeRequest& InOutRequest);
+	void AbortActiveStepForCancel();
 
 	void CompleteRequest(const FUERLBridgeRequest& Response);
 	void PrepareInitialize(FUERLBridgeRequest& Request);
@@ -160,6 +180,7 @@ private:
 	bool bActive = false;
 	TAtomic<EUERLWorkerPhase> Phase{ EUERLWorkerPhase::Booting };
 	TAtomic<bool> bBridgeDisconnected{ false };
+	TAtomic<bool> bRequestTimedOut{ false };
 	TAtomic<bool> bFatalResponsePending{ false };
 	FCriticalSection SessionEndMutex;
 	FSessionEnded SessionEndedCallback;
@@ -188,6 +209,11 @@ private:
 
 	FCriticalSection RequestMutex;
 	FUERLBridgeRequest PendingRequest;
+	TArray<float> StagedActions;
+	TArray<float> StagedStates;
+	TArray<uint8> StagedFaults;
+	TArray<uint8> StagedResetMask;
+	TArray<uint64> StagedEpisodes;
 	TAtomic<bool> bRequestPending{ false };
 	FEvent* RequestEvent = nullptr;
 	FEvent* DoneEvent = nullptr;
