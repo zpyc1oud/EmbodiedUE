@@ -28,10 +28,21 @@ class ImpactedTestPlan:
     run_boundary_check: bool
 
 
+def _pytest_target(path: str) -> str:
+    """Run a changed test directly, or its owning suite for helpers, fixtures and deletions."""
+    candidate = REPO_ROOT / path
+    if candidate.match("test_*.py") and candidate.is_file():
+        return path
+    for suite in ("tests/python/unit", "tests/python/integration", "tests/python", "tests/protocol", "tests/parity"):
+        if (path == suite or path.startswith(f"{suite}/")) and (REPO_ROOT / suite).is_dir():
+            return suite
+    return "tests/tooling"
+
+
 def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
     """Map repository-relative changed paths to a minimal verification routing plan."""
 
-    normalized = tuple(sorted({p.replace("\\", "/").lstrip("./") for p in changed_files if p.strip()}))
+    normalized = tuple(sorted({p.replace("\\", "/").removeprefix("./") for p in changed_files if p.strip()}))
     pytest_targets: set[str] = set()
     run_ue_automation = False
     run_e2e_smoke = False
@@ -47,6 +58,7 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
                 pytest_targets.add("tests/protocol/unit/test_session_state_machine.py")
         if path.startswith("scripts/") or path in {
             "pyproject.toml",
+            "uv.lock",
             ".github/workflows/static-checks.yml",
             ".github/workflows/ue-windows-checks.yml",
             ".github/workflows/ue-windows-release.yml",
@@ -63,7 +75,7 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
                 run_ue_automation = True
             if path in {"scripts/run_e2e.py", "scripts/test_runner_support.py"}:
                 run_e2e_smoke = True
-        if path.startswith("src/uerl/core/codec/"):
+        if path.startswith(("src/uerl/core/codec/", "protocol/")) or path == "scripts/generate_protocol.py":
             run_boundary_check = True
             run_ue_automation = True
             run_e2e_smoke = True
@@ -71,8 +83,7 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
         elif path.startswith("src/uerl/cli/"):
             run_docs_check = True
             run_boundary_check = True
-            pytest_targets.update({"tests/python/unit/test_cli_main.py", "tests/tooling/test_import_isolation.py"})
-            pytest_targets.add("tests/python/unit")
+            pytest_targets.update({"tests/python/unit", "tests/tooling/test_import_isolation.py"})
         elif path.startswith("src/uerl/core/mdp/"):
             run_boundary_check = True
             run_ue_automation = True
@@ -90,7 +101,9 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
             run_ue_automation = True
             run_e2e_smoke = True
         elif path.startswith("tests/"):
-            pytest_targets.add(path if path.endswith(".py") else "tests/tooling")
+            pytest_targets.add(path)
+            if path.startswith(("tests/parity/cases/", "tests/parity/fixtures/")):
+                run_ue_automation = True
         elif path.startswith(
             (
                 "engine/Plugins/UERLTraining/Source/UERLWorker/",
@@ -106,9 +119,12 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
             run_boundary_check = True
             pytest_targets.add("tests/tooling/test_arch_boundaries.py")
 
+    targets = {_pytest_target(path) for path in pytest_targets}
+    # Do not pass an explicit file alongside its suite: pytest can collect it twice.
+    selected = [path for path in targets if not any(parent.as_posix() in targets for parent in Path(path).parents)]
     return ImpactedTestPlan(
         changed_files=normalized,
-        pytest_targets=tuple(sorted(pytest_targets)),
+        pytest_targets=tuple(sorted(selected)),
         run_ue_automation=run_ue_automation,
         run_e2e_smoke=run_e2e_smoke,
         run_docs_check=run_docs_check,
@@ -117,20 +133,22 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
 
 
 def _git_changed_files(repo_root: Path, base: str) -> list[str]:
+    # A rename can cross execution owners. Route both the removal and addition.
+    command = ["git", "diff", "--name-only", "--no-renames", "-z"]
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", f"{base}...HEAD"],
+            [*command, f"{base}...HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
-            text=True,
+            encoding="utf-8",
         )
     except subprocess.CalledProcessError:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", base],
+            [*command, base],
             cwd=repo_root,
-            text=True,
+            encoding="utf-8",
         )
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    return [path for path in out.split("\0") if path]
 
 
 def main(argv: list[str] | None = None) -> int:
