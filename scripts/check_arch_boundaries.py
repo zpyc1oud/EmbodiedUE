@@ -76,14 +76,17 @@ RUNTIME_FORBIDDEN_DEPS = frozenset(
     }
 )
 EDITOR_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain", "Sockets", "Networking"})
-TERRAIN_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking"})
+TERRAIN_FORBIDDEN_DEPS = frozenset(
+    {"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking", "UnrealEd", "NNERuntimeORT"}
+)
 
+_BUILD_DEP_LIST_PATTERN = r"(?:(?:Public|Private)(?:Dependency|IncludePath)|DynamicallyLoaded)ModuleNames"
 _MODULE_DEP_RE = re.compile(
-    r"(?:Public|Private)DependencyModuleNames\.Add(?:Range)?\((.*?)\)\s*;",
+    rf"{_BUILD_DEP_LIST_PATTERN}\.Add(?:Range)?\((.*?)\)\s*;",
     re.DOTALL,
 )
 _STRING_RE = re.compile(r'"([^"]+)"')
-_SINGLE_ADD_RE = re.compile(r'(?:Public|Private)DependencyModuleNames\.Add\(\s*"([^"]+)"\s*\)')
+_SINGLE_ADD_RE = re.compile(rf'{_BUILD_DEP_LIST_PATTERN}\.Add\(\s*"([^"]+)"\s*\)')
 
 _CPP_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 _CPP_ROBOT_LITERAL_RE = re.compile(
@@ -218,7 +221,7 @@ def _strip_cpp_comments_preserving_lines(text: str) -> str:
 
 
 def _direct_build_deps(build_cs: Path) -> set[str]:
-    text = build_cs.read_text(encoding="utf-8-sig")
+    text = _strip_cpp_comments_preserving_lines(build_cs.read_text(encoding="utf-8-sig"))
     deps: set[str] = set()
     for block in _MODULE_DEP_RE.findall(text):
         deps.update(_STRING_RE.findall(block))
@@ -367,7 +370,7 @@ def _check_build_closure(repo_root: Path) -> list[BoundaryViolation]:
                     _rel(repo_root, terrain_build),
                     None,
                     f"UERLTerrain dependency closure includes forbidden modules: {leaked}",
-                    "Keep UERLTerrain independent of Worker, Provider, and Transport.",
+                    "Keep UERLTerrain independent of Worker, Provider, Transport, UnrealEd, and NNERuntimeORT.",
                 )
             )
     return violations

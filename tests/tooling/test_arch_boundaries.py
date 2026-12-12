@@ -429,3 +429,41 @@ def test_build_closure_bans_unrealed_and_nneruntimeort_in_engine_runtime_modules
     )
     ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
     assert ok_report.ok, ok_report.violations
+
+
+def test_build_closure_ignores_commented_out_module_names_in_build_cs(tmp_path: Path) -> None:
+    policy_build = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/UERLPolicy.Build.cs"
+    policy_build.parent.mkdir(parents=True)
+    policy_build.write_text(
+        "PrivateDependencyModuleNames.AddRange(new[]\n"
+        "{\n"
+        '    // "UnrealEd" and "NNERuntimeORT" are intentionally not linked\n'
+        '    /* "NNERuntimeORT", "UnrealEd" */\n'
+        '    "NNE",\n'
+        "});\n",
+        encoding="utf-8",
+    )
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert report.ok, report.violations
+
+
+def test_build_closure_bans_unrealed_and_nneruntimeort_in_terrain_module(tmp_path: Path) -> None:
+    terrain_build = tmp_path / "engine/Plugins/UERLTraining/Source/UERLTerrain/UERLTerrain.Build.cs"
+    terrain_build.parent.mkdir(parents=True)
+    terrain_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "Chaos", "UnrealEd", "NNERuntimeORT" });\n',
+        encoding="utf-8",
+    )
+    bad_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert not bad_report.ok
+    assert any(
+        "UERLTerrain.Build.cs" in item.path and "UnrealEd" in item.message and "NNERuntimeORT" in item.message
+        for item in bad_report.violations
+    )
+
+    terrain_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "Chaos", "ProceduralMeshComponent" });\n',
+        encoding="utf-8",
+    )
+    ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert ok_report.ok, ok_report.violations
