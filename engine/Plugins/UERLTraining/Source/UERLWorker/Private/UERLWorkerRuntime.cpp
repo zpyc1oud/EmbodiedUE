@@ -230,8 +230,6 @@ bool FUERLWorkerRuntime::AllocateStagingBuffers(const FUERLWorkerProjection& Pro
 	StagedActions.SetNumZeroed(static_cast<int32>(ActionCount));
 	StagedStates.SetNumZeroed(static_cast<int32>(StateCount));
 	StagedFaults.SetNumZeroed(Projection.NumSlots);
-	StagedResetMask.SetNumZeroed(Projection.NumSlots);
-	StagedEpisodes.SetNumZeroed(Projection.NumSlots);
 	return true;
 }
 
@@ -241,8 +239,6 @@ void FUERLWorkerRuntime::ResetStagingBuffers()
 	StagedActions.Reset();
 	StagedStates.Reset();
 	StagedFaults.Reset();
-	StagedResetMask.Reset();
-	StagedEpisodes.Reset();
 }
 
 bool FUERLWorkerRuntime::HasBatchOutput(EUERLBridgeRequestType Type)
@@ -294,17 +290,6 @@ void FUERLWorkerRuntime::StageRequestInputsLocked(
 			static_cast<SIZE_T>(StagedActions.Num()) * sizeof(float));
 		OutStagedRequest.Actions = { StagedActions.GetData(), InRequest.Actions.NumRows, InRequest.Actions.NumColumns };
 	}
-	if (InRequest.Type == EUERLBridgeRequestType::Reset && StagedResetMask.Num() > 0)
-	{
-		FMemory::Memzero(StagedResetMask.GetData(), StagedResetMask.Num());
-		for (const int32 SlotId : InRequest.ResetSlots)
-		{
-			if (SlotId >= 0 && SlotId < StagedResetMask.Num())
-			{
-				StagedResetMask[SlotId] = 1;
-			}
-		}
-	}
 	BindStagedOutputViewsLocked(InRequest, OutStagedRequest);
 }
 
@@ -342,13 +327,6 @@ void FUERLWorkerRuntime::CopyStagedOutputsLocked(
 				StagedFaults.GetData(),
 				static_cast<SIZE_T>(StagedFaults.Num()) * sizeof(uint8));
 		}
-	}
-	if ((InOutRequest.Type == EUERLBridgeRequestType::CommitInitialize
-		|| InOutRequest.Type == EUERLBridgeRequestType::Reset
-		|| InOutRequest.Type == EUERLBridgeRequestType::Shutdown)
-		&& StagedEpisodes.Num() > 0 && Completed.EpisodeIndices.Num() == StagedEpisodes.Num())
-	{
-		InOutRequest.EpisodeIndices = StagedEpisodes;
 	}
 }
 
@@ -512,10 +490,6 @@ void FUERLWorkerRuntime::CompleteRequest(const FUERLBridgeRequest& Response)
 			return;
 		}
 		PendingRequest = Response;
-		if (Response.EpisodeIndices.Num() > 0)
-		{
-			StagedEpisodes = Response.EpisodeIndices;
-		}
 		bRequestPending.Store(false);
 	}
 	if (DoneEvent) { DoneEvent->Trigger(); }

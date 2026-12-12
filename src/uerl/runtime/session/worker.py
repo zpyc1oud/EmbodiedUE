@@ -95,7 +95,6 @@ class UERLSession:
         process_controller: WorkerProcessController | None = None,
         bridge_factory: BridgeFactory | None = None,
         recorder: RunRecorder | None = None,
-        enable_perf_log: bool | None = None,
     ) -> UERLSession:
         """Launch or attach a Worker and complete the Bridge Hello exchange.
 
@@ -127,12 +126,11 @@ class UERLSession:
         controller = process_controller or WorkerProcessController()
         bridge_builder = bridge_factory or _default_bridge_factory
         run_recorder = recorder or RunRecorder(config.logging.run_directory)
-        perf_log_enabled = config.logging.enable_perf_log if enable_perf_log is None else enable_perf_log
         if config.session.mode.value == "launch":
             config.logging.run_directory.mkdir(parents=True, exist_ok=True)
             worker_log_path = config.logging.run_directory.resolve() / "worker.log"
             extra_args: list[str] = [f"-abslog={worker_log_path.as_posix()}"]
-            if perf_log_enabled:
+            if config.logging.enable_perf_log:
                 performance_path = (config.logging.run_directory.resolve() / "worker_stage_latency.jsonl").as_posix()
                 extra_args.append(f"-uerlperformancepath={performance_path}")
             use_dynamic_port = config.session.port == 0
