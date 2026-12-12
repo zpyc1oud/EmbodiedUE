@@ -33,10 +33,11 @@ def _pytest_target(path: str) -> str:
     candidate = REPO_ROOT / path
     if candidate.match("test_*.py") and candidate.is_file():
         return path
-    for suite in ("tests/python/unit", "tests/python/integration", "tests/python", "tests/protocol", "tests/parity"):
-        if (path == suite or path.startswith(f"{suite}/")) and (REPO_ROOT / suite).is_dir():
-            return suite
-    return "tests/tooling"
+    suites = ("tests/python/unit", "tests/python/integration", "tests/python", "tests/protocol", "tests/parity")
+    suite = next((root for root in suites if path == root or path.startswith(f"{root}/")), "tests/tooling")
+    if not any(test.is_file() for test in (REPO_ROOT / suite).rglob("test_*.py")):
+        raise FileNotFoundError(f"Missing or empty pytest suite {suite} for {path}")
+    return suite
 
 
 def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
@@ -79,7 +80,7 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
             run_boundary_check = True
             run_ue_automation = True
             run_e2e_smoke = True
-            pytest_targets.add("tests/protocol")
+            pytest_targets.update({"tests/protocol", "tests/tooling/test_protocol_codegen.py"})
         elif path.startswith("src/uerl/cli/"):
             run_docs_check = True
             run_boundary_check = True
@@ -160,7 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     changed = list(args.files) if args.files is not None else _git_changed_files(REPO_ROOT, args.base)
-    plan = plan_impacted_tests(changed)
+    try:
+        plan = plan_impacted_tests(changed)
+    except FileNotFoundError as exc:
+        parser.error(str(exc))
 
     if args.json:
         print(json.dumps(asdict(plan), indent=2))

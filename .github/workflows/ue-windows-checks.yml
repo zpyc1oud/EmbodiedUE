@@ -5,14 +5,18 @@ on:
     branches: [main]
     paths:
       - "engine/**"
+      - "protocol/**"
       - "src/uerl/core/codec/**"
       - "src/uerl/core/mdp/**"
       - "src/uerl/policy/**"
+      - "scripts/generate_protocol.py"
       - "scripts/run_all_tests.py"
       - "scripts/run_e2e.py"
       - "scripts/select_impacted_tests.py"
       - "scripts/test_runner_support.py"
       - "tests/e2e/**"
+      - "tests/parity/cases/**"
+      - "tests/parity/fixtures/**"
       - ".github/workflows/ue-windows-checks.yml"
 
 permissions:
@@ -26,7 +30,7 @@ jobs:
   ue-windows:
     name: UE 5.8 Build & Automation
     # Set repository variable ENABLE_UE_WINDOWS_RUNNER=true once a [self-hosted, Windows, ue58] runner is attached.
-    if: vars.ENABLE_UE_WINDOWS_RUNNER == 'true'
+    if: vars.ENABLE_UE_WINDOWS_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Windows, ue58]
     timeout-minutes: 30
     steps:

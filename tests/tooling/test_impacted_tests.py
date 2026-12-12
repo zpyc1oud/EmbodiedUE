@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import select_impacted_tests
 from scripts.select_impacted_tests import main, plan_impacted_tests
@@ -78,6 +79,19 @@ def test_protocol_source_routes_both_sides_of_the_wire(path: str) -> None:
     plan = plan_impacted_tests([path])
     assert plan.run_ue_automation and plan.run_e2e_smoke and plan.run_boundary_check
     assert "tests/protocol" in plan.pytest_targets
+    assert {"tests/tooling/test_protocol_codegen.py", "tests/tooling"}.intersection(plan.pytest_targets)
+
+
+@pytest.mark.parametrize("suite", ["parity", "protocol"])
+def test_missing_suite_does_not_silently_select_unrelated_tooling(
+    suite: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(select_impacted_tests, "REPO_ROOT", tmp_path)
+    (tmp_path / "tests/tooling").mkdir(parents=True)
+    (tmp_path / "tests/tooling/test_unrelated.py").touch()
+    (tmp_path / "tests/parity").mkdir()
+    with pytest.raises(FileNotFoundError, match=f"tests/{suite}"):
+        plan_impacted_tests([f"tests/{suite}/test_removed.py"])
 
 
 def test_existing_test_stays_targeted_but_deleted_test_runs_its_suite() -> None:
@@ -133,3 +147,29 @@ def test_git_rename_keeps_old_and_new_routes(
     plan = json.loads(capsys.readouterr().out)
     assert plan["changed_files"] == [new, old]
     assert plan["pytest_targets"] == [new, "tests/tooling"]
+
+
+def test_windows_workflow_covers_protocol_and_shared_parity_inputs() -> None:
+    path = select_impacted_tests.REPO_ROOT / ".github/workflows/ue-windows-checks.yml"
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    triggers = workflow["on"]["pull_request"]["paths"]
+    assert {
+        "protocol/**",
+        "scripts/generate_protocol.py",
+        "tests/parity/cases/**",
+        "tests/parity/fixtures/**",
+    }.issubset(triggers)
+
+
+def test_self_hosted_job_requires_enabled_same_repository_pull_request() -> None:
+    path = select_impacted_tests.REPO_ROOT / ".github/workflows/ue-windows-checks.yml"
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"pull_request"}
+    assert workflow["on"]["pull_request"]["branches"] == ["main"]
+    assert workflow["permissions"] == {"contents": "read"}
+    assert set(workflow["jobs"]) == {"ue-windows"}
+    job = workflow["jobs"]["ue-windows"]
+    assert job["runs-on"] == ["self-hosted", "Windows", "ue58"]
+    assert job["if"] == (
+        "vars.ENABLE_UE_WINDOWS_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository"
+    )
