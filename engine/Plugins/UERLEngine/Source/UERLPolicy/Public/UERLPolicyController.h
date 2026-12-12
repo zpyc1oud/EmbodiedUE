@@ -90,7 +90,8 @@ public:
 		UWorld& World,
 		TConstArrayView<uint8> ArtifactBytes,
 		const FUERLPolicyControllerConfig& Config,
-		FString& OutError);
+		FString& OutError,
+		UNNEModelData* CookedModelData = nullptr);
 
 	/**
 	 * Hot-swap to a new policy artifact on the live robot without resetting physics pose.
@@ -103,7 +104,8 @@ public:
 		const FUERLPolicyControllerConfig& NewConfig,
 		float BlendDurationSeconds,
 		bool& bOutCompletedImmediately,
-		FString& OutError);
+		FString& OutError,
+		UNNEModelData* CookedModelData = nullptr);
 
 	/** One control step. Missing command channels error; optionally retain snapshot-only inputs. */
 	bool Step(

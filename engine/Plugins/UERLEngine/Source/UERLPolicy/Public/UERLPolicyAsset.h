@@ -6,6 +6,7 @@
 #include "UERLPolicyAsset.generated.h"
 
 class UAssetImportData;
+class UNNEModelData;
 class USkeletalMesh;
 
 /** Editor-visible, derived capability and timing summary for a UERL policy asset. */
@@ -93,6 +94,10 @@ public:
 	UPROPERTY()
 	TArray<uint8> ArtifactBytes;
 
+	/** Pre-cooked NNE model data subobject serialized for cooked runtime inference. */
+	UPROPERTY()
+	TObjectPtr<UNNEModelData> CookedModelData = nullptr;
+
 	/** SkeletalMesh asset bound to this policy and verified against its actuator/observation topology. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Robot")
 	TObjectPtr<USkeletalMesh> TargetMesh = nullptr;
@@ -151,6 +156,10 @@ public:
 	bool ValidateForDeployment(FString& OutError) const;
 
 #if WITH_EDITOR
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+
+private:
+	void RefreshCookedModelDataFromArtifact(const FUERLPolicyArtifact& ParsedArtifact);
 #endif
 };
