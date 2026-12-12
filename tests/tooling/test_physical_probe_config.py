@@ -21,8 +21,8 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
     decimation: int,
     generated: bool,
 ) -> None:
+    del monkeypatch
     # Configuration-only check: reserve no socket and launch no process.
-    monkeypatch.setattr("uerl.training.configuration._free_port", lambda: 19001)
     config = _config(tmp_path / "run", slots, decimation, generated_flat=generated)
     assert config.worker.slot_count == slots
     assert config.worker.decimation == (decimation, decimation)

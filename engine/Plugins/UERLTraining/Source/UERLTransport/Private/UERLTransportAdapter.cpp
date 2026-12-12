@@ -14,7 +14,13 @@ namespace
 
 		virtual bool Listen(int32 Port, FString& OutError) override
 		{
+			BoundPort = 0;
 			bInterrupted.Store(false);
+			if (Port < 0 || Port > 65535)
+			{
+				OutError = FString::Printf(TEXT("SocketBridge port %d is out of range"), Port);
+				return false;
+			}
 			Subsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 			if (!Subsystem) { OutError = TEXT("socket subsystem unavailable"); return false; }
 			TSharedRef<FInternetAddr> Address = Subsystem->CreateInternetAddr();
@@ -28,10 +34,21 @@ namespace
 			if (!Listener->Bind(*Address) || !Listener->Listen(1))
 			{
 				OutError = FString::Printf(TEXT("SocketBridge bind/listen failed on port %d"), Port);
+				Close();
 				return false;
 			}
+			const int32 ActualPort = Listener->GetPortNo();
+			if (ActualPort <= 0 || ActualPort > 65535)
+			{
+				OutError = FString::Printf(TEXT("SocketBridge resolved invalid bound port %d"), ActualPort);
+				Close();
+				return false;
+			}
+			BoundPort = ActualPort;
 			return true;
 		}
+
+		virtual int32 GetBoundPort() const override { return BoundPort; }
 
 		virtual bool Accept(uint32 TimeoutMs, const FThreadSafeBool& StopRequested, FString& OutError) override
 		{
@@ -62,11 +79,12 @@ namespace
 		bool TransferExact(ESocketWaitConditions::Type Condition, int32 NumBytes, double DeadlineSeconds,
 			const FThreadSafeBool& StopRequested, TransferFn&& Transfer)
 		{
+			if (!Connection) { return false; }
 			const FTimespan WaitSlice = FTimespan::FromMilliseconds(10);
 			int32 Total = 0;
 			while (Total < NumBytes && !bInterrupted.Load() && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
 			{
-				if (!Connection || !Connection->Wait(Condition, WaitSlice)) { continue; }
+				if (!Connection->Wait(Condition, WaitSlice)) { continue; }
 				if (bInterrupted.Load() || StopRequested) { return false; }
 				int32 Moved = 0;
 				if (!Transfer(Total, NumBytes - Total, Moved) || Moved <= 0) { return false; }
@@ -140,12 +158,14 @@ namespace
 			Connection = nullptr;
 			Listener = nullptr;
 			Subsystem = nullptr;
+			BoundPort = 0;
 		}
 
 	private:
 		ISocketSubsystem* Subsystem = nullptr;
 		FSocket* Listener = nullptr;
 		FSocket* Connection = nullptr;
+		int32 BoundPort = 0;
 		TAtomic<bool> bInterrupted{ false };
 	};
 }
@@ -159,7 +179,13 @@ bool FUERLInMemoryTransport::Listen(int32 Port, FString& OutError)
 {
 	bInterrupted.Store(false);
 	ReadOffset = 0;
-	return Port > 0;
+	if (Port < 0 || Port > 65535)
+	{
+		BoundPort = 0;
+		return false;
+	}
+	BoundPort = Port == 0 ? 1 : Port;
+	return true;
 }
 
 bool FUERLInMemoryTransport::Accept(uint32 TimeoutMs, const FThreadSafeBool& StopRequested, FString& OutError)
@@ -189,6 +215,7 @@ void FUERLInMemoryTransport::Close()
 	Incoming.Reset();
 	Outgoing.Reset();
 	ReadOffset = 0;
+	BoundPort = 0;
 	bInterrupted.Store(true);
 }
 

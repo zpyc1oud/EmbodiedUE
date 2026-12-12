@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Protocol, cast
 
@@ -129,18 +129,38 @@ class UERLSession:
         if config.session.mode.value == "launch":
             config.logging.run_directory.mkdir(parents=True, exist_ok=True)
             performance_path = (config.logging.run_directory.resolve() / "worker_stage_latency.jsonl").as_posix()
-            worker_log_path = (config.logging.run_directory.resolve() / "worker.log").as_posix()
-            controller.launch(
-                config.session,
-                extra_args=(
-                    f"-uerlperformancepath={performance_path}",
-                    f"-abslog={worker_log_path}",
-                ),
-            )
+            worker_log_path = config.logging.run_directory.resolve() / "worker.log"
+            extra_args: list[str] = [
+                f"-uerlperformancepath={performance_path}",
+                f"-abslog={worker_log_path.as_posix()}",
+            ]
+            use_dynamic_port = config.session.port == 0
+            launch_session = config.session
+            if use_dynamic_port:
+                launch_session = replace(
+                    config.session,
+                    worker_args=_ensure_ephemeral_port_arg(config.session.worker_args),
+                )
+                port_file = controller.prepare_port_file()
+                extra_args.append(f"-uerlportfile={port_file.as_posix()}")
+            controller.launch(launch_session, extra_args=tuple(extra_args))
+            if use_dynamic_port:
+                try:
+                    bound_port = controller.wait_for_port(
+                        timeout_s=config.session.connect_timeout_s,
+                        log_path=worker_log_path,
+                    )
+                except BaseException as exc:
+                    _close_resources(controller, None, "port_handoff_failed", exc, abort_process=True)
+                    raise
+                bridge_session_config = replace(config.session, port=bound_port)
+            else:
+                bridge_session_config = config.session
         else:
             controller.attach(config.session)
+            bridge_session_config = config.session
         try:
-            bridge = bridge_builder(config.session)
+            bridge = bridge_builder(bridge_session_config)
         except BaseException as exc:
             _close_resources(controller, None, "bridge_connect_failed", exc)
             raise
@@ -535,6 +555,20 @@ def _validate_effective_worker_config(
         raise ProtocolError("Worker effective decimation does not match the requested configuration")
     if effective.get("world_map") != config.session.map_path:
         raise ProtocolError("Worker effective world_map does not match the requested configuration")
+
+
+def _ensure_ephemeral_port_arg(worker_args: tuple[str, ...]) -> tuple[str, ...]:
+    updated: list[str] = []
+    replaced = False
+    for arg in worker_args:
+        if arg.startswith("-uerlport="):
+            updated.append("-uerlport=0")
+            replaced = True
+        else:
+            updated.append(arg)
+    if not replaced:
+        updated.append("-uerlport=0")
+    return tuple(updated)
 
 
 def _default_bridge_factory(config: SessionConfig) -> IBridgeSession:

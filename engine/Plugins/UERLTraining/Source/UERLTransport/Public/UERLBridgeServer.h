@@ -19,7 +19,7 @@ struct FUERLBridgeServerConfig
 	/** Validate the listener port and positive transaction deadlines. */
 	bool IsValid() const
 	{
-		return Port > 0 && Port <= 65535 && HandshakeTimeoutMs > 0 && RequestTimeoutMs > 0;
+		return Port >= 0 && Port <= 65535 && HandshakeTimeoutMs > 0 && RequestTimeoutMs > 0;
 	}
 };
 
@@ -68,6 +68,8 @@ public:
 	void Stop();
 	/** Return whether the listener thread is currently active. */
 	bool IsRunning() const;
+	/** Return the actual TCP port bound by the listener, or 0 when stopped. */
+	int32 GetBoundPort() const;
 
 private:
 	class FImpl;

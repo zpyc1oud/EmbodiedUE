@@ -684,3 +684,170 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
         stop_server.set()
         server_sock.close()
         server_thread.join(timeout=2.0)
+
+
+def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Path) -> None:
+    from uerl.runtime.session.process import WorkerProcessController
+
+    launched_args: list[list[str]] = []
+    bridge_ports: list[int] = []
+    seen_port_dirs: list[Path] = []
+
+    class _RunningProc:
+        def __init__(self) -> None:
+            self.terminated = False
+
+        def poll(self) -> int | None:
+            return 0 if self.terminated else None
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def kill(self) -> None:
+            self.terminated = True
+
+        def wait(self, timeout: float | None = None) -> int:
+            del timeout
+            self.terminated = True
+            return 0
+
+    class _FakeBridge:
+        def connect(self) -> dict[str, object]:
+            return {"selected_protocol": {"major": 2, "minor": 0}}
+
+        def shutdown(self, _reason: str = "session_close") -> dict[str, object]:
+            return {"final_step_count": "0"}
+
+        def close(self) -> None:
+            return None
+
+    def popen(args: list[str], **_kwargs: object) -> _RunningProc:
+        launched_args.append(args)
+        for arg in args:
+            if arg.startswith("-uerlportfile="):
+                port_file = Path(arg.split("=", 1)[1])
+                seen_port_dirs.append(port_file.parent)
+                assert not port_file.exists()
+
+                def _write(target: Path = port_file) -> None:
+                    time.sleep(0.015)
+                    tmp = target.with_name(target.name + ".tmp")
+                    tmp.write_text("49201\n", encoding="ascii")
+                    tmp.replace(target)
+
+                threading.Thread(target=_write, daemon=True).start()
+        return _RunningProc()
+
+    def make_bridge(cfg: SessionConfig) -> _FakeBridge:
+        bridge_ports.append(cfg.port)
+        return _FakeBridge()
+
+    # Dynamic port (port=0)
+    dyn_cfg = replace(
+        _config(tmp_path / "dyn"),
+        session=replace(
+            _config(tmp_path / "dyn").session,
+            port=0,
+            worker_args=("/Engine/Maps/Entry", "-uerlport=11111"),
+        ),
+    )
+    session = UERLSession.open(
+        dyn_cfg,
+        process_controller=WorkerProcessController(popen_factory=cast(PopenFactory, popen)),
+        bridge_factory=make_bridge,  # type: ignore[arg-type]
+    )
+    session.close("done")
+
+    assert "-uerlport=0" in launched_args[0]
+    assert "-uerlport=11111" not in launched_args[0]
+    assert any(a.startswith("-uerlportfile=") for a in launched_args[0])
+    assert bridge_ports == [49201]
+    assert len(seen_port_dirs) == 1 and not seen_port_dirs[0].exists()
+
+    # Explicit port (> 0) remains backward-compatible with no port file
+    explicit_cfg = _config(tmp_path / "explicit")
+    session2 = UERLSession.open(
+        explicit_cfg,
+        process_controller=WorkerProcessController(popen_factory=cast(PopenFactory, popen)),
+        bridge_factory=make_bridge,  # type: ignore[arg-type]
+    )
+    session2.close("done")
+
+    assert "-uerlport=11111" in launched_args[1]
+    assert not any(a.startswith("-uerlportfile=") for a in launched_args[1])
+    assert bridge_ports == [49201, 11111]
+
+
+def test_session_open_dynamic_port_fails_fast_on_early_worker_crash(tmp_path: Path) -> None:
+    from uerl.runtime.session.process import WorkerProcessController
+
+    class _ImmediateCrashProc:
+        def poll(self) -> int | None:
+            return 2
+
+        def terminate(self) -> None:
+            return None
+
+        def kill(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            del timeout
+            return 2
+
+    port_dirs: list[Path] = []
+
+    def popen(args: list[str], **_kwargs: object) -> _ImmediateCrashProc:
+        for arg in args:
+            if arg.startswith("-uerlportfile="):
+                port_dirs.append(Path(arg.split("=", 1)[1]).parent)
+        return _ImmediateCrashProc()
+
+    cfg = replace(
+        _config(tmp_path / "crash"),
+        session=replace(_config(tmp_path / "crash").session, port=0, connect_timeout_s=30.0),
+    )
+    controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
+
+    start = time.perf_counter()
+    with pytest.raises(SessionError, match=r"exited with code 2.*worker\.log"):
+        UERLSession.open(cfg, process_controller=controller)
+    elapsed_s = time.perf_counter() - start
+
+    assert elapsed_s < 0.2
+    assert controller.handle is None
+    assert len(port_dirs) == 1 and not port_dirs[0].exists()
+
+
+def test_multi_worker_default_uses_ephemeral_port_zero_without_probe(tmp_path: Path) -> None:
+    import uerl.runtime.session.multi_worker as multi_worker_mod
+
+    assert not hasattr(multi_worker_mod, "_allocate_distinct_ports")
+
+    seen_configs: list[ResolvedRunConfig] = []
+    spec = _robot_spec()
+
+    def make_worker(cfg: ResolvedRunConfig, _dev: object) -> _FakeWorkerSession:
+        seen_configs.append(cfg)
+        return _FakeWorkerSession(cfg, spec)
+
+    session = MultiWorkerDirectSession.open(
+        _config(tmp_path / "ephemeral", slot_count=6),
+        num_workers=3,
+        worker_factory=make_worker,
+    )
+    session.close("done")
+
+    assert len(seen_configs) == 3
+    assert all(cfg.session.port == 0 for cfg in seen_configs)
+    assert all("-uerlport=0" in cfg.session.worker_args for cfg in seen_configs)
+
+
+def test_build_launch_overrides_defaults_to_ephemeral_port_zero(tmp_path: Path) -> None:
+    overrides = build_launch_overrides(
+        ue_executable=tmp_path / "UERLHost.exe",
+        project=tmp_path / "UERLHost.uproject",
+        map_name="/Game/Maps/NewMap",
+    )
+    assert overrides["session.port"] == "0"
+    assert "-uerlport=0" in decode_worker_args(overrides["session.worker_args"])

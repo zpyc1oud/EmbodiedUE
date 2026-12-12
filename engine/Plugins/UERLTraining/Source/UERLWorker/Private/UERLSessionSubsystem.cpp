@@ -13,6 +13,28 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+namespace
+{
+bool ParsePathCommandLineOption(const TCHAR* CommandLine, const TCHAR* KeyWithEquals, FString& OutValue)
+{
+	if (!CommandLine || !KeyWithEquals)
+	{
+		return false;
+	}
+	const FString WholeTokenPrefix = FString::Printf(TEXT("\"-%s"), KeyWithEquals);
+	if (const TCHAR* Found = FCString::Stristr(CommandLine, *WholeTokenPrefix))
+	{
+		const TCHAR* ValueStart = Found + WholeTokenPrefix.Len();
+		if (const TCHAR* ClosingQuote = FCString::Strchr(ValueStart, TEXT('"')))
+		{
+			OutValue = FString(static_cast<int32>(ClosingQuote - ValueStart), ValueStart);
+			return true;
+		}
+	}
+	return FParse::Value(CommandLine, KeyWithEquals, OutValue, false);
+}
+}
+
 void UUERLSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -37,6 +59,7 @@ EUERLCommandLineParseResult UUERLSessionSubsystem::ParseCommandLine(
 	FParse::Value(CommandLine, TEXT("uerlhandshaketimeoutms="), HandshakeTimeoutMs);
 	FParse::Value(CommandLine, TEXT("uerlrequesttimeoutms="), RequestTimeoutMs);
 	FParse::Value(CommandLine, TEXT("uerlperformancepath="), OutConfig.Bridge.PerformancePath);
+	ParsePathCommandLineOption(CommandLine, TEXT("uerlportfile="), OutConfig.PortFilePath);
 	OutConfig.Bridge.HandshakeTimeoutMs = HandshakeTimeoutMs > 0 ? static_cast<uint32>(HandshakeTimeoutMs) : 0;
 	OutConfig.Bridge.RequestTimeoutMs = RequestTimeoutMs > 0 ? static_cast<uint32>(RequestTimeoutMs) : 0;
 	OutConfig.Ownership = FParse::Param(CommandLine, TEXT("uerlattach"))
@@ -87,7 +110,7 @@ EUERLCommandLineParseResult UUERLSessionSubsystem::ParseCommandLine(
 
 	if (!OutConfig.IsValid())
 	{
-		OutError = TEXT("Worker port and timeout values must be positive and in range");
+		OutError = TEXT("Worker port must be in [0, 65535] and timeout values must be positive");
 		return EUERLCommandLineParseResult::Invalid;
 	}
 	return EUERLCommandLineParseResult::Valid;
@@ -202,7 +225,7 @@ bool UUERLSessionSubsystem::StartSession(const FUERLWorkerLaunchConfig& Config, 
 		Config.PresentationMode == EUERLPresentationMode::None ? TEXT("NONE")
 			: Config.PresentationMode == EUERLPresentationMode::Viewport ? TEXT("VIEWPORT") : TEXT("GAMEPLAY"),
 		Config.Ownership == EUERLSessionOwnership::Process ? TEXT("PROCESS") : TEXT("ATTACHED"),
-		Config.Bridge.Port);
+		FUERLWorkerRuntime::Get().GetBoundPort());
 	return true;
 }
 
