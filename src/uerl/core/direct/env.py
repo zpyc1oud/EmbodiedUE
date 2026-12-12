@@ -428,7 +428,6 @@ class UERLDirectEnv:
             else transition
         )
         self._ledger.action_interval_dt = next_action_interval_dt
-        self._ledger.previous_policy_actions = next_policy_actions
         can_reuse_terminal_obs = (
             command_channels_before is not None
             and bool(terminal.observation)
@@ -442,12 +441,12 @@ class UERLDirectEnv:
                     self.task.build_observations(
                         self._task_values(reset.next_values),
                         reset.next_state_valid,
-                        self._ledger.previous_policy_actions,
+                        next_policy_actions,
                         self._ledger.action_interval_dt,
                         self._ledger.episode_elapsed_s(),
                     )
                 )
-        self._last_observations = _clone_observations(observations)
+        last_observations = _clone_observations(observations)
         reason, info = build_step_info(
             self._ledger,
             step,
@@ -466,7 +465,11 @@ class UERLDirectEnv:
             reason=reason,
             terminal_episode_length=terminal_episode_length,
             observations=observations,
+            next_policy_actions=next_policy_actions,
         )
+        # Publish the masked raw actions only after observation and recorder hooks succeed.
+        self._ledger.previous_policy_actions = next_policy_actions
+        self._last_observations = last_observations
         return observations, scored.rewards, scored.terminated, scored.truncated, info
 
     def _capture_pre_reset_terminal(
@@ -559,6 +562,7 @@ class UERLDirectEnv:
         reason: Mapping[str, Any],
         terminal_episode_length: torch.Tensor,
         observations: Mapping[str, torch.Tensor],
+        next_policy_actions: torch.Tensor,
     ) -> None:
         if not self._recorder_manager.has_terms:
             return
@@ -587,7 +591,7 @@ class UERLDirectEnv:
                 next_episode_index=reset.next_episode_index,
                 episode_length_buf=self._ledger.episode_length_buf,
                 episode_solver_steps=self._ledger.episode_solver_steps,
-                previous_policy_actions=self._ledger.previous_policy_actions,
+                previous_policy_actions=next_policy_actions,
                 commands=self.task.command_source.current(),
                 observations=observations,
             )

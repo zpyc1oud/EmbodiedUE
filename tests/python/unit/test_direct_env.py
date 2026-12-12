@@ -726,8 +726,51 @@ def test_vc003_step_keeps_terminal_transition_and_sparse_reset() -> None:
     assert torch.equal(task.observed_previous_actions[1], actions)
     assert torch.equal(task.observed_previous_actions[2], torch.tensor([[0.0], [0.8]]))
     assert task.valid_context_rows == [2]
+    actions.zero_()  # Reusing the caller's buffer cannot change the next reward's history.
+    env.step(actions)
+    torch.testing.assert_close(task.reward_previous_actions[1], torch.tensor([[0.0], [0.8]]))
     print("[VERIFY] VC-003: transition_and_post_reset_sources=PASS sparse_reset=PASS")
     print("[VERIFY] VC-005: terminal_source=transition next_obs_source=post_reset")
+
+
+@pytest.mark.parametrize("stage", ["preprocess_actions", "step", "reset", "build_observations", "record_step_end"])
+def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A later reward must see the last completed step, not a failed step's masked candidate."""
+
+    from uerl.core.mdp.managers import RecorderManager, RecorderTerm
+
+    session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.3]))
+    task = _LifecycleTask()
+    env = UERLDirectEnv(
+        session,
+        task,
+        include_terminal_info=False,  # Fail the post-reset observation, not terminal capture.
+        recorder_manager=RecorderManager({"probe": RecorderTerm()}) if stage == "record_step_end" else None,
+    )
+    raw = torch.tensor([[1.4], [-0.3]])
+    env.step(raw)
+    previous_observation = env.get_observations()["policy"]
+    session.transition = _state([1.5, 0.2])
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError(stage)
+
+    hooks = {
+        "preprocess_actions": task,
+        "step": session,
+        "reset": session,
+        "build_observations": task,
+        "record_step_end": env.recorder_manager,
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(hooks[stage], stage, fail)
+        with pytest.raises(RuntimeError, match=stage):
+            env.step(torch.tensor([[0.7], [0.8]]))
+
+    torch.testing.assert_close(env.get_observations()["policy"], previous_observation)
+    env.step(torch.zeros_like(raw))
+    torch.testing.assert_close(task.reward_previous_actions[-1], raw)
+    env.close()
 
 
 def test_policy_trace_distinguishes_input_transition_and_post_reset_state() -> None:
@@ -1467,8 +1510,9 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
             del mask, data
             events.append("post_reset")
 
-        def record_step_end(self, data: object = None) -> None:
+        def record_step_end(self, data: StepEndRecord | None = None) -> None:
             assert data is not None
+            torch.testing.assert_close(data.previous_policy_actions, torch.tensor([[0.0], [1.4]]))
             events.append("step_end")
 
         def close(self) -> None:
@@ -1487,7 +1531,7 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
     assert events == ["pre_reset", "post_reset"]
 
     events.clear()
-    env.step(torch.zeros(2, 1))
+    env.step(torch.tensor([[-0.3], [1.4]]))
     assert events == ["pre_step", "post_step", "pre_reset", "post_reset", "step_end"]
 
     env.close()

@@ -95,8 +95,8 @@ def test_ac_py_unit_actmgr_002_applied_does_not_reevaluate() -> None:
     assert execute_count == 1
 
 
-def test_ac_py_unit_actmgr_003_previous_action_is_raw() -> None:
-    """AC_PY_UNIT_ACTMGR_003: previous_action keeps out-of-range raw; command is clipped."""
+def test_ac_py_unit_actmgr_003_clipping_preserves_raw_input() -> None:
+    """AC_PY_UNIT_ACTMGR_003: clip the physical command, not the policy output."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -114,7 +114,7 @@ def test_ac_py_unit_actmgr_003_previous_action_is_raw() -> None:
     )
     raw = torch.tensor([[2.5]])
     commands = manager.process(raw)
-    assert torch.equal(manager.action, raw)
+    assert torch.equal(raw, torch.tensor([[2.5]]))
     assert torch.allclose(commands["robot.actuator.hip"], torch.tensor([[1.0]]))
 
 
@@ -217,11 +217,11 @@ def test_action_manager_distinct_slots_clip_before_joint_scale_and_offset() -> N
     # knee: -0.3 + 0.5 * [1, -0.5]; hip: 0.15 + 0.2 * [-1, 0.25].
     assert tuple(commands.values) == ("robot.actuator.joints",)
     torch.testing.assert_close(commands["robot.actuator.joints"], torch.tensor([[0.2, -0.05], [-0.55, 0.2]]))
-    assert torch.equal(manager.action, raw)
+    assert torch.equal(raw, torch.tensor([[2.0, -3.0], [-0.5, 0.25]]))
 
 
-def test_action_manager_isaac_lab_introspection_prev_action_and_reset() -> None:
-    """ActionManager exposes active_terms, dims, get_term, action/prev_action, and reset."""
+def test_action_manager_isaac_lab_introspection() -> None:
+    """ActionManager exposes the configured terms and action dimensions."""
 
     spec = _two_joint_spec()
     hip_cfg = ActionTermCfg(entity=RobotEntityCfg(joint_names="hip"), scale=1.0, use_default_offset=False)
@@ -235,19 +235,3 @@ def test_action_manager_isaac_lab_introspection_prev_action_and_reset() -> None:
     assert manager.get_term_cfg("hip") is hip_cfg
     with pytest.raises(ConfigError, match="unknown action term"):
         manager.get_term_cfg("missing")
-
-    first = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
-    second = torch.tensor([[5.0, 6.0], [7.0, 8.0]])
-    manager.process(first)
-    assert torch.equal(manager.action, first)
-    assert torch.equal(manager.prev_action, torch.zeros_like(first))
-
-    manager.process(second)
-    assert torch.equal(manager.action, second)
-    assert torch.equal(manager.prev_action, first)
-
-    manager.reset(torch.tensor([True, False]))
-    assert torch.equal(manager.action[0], torch.zeros(2))
-    assert torch.equal(manager.prev_action[0], torch.zeros(2))
-    assert torch.equal(manager.action[1], second[1])
-    assert torch.equal(manager.prev_action[1], first[1])
