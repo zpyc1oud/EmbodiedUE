@@ -25,7 +25,7 @@ EmbodiedUE gives game robots physics-driven locomotion and balance trained direc
 |---|---|
 | https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b | https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3 |
 
-[Walking MP4](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b) · [Terrain MP4](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3) · **[BossArena Physics Combat Demo](demos/BossArena/README.md)** *(playable 3x Giant PhantomX PIE baseline + 10x multi-skill training tasks)*
+[Walking MP4](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b) · [Terrain MP4](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3)
 
 > Sample policies shown above reflect historical runs; evaluate every policy in your target scene and frame rate.
 
@@ -40,9 +40,7 @@ EmbodiedUE gives game robots physics-driven locomotion and balance trained direc
 
 - **Non-intrusive native workflow**: Drag `.uerlpol` into Content Browser (`UUERLPolicyAsset`), spawn `AUERLRobotPawn` (or attach `UUERLPhysicalControlComponent`), and drive it with `AddMovementInput`, Enhanced Input, `AIController::MoveTo`, `NavMesh`, and Ragdoll recovery.
 - **Game-friendly by design**: `uerl deploy` leaves `Config/DefaultEngine.ini` and C++ `Source/` untouched by default, supports Async/Sync Chaos and `WorldTimeDilation`, and removes Python + `UERLTraining` completely from shipped games.
-- **Try it right now**:
-  - Open **[BossArena](demos/BossArena/README.md)** in UE 5.8 and hit **Play (Alt+P)** to shoot physical Chaos projectiles at a live policy-driven PhantomX Boss.
-  - Or test the checked-in [`PhantomXContinuousSmooth.uerlpol`](engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.uerlpol) in your own project:
+- **Try it right now**: Test the checked-in [`PhantomXContinuousSmooth.uerlpol`](engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.uerlpol) in your own project:
 
 ```powershell
 uv run uerl deploy --project '<target-project-directory>' --demo phantomx
@@ -139,7 +137,7 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 
 ## Vision & Roadmap
 
-**Implemented today:** UE 5.8 native Layer 1 runtime/editor/debugger (`UUERLPolicyAsset`, `AUERLRobotPawn`, `UUERLRobotMovementComponent`, `UUERLPhysicalControlComponent`), headless Chaos Worker training with variable `decimation`, offline `.uerlpol` export with Python/C++ operator parity, Isaac Lab USD robot importer (`#76`), and the playable [BossArena](demos/BossArena/README.md) demo.
+**Implemented today:** UE 5.8 native Layer 1 runtime/editor/debugger (`UUERLPolicyAsset`, `AUERLRobotPawn`, `UUERLRobotMovementComponent`, `UUERLPhysicalControlComponent`), headless Chaos Worker training with variable `decimation`, offline `.uerlpol` export with Python/C++ operator parity, and the Isaac Lab USD robot importer (`#76`).
 
 **Where we are going next** *(live tracking in **[Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**)*:
 

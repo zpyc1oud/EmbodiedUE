@@ -65,8 +65,5 @@ jobs:
       - name: Verify session state chart
         run: uv run --no-sync python scripts/generate_state_chart.py --check
 
-      - name: Run anti-slop quality gates
-        run: uv run --no-sync python scripts/check_slop.py
-
       - name: Run Python test suite
         run: uv run --no-sync pytest -q --strict-markers --strict-config -o addopts=

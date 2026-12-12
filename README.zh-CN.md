@@ -25,7 +25,7 @@ EmbodiedUE 让游戏中的物理机器人在 **Unreal Engine 5.8 Chaos** 中直�
 |---|---|
 | https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b | https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3 |
 
-[步行演示 MP4](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b) · [地形演示 MP4](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3) · **[BossArena 物理战斗 Demo](demos/BossArena/README.md)** *（支持 PIE 试玩 3x 巨型 PhantomX Boss 基线，并附带 10x 多技能训练任务）*
+[步行演示 MP4](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b) · [地形演示 MP4](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3)
 
 > 视频展示历史策略运行效果；实际使用请结合目标场景和目标帧率独立评估新策略。
 
@@ -40,9 +40,7 @@ EmbodiedUE 让游戏中的物理机器人在 **Unreal Engine 5.8 Chaos** 中直�
 
 - **原生零侵入工作流**：将 `.uerlpol` 拖入 Content Browser 生成 `UUERLPolicyAsset`，放置 `AUERLRobotPawn`（或挂载 `UUERLPhysicalControlComponent`），直接对接 `AddMovementInput`、Enhanced Input、`AIController::MoveTo`、`NavMesh` 与 Ragdoll 恢复。
 - **工程友好**：`uerl deploy` 默认不改写 `Config/DefaultEngine.ini` 与 C++ `Source/`，兼容 Chaos Async/Sync 与 `WorldTimeDilation`，正式发布仅依赖 `UERLEngine` + `NNERuntimeORT`。
-- **立即体验**：
-  - 在 UE 5.8 打开 **[BossArena](demos/BossArena/README.md)** 并按 **Play (Alt+P)**，直接发射物理弹丸测试策略驱动的 PhantomX Boss。
-  - 或把仓库内置的 [`PhantomXContinuousSmooth.uerlpol`](engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.uerlpol) 接入你的工程：
+- **立即体验**：把仓库内置的 [`PhantomXContinuousSmooth.uerlpol`](engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.uerlpol) 接入你的工程：
 
 ```powershell
 uv run uerl deploy --project '<target-project-directory>' --demo phantomx
@@ -136,7 +134,7 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 
 ## 愿景与路线图
 
-**当前已落地能力：** UE 5.8 原生 Layer 1 运行时与编辑器集成（`UUERLPolicyAsset`、`AUERLRobotPawn`、`UUERLRobotMovementComponent`、`UUERLPhysicalControlComponent`）、无头 Chaos Worker 变帧率并发训练、`.uerlpol` 离线导出与跨语言算子一致性、Isaac Lab USD 机器人导入（`#76`），以及可交互试玩的 [BossArena](demos/BossArena/README.md) Demo。
+**当前已落地能力：** UE 5.8 原生 Layer 1 运行时与编辑器集成（`UUERLPolicyAsset`、`AUERLRobotPawn`、`UUERLRobotMovementComponent`、`UUERLPhysicalControlComponent`）、无头 Chaos Worker 变帧率并发训练、`.uerlpol` 离线导出与跨语言算子一致性以及 Isaac Lab USD 机器人导入（`#76`）。
 
 **后续演进方向** *（动态进度与验收门禁统一追踪在 **[开发路线图 (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**）*：
 
