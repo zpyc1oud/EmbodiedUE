@@ -65,12 +65,17 @@ from .types import (
 _planar_command = planar_command
 
 
-def _velocity_unchanged(before: torch.Tensor | None, after: torch.Tensor | None) -> bool:
-    if before is None and after is None:
-        return True
-    if before is None or after is None:
+def _snapshot_command_channels(task: DirectTask) -> dict[str, torch.Tensor]:
+    return {name: tensor.clone() for name, tensor in task.command_source.current().items()}
+
+
+def _command_channels_unchanged(
+    before: Mapping[str, torch.Tensor],
+    after: Mapping[str, torch.Tensor],
+) -> bool:
+    if before.keys() != after.keys():
         return False
-    return bool(torch.equal(before, after))
+    return all(torch.equal(tensor, after[name]) for name, tensor in before.items())
 
 
 @runtime_checkable
@@ -402,6 +407,11 @@ class UERLDirectEnv:
         if any_reset and self._recorder_manager.has_terms:
             self._recorder_manager.record_post_reset(reset_mask, reset.post_reset)
 
+        command_channels_before = (
+            _snapshot_command_channels(self.task)
+            if not any_reset and self._include_terminal_info and self.event_manager is None
+            else None
+        )
         self.task.refresh_command(reset.next_values, dt=None if any_reset else transition_dt)
         if self.event_manager is not None:
             self.event_manager.apply("interval", dt=transition_dt)
@@ -420,11 +430,9 @@ class UERLDirectEnv:
         self._ledger.action_interval_dt = next_action_interval_dt
         self._ledger.previous_policy_actions = next_policy_actions
         can_reuse_terminal_obs = (
-            not any_reset
-            and self._include_terminal_info
-            and self.event_manager is None
+            command_channels_before is not None
             and bool(terminal.observation)
-            and _velocity_unchanged(command_velocity, self.task.published_velocity())
+            and _command_channels_unchanged(command_channels_before, self.task.command_source.current())
         )
         with self._stage("build_obs"):
             if can_reuse_terminal_obs:

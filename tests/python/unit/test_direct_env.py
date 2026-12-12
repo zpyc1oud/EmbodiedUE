@@ -1597,3 +1597,51 @@ def test_include_terminal_info_preserves_transition_command_when_command_resampl
     assert torch.equal(obs_resampled["policy"], torch.full((2, 1), 1.0))
 
     env.close()
+
+
+def test_include_terminal_info_recomputes_when_non_velocity_command_channel_updates() -> None:
+    """Non-velocity command channels (such as pose_2d) must recompute obs on update."""
+
+    class _Pose2dChannelCommand:
+        def __init__(self) -> None:
+            self.pose_2d = torch.tensor([[2.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
+
+        def channels(self) -> Mapping[str, int]:
+            return {"pose_2d": 3}
+
+        def current(self) -> Mapping[str, torch.Tensor]:
+            return {"pose_2d": self.pose_2d}
+
+        def reset(self, mask: torch.Tensor, _state: Mapping[str, torch.Tensor]) -> None:
+            self.pose_2d[mask] = torch.tensor([2.0, 0.0, 0.0])
+
+        def update(self, state: Mapping[str, torch.Tensor]) -> None:
+            self.pose_2d[:, 0] = 2.0 - state["state.value"][:, 0]
+
+    class _PoseTask(_LifecycleTask):
+        def __init__(self, command: _Pose2dChannelCommand) -> None:
+            super().__init__(max_episode_steps=100)
+            self.use_command_source(command)
+
+        def build_observations(
+            self,
+            raw_state: Mapping[str, torch.Tensor],
+            state_valid: torch.Tensor,
+            previous_policy_actions: torch.Tensor,
+            control_frame_dt: torch.Tensor | None = None,
+            episode_elapsed_s: torch.Tensor | None = None,
+        ) -> Mapping[str, torch.Tensor]:
+            del raw_state, state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
+            return {"policy": self.command_source.current()["pose_2d"].clone()}
+
+    task = _PoseTask(_Pose2dChannelCommand())
+    env = UERLDirectEnv(
+        _FakeDirectSession(_state([0.5, 0.5]), _post_reset([0.0, 0.0])),
+        task,
+        include_terminal_info=True,
+    )
+    obs, _rew, term, trunc, info = env.step(torch.zeros(2, 1))
+    assert not bool((term | trunc).any())
+    assert torch.equal(info["terminal_observation"]["policy"], torch.tensor([[2.0, 0.0, 0.0], [2.0, 0.0, 0.0]]))
+    assert torch.equal(obs["policy"], torch.tensor([[1.5, 0.0, 0.0], [1.5, 0.0, 0.0]]))
+    env.close()

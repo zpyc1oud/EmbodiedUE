@@ -82,6 +82,7 @@ class UERLSession:
         self._bridge = bridge
         self._recorder = recorder
         self._state = SessionState.NEW
+        self._aborted = False
         self._initialization: SessionInitialization | None = None
         self._last_shutdown_response: dict[str, Any] | None = None
         self._description: tuple[InitializeDescription, RobotSpec | None] | None = None
@@ -455,6 +456,7 @@ class UERLSession:
 
         if self._state is SessionState.CLOSED:
             return
+        self._aborted = True
         self._state = SessionState.FAILED
         error = _close_resources(self._controller, self._bridge, reason, abort_process=True)
         if error is not None:
@@ -462,7 +464,7 @@ class UERLSession:
 
     def _fail(self, reason: str, error: BaseException) -> None:
         self._state = SessionState.FAILED
-        _close_resources(self._controller, self._bridge, reason, error)
+        _close_resources(self._controller, self._bridge, reason, error, abort_process=self._aborted)
 
     def _ensure_state(self, *allowed: SessionState) -> None:
         if self._state not in allowed:
@@ -480,8 +482,9 @@ def _close_resources(
     """Attempt both Session cleanups and retain the first failure with later notes."""
 
     bridge_cleanup = (("Bridge", bridge.close),) if bridge is not None else ()
-    worker_cleanup = controller.abort if abort_process else controller.close
-    for resource, close in (*bridge_cleanup, ("Worker", lambda: worker_cleanup(reason))):
+    worker_cleanup = ("Worker", lambda: (controller.abort if abort_process else controller.close)(reason))
+    steps = (worker_cleanup, *bridge_cleanup) if abort_process else (*bridge_cleanup, worker_cleanup)
+    for resource, close in steps:
         try:
             close()
         except BaseException as cleanup_error:
