@@ -97,6 +97,419 @@ namespace UERLPolicyPlanRuntimePrivate
 		}
 		return true;
 	}
+
+	bool BuildAvailableStateMaps(
+		const TArray<FUERLFieldDescriptor>* AvailableState,
+		TMap<FName, int32>& OutFieldOffsets,
+		TMap<FName, int32>& OutFieldWidths,
+		int32& OutExpectedRawStateWidth,
+		FString& OutError)
+	{
+		int32 RawOffset = 0;
+		if (AvailableState != nullptr)
+		{
+			for (const FUERLFieldDescriptor& Field : *AvailableState)
+			{
+				if (Field.Name.IsNone() || Field.Width <= 0)
+				{
+					return Fail(
+						OutError,
+						FString::Printf(
+							TEXT("AvailableState entry '%s' has invalid name/width"),
+							*Field.Name.ToString()));
+				}
+				if (OutFieldOffsets.Contains(Field.Name))
+				{
+					return Fail(
+						OutError,
+						FString::Printf(TEXT("duplicate AvailableState field '%s'"), *Field.Name.ToString()));
+				}
+				OutFieldOffsets.Add(Field.Name, RawOffset);
+				OutFieldWidths.Add(Field.Name, Field.Width);
+				RawOffset += Field.Width;
+			}
+		}
+		OutExpectedRawStateWidth = RawOffset;
+		return true;
+	}
+
+	bool ResolveOpInputs(
+		const FUERLPlanOp& PlanOp,
+		int32 OpIndex,
+		const TMap<FName, int32>& SlotByName,
+		const TArray<int32>& SlotWidths,
+		TArray<int32>& OutInputSlots,
+		TArray<int32>& OutInputWidths,
+		FString& OutError)
+	{
+		OutInputWidths.Reserve(PlanOp.InputNames.Num());
+		for (int32 InputIndex = 0; InputIndex < PlanOp.InputNames.Num(); ++InputIndex)
+		{
+			const FName InputName = PlanOp.InputNames[InputIndex];
+			const int32* Slot = SlotByName.Find(InputName);
+			if (Slot == nullptr)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(
+						TEXT("ops[%d].inputs[%d] references missing slot '%s'"),
+						OpIndex,
+						InputIndex,
+						*InputName.ToString()));
+			}
+			OutInputSlots.Add(*Slot);
+			OutInputWidths.Add(SlotWidths[*Slot]);
+		}
+		return true;
+	}
+
+	bool CompileSelectSource(
+		const FUERLPlanOp& PlanOp,
+		int32 OpIndex,
+		const TMap<FName, int32>& FieldOffsets,
+		const TMap<FName, int32>& FieldWidths,
+		int32& OutStateOffset,
+		FString& OutError)
+	{
+		const FString* FieldName = PlanOp.Params.Strings.Find(TEXT("field"));
+		if (FieldName == nullptr || FieldName->IsEmpty())
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("ops[%d] select missing params.field"), OpIndex));
+		}
+		const FName Field(*FieldName);
+		const int32* Offset = FieldOffsets.Find(Field);
+		if (Offset == nullptr)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("ops[%d] select field '%s' is not in AvailableState"),
+					OpIndex,
+					**FieldName));
+		}
+		const int32 AvailableWidth = FieldWidths.FindChecked(Field);
+		if (AvailableWidth != PlanOp.Width)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("ops[%d] select field '%s' width %d != declared %d"),
+					OpIndex,
+					**FieldName,
+					AvailableWidth,
+					PlanOp.Width));
+		}
+		OutStateOffset = *Offset;
+		return true;
+	}
+
+	bool CompileCommandSource(
+		const FUERLPlanOp& PlanOp,
+		int32 OpIndex,
+		const TMap<FName, int32>* AvailableCommandsForCommandOps,
+		FName& OutCommandChannel,
+		FString& OutError)
+	{
+		if (!ParamWidthMatches(PlanOp, OpIndex, OutError))
+		{
+			return false;
+		}
+		const FString* ChannelName = PlanOp.Params.Strings.Find(TEXT("channel"));
+		if (ChannelName == nullptr || ChannelName->IsEmpty())
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("ops[%d] command missing params.channel"), OpIndex));
+		}
+		const FName Channel(*ChannelName);
+		OutCommandChannel = Channel;
+		if (AvailableCommandsForCommandOps != nullptr && AvailableCommandsForCommandOps->Num() > 0)
+		{
+			const int32* DeclaredWidth = AvailableCommandsForCommandOps->Find(Channel);
+			if (DeclaredWidth == nullptr)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(
+						TEXT("ops[%d] command channel '%s' is not declared in AvailableCommands"),
+						OpIndex,
+						**ChannelName));
+			}
+			if (*DeclaredWidth != PlanOp.Width)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(
+						TEXT("ops[%d] command channel '%s' width %d != declared %d"),
+						OpIndex,
+						**ChannelName,
+						*DeclaredWidth,
+						PlanOp.Width));
+			}
+		}
+		return true;
+	}
+
+	bool ValidateVectorOrScalarParam(
+		const FUERLPlanOp& PlanOp,
+		int32 OpIndex,
+		int32 InputWidth,
+		const TCHAR* OpName,
+		const TCHAR* ParamName,
+		FString& OutError)
+	{
+		if (const TArray<double>* Values = PlanOp.Params.Vectors.Find(ParamName))
+		{
+			if (Values->Num() != InputWidth)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(
+						TEXT("%s %s has %d entries but its input is %d wide"),
+						OpName,
+						ParamName,
+						Values->Num(),
+						InputWidth));
+			}
+		}
+		else if (!PlanOp.Params.Scalars.Contains(ParamName))
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("ops[%d] %s missing params.%s"), OpIndex, OpName, ParamName));
+		}
+		return true;
+	}
+
+	bool ValidateSliceOpParams(
+		const FUERLPlanOp& PlanOp,
+		int32 OpIndex,
+		int32 InputWidth,
+		FString& OutError)
+	{
+		const double* StartParam = PlanOp.Params.Scalars.Find(TEXT("start"));
+		const double* WidthParam = PlanOp.Params.Scalars.Find(TEXT("width"));
+		if (StartParam == nullptr || WidthParam == nullptr)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("ops[%d] slice missing params.start or params.width"), OpIndex));
+		}
+		const int32 Start = static_cast<int32>(*StartParam);
+		const int32 Width = static_cast<int32>(*WidthParam);
+		if (*StartParam != Start || *WidthParam != Width || Start < 0 || Width <= 0)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("ops[%d] slice start/width must be non-negative integers with width > 0"),
+					OpIndex));
+		}
+		if (Start + Width > InputWidth)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("slice start %d + width %d exceeds input width %d"),
+					Start,
+					Width,
+					InputWidth));
+		}
+		return true;
+	}
+
+	bool ValidateTransformOpParams(
+		const FUERLPlanOp& PlanOp,
+		int32 OpIndex,
+		const TArray<int32>& InputWidths,
+		FString& OutError)
+	{
+		if (PlanOp.Op == FName(TEXT("joint_pos_rel")))
+		{
+			const TArray<double>* Default = PlanOp.Params.Vectors.Find(TEXT("default"));
+			if (Default == nullptr)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(TEXT("ops[%d] joint_pos_rel missing params.default"), OpIndex));
+			}
+			// Arity already enforced by CheckArity; only compare default vs input width.
+			if (Default->Num() != InputWidths[0])
+			{
+				return Fail(
+					OutError,
+					FString::Printf(
+						TEXT("joint_pos_rel default has %d entries but its input is %d wide"),
+						Default->Num(),
+						InputWidths[0]));
+			}
+		}
+		else if (PlanOp.Op == FName(TEXT("scale")))
+		{
+			return ValidateVectorOrScalarParam(PlanOp, OpIndex, InputWidths[0], TEXT("scale"), TEXT("factor"), OutError);
+		}
+		else if (PlanOp.Op == FName(TEXT("offset")))
+		{
+			return ValidateVectorOrScalarParam(PlanOp, OpIndex, InputWidths[0], TEXT("offset"), TEXT("bias"), OutError);
+		}
+		else if (PlanOp.Op == FName(TEXT("clip")))
+		{
+			const double* Low = PlanOp.Params.Scalars.Find(TEXT("low"));
+			const double* High = PlanOp.Params.Scalars.Find(TEXT("high"));
+			if (Low == nullptr || High == nullptr)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(TEXT("ops[%d] clip missing params.low or params.high"), OpIndex));
+			}
+			if (*Low > *High)
+			{
+				return Fail(
+					OutError,
+					FString::Printf(TEXT("clip low (%g) > high (%g)"), *Low, *High));
+			}
+		}
+		else if (PlanOp.Op == FName(TEXT("slice")))
+		{
+			return ValidateSliceOpParams(PlanOp, OpIndex, InputWidths[0], OutError);
+		}
+		return true;
+	}
+
+	bool ExecuteCommandSource(
+		const FUERLPlanInputs& Inputs,
+		FName CommandChannel,
+		int32 Width,
+		TArrayView<float> OutputView,
+		FString& OutError)
+	{
+		const TArray<float>* Channel = Inputs.Commands.Find(CommandChannel);
+		if (Channel == nullptr)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("command channel '%s' was not supplied"),
+					*CommandChannel.ToString()));
+		}
+		if (Channel->Num() != Width)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(
+					TEXT("command channel '%s' width %d != declared %d"),
+					*CommandChannel.ToString(),
+					Channel->Num(),
+					Width));
+		}
+		for (int32 Index = 0; Index < Width; ++Index)
+		{
+			OutputView[Index] = (*Channel)[Index];
+		}
+		return true;
+	}
+
+	bool ExecuteControlFrameDtSource(
+		const FUERLPlanInputs& Inputs,
+		const FUERLPlanParams& Params,
+		TArrayView<float> OutputView,
+		FString& OutError)
+	{
+		if (!FMath::IsFinite(Inputs.ControlFrameDtSeconds) || Inputs.ControlFrameDtSeconds <= 0.0f)
+		{
+			return Fail(OutError, TEXT("control_frame_dt must be finite and positive"));
+		}
+		const double* Scale = Params.Scalars.Find(TEXT("scale"));
+		if (Scale == nullptr || !FMath::IsFinite(*Scale) || *Scale == 0.0)
+		{
+			return Fail(OutError, TEXT("control_frame_dt scale must be finite and non-zero"));
+		}
+		OutputView[0] = Inputs.ControlFrameDtSeconds * static_cast<float>(*Scale);
+		return true;
+	}
+
+	bool ExecutePhaseClockSource(
+		const FUERLPlanInputs& Inputs,
+		const FUERLPlanParams& Params,
+		TArrayView<float> OutputView,
+		FString& OutError)
+	{
+		if (!FMath::IsFinite(Inputs.EpisodeElapsedSeconds) || Inputs.EpisodeElapsedSeconds < 0.0)
+		{
+			return Fail(OutError, TEXT("phase_clock requires finite non-negative episode_elapsed_s"));
+		}
+		const double* FrequencyHz = Params.Scalars.Find(TEXT("frequency_hz"));
+		if (FrequencyHz == nullptr || !FMath::IsFinite(*FrequencyHz) || *FrequencyHz <= 0.0)
+		{
+			return Fail(OutError, TEXT("phase_clock frequency_hz must be finite and positive"));
+		}
+		const double Cycles = FMath::Fmod(Inputs.EpisodeElapsedSeconds * (*FrequencyHz), 1.0);
+		const double Angle = Cycles * (2.0 * UE_DOUBLE_PI);
+		OutputView[0] = static_cast<float>(FMath::Sin(Angle));
+		OutputView[1] = static_cast<float>(FMath::Cos(Angle));
+		return true;
+	}
+
+	bool ExecuteActionVectorSource(
+		TConstArrayView<float> Source,
+		const TCHAR* Label,
+		int32 Width,
+		TArrayView<float> OutputView,
+		FString& OutError)
+	{
+		if (Source.Num() == 0)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("plan requires %s but none was supplied"), Label));
+		}
+		if (Source.Num() != Width)
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("%s width %d != declared %d"), Label, Source.Num(), Width));
+		}
+		for (int32 Index = 0; Index < Width; ++Index)
+		{
+			OutputView[Index] = Source[Index];
+		}
+		return true;
+	}
+
+	void CopySelectSource(
+		TConstArrayView<float> RawState,
+		int32 StateOffset,
+		int32 Width,
+		TArrayView<float> OutputView)
+	{
+		for (int32 Index = 0; Index < Width; ++Index)
+		{
+			OutputView[Index] = RawState[StateOffset + Index];
+		}
+	}
+
+	void GatherOutputSlots(
+		const TArray<int32>& OutputSlots,
+		const TArray<int32>& SlotOffsets,
+		const TArray<int32>& SlotWidths,
+		const TArray<float>& SlotBuffer,
+		int32 CachedOutputWidth,
+		TArray<float>& OutValues)
+	{
+		OutValues.SetNumUninitialized(CachedOutputWidth);
+		int32 Write = 0;
+		for (const int32 Slot : OutputSlots)
+		{
+			const int32 Offset = SlotOffsets[Slot];
+			const int32 Width = SlotWidths[Slot];
+			for (int32 Index = 0; Index < Width; ++Index)
+			{
+				OutValues[Write++] = SlotBuffer[Offset + Index];
+			}
+		}
+	}
 }
 
 void FUERLPlanRuntime::Reset()
@@ -126,31 +539,10 @@ bool FUERLPlanRuntime::CompileOps(
 	using namespace UERLPolicyPlanRuntimePrivate;
 	TMap<FName, int32> FieldOffsets;
 	TMap<FName, int32> FieldWidths;
-	int32 RawOffset = 0;
-	if (AvailableState != nullptr)
+	if (!BuildAvailableStateMaps(AvailableState, FieldOffsets, FieldWidths, ExpectedRawStateWidth, OutError))
 	{
-		for (const FUERLFieldDescriptor& Field : *AvailableState)
-		{
-			if (Field.Name.IsNone() || Field.Width <= 0)
-			{
-				return Fail(
-					OutError,
-					FString::Printf(
-						TEXT("AvailableState entry '%s' has invalid name/width"),
-						*Field.Name.ToString()));
-			}
-			if (FieldOffsets.Contains(Field.Name))
-			{
-				return Fail(
-					OutError,
-					FString::Printf(TEXT("duplicate AvailableState field '%s'"), *Field.Name.ToString()));
-			}
-			FieldOffsets.Add(Field.Name, RawOffset);
-			FieldWidths.Add(Field.Name, Field.Width);
-			RawOffset += Field.Width;
-		}
+		return false;
 	}
-	ExpectedRawStateWidth = RawOffset;
 
 	OutSlotByName.Reset();
 	Ops.Reserve(PlanOps.Num());
@@ -182,134 +574,43 @@ bool FUERLPlanRuntime::CompileOps(
 		Compiled.bIsSource = (Operator->Evaluate == nullptr);
 
 		TArray<int32> InputWidths;
-		InputWidths.Reserve(PlanOp.InputNames.Num());
-		for (int32 InputIndex = 0; InputIndex < PlanOp.InputNames.Num(); ++InputIndex)
+		if (!ResolveOpInputs(PlanOp, OpIndex, OutSlotByName, SlotWidths, Compiled.InputSlots, InputWidths, OutError))
 		{
-			const FName InputName = PlanOp.InputNames[InputIndex];
-			const int32* Slot = OutSlotByName.Find(InputName);
-			if (Slot == nullptr)
-			{
-				return Fail(
-					OutError,
-					FString::Printf(
-						TEXT("ops[%d].inputs[%d] references missing slot '%s'"),
-						OpIndex,
-						InputIndex,
-						*InputName.ToString()));
-			}
-			Compiled.InputSlots.Add(*Slot);
-			InputWidths.Add(SlotWidths[*Slot]);
+			return false;
 		}
 
 		if (Compiled.bIsSource)
 		{
+			bool bSourceValid = false;
 			if (PlanOp.Op == FName(TEXT("select")))
 			{
 				Compiled.SourceKind = ESourceKind::Select;
-				const FString* FieldName = PlanOp.Params.Strings.Find(TEXT("field"));
-				if (FieldName == nullptr || FieldName->IsEmpty())
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] select missing params.field"), OpIndex));
-				}
-				const FName Field(*FieldName);
-				const int32* Offset = FieldOffsets.Find(Field);
-				if (Offset == nullptr)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("ops[%d] select field '%s' is not in AvailableState"),
-							OpIndex,
-							**FieldName));
-				}
-				const int32 AvailableWidth = FieldWidths.FindChecked(Field);
-				if (AvailableWidth != PlanOp.Width)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("ops[%d] select field '%s' width %d != declared %d"),
-							OpIndex,
-							**FieldName,
-							AvailableWidth,
-							PlanOp.Width));
-				}
-				Compiled.StateOffset = *Offset;
+				bSourceValid = CompileSelectSource(PlanOp, OpIndex, FieldOffsets, FieldWidths, Compiled.StateOffset, OutError);
 			}
 			else if (PlanOp.Op == FName(TEXT("command")))
 			{
 				Compiled.SourceKind = ESourceKind::Command;
-				if (!ParamWidthMatches(PlanOp, OpIndex, OutError))
-				{
-					return false;
-				}
-				const FString* ChannelName = PlanOp.Params.Strings.Find(TEXT("channel"));
-				if (ChannelName == nullptr || ChannelName->IsEmpty())
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] command missing params.channel"), OpIndex));
-				}
-				const FName Channel(*ChannelName);
-				Compiled.CommandChannel = Channel;
-				if (AvailableCommandsForCommandOps != nullptr && AvailableCommandsForCommandOps->Num() > 0)
-				{
-					const int32* DeclaredWidth = AvailableCommandsForCommandOps->Find(Channel);
-					if (DeclaredWidth == nullptr)
-					{
-						return Fail(
-							OutError,
-							FString::Printf(
-								TEXT("ops[%d] command channel '%s' is not declared in AvailableCommands"),
-								OpIndex,
-								**ChannelName));
-					}
-					if (*DeclaredWidth != PlanOp.Width)
-					{
-						return Fail(
-							OutError,
-							FString::Printf(
-								TEXT("ops[%d] command channel '%s' width %d != declared %d"),
-								OpIndex,
-								**ChannelName,
-								*DeclaredWidth,
-								PlanOp.Width));
-					}
-				}
+				bSourceValid = CompileCommandSource(PlanOp, OpIndex, AvailableCommandsForCommandOps, Compiled.CommandChannel, OutError);
 			}
 			else if (PlanOp.Op == FName(TEXT("control_frame_dt")))
 			{
 				Compiled.SourceKind = ESourceKind::ControlFrameDt;
-				if (!ControlFrameDtScaleValid(PlanOp, OpIndex, OutError))
-				{
-					return false;
-				}
+				bSourceValid = ControlFrameDtScaleValid(PlanOp, OpIndex, OutError);
 			}
 			else if (PlanOp.Op == FName(TEXT("phase_clock")))
 			{
 				Compiled.SourceKind = ESourceKind::PhaseClock;
-				if (!PhaseClockFrequencyValid(PlanOp, OpIndex, OutError))
-				{
-					return false;
-				}
+				bSourceValid = PhaseClockFrequencyValid(PlanOp, OpIndex, OutError);
 			}
 			else if (PlanOp.Op == FName(TEXT("previous_action")))
 			{
 				Compiled.SourceKind = ESourceKind::PreviousAction;
-				if (!ParamWidthMatches(PlanOp, OpIndex, OutError))
-				{
-					return false;
-				}
+				bSourceValid = ParamWidthMatches(PlanOp, OpIndex, OutError);
 			}
 			else if (PlanOp.Op == FName(TEXT("policy_action")))
 			{
 				Compiled.SourceKind = ESourceKind::PolicyAction;
-				if (!ParamWidthMatches(PlanOp, OpIndex, OutError))
-				{
-					return false;
-				}
+				bSourceValid = ParamWidthMatches(PlanOp, OpIndex, OutError);
 			}
 			else
 			{
@@ -320,121 +621,16 @@ bool FUERLPlanRuntime::CompileOps(
 						OpIndex,
 						*PlanOp.Op.ToString()));
 			}
+			if (!bSourceValid)
+			{
+				return false;
+			}
 		}
 		else
 		{
-			if (PlanOp.Op == FName(TEXT("joint_pos_rel")))
+			if (!ValidateTransformOpParams(PlanOp, OpIndex, InputWidths, OutError))
 			{
-				const TArray<double>* Default = PlanOp.Params.Vectors.Find(TEXT("default"));
-				if (Default == nullptr)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] joint_pos_rel missing params.default"), OpIndex));
-				}
-				// Arity already enforced by CheckArity; only compare default vs input width.
-				if (Default->Num() != InputWidths[0])
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("joint_pos_rel default has %d entries but its input is %d wide"),
-							Default->Num(),
-							InputWidths[0]));
-				}
-			}
-			else if (PlanOp.Op == FName(TEXT("scale")))
-			{
-				if (const TArray<double>* Factor = PlanOp.Params.Vectors.Find(TEXT("factor")))
-				{
-					if (Factor->Num() != InputWidths[0])
-					{
-						return Fail(
-							OutError,
-							FString::Printf(
-								TEXT("scale factor has %d entries but its input is %d wide"),
-								Factor->Num(),
-								InputWidths[0]));
-					}
-				}
-				else if (!PlanOp.Params.Scalars.Contains(TEXT("factor")))
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] scale missing params.factor"), OpIndex));
-				}
-			}
-			else if (PlanOp.Op == FName(TEXT("offset")))
-			{
-				if (const TArray<double>* Bias = PlanOp.Params.Vectors.Find(TEXT("bias")))
-				{
-					if (Bias->Num() != InputWidths[0])
-					{
-						return Fail(
-							OutError,
-							FString::Printf(
-								TEXT("offset bias has %d entries but its input is %d wide"),
-								Bias->Num(),
-								InputWidths[0]));
-					}
-				}
-				else if (!PlanOp.Params.Scalars.Contains(TEXT("bias")))
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] offset missing params.bias"), OpIndex));
-				}
-			}
-			else if (PlanOp.Op == FName(TEXT("clip")))
-			{
-				const double* Low = PlanOp.Params.Scalars.Find(TEXT("low"));
-				const double* High = PlanOp.Params.Scalars.Find(TEXT("high"));
-				if (Low == nullptr || High == nullptr)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] clip missing params.low or params.high"), OpIndex));
-				}
-				if (*Low > *High)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("clip low (%g) > high (%g)"),
-							*Low,
-							*High));
-				}
-			}
-			else if (PlanOp.Op == FName(TEXT("slice")))
-			{
-				const double* StartParam = PlanOp.Params.Scalars.Find(TEXT("start"));
-				const double* WidthParam = PlanOp.Params.Scalars.Find(TEXT("width"));
-				if (StartParam == nullptr || WidthParam == nullptr)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(TEXT("ops[%d] slice missing params.start or params.width"), OpIndex));
-				}
-				const int32 Start = static_cast<int32>(*StartParam);
-				const int32 Width = static_cast<int32>(*WidthParam);
-				if (*StartParam != Start || *WidthParam != Width || Start < 0 || Width <= 0)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("ops[%d] slice start/width must be non-negative integers with width > 0"),
-							OpIndex));
-				}
-				if (Start + Width > InputWidths[0])
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("slice start %d + width %d exceeds input width %d"),
-							Start,
-							Width,
-							InputWidths[0]));
-				}
+				return false;
 			}
 			const int32 Derived = Operator->OutputWidth(InputWidths, PlanOp.Params);
 			if (Derived != PlanOp.Width)
@@ -674,119 +870,33 @@ bool FUERLPlanRuntime::Execute(const FUERLPlanInputs& Inputs, TArray<float>& Out
 
 		if (Op.bIsSource)
 		{
-			if (Op.SourceKind == ESourceKind::Select)
+			bool bSourceOk = true;
+			switch (Op.SourceKind)
 			{
-				for (int32 Index = 0; Index < Op.Width; ++Index)
-				{
-					OutputView[Index] = Inputs.RawState[Op.StateOffset + Index];
-				}
-			}
-			else if (Op.SourceKind == ESourceKind::Command)
-			{
-				const TArray<float>* Channel = Inputs.Commands.Find(Op.CommandChannel);
-				if (Channel == nullptr)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("command channel '%s' was not supplied"),
-							*Op.CommandChannel.ToString()));
-				}
-				if (Channel->Num() != Op.Width)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("command channel '%s' width %d != declared %d"),
-							*Op.CommandChannel.ToString(),
-							Channel->Num(),
-							Op.Width));
-				}
-				for (int32 Index = 0; Index < Op.Width; ++Index)
-				{
-					OutputView[Index] = (*Channel)[Index];
-				}
-			}
-			else if (Op.SourceKind == ESourceKind::ControlFrameDt)
-			{
-				if (!FMath::IsFinite(Inputs.ControlFrameDtSeconds) || Inputs.ControlFrameDtSeconds <= 0.0f)
-				{
-					return Fail(
-						OutError,
-						TEXT("control_frame_dt must be finite and positive"));
-				}
-				const double* Scale = Op.Params.Scalars.Find(TEXT("scale"));
-				if (Scale == nullptr || !FMath::IsFinite(*Scale) || *Scale == 0.0)
-				{
-					return Fail(
-						OutError,
-						TEXT("control_frame_dt scale must be finite and non-zero"));
-				}
-				OutputView[0] = Inputs.ControlFrameDtSeconds * static_cast<float>(*Scale);
-			}
-			else if (Op.SourceKind == ESourceKind::PhaseClock)
-			{
-				if (!FMath::IsFinite(Inputs.EpisodeElapsedSeconds) || Inputs.EpisodeElapsedSeconds < 0.0)
-				{
-					return Fail(
-						OutError,
-						TEXT("phase_clock requires finite non-negative episode_elapsed_s"));
-				}
-				const double* FrequencyHz = Op.Params.Scalars.Find(TEXT("frequency_hz"));
-				if (FrequencyHz == nullptr || !FMath::IsFinite(*FrequencyHz) || *FrequencyHz <= 0.0)
-				{
-					return Fail(
-						OutError,
-						TEXT("phase_clock frequency_hz must be finite and positive"));
-				}
-				const double Cycles = FMath::Fmod(Inputs.EpisodeElapsedSeconds * (*FrequencyHz), 1.0);
-				const double Angle = Cycles * (2.0 * UE_DOUBLE_PI);
-				OutputView[0] = static_cast<float>(FMath::Sin(Angle));
-				OutputView[1] = static_cast<float>(FMath::Cos(Angle));
-			}
-			else if (Op.SourceKind == ESourceKind::PreviousAction)
-			{
-				if (Inputs.PreviousAction.Num() == 0)
-				{
-					return Fail(OutError, TEXT("plan requires previous_action but none was supplied"));
-				}
-				if (Inputs.PreviousAction.Num() != Op.Width)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("previous_action width %d != declared %d"),
-							Inputs.PreviousAction.Num(),
-							Op.Width));
-				}
-				for (int32 Index = 0; Index < Op.Width; ++Index)
-				{
-					OutputView[Index] = Inputs.PreviousAction[Index];
-				}
-			}
-			else if (Op.SourceKind == ESourceKind::PolicyAction)
-			{
-				if (Inputs.PolicyAction.Num() == 0)
-				{
-					return Fail(OutError, TEXT("plan requires policy_action but none was supplied"));
-				}
-				if (Inputs.PolicyAction.Num() != Op.Width)
-				{
-					return Fail(
-						OutError,
-						FString::Printf(
-							TEXT("policy_action width %d != declared %d"),
-							Inputs.PolicyAction.Num(),
-							Op.Width));
-				}
-				for (int32 Index = 0; Index < Op.Width; ++Index)
-				{
-					OutputView[Index] = Inputs.PolicyAction[Index];
-				}
-			}
-			else
-			{
+			case ESourceKind::Select:
+				CopySelectSource(Inputs.RawState, Op.StateOffset, Op.Width, OutputView);
+				break;
+			case ESourceKind::Command:
+				bSourceOk = ExecuteCommandSource(Inputs, Op.CommandChannel, Op.Width, OutputView, OutError);
+				break;
+			case ESourceKind::ControlFrameDt:
+				bSourceOk = ExecuteControlFrameDtSource(Inputs, Op.Params, OutputView, OutError);
+				break;
+			case ESourceKind::PhaseClock:
+				bSourceOk = ExecutePhaseClockSource(Inputs, Op.Params, OutputView, OutError);
+				break;
+			case ESourceKind::PreviousAction:
+				bSourceOk = ExecuteActionVectorSource(Inputs.PreviousAction, TEXT("previous_action"), Op.Width, OutputView, OutError);
+				break;
+			case ESourceKind::PolicyAction:
+				bSourceOk = ExecuteActionVectorSource(Inputs.PolicyAction, TEXT("policy_action"), Op.Width, OutputView, OutError);
+				break;
+			default:
 				return Fail(OutError, TEXT("compiled source op has unknown SourceKind"));
+			}
+			if (!bSourceOk)
+			{
+				return false;
 			}
 			continue;
 		}
@@ -804,17 +914,7 @@ bool FUERLPlanRuntime::Execute(const FUERLPlanInputs& Inputs, TArray<float>& Out
 		Op.Operator->Evaluate(Context);
 	}
 
-	OutValues.SetNumUninitialized(CachedOutputWidth);
-	int32 Write = 0;
-	for (const int32 Slot : OutputSlots)
-	{
-		const int32 Offset = SlotOffsets[Slot];
-		const int32 Width = SlotWidths[Slot];
-		for (int32 Index = 0; Index < Width; ++Index)
-		{
-			OutValues[Write++] = SlotBuffer[Offset + Index];
-		}
-	}
+	GatherOutputSlots(OutputSlots, SlotOffsets, SlotWidths, SlotBuffer, CachedOutputWidth, OutValues);
 	OutError.Reset();
 	return true;
 }

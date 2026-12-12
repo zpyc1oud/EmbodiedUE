@@ -7,7 +7,7 @@
 #include "Engine/World.h"
 #include "Misc/FileHelper.h"
 
-namespace
+namespace UERLPolicyControllerDetail
 {
 	bool ControllerFail(FString& OutError, const FString& Message)
 	{
@@ -140,6 +140,293 @@ namespace
 		}
 		return true;
 	}
+
+	bool BuildHotSwapActuatorRemap(
+		const TArray<FUERLPolicyRobotRuntimeActuator>& ActiveActuators,
+		const TArray<FUERLPolicyRobotRuntimeActuator>& NewActuators,
+		TArray<int32>& OutRemap,
+		FString& OutError)
+	{
+		if (NewActuators.Num() != ActiveActuators.Num())
+		{
+			return ControllerFail(
+				OutError,
+				FString::Printf(
+					TEXT("HotSwapPolicy actuator count mismatch (%d != %d)"),
+					NewActuators.Num(),
+					ActiveActuators.Num()));
+		}
+
+		OutRemap.SetNum(ActiveActuators.Num());
+		for (int32 ActiveIndex = 0; ActiveIndex < ActiveActuators.Num(); ++ActiveIndex)
+		{
+			const FName JointName = ActiveActuators[ActiveIndex].JointName;
+			const int32 NewIndex = NewActuators.IndexOfByPredicate(
+				[JointName](const FUERLPolicyRobotRuntimeActuator& Item)
+				{
+					return Item.JointName == JointName;
+				});
+			if (NewIndex == INDEX_NONE)
+			{
+				return ControllerFail(
+					OutError,
+					FString::Printf(
+						TEXT("HotSwapPolicy new artifact is missing active actuator joint '%s'"),
+						*JointName.ToString()));
+			}
+			OutRemap[ActiveIndex] = NewIndex;
+		}
+		return true;
+	}
+
+	bool BuildCrossfadeUnionRuntimeConfig(
+		const FUERLPolicyArtifact& ActiveArtifact,
+		const FUERLPolicyArtifact& CandidateArtifact,
+		const FUERLSkeletalMeshRobotRuntimeConfig& NewRuntimeConfig,
+		FUERLSkeletalMeshRobotRuntimeConfig& OutUnionConfig,
+		FString& OutError)
+	{
+		const TArray<FUERLPolicyRobotRuntimeActuator>& ActiveActuators = ActiveArtifact.RobotRuntime().Actuators;
+		OutUnionConfig = NewRuntimeConfig;
+		OutUnionConfig.Actuators.Reset(ActiveActuators.Num());
+		for (const FUERLPolicyRobotRuntimeActuator& Source : ActiveActuators)
+		{
+			FUERLSkeletalMeshRuntimeActuator& Actuator = OutUnionConfig.Actuators.AddDefaulted_GetRef();
+			Actuator.JointName = Source.JointName;
+			Actuator.Stiffness = Source.Stiffness;
+			Actuator.Damping = Source.Damping;
+			Actuator.EffortLimit = Source.EffortLimit;
+			Actuator.DefaultPosition = Source.DefaultPosition;
+		}
+
+		OutUnionConfig.Inputs = ActiveArtifact.InputRequirements();
+		for (const FUERLResolvedInput& NewInput : CandidateArtifact.InputRequirements())
+		{
+			const FUERLResolvedInput* Existing = OutUnionConfig.Inputs.FindByPredicate(
+				[&NewInput](const FUERLResolvedInput& Item) { return Item.Spec.Name == NewInput.Spec.Name; });
+			if (Existing)
+			{
+				if (!SameDeclaredInput(*Existing, NewInput))
+				{
+					return ControllerFail(
+						OutError,
+						FString::Printf(
+							TEXT("HotSwapPolicy cannot crossfade conflicting declared input '%s'"),
+							*NewInput.Spec.Name));
+				}
+				continue;
+			}
+			OutUnionConfig.Inputs.Add(NewInput);
+		}
+
+		OutUnionConfig.Observations.Reset();
+		OutUnionConfig.StateFieldNames.Reset();
+		TArray<FName> UnionFieldNames;
+		auto AppendFieldName = [&UnionFieldNames](FName Name)
+		{
+			if (!UnionFieldNames.Contains(Name))
+			{
+				UnionFieldNames.Add(Name);
+			}
+		};
+		for (const FName Name : ActiveArtifact.ObservationPlan().StateRequirements)
+		{
+			AppendFieldName(Name);
+		}
+		for (const FName Name : CandidateArtifact.ObservationPlan().StateRequirements)
+		{
+			AppendFieldName(Name);
+		}
+		if (!OutUnionConfig.Inputs.IsEmpty())
+		{
+			OutUnionConfig.StateFieldNames = UnionFieldNames;
+		}
+		else
+		{
+			for (const FName FieldName : UnionFieldNames)
+			{
+				FUERLSkeletalMeshRuntimeObservation Selector;
+				if (!ParseObservationSelector(FieldName, Selector, OutError))
+				{
+					return false;
+				}
+				OutUnionConfig.Observations.Add(Selector);
+			}
+		}
+		return true;
+	}
+
+	bool BuildUnionStateCopyMap(
+		const TArray<FUERLFieldDescriptor>& UnionFields,
+		FUERLPolicyCore& Core)
+	{
+		Core.UnionStateCopyMap.Reset();
+		int32 DstOffset = 0;
+		for (const FUERLFieldDescriptor& Wanted : Core.SelectedStateFields)
+		{
+			int32 SrcOffset = 0;
+			bool bFound = false;
+			for (const FUERLFieldDescriptor& UnionField : UnionFields)
+			{
+				if (UnionField.Name == Wanted.Name && UnionField.Width == Wanted.Width)
+				{
+					Core.UnionStateCopyMap.Add({ SrcOffset, DstOffset, Wanted.Width });
+					bFound = true;
+					break;
+				}
+				SrcOffset += UnionField.Width;
+			}
+			if (!bFound)
+			{
+				return false;
+			}
+			DstOffset += Wanted.Width;
+		}
+		return true;
+	}
+
+	struct FStepEvalRequest
+	{
+		const FUERLPolicyCommands& Commands;
+		const FUERLControlTiming& Timing;
+		double EpisodeElapsedSeconds = 0.0;
+		bool bNeedStepCommands = false;
+		const TFunctionRef<bool(TArray<float>&, FString&)>* TargetModifier = nullptr;
+	};
+
+	struct FStepEvalResult
+	{
+		TMap<FName, TArray<float>> StepCommands;
+		double StepInferenceMs = 0.0;
+		TArray<float>* TargetsToApply = nullptr;
+	};
+
+	bool EvaluateSinglePipelineStep(
+		FUERLSkeletalMeshRobotRuntime& Robot,
+		FUERLPolicyCore& ActivePipeline,
+		const FStepEvalRequest& Request,
+		TArray<float>& AppliedTargets,
+		bool& bUseAppliedTargets,
+		FStepEvalResult& OutResult,
+		FString& OutError)
+	{
+		if (!Robot.CollectState(ActivePipeline.RawState, OutError))
+		{
+			return false;
+		}
+		if (!ActivePipeline.Evaluate(
+			Request.Commands,
+			Request.Timing.ObservationDtSeconds,
+			Request.EpisodeElapsedSeconds,
+			Request.bNeedStepCommands,
+			OutResult.StepCommands,
+			OutResult.StepInferenceMs,
+			OutError))
+		{
+			return false;
+		}
+		if (Request.TargetModifier != nullptr)
+		{
+			AppliedTargets = ActivePipeline.Targets;
+			if (!(*Request.TargetModifier)(AppliedTargets, OutError))
+			{
+				return false;
+			}
+			if (!ValidateUERLFiniteValues(AppliedTargets, TEXT("post_processed_targets"), OutError))
+			{
+				return false;
+			}
+			bUseAppliedTargets = true;
+			OutResult.TargetsToApply = &AppliedTargets;
+		}
+		else
+		{
+			bUseAppliedTargets = false;
+			OutResult.TargetsToApply = &ActivePipeline.Targets;
+		}
+		return true;
+	}
+
+	bool EvaluateCrossfadeStep(
+		FUERLSkeletalMeshRobotRuntime& Robot,
+		FUERLPolicyCore& ActivePipeline,
+		FUERLPolicyCore& PendingPipeline,
+		const FStepEvalRequest& Request,
+		TArray<float>& UnionRawState,
+		TArray<float>& AppliedTargets,
+		float& InOutCrossfadeElapsedSeconds,
+		float CrossfadeDurationSeconds,
+		bool& bUseAppliedTargets,
+		FStepEvalResult& OutResult,
+		FString& OutError)
+	{
+		if (!Robot.CollectState(UnionRawState, OutError))
+		{
+			return false;
+		}
+		ActivePipeline.CopyStateFromUnion(UnionRawState);
+		PendingPipeline.CopyStateFromUnion(UnionRawState);
+
+		const double ActiveObsDt = FMath::Clamp(
+			Request.Timing.ObservationDtSeconds,
+			ActivePipeline.Artifact.Timing().DtMin(),
+			ActivePipeline.Artifact.Timing().DtMax());
+		const double PendingObsDt = FMath::Clamp(
+			Request.Timing.ObservationDtSeconds,
+			PendingPipeline.Artifact.Timing().DtMin(),
+			PendingPipeline.Artifact.Timing().DtMax());
+
+		if (!ActivePipeline.Evaluate(
+			Request.Commands,
+			ActiveObsDt,
+			Request.EpisodeElapsedSeconds,
+			Request.bNeedStepCommands,
+			OutResult.StepCommands,
+			OutResult.StepInferenceMs,
+			OutError))
+		{
+			return false;
+		}
+		TMap<FName, TArray<float>> PendingStepCommands;
+		if (!PendingPipeline.Evaluate(
+			Request.Commands,
+			PendingObsDt,
+			Request.EpisodeElapsedSeconds,
+			Request.bNeedStepCommands,
+			PendingStepCommands,
+			OutResult.StepInferenceMs,
+			OutError))
+		{
+			return false;
+		}
+		for (const TPair<FName, TArray<float>>& Pair : PendingStepCommands)
+		{
+			OutResult.StepCommands.Add(Pair.Key, Pair.Value);
+		}
+
+		InOutCrossfadeElapsedSeconds += static_cast<float>(Request.Timing.ObservationDtSeconds);
+		const float Alpha = ComputeUERLCrossfadeAlpha(InOutCrossfadeElapsedSeconds, CrossfadeDurationSeconds);
+		BlendUERLActuatorTargets(
+			ActivePipeline.Targets,
+			PendingPipeline.Targets,
+			PendingPipeline.ActuatorRemap,
+			Alpha,
+			AppliedTargets);
+		if (Request.TargetModifier != nullptr)
+		{
+			if (!(*Request.TargetModifier)(AppliedTargets, OutError))
+			{
+				return false;
+			}
+		}
+		if (!ValidateUERLFiniteValues(AppliedTargets, TEXT("crossfaded_targets"), OutError))
+		{
+			return false;
+		}
+		bUseAppliedTargets = true;
+		OutResult.TargetsToApply = &AppliedTargets;
+		return true;
+	}
 }
 
 FUERLPolicyController::FUERLPolicyController() = default;
@@ -151,6 +438,8 @@ bool FUERLPolicyController::BuildRuntimeConfigFromArtifact(
 	FUERLSkeletalMeshRobotRuntimeConfig& OutRuntimeConfig,
 	FString& OutError) const
 {
+	using namespace UERLPolicyControllerDetail;
+
 	OutRuntimeConfig = FUERLSkeletalMeshRobotRuntimeConfig();
 	OutRuntimeConfig.AssetPath = Config.AssetPath;
 	OutRuntimeConfig.ClaimedMesh = Config.ClaimedMesh;
@@ -211,6 +500,8 @@ bool FUERLPolicyController::Initialize(
 	const FUERLPolicyControllerConfig& Config,
 	FString& OutError)
 {
+	using namespace UERLPolicyControllerDetail;
+
 	TArray<uint8> ArtifactBytes;
 	if (Config.ArtifactPath.IsEmpty()
 		|| !FFileHelper::LoadFileToArray(ArtifactBytes, *Config.ArtifactPath))
@@ -228,6 +519,8 @@ bool FUERLPolicyController::InitializeFromBytes(
 	const FUERLPolicyControllerConfig& Config,
 	FString& OutError)
 {
+	using namespace UERLPolicyControllerDetail;
+
 	// Full teardown before (re)building — soft Reset() only clears history buffers.
 	Shutdown();
 	OutError.Reset();
@@ -279,6 +572,8 @@ bool FUERLPolicyController::BeginHotSwap(
 	bool& bOutCompletedImmediately,
 	FString& OutError)
 {
+	using namespace UERLPolicyControllerDetail;
+
 	(void)World;
 	bOutCompletedImmediately = false;
 	OutError.Reset();
@@ -306,44 +601,21 @@ bool FUERLPolicyController::BeginHotSwap(
 		return false;
 	}
 
-	// Validate actuator joint set compatibility against ActivePipeline.
-	const TArray<FUERLPolicyRobotRuntimeActuator>& ActiveActuators = ActivePipeline.Artifact.RobotRuntime().Actuators;
-	const TArray<FUERLPolicyRobotRuntimeActuator>& NewActuators = Candidate->Artifact.RobotRuntime().Actuators;
-	if (NewActuators.Num() != ActiveActuators.Num())
+	if (!BuildHotSwapActuatorRemap(
+		ActivePipeline.Artifact.RobotRuntime().Actuators,
+		Candidate->Artifact.RobotRuntime().Actuators,
+		Candidate->ActuatorRemap,
+		OutError))
 	{
-		return ControllerFail(
-			OutError,
-			FString::Printf(
-				TEXT("HotSwapPolicy actuator count mismatch (%d != %d)"),
-				NewActuators.Num(),
-				ActiveActuators.Num()));
+		return false;
 	}
-	Candidate->ActuatorRemap.SetNum(ActiveActuators.Num());
-	for (int32 ActiveIndex = 0; ActiveIndex < ActiveActuators.Num(); ++ActiveIndex)
-	{
-		const FName JointName = ActiveActuators[ActiveIndex].JointName;
-		const int32 NewIndex = NewActuators.IndexOfByPredicate(
-			[JointName](const FUERLPolicyRobotRuntimeActuator& Item)
-			{
-				return Item.JointName == JointName;
-			});
-		if (NewIndex == INDEX_NONE)
-		{
-			return ControllerFail(
-				OutError,
-				FString::Printf(
-					TEXT("HotSwapPolicy new artifact is missing active actuator joint '%s'"),
-					*JointName.ToString()));
-		}
-		Candidate->ActuatorRemap[ActiveIndex] = NewIndex;
-	}
+
+	FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
+	FString OldConfigError;
+	BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError);
 
 	if (!FMath::IsFinite(BlendDurationSeconds) || BlendDurationSeconds <= 0.0f)
 	{
-		FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
-		FString OldConfigError;
-		BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError);
-
 		if (!Robot.ReconfigureInPlace(NewRuntimeConfig, OutError))
 		{
 			return false;
@@ -362,77 +634,16 @@ bool FUERLPolicyController::BeginHotSwap(
 		return true;
 	}
 
-	// Crossfade path: build union observation/input config on the live robot.
-	FUERLSkeletalMeshRobotRuntimeConfig UnionConfig = NewRuntimeConfig;
-	UnionConfig.Actuators.Reset(ActiveActuators.Num());
-	for (const FUERLPolicyRobotRuntimeActuator& Source : ActiveActuators)
+	FUERLSkeletalMeshRobotRuntimeConfig UnionConfig;
+	if (!BuildCrossfadeUnionRuntimeConfig(
+		ActivePipeline.Artifact,
+		Candidate->Artifact,
+		NewRuntimeConfig,
+		UnionConfig,
+		OutError))
 	{
-		FUERLSkeletalMeshRuntimeActuator& Actuator = UnionConfig.Actuators.AddDefaulted_GetRef();
-		Actuator.JointName = Source.JointName;
-		Actuator.Stiffness = Source.Stiffness;
-		Actuator.Damping = Source.Damping;
-		Actuator.EffortLimit = Source.EffortLimit;
-		Actuator.DefaultPosition = Source.DefaultPosition;
+		return false;
 	}
-
-	UnionConfig.Inputs = ActivePipeline.Artifact.InputRequirements();
-	for (const FUERLResolvedInput& NewInput : Candidate->Artifact.InputRequirements())
-	{
-		const FUERLResolvedInput* Existing = UnionConfig.Inputs.FindByPredicate(
-			[&NewInput](const FUERLResolvedInput& Item) { return Item.Spec.Name == NewInput.Spec.Name; });
-		if (Existing)
-		{
-			if (!SameDeclaredInput(*Existing, NewInput))
-			{
-				return ControllerFail(
-					OutError,
-					FString::Printf(
-						TEXT("HotSwapPolicy cannot crossfade conflicting declared input '%s'"),
-						*NewInput.Spec.Name));
-			}
-			continue;
-		}
-		UnionConfig.Inputs.Add(NewInput);
-	}
-
-	UnionConfig.Observations.Reset();
-	UnionConfig.StateFieldNames.Reset();
-	TArray<FName> UnionFieldNames;
-	auto AppendFieldName = [&](FName Name)
-	{
-		if (!UnionFieldNames.Contains(Name))
-		{
-			UnionFieldNames.Add(Name);
-		}
-	};
-	for (const FName Name : ActivePipeline.Artifact.ObservationPlan().StateRequirements)
-	{
-		AppendFieldName(Name);
-	}
-	for (const FName Name : Candidate->Artifact.ObservationPlan().StateRequirements)
-	{
-		AppendFieldName(Name);
-	}
-	if (!UnionConfig.Inputs.IsEmpty())
-	{
-		UnionConfig.StateFieldNames = UnionFieldNames;
-	}
-	else
-	{
-		for (const FName FieldName : UnionFieldNames)
-		{
-			FUERLSkeletalMeshRuntimeObservation Selector;
-			if (!ParseObservationSelector(FieldName, Selector, OutError))
-			{
-				return false;
-			}
-			UnionConfig.Observations.Add(Selector);
-		}
-	}
-
-	FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
-	FString OldConfigError;
-	BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError);
 
 	if (!Robot.ReconfigureInPlace(UnionConfig, OutError))
 	{
@@ -446,34 +657,7 @@ bool FUERLPolicyController::BeginHotSwap(
 		return false;
 	}
 
-	auto BuildCopyMap = [&UnionFields](FUERLPolicyCore& Core) -> bool
-	{
-		Core.UnionStateCopyMap.Reset();
-		int32 DstOffset = 0;
-		for (const FUERLFieldDescriptor& Wanted : Core.SelectedStateFields)
-		{
-			int32 SrcOffset = 0;
-			bool bFound = false;
-			for (const FUERLFieldDescriptor& UnionField : UnionFields)
-			{
-				if (UnionField.Name == Wanted.Name && UnionField.Width == Wanted.Width)
-				{
-					Core.UnionStateCopyMap.Add({ SrcOffset, DstOffset, Wanted.Width });
-					bFound = true;
-					break;
-				}
-				SrcOffset += UnionField.Width;
-			}
-			if (!bFound)
-			{
-				return false;
-			}
-			DstOffset += Wanted.Width;
-		}
-		return true;
-	};
-
-	if (!BuildCopyMap(ActivePipeline) || !BuildCopyMap(*Candidate))
+	if (!BuildUnionStateCopyMap(UnionFields, ActivePipeline) || !BuildUnionStateCopyMap(UnionFields, *Candidate))
 	{
 		FString RollbackError;
 		Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
@@ -498,6 +682,8 @@ bool FUERLPolicyController::Step(
 	bool bBootstrap,
 	const TFunctionRef<bool(TArray<float>&, FString&)>* TargetModifier)
 {
+	using namespace UERLPolicyControllerDetail;
+
 	OutError.Reset();
 	bHotSwapJustCompleted = false;
 	if (!bInitialized)
@@ -517,126 +703,52 @@ bool FUERLPolicyController::Step(
 		EpisodeElapsedSeconds += Timing.ObservationDtSeconds;
 	}
 
-	double StepInferenceMs = 0.0;
-	TMap<FName, TArray<float>> StepCommands;
-	TArray<float>* TargetsToApply = nullptr;
 	bool bNeedStepCommands = bCaptureDiagnostics;
 #if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
 	bNeedStepCommands = bNeedStepCommands || static_cast<bool>(TraceStepCallback);
 #endif
 
-	if (!PendingPipeline.IsValid())
-	{
-		if (!Robot.CollectState(ActivePipeline.RawState, OutError))
-		{
-			return false;
-		}
-		if (!ActivePipeline.Evaluate(
-			Commands,
-			Timing.ObservationDtSeconds,
-			EpisodeElapsedSeconds,
-			bNeedStepCommands,
-			StepCommands,
-			StepInferenceMs,
-			OutError))
-		{
-			return false;
-		}
-		if (TargetModifier != nullptr)
-		{
-			AppliedTargets = ActivePipeline.Targets;
-			if (!(*TargetModifier)(AppliedTargets, OutError))
-			{
-				return false;
-			}
-			if (!ValidateUERLFiniteValues(AppliedTargets, TEXT("post_processed_targets"), OutError))
-			{
-				return false;
-			}
-			bUseAppliedTargets = true;
-			TargetsToApply = &AppliedTargets;
-		}
-		else
-		{
-			bUseAppliedTargets = false;
-			TargetsToApply = &ActivePipeline.Targets;
-		}
-	}
-	else
-	{
-		if (!Robot.CollectState(UnionRawState, OutError))
-		{
-			return false;
-		}
-		ActivePipeline.CopyStateFromUnion(UnionRawState);
-		PendingPipeline->CopyStateFromUnion(UnionRawState);
+	const FStepEvalRequest EvalRequest{
+		Commands,
+		Timing,
+		EpisodeElapsedSeconds,
+		bNeedStepCommands,
+		TargetModifier
+	};
+	FStepEvalResult EvalResult;
 
-		const double ActiveObsDt = FMath::Clamp(
-			Timing.ObservationDtSeconds,
-			ActivePipeline.Artifact.Timing().DtMin(),
-			ActivePipeline.Artifact.Timing().DtMax());
-		const double PendingObsDt = FMath::Clamp(
-			Timing.ObservationDtSeconds,
-			PendingPipeline->Artifact.Timing().DtMin(),
-			PendingPipeline->Artifact.Timing().DtMax());
-
-		if (!ActivePipeline.Evaluate(
-			Commands,
-			ActiveObsDt,
-			EpisodeElapsedSeconds,
-			bNeedStepCommands,
-			StepCommands,
-			StepInferenceMs,
-			OutError))
-		{
-			return false;
-		}
-		TMap<FName, TArray<float>> PendingStepCommands;
-		if (!PendingPipeline->Evaluate(
-			Commands,
-			PendingObsDt,
-			EpisodeElapsedSeconds,
-			bNeedStepCommands,
-			PendingStepCommands,
-			StepInferenceMs,
-			OutError))
-		{
-			return false;
-		}
-		for (const TPair<FName, TArray<float>>& Pair : PendingStepCommands)
-		{
-			StepCommands.Add(Pair.Key, Pair.Value);
-		}
-
-		CrossfadeElapsedSeconds += static_cast<float>(Timing.ObservationDtSeconds);
-		const float Alpha = ComputeUERLCrossfadeAlpha(CrossfadeElapsedSeconds, CrossfadeDurationSeconds);
-		BlendUERLActuatorTargets(
-			ActivePipeline.Targets,
-			PendingPipeline->Targets,
-			PendingPipeline->ActuatorRemap,
-			Alpha,
-			AppliedTargets);
-		if (TargetModifier != nullptr)
-		{
-			if (!(*TargetModifier)(AppliedTargets, OutError))
-			{
-				return false;
-			}
-		}
-		if (!ValidateUERLFiniteValues(AppliedTargets, TEXT("crossfaded_targets"), OutError))
-		{
-			return false;
-		}
-		bUseAppliedTargets = true;
-		TargetsToApply = &AppliedTargets;
-	}
-
-	if (!Robot.ApplyActuatorTargets(*TargetsToApply, OutError))
+	const bool bEvaluated = !PendingPipeline.IsValid()
+		? EvaluateSinglePipelineStep(
+			Robot,
+			ActivePipeline,
+			EvalRequest,
+			AppliedTargets,
+			bUseAppliedTargets,
+			EvalResult,
+			OutError)
+		: EvaluateCrossfadeStep(
+			Robot,
+			ActivePipeline,
+			*PendingPipeline,
+			EvalRequest,
+			UnionRawState,
+			AppliedTargets,
+			CrossfadeElapsedSeconds,
+			CrossfadeDurationSeconds,
+			bUseAppliedTargets,
+			EvalResult,
+			OutError);
+	if (!bEvaluated)
 	{
 		return false;
 	}
 
-	LastInferenceMilliseconds = StepInferenceMs;
+	if (!Robot.ApplyActuatorTargets(*EvalResult.TargetsToApply, OutError))
+	{
+		return false;
+	}
+
+	LastInferenceMilliseconds = EvalResult.StepInferenceMs;
 #if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
 	if (TraceStepCallback)
 	{
@@ -644,21 +756,21 @@ bool FUERLPolicyController::Step(
 		Trace.ObservationDtSeconds = Timing.ObservationDtSeconds;
 		Trace.LastSolverStepSeconds = Timing.LastSolverStepSeconds;
 		Trace.EpisodeElapsedSeconds = EpisodeElapsedSeconds;
-		Trace.InferenceTimeMs = StepInferenceMs;
+		Trace.InferenceTimeMs = EvalResult.StepInferenceMs;
 		Trace.bBootstrap = bBootstrap;
 		Trace.RawState = ActivePipeline.RawState;
 		Trace.Observation = ActivePipeline.Observation;
 		Trace.PreviousAction = ActivePipeline.PreviousAction;
 		Trace.Action = ActivePipeline.Action;
-		Trace.ActuatorTargets = *TargetsToApply;
-		Trace.Commands = &StepCommands;
+		Trace.ActuatorTargets = *EvalResult.TargetsToApply;
+		Trace.Commands = &EvalResult.StepCommands;
 		TraceStepCallback(Trace);
 	}
 #endif
 	if (bCaptureDiagnostics)
 	{
 		LastPreviousActionInput = ActivePipeline.PreviousAction;
-		LastStepCommands = MoveTemp(StepCommands);
+		LastStepCommands = MoveTemp(EvalResult.StepCommands);
 	}
 	else
 	{
@@ -693,6 +805,8 @@ bool FUERLPolicyController::Step(
 
 bool FUERLPolicyController::SetTorqueScale(float Scale, FString& OutError)
 {
+	using namespace UERLPolicyControllerDetail;
+
 	OutError.Reset();
 	if (!bInitialized)
 	{
@@ -715,6 +829,8 @@ bool FUERLPolicyController::ConsumeHotSwapCompleted()
 
 bool FUERLPolicyController::CollectState(TArray<float>& OutState, FString& OutError) const
 {
+	using namespace UERLPolicyControllerDetail;
+
 	OutError.Reset();
 	if (!bInitialized)
 	{
@@ -725,6 +841,8 @@ bool FUERLPolicyController::CollectState(TArray<float>& OutState, FString& OutEr
 
 bool FUERLPolicyController::GetRobotTransform(FTransform& OutTransform, FString& OutError) const
 {
+	using namespace UERLPolicyControllerDetail;
+
 	OutError.Reset();
 	if (!bInitialized)
 	{
@@ -848,6 +966,8 @@ void FUERLPolicyController::SetTraceStepCallback(FTraceStepCallback InCallback)
 
 bool FUERLPolicyController::ResetToReferencePose(FString& OutError)
 {
+	using namespace UERLPolicyControllerDetail;
+
 	OutError.Reset();
 	if (!bInitialized)
 	{

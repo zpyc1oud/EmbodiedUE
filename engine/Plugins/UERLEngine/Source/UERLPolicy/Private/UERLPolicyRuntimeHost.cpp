@@ -8,7 +8,7 @@
 #include "UERLPolicyLog.h"
 #include "UERLPolicyPhysicsGate.h"
 
-namespace
+namespace UERLPolicyRuntimeHostDetail
 {
 	bool SameSkeletalMeshAsset(const USkeletalMesh* Left, const USkeletalMesh* Right)
 	{
@@ -52,6 +52,310 @@ namespace
 		}
 
 		return ValuesSI;
+	}
+
+	enum class EClockAdvanceOutcome : uint8
+	{
+		Ready,
+		SkipTick,
+		Faulted,
+	};
+
+	struct FLifecycleGuard
+	{
+		const uint64& Generation;
+		const bool& bRunning;
+		const bool& bFaulted;
+		const FUERLPolicyController& Controller;
+
+		bool IsActive() const
+		{
+			return bRunning && !bFaulted && Controller.IsInitialized();
+		}
+
+		bool IsUnchangedAndActive(uint64 ExpectedGeneration) const
+		{
+			return ExpectedGeneration == Generation && IsActive();
+		}
+
+		bool IsUnchangedAndRunning(uint64 ExpectedGeneration) const
+		{
+			return ExpectedGeneration == Generation && bRunning && !bFaulted;
+		}
+	};
+
+	bool CheckWorldPauseAndTimeDilation(
+		UWorld& World,
+		AActor& Owner,
+		bool bIsBootstrapTick,
+		bool& bInOutWarnedOwnerTimeDilation)
+	{
+		if (bIsBootstrapTick)
+		{
+			return true;
+		}
+		const AWorldSettings* WorldSettings = World.GetWorldSettings();
+		if (World.IsPaused() || (WorldSettings && WorldSettings->GetEffectiveTimeDilation() <= 0.0f))
+		{
+			return false;
+		}
+		if (!bInOutWarnedOwnerTimeDilation && !FMath::IsNearlyEqual(Owner.CustomTimeDilation, 1.0f, 1.0e-5f))
+		{
+			bInOutWarnedOwnerTimeDilation = true;
+			UE_LOG(LogUERLPolicy, Warning,
+				TEXT("[UERLPolicyRuntimeHost] Owner '%s' CustomTimeDilation=%.4f != 1.0; Chaos solver is unaffected by Actor CustomTimeDilation, so policy control remains anchored to SolverTime."),
+				*Owner.GetName(), Owner.CustomTimeDilation);
+		}
+		return true;
+	}
+
+	bool DispatchCommandTimeouts(
+		FUERLCommandTimeoutTracker& CommandTimeouts,
+		double GameDeltaSeconds,
+		float CommandTimeoutSeconds,
+		const FUERLPolicyRuntimeCallbacks& Callbacks,
+		const FLifecycleGuard& Guard)
+	{
+		const TArray<TPair<FName, double>> NewlyTimedOut =
+			CommandTimeouts.Advance(GameDeltaSeconds, CommandTimeoutSeconds);
+		for (const TPair<FName, double>& TimedOut : NewlyTimedOut)
+		{
+			const uint64 CallbackGen = Guard.Generation;
+			if (Callbacks.OnCommandTimeout)
+			{
+				Callbacks.OnCommandTimeout(TimedOut.Key, static_cast<float>(TimedOut.Value));
+			}
+			if (!Guard.IsUnchangedAndActive(CallbackGen))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	EClockAdvanceOutcome AdvanceAndEvaluateSolverClock(
+		const FUERLPolicyController& Controller,
+		FUERLControlStepAccumulator& StepAccumulator,
+		bool bIsBootstrapTick,
+		bool bBootstrapPending,
+		const FUERLPolicyArtifactTiming& CachedTiming,
+		FUERLSolverClockSnapshot& OutClock,
+		FUERLControlStepAccumulator::FStepDecision& OutDecision,
+		FString& OutError)
+	{
+		if (!Controller.ReadCompletedSolverClock(OutClock, OutError))
+		{
+			return EClockAdvanceOutcome::Faulted;
+		}
+		if (!bIsBootstrapTick)
+		{
+			const FUERLControlStepAccumulator::EClockAdvanceStatus ClockStatus =
+				StepAccumulator.AdvanceSolverClock(OutClock.Frame, OutClock.SolverTime, OutClock.LastDt);
+			if (ClockStatus == FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive)
+			{
+				return EClockAdvanceOutcome::SkipTick;
+			}
+			if (ClockStatus == FUERLControlStepAccumulator::EClockAdvanceStatus::InvalidLastDt)
+			{
+				OutError = TEXT("completed solver clock has a non-positive last solver-step dt");
+				return EClockAdvanceOutcome::Faulted;
+			}
+		}
+
+		OutDecision = StepAccumulator.EvaluateStep(
+			bBootstrapPending,
+			CachedTiming.DtMin(),
+			CachedTiming.DtMax());
+		return OutDecision.bShouldStep ? EClockAdvanceOutcome::Ready : EClockAdvanceOutcome::SkipTick;
+	}
+
+	bool DispatchPreStepCallbacks(
+		const FUERLControlStepAccumulator::FStepDecision& StepDecision,
+		const FUERLPolicyRuntimeCallbacks& Callbacks,
+		const FLifecycleGuard& Guard)
+	{
+		if (StepDecision.bOverrun)
+		{
+			const uint64 CallbackGen = Guard.Generation;
+			if (Callbacks.OnOverrun)
+			{
+				Callbacks.OnOverrun(
+					static_cast<float>(StepDecision.GameSeconds),
+					static_cast<float>(StepDecision.PhysicsSeconds),
+					static_cast<float>(StepDecision.ObservationSeconds));
+			}
+			if (!Guard.IsUnchangedAndActive(CallbackGen))
+			{
+				return false;
+			}
+		}
+
+		if (Callbacks.OnPreControlStep)
+		{
+			const uint64 CallbackGen = Guard.Generation;
+			Callbacks.OnPreControlStep(static_cast<float>(StepDecision.ObservationSeconds));
+			if (!Guard.IsUnchangedAndActive(CallbackGen))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ExecuteControllerStep(
+		FUERLPolicyController& Controller,
+		const TMap<FName, TArray<float>>& LatchedCommandsSI,
+		double ObservationSeconds,
+		double LastSolverStepSeconds,
+		bool bIsBootstrapTick,
+		float ActionBlendWeight,
+		FString& OutError)
+	{
+		FUERLPolicyCommands Commands;
+		for (const TPair<FName, TArray<float>>& Pair : LatchedCommandsSI)
+		{
+			Commands.Set(Pair.Key, Pair.Value);
+		}
+		FUERLControlTiming ControlTiming;
+		ControlTiming.ObservationDtSeconds = ObservationSeconds;
+		ControlTiming.LastSolverStepSeconds = bIsBootstrapTick ? 0.0 : LastSolverStepSeconds;
+
+		if (ActionBlendWeight != 1.0f)
+		{
+			auto ModifierLambda = [&Controller, ActionBlendWeight](TArray<float>& InOutTargets, FString& ModifierError) -> bool
+			{
+				(void)ModifierError;
+				BlendUERLTargetsWithBaseline(Controller.BaselineActuatorTargets(), InOutTargets, ActionBlendWeight);
+				return true;
+			};
+			const TFunctionRef<bool(TArray<float>&, FString&)> ModifierRef(ModifierLambda);
+			return Controller.Step(Commands, ControlTiming, OutError, false, bIsBootstrapTick, &ModifierRef);
+		}
+		return Controller.Step(Commands, ControlTiming, OutError, false, bIsBootstrapTick, nullptr);
+	}
+
+	UUERLPolicyAsset* CommitCompletedHotSwap(
+		FUERLPolicyController& Controller,
+		TWeakObjectPtr<UUERLPolicyAsset>& ActiveAsset,
+		TWeakObjectPtr<UUERLPolicyAsset>& PendingSwitchAsset,
+		FUERLPolicyArtifactTiming& CachedTiming,
+		FUERLControlInterface& ActiveControlInterface,
+		const TFunctionRef<void()> OnSyncAndRebuildCaches)
+	{
+		if (!Controller.ConsumeHotSwapCompleted())
+		{
+			return nullptr;
+		}
+		UUERLPolicyAsset* CompletedNewAsset = PendingSwitchAsset.Get();
+		if (CompletedNewAsset)
+		{
+			ActiveAsset = CompletedNewAsset;
+		}
+		PendingSwitchAsset.Reset();
+		CachedTiming = Controller.ActiveTiming();
+		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
+		OnSyncAndRebuildCaches();
+		return CompletedNewAsset;
+	}
+
+	bool NotifyBehaviorSwitched(
+		UUERLPolicyAsset* CompletedNewAsset,
+		const FUERLPolicyRuntimeCallbacks& Callbacks,
+		uint64 StepGeneration,
+		const FLifecycleGuard& Guard)
+	{
+		if (CompletedNewAsset && Callbacks.OnBehaviorSwitched)
+		{
+			Callbacks.OnBehaviorSwitched(CompletedNewAsset);
+			if (!Guard.IsUnchangedAndActive(StepGeneration))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	template <typename TContactEntry>
+	bool DispatchContactTelemetry(
+		bool bIsBootstrapTick,
+		const TArray<float>& RawState,
+		TArray<TContactEntry>& CachedContactFields,
+		const FUERLPolicyRuntimeSettings& Settings,
+		const FUERLPolicyRuntimeCallbacks& Callbacks,
+		uint64 StepGeneration,
+		const FLifecycleGuard& Guard)
+	{
+		if (bIsBootstrapTick || CachedContactFields.IsEmpty())
+		{
+			return true;
+		}
+		for (TContactEntry& Entry : CachedContactFields)
+		{
+			bool bNowInContact = false;
+			float ForceNewtons = 0.0f;
+			if (Entry.ForceOffset != INDEX_NONE && Entry.ForceOffset < RawState.Num())
+			{
+				ForceNewtons = RawState[Entry.ForceOffset];
+			}
+			if (!Entry.bUseForceThreshold && Entry.ContactOffset != INDEX_NONE && Entry.ContactOffset < RawState.Num())
+			{
+				bNowInContact = RawState[Entry.ContactOffset] >= 0.5f;
+			}
+			else if (Entry.bUseForceThreshold && Entry.ForceOffset != INDEX_NONE && Entry.ForceOffset < RawState.Num())
+			{
+				bNowInContact = ForceNewtons > Settings.ContactImpactThreshold;
+			}
+			if (bNowInContact != Entry.bPreviousInContact)
+			{
+				Entry.bPreviousInContact = bNowInContact;
+				if (Settings.bEnableContactEvents && Callbacks.OnFootContactChanged)
+				{
+					Callbacks.OnFootContactChanged(Entry.BoneName, bNowInContact, ForceNewtons);
+					if (!Guard.IsUnchangedAndActive(StepGeneration))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	bool HandleFallTransition(
+		bool bNowFallen,
+		bool bRagdollOnFall,
+		bool& bInOutFallDetected,
+		FUERLRobotTelemetry& InOutTelemetry,
+		const FString& FallReason,
+		const FUERLPolicyRuntimeCallbacks& Callbacks,
+		const TFunctionRef<void()> OnRagdoll,
+		const TFunctionRef<void()> OnRefreshState,
+		uint64 StepGeneration,
+		const FLifecycleGuard& Guard)
+	{
+		const bool bWasFallen = bInOutFallDetected;
+		bInOutFallDetected = bNowFallen;
+		InOutTelemetry.bFallDetected = bNowFallen;
+		if (!bWasFallen && bNowFallen)
+		{
+			if (bRagdollOnFall)
+			{
+				OnRagdoll();
+			}
+			OnRefreshState();
+			if (Callbacks.OnFallen)
+			{
+				Callbacks.OnFallen(
+					FallReason,
+					InOutTelemetry.TiltAngleDegrees,
+					InOutTelemetry.BodyClearanceCm);
+				if (!Guard.IsUnchangedAndActive(StepGeneration))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 }
 
@@ -127,11 +431,11 @@ void FUERLPolicyRuntimeHost::PopulateDefaultCommandsFromAsset(
 	const FUERLPolicyArtifact& Parsed)
 {
 	const FUERLControlInterface& Control = Parsed.ControlInterface();
-	PopulateChannelUnitsMap(Control, ChannelSIUnits);
+	UERLPolicyRuntimeHostDetail::PopulateChannelUnitsMap(Control, ChannelSIUnits);
 
 	for (const FUERLControlChannelSpec& Spec : Control.Channels)
 	{
-		LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(Asset, Spec));
+		LatchedCommandsSI.Add(Spec.Name, UERLPolicyRuntimeHostDetail::ResolveChannelDefaultValuesSI(Asset, Spec));
 		CommandTimeouts.TouchChannel(Spec.Name);
 	}
 }
@@ -367,7 +671,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		LastError = OutError;
 		return false;
 	}
-	if (!ActiveAsset.IsValid() || !SameSkeletalMeshAsset(ActiveAsset->TargetMesh, NewAsset.TargetMesh))
+	if (!ActiveAsset.IsValid() || !UERLPolicyRuntimeHostDetail::SameSkeletalMeshAsset(ActiveAsset->TargetMesh, NewAsset.TargetMesh))
 	{
 		OutError = TEXT("SwitchBehavior requires NewAsset to target the same SkeletalMesh as the active policy");
 		LastError = OutError;
@@ -400,7 +704,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		const TArray<float>* Existing = LatchedCommandsSI.Find(Spec.Name);
 		if (!Existing || Existing->Num() != Spec.Width)
 		{
-			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
+			LatchedCommandsSI.Add(Spec.Name, UERLPolicyRuntimeHostDetail::ResolveChannelDefaultValuesSI(NewAsset, Spec));
 			CommandTimeouts.TouchChannel(Spec.Name);
 		}
 	}
@@ -587,11 +891,10 @@ void FUERLPolicyRuntimeHost::Tick(
 	bool bIsBootstrapTick,
 	const FUERLPolicyRuntimeSettings& Settings)
 {
-	if (!bRunning || bFaulted || !Controller.IsInitialized())
-	{
-		return;
-	}
-	if ((bIsBootstrapTick && !bBootstrapPending) || (!bIsBootstrapTick && bBootstrapPending))
+	using namespace UERLPolicyRuntimeHostDetail;
+
+	const FLifecycleGuard Guard{ LifecycleGeneration, bRunning, bFaulted, Controller };
+	if (!Guard.IsActive() || bIsBootstrapTick != bBootstrapPending)
 	{
 		return;
 	}
@@ -601,199 +904,100 @@ void FUERLPolicyRuntimeHost::Tick(
 		Mesh->SyncComponentToRBPhysics();
 	}
 
-	if (!bIsBootstrapTick)
+	if (!CheckWorldPauseAndTimeDilation(World, Owner, bIsBootstrapTick, bWarnedOwnerTimeDilation))
 	{
-		const AWorldSettings* WorldSettings = World.GetWorldSettings();
-		if (World.IsPaused() || (WorldSettings && WorldSettings->GetEffectiveTimeDilation() <= 0.0f))
-		{
-			return;
-		}
-		if (!bWarnedOwnerTimeDilation && !FMath::IsNearlyEqual(Owner.CustomTimeDilation, 1.0f, 1.0e-5f))
-		{
-			bWarnedOwnerTimeDilation = true;
-			UE_LOG(LogUERLPolicy, Warning,
-				TEXT("[UERLPolicyRuntimeHost] Owner '%s' CustomTimeDilation=%.4f != 1.0; Chaos solver is unaffected by Actor CustomTimeDilation, so policy control remains anchored to SolverTime."),
-				*Owner.GetName(), Owner.CustomTimeDilation);
-		}
+		return;
 	}
 
 	const double GameDeltaSeconds = bIsBootstrapTick
 		? 0.0 : FMath::Max(0.0, static_cast<double>(DeltaTime));
 	AdvanceBlendRamps(static_cast<float>(GameDeltaSeconds), Settings);
 	SyncStrengthScaleToController();
-	if (!bRunning || bFaulted || !Controller.IsInitialized())
+	if (!Guard.IsActive())
 	{
 		return;
 	}
 
 	StepAccumulator.AddGameDelta(GameDeltaSeconds);
-	const TArray<TPair<FName, double>> NewlyTimedOut =
-		CommandTimeouts.Advance(GameDeltaSeconds, Settings.CommandTimeout);
-	for (const TPair<FName, double>& TimedOut : NewlyTimedOut)
+	if (!DispatchCommandTimeouts(CommandTimeouts, GameDeltaSeconds, Settings.CommandTimeout, Callbacks, Guard))
 	{
-		const uint64 CallbackGen = LifecycleGeneration;
-		if (Callbacks.OnCommandTimeout)
-		{
-			Callbacks.OnCommandTimeout(TimedOut.Key, static_cast<float>(TimedOut.Value));
-		}
-		if (CallbackGen != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-		{
-			return;
-		}
+		return;
 	}
 
 	FString Error;
 	FUERLSolverClockSnapshot Clock;
-	if (!Controller.ReadCompletedSolverClock(Clock, Error))
+	FUERLControlStepAccumulator::FStepDecision StepDecision;
+	const EClockAdvanceOutcome ClockOutcome = AdvanceAndEvaluateSolverClock(
+		Controller,
+		StepAccumulator,
+		bIsBootstrapTick,
+		bBootstrapPending,
+		CachedTiming,
+		Clock,
+		StepDecision,
+		Error);
+	if (ClockOutcome == EClockAdvanceOutcome::Faulted)
 	{
 		Fault(Error);
 		return;
 	}
-	if (!bIsBootstrapTick)
-	{
-		const FUERLControlStepAccumulator::EClockAdvanceStatus ClockStatus =
-			StepAccumulator.AdvanceSolverClock(Clock.Frame, Clock.SolverTime, Clock.LastDt);
-		if (ClockStatus == FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive)
-		{
-			return;
-		}
-		if (ClockStatus == FUERLControlStepAccumulator::EClockAdvanceStatus::InvalidLastDt)
-		{
-			Fault(TEXT("completed solver clock has a non-positive last solver-step dt"));
-			return;
-		}
-	}
-
-	const FUERLControlStepAccumulator::FStepDecision StepDecision = StepAccumulator.EvaluateStep(
-		bBootstrapPending,
-		CachedTiming.DtMin(),
-		CachedTiming.DtMax());
-	if (!StepDecision.bShouldStep)
+	if (ClockOutcome == EClockAdvanceOutcome::SkipTick)
 	{
 		return;
 	}
 
-	const double ObservationSeconds = StepDecision.ObservationSeconds;
-	if (StepDecision.bOverrun)
+	if (!DispatchPreStepCallbacks(StepDecision, Callbacks, Guard))
 	{
-		const uint64 CallbackGen = LifecycleGeneration;
-		if (Callbacks.OnOverrun)
-		{
-			Callbacks.OnOverrun(
-				static_cast<float>(StepDecision.GameSeconds),
-				static_cast<float>(StepDecision.PhysicsSeconds),
-				static_cast<float>(ObservationSeconds));
-		}
-		if (CallbackGen != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-		{
-			return;
-		}
+		return;
 	}
-
-	if (Callbacks.OnPreControlStep)
-	{
-		const uint64 CallbackGen = LifecycleGeneration;
-		Callbacks.OnPreControlStep(static_cast<float>(ObservationSeconds));
-		if (CallbackGen != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-		{
-			return;
-		}
-	}
-
-	FUERLPolicyCommands Commands;
-	for (const TPair<FName, TArray<float>>& Pair : LatchedCommandsSI)
-	{
-		Commands.Set(Pair.Key, Pair.Value);
-	}
-	FUERLControlTiming ControlTiming;
-	ControlTiming.ObservationDtSeconds = ObservationSeconds;
-	ControlTiming.LastSolverStepSeconds = bIsBootstrapTick ? 0.0 : Clock.LastDt;
 
 	const uint64 StepGeneration = LifecycleGeneration;
-	bool bStepOk = false;
-	if (ActionWeightRamp.Value() != 1.0f)
-	{
-		auto ModifierLambda = [this](TArray<float>& InOutTargets, FString& ModifierError) -> bool
-		{
-			(void)ModifierError;
-			BlendUERLTargetsWithBaseline(Controller.BaselineActuatorTargets(), InOutTargets, ActionWeightRamp.Value());
-			return true;
-		};
-		const TFunctionRef<bool(TArray<float>&, FString&)> ModifierRef(ModifierLambda);
-		bStepOk = Controller.Step(Commands, ControlTiming, Error, false, bIsBootstrapTick, &ModifierRef);
-	}
-	else
-	{
-		bStepOk = Controller.Step(Commands, ControlTiming, Error, false, bIsBootstrapTick, nullptr);
-	}
+	const bool bStepOk = ExecuteControllerStep(
+		Controller,
+		LatchedCommandsSI,
+		StepDecision.ObservationSeconds,
+		Clock.LastDt,
+		bIsBootstrapTick,
+		ActionWeightRamp.Value(),
+		Error);
 	if (!bStepOk)
 	{
 		Fault(Error);
 		return;
 	}
-	if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted)
+	if (!Guard.IsUnchangedAndRunning(StepGeneration))
 	{
 		return;
 	}
 
-	const bool bHotSwapFinished = Controller.ConsumeHotSwapCompleted();
-	UUERLPolicyAsset* CompletedNewAsset = nullptr;
-	if (bHotSwapFinished)
-	{
-		CompletedNewAsset = PendingSwitchAsset.Get();
-		if (CompletedNewAsset)
+	UUERLPolicyAsset* CompletedNewAsset = CommitCompletedHotSwap(
+		Controller,
+		ActiveAsset,
+		PendingSwitchAsset,
+		CachedTiming,
+		ActiveControlInterface,
+		[this, &Settings]()
 		{
-			ActiveAsset = CompletedNewAsset;
-		}
-		PendingSwitchAsset.Reset();
-		CachedTiming = Controller.ActiveTiming();
-		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
-		RebuildStateFieldCaches(Settings);
-	}
+			SyncLatchedChannelsToControlInterface(ActiveControlInterface);
+			RebuildStateFieldCaches(Settings);
+		});
 
-	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
+	if (!DispatchContactTelemetry(
+		bIsBootstrapTick,
+		Controller.LastRawState(),
+		CachedContactFields,
+		Settings,
+		Callbacks,
+		StepGeneration,
+		Guard))
 	{
-		const TArray<float>& RawState = Controller.LastRawState();
-		for (FCachedContactEntry& Entry : CachedContactFields)
-		{
-			bool bNowInContact = false;
-			float ForceNewtons = 0.0f;
-			if (Entry.ForceOffset != INDEX_NONE && Entry.ForceOffset < RawState.Num())
-			{
-				ForceNewtons = RawState[Entry.ForceOffset];
-			}
-			if (!Entry.bUseForceThreshold && Entry.ContactOffset != INDEX_NONE && Entry.ContactOffset < RawState.Num())
-			{
-				bNowInContact = RawState[Entry.ContactOffset] >= 0.5f;
-			}
-			else if (Entry.bUseForceThreshold && Entry.ForceOffset != INDEX_NONE && Entry.ForceOffset < RawState.Num())
-			{
-				bNowInContact = ForceNewtons > Settings.ContactImpactThreshold;
-			}
-			if (bNowInContact != Entry.bPreviousInContact)
-			{
-				Entry.bPreviousInContact = bNowInContact;
-				if (Settings.bEnableContactEvents && Callbacks.OnFootContactChanged)
-				{
-					Callbacks.OnFootContactChanged(Entry.BoneName, bNowInContact, ForceNewtons);
-					if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-					{
-						return;
-					}
-				}
-			}
-		}
+		return;
 	}
 
 	const bool bCompletedBootstrap = bBootstrapPending;
-	if (bHotSwapFinished && CompletedNewAsset && Callbacks.OnBehaviorSwitched)
+	if (!NotifyBehaviorSwitched(CompletedNewAsset, Callbacks, StepGeneration, Guard))
 	{
-		Callbacks.OnBehaviorSwitched(CompletedNewAsset);
-		if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-		{
-			return;
-		}
+		return;
 	}
 
 	bBootstrapPending = false;
@@ -807,27 +1011,19 @@ void FUERLPolicyRuntimeHost::Tick(
 	{
 		FString FallReason;
 		const bool bNowFallen = EvaluateDefaultFallCondition(Settings, FallReason);
-		const bool bWasFallen = bFallDetected;
-		bFallDetected = bNowFallen;
-		LatestTelemetry.bFallDetected = bNowFallen;
-		if (!bWasFallen && bNowFallen)
+		if (!HandleFallTransition(
+			bNowFallen,
+			Settings.bRagdollOnFall,
+			bFallDetected,
+			LatestTelemetry,
+			FallReason,
+			Callbacks,
+			[this]() { SetActuatorStrengthScale(0.0f, 0.0f); },
+			[this]() { RefreshRuntimeState(); },
+			StepGeneration,
+			Guard))
 		{
-			if (Settings.bRagdollOnFall)
-			{
-				SetActuatorStrengthScale(0.0f, 0.0f);
-			}
-			RefreshRuntimeState();
-			if (Callbacks.OnFallen)
-			{
-				Callbacks.OnFallen(
-					FallReason,
-					LatestTelemetry.TiltAngleDegrees,
-					LatestTelemetry.BodyClearanceCm);
-				if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-				{
-					return;
-				}
-			}
+			return;
 		}
 	}
 
@@ -975,7 +1171,7 @@ void FUERLPolicyRuntimeHost::RebuildStateFieldCaches(const FUERLPolicyRuntimeSet
 
 void FUERLPolicyRuntimeHost::SyncLatchedChannelsToControlInterface(const FUERLControlInterface& Control)
 {
-	PopulateChannelUnitsMap(Control, ChannelSIUnits);
+	UERLPolicyRuntimeHostDetail::PopulateChannelUnitsMap(Control, ChannelSIUnits);
 	TArray<FName> StaleChannels;
 	for (const TPair<FName, TArray<float>>& Pair : LatchedCommandsSI)
 	{
