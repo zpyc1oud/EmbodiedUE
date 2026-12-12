@@ -10,6 +10,8 @@ on:
       - "src/uerl/core/mdp/**"
       - "src/uerl/policy/**"
       - "scripts/generate_protocol.py"
+      - "scripts/probes/run_uerl_port_probe.ps1"
+      - "scripts/probes/run_verified_port_probe_ci.py"
       - "scripts/run_all_tests.py"
       - "scripts/run_e2e.py"
       - "scripts/select_impacted_tests.py"
@@ -32,7 +34,16 @@ jobs:
     # Set repository variable ENABLE_UE_WINDOWS_RUNNER=true once a [self-hosted, Windows, ue58] runner is attached.
     if: vars.ENABLE_UE_WINDOWS_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Windows, ue58]
-    timeout-minutes: 30
+    # Normally 30 min. Reserve 75 min for the clean probe plus checkout/cleanup
+    # only for a first-attempt owner draft on the same repository.
+    timeout-minutes: >-
+      ${{ github.repository == 'zpyc1oud/EmbodiedUE' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.action == 'opened' && github.event.pull_request.draft &&
+          github.run_attempt == '1' && github.actor == github.repository_owner &&
+          github.triggering_actor == github.repository_owner &&
+          github.event.pull_request.user.login == github.repository_owner &&
+          startsWith(github.head_ref, 'validation/pr01-port-') && 120 || 30 }}
     steps:
       - name: Check out source with LFS (preserve incremental build cache)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -85,8 +96,26 @@ jobs:
         run: |
           uv run --no-sync python scripts/run_e2e.py --suite smoke --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
 
+      # The owner creates this draft only after review, naming the branch
+      # validation/pr01-port-<40 lowercase hex digits of the approved Git tree>.
+      # No free-form inputs. The runner administrator's job-start hook still applies.
+      - name: Verify reviewed Gate A ports in Editor and packaged Win64 Game
+        if: >-
+          success() && github.repository == 'zpyc1oud/EmbodiedUE' &&
+          github.event.action == 'opened' && github.event.pull_request.draft &&
+          github.run_attempt == '1' && github.actor == github.repository_owner &&
+          github.triggering_actor == github.repository_owner &&
+          github.event.pull_request.user.login == github.repository_owner &&
+          startsWith(github.head_ref, 'validation/pr01-port-')
+        shell: pwsh
+        run: |
+          try {
+            uv run --offline --no-project python -I -B scripts/probes/run_verified_port_probe_ci.py 2>$null
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } catch { Write-Host 'Gate A launcher failed'; exit 1 }
+
       - name: Upload UE verification artifacts
-        if: always()
+        if: always() && !startsWith(github.head_ref, 'validation/pr01-port-')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ue-windows-verification
