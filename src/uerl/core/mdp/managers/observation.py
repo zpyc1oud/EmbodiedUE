@@ -144,7 +144,8 @@ class ObservationManager(ManagerBase):
                 code="CONFIG_OUT_OF_RANGE",
                 path=f"groups.{group_name}",
             )
-        return self.compute(inputs)[group_name]
+        tensor = self._executor.execute(inputs)[group_name]
+        return self._apply_group_noise(group_name, tensor)
 
     def compute_raw(
         self,
@@ -172,28 +173,35 @@ class ObservationManager(ManagerBase):
         return {}
 
     def _apply_noise(self, groups: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-        generator = self._noise_generator
-        if generator is None or not self._noise_schedules:
+        if self._noise_generator is None or not self._noise_schedules:
             return groups
-        for group_name, schedule in self._noise_schedules.items():
+        for group_name in self._noise_schedules:
             tensor = groups.get(group_name)
             if tensor is None:
                 continue
-            corrupted = tensor.clone()
-            rows = int(tensor.shape[0])
-            on_cpu = tensor.device.type == "cpu"
-            for start, end, noise_cfg in schedule:
-                draw = _sample_noise(rows, end - start, noise_cfg, tensor.dtype, generator)
-                if not on_cpu:
-                    draw = draw.to(device=tensor.device)
-                if noise_cfg.operation == "add":
-                    corrupted[:, start:end] += draw
-                elif noise_cfg.operation == "scale":
-                    corrupted[:, start:end] *= draw
-                else:
-                    corrupted[:, start:end] = draw
-            groups[group_name] = corrupted
+            groups[group_name] = self._apply_group_noise(group_name, tensor)
         return groups
+
+    def _apply_group_noise(self, group_name: str, tensor: torch.Tensor) -> torch.Tensor:
+        generator = self._noise_generator
+        if generator is None:
+            return tensor
+        schedule = self._noise_schedules.get(group_name)
+        if not schedule:
+            return tensor
+        corrupted = tensor.clone()
+        rows = int(tensor.shape[0])
+        for start, end, noise_cfg in schedule:
+            draw = _sample_noise(rows, end - start, noise_cfg, tensor.dtype, generator)
+            if draw.device != tensor.device:
+                draw = draw.to(device=tensor.device)
+            if noise_cfg.operation == "add":
+                corrupted[:, start:end] += draw
+            elif noise_cfg.operation == "scale":
+                corrupted[:, start:end] *= draw
+            else:
+                corrupted[:, start:end] = draw
+        return corrupted
 
 
 def _build_noise_schedules(
@@ -245,7 +253,7 @@ def _sample_noise(
     dtype: torch.dtype,
     generator: torch.Generator,
 ) -> torch.Tensor:
-    draw = torch.empty((rows, width), dtype=dtype)
+    draw = torch.empty((rows, width), dtype=dtype, device=generator.device)
     if isinstance(noise_cfg, GaussianNoiseCfg):
         if noise_cfg.std == 0.0:
             draw.fill_(noise_cfg.mean)

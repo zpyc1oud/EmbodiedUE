@@ -90,10 +90,16 @@ def _require_nonempty_str(value: Any, *, path: str) -> str:
     return value
 
 
-def _validate_finite_float_tuple(values: Any, *, width: int, path: str) -> tuple[float, ...]:
+def _require_sized_sequence(
+    values: Any,
+    *,
+    width: int,
+    path: str,
+    item_desc: str,
+) -> Sequence[Any]:
     if isinstance(values, (str, bytes, Mapping)) or not isinstance(values, Sequence):
         raise ConfigError(
-            f"{path} must be a sequence of numbers",
+            f"{path} must be a sequence of {item_desc}",
             code="ARTIFACT_CONTROL_INTERFACE_INVALID",
             path=path,
         )
@@ -103,8 +109,13 @@ def _validate_finite_float_tuple(values: Any, *, width: int, path: str) -> tuple
             code="ARTIFACT_CONTROL_INTERFACE_INVALID",
             path=path,
         )
+    return values
+
+
+def _validate_finite_float_tuple(values: Any, *, width: int, path: str) -> tuple[float, ...]:
+    seq = _require_sized_sequence(values, width=width, path=path, item_desc="numbers")
     result: list[float] = []
-    for index, item in enumerate(values):
+    for index, item in enumerate(seq):
         if isinstance(item, bool) or not isinstance(item, (int, float)):
             raise ConfigError(
                 f"{path}[{index}] must be a number",
@@ -123,20 +134,9 @@ def _validate_finite_float_tuple(values: Any, *, width: int, path: str) -> tuple
 
 
 def _validate_unit_tuple(values: Any, *, width: int, path: str) -> tuple[str, ...]:
-    if isinstance(values, (str, bytes, Mapping)) or not isinstance(values, Sequence):
-        raise ConfigError(
-            f"{path} must be a sequence of unit strings",
-            code="ARTIFACT_CONTROL_INTERFACE_INVALID",
-            path=path,
-        )
-    if len(values) != width:
-        raise ConfigError(
-            f"{path} length {len(values)} != channel width {width}",
-            code="ARTIFACT_CONTROL_INTERFACE_INVALID",
-            path=path,
-        )
+    seq = _require_sized_sequence(values, width=width, path=path, item_desc="unit strings")
     result: list[str] = []
-    for index, item in enumerate(values):
+    for index, item in enumerate(seq):
         if not isinstance(item, str) or item not in SUPPORTED_CONTROL_UNITS:
             raise ConfigError(
                 f"{path}[{index}] has unsupported unit {item!r}",

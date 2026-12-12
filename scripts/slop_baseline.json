@@ -84,7 +84,6 @@
     "src/uerl/core/mdp/lib/commands.py": 12,
     "src/uerl/core/mdp/lib/events.py": 2,
     "src/uerl/core/mdp/lib/observations.py": 4,
-    "src/uerl/policy/_validation.py": 2,
     "src/uerl/tasks/phantomx/registration.py": 4,
     "src/uerl/tasks/phantomx/task.py": 2
   },

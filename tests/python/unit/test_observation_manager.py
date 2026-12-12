@@ -18,7 +18,13 @@ from uerl.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_conf
 from uerl.core.mdp.compile_observation import compile_observation_plan
 from uerl.core.mdp.executor import PlanInputs
 from uerl.core.mdp.managers import ObservationManager
-from uerl.core.mdp.terms import ObservationCfg, ObsGroupCfg, ObsTermCfg
+from uerl.core.mdp.terms import (
+    GaussianNoiseCfg,
+    ObservationCfg,
+    ObsGroupCfg,
+    ObsTermCfg,
+    UniformNoiseCfg,
+)
 from uerl.errors import ConfigError
 from uerl.tasks.phantomx.config import PHANTOMX_FEET, PHANTOMX_JOINTS
 from uerl.tasks.phantomx.observation_plan import (
@@ -438,3 +444,135 @@ def test_observation_manager_isaac_lab_group_introspection_and_compute_group() -
 
     with pytest.raises(ConfigError, match="unknown observation group"):
         manager.compute_group("missing", PlanInputs(raw_state={}))
+
+
+def test_compute_group_does_not_advance_rng_for_other_groups() -> None:
+    """compute_group only samples RNG for the requested group, preserving RNG isolation."""
+
+    spec = _two_joint_spec()
+    cfg = ObservationCfg(
+        groups={
+            "policy": ObsGroupCfg(
+                enable_corruption=True,
+                terms={
+                    "hip": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.hip.joint_position"},
+                        noise=GaussianNoiseCfg(mean=0.0, std=0.25, operation="add"),
+                    )
+                },
+            ),
+            "aux": ObsGroupCfg(
+                enable_corruption=True,
+                terms={
+                    "knee": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.knee.joint_position"},
+                        noise=UniformNoiseCfg(n_min=-0.5, n_max=0.5, operation="add"),
+                    )
+                },
+            ),
+            "critic": ObsGroupCfg(
+                enable_corruption=False,
+                terms={
+                    "hip_v": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.hip.joint_velocity"},
+                    )
+                },
+                members=("hip", "hip_v"),
+            ),
+        }
+    )
+    inputs = PlanInputs(
+        raw_state={
+            "robot.joint.hip.joint_position": torch.tensor([[0.5], [0.25]]),
+            "robot.joint.knee.joint_position": torch.tensor([[-0.2], [0.4]]),
+            "robot.joint.hip.joint_velocity": torch.tensor([[1.0], [2.0]]),
+        }
+    )
+
+    mgr_a = ObservationManager(cfg, spec, policy_width=1, observation_shapes=SCALAR_SHAPES)
+    mgr_b = ObservationManager(cfg, spec, policy_width=1, observation_shapes=SCALAR_SHAPES)
+    mgr_a.enable_corruption(torch.Generator().manual_seed(123))
+    mgr_b.enable_corruption(torch.Generator().manual_seed(123))
+
+    # Calling compute_group on clean "critic" must not advance the generator.
+    critic_out = mgr_a.compute_group("critic", inputs)
+    assert torch.equal(critic_out, torch.tensor([[0.5, 1.0], [0.25, 2.0]]))
+
+    # Subsequent policy draw must match a fresh identically seeded manager.
+    policy_a = mgr_a.compute_group("policy", inputs)
+    policy_b = mgr_b.compute_group("policy", inputs)
+    assert torch.equal(policy_a, policy_b)
+
+    # Calling compute_group("policy") must not have consumed draws for "aux".
+    aux_a = mgr_a.compute_group("aux", inputs)
+    aux_b = mgr_b.compute_group("aux", inputs)
+    assert torch.equal(aux_a, aux_b)
+
+
+def test_observation_noise_is_deterministic_and_does_not_leak_global_rng() -> None:
+    """Noise uses only the supplied torch.Generator and supports add, scale, abs, and disable."""
+
+    spec = _two_joint_spec()
+    cfg = ObservationCfg(
+        groups={
+            "policy": ObsGroupCfg(
+                enable_corruption=True,
+                terms={
+                    "hip": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.hip.joint_position"},
+                        noise=GaussianNoiseCfg(mean=0.1, std=0.2, operation="add"),
+                    ),
+                    "knee": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.knee.joint_position"},
+                        noise=UniformNoiseCfg(n_min=0.8, n_max=1.2, operation="scale"),
+                    ),
+                    "hip_v": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.hip.joint_velocity"},
+                        noise=GaussianNoiseCfg(mean=3.0, std=0.0, operation="abs"),
+                    ),
+                    "knee_v": ObsTermCfg(
+                        op="select",
+                        params={"field": "robot.joint.knee.joint_velocity"},
+                        noise=UniformNoiseCfg(n_min=0.0, n_max=0.0, operation="add"),
+                    ),
+                },
+            )
+        }
+    )
+    inputs = PlanInputs(
+        raw_state={
+            "robot.joint.hip.joint_position": torch.tensor([[1.0], [2.0]]),
+            "robot.joint.knee.joint_position": torch.tensor([[10.0], [-10.0]]),
+            "robot.joint.hip.joint_velocity": torch.tensor([[5.0], [6.0]]),
+            "robot.joint.knee.joint_velocity": torch.tensor([[7.0], [8.0]]),
+        }
+    )
+
+    mgr1 = ObservationManager(cfg, spec, policy_width=4, observation_shapes=SCALAR_SHAPES)
+    mgr2 = ObservationManager(cfg, spec, policy_width=4, observation_shapes=SCALAR_SHAPES)
+    mgr1.enable_corruption(torch.Generator().manual_seed(99))
+    mgr2.enable_corruption(torch.Generator().manual_seed(99))
+
+    global_state_before = torch.random.get_rng_state()
+    out1 = mgr1.compute_group("policy", inputs)
+    global_state_after = torch.random.get_rng_state()
+    assert torch.equal(global_state_before, global_state_after)
+
+    out2 = mgr2.compute(inputs)["policy"]
+    assert torch.equal(out1, out2)
+
+    # abs with std=0.0 replaces slice with exact mean; no-op add(0,0) leaves knee_v untouched.
+    assert torch.equal(out1[:, 2], torch.tensor([3.0, 3.0]))
+    assert torch.equal(out1[:, 3], torch.tensor([7.0, 8.0]))
+
+    # Disabling corruption restores clean observations.
+    mgr1.enable_corruption(None)
+    assert not mgr1.corruption_enabled
+    clean = mgr1.compute_group("policy", inputs)
+    assert torch.equal(clean, torch.tensor([[1.0, 10.0, 5.0, 7.0], [2.0, -10.0, 6.0, 8.0]]))
