@@ -23,6 +23,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #if WITH_EDITOR
+#include "Misc/FeedbackContext.h"
 #include "Misc/PackageName.h"
 #include "UObject/SavePackage.h"
 #endif
@@ -37,12 +38,14 @@ namespace UERLPolicyPortProbe
 
 	constexpr int32 FrameCount = 64;
 	constexpr int32 RawWidth = 13;
-	constexpr float Tolerance = 1.e-4f;
+	constexpr double Tolerance = 1.e-4;
 
 	struct FProbeFrame
 	{
 		bool bReset = false;
-		TArray<float> Raw, Previous, Action, Targets, StatelessAction, StatelessTargets;
+		TArray<float> Raw;
+		// Goldens are the double-precision oracle. Round only actual NNE inputs.
+		TArray<double> Previous, Action, Targets, StatelessAction, StatelessTargets;
 	};
 
 	bool ReadFrames(const FString& File, TArray<FProbeFrame>& Frames, FString& Error)
@@ -63,17 +66,27 @@ namespace UERLPolicyPortProbe
 		{
 			const TSharedPtr<FJsonObject>* Row = nullptr;
 			FProbeFrame& Frame = Frames.AddDefaulted_GetRef();
-			auto Read = [&](const TCHAR* Key, TArray<float>& Values, int32 Width = 2)
+			const TArray<TSharedPtr<FJsonValue>>* Raw = nullptr;
+			auto Read = [&](const TCHAR* Key, TArray<double>& Values)
 			{
 				const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
-				return (*Row)->TryGetArrayField(Key, Array) && ParseFloatArray(Array, Values, Error)
-					&& Values.Num() == Width && ValidateUERLFiniteValues(Values, Key, Error);
+				if (!(*Row)->TryGetArrayField(Key, Array) || Array->Num() != 2) { return false; }
+				for (const TSharedPtr<FJsonValue>& Entry : *Array)
+				{
+					if (!Entry.IsValid() || Entry->Type != EJson::Number) { return false; }
+					const double Value = Entry->AsNumber();
+					if (!FMath::IsFinite(Value) || FMath::Abs(Value) > TNumericLimits<float>::Max()) { return false; }
+					Values.Add(Value);
+				}
+				return true;
 			};
 			if (!(*Steps)[Index].IsValid() || !(*Steps)[Index]->TryGetObject(Row) || !Row || !Row->IsValid()
 				|| !(*Row)->HasTypedField<EJson::Boolean>(TEXT("reset"))
 				|| !(*Row)->TryGetBoolField(TEXT("reset"), Frame.bReset)
 				|| Frame.bReset != (Index == 0 || Index == FrameCount / 2)
-				|| !Read(TEXT("raw_frame"), Frame.Raw, RawWidth)
+				|| !(*Row)->TryGetArrayField(TEXT("raw_frame"), Raw)
+				|| !ParseFloatArray(Raw, Frame.Raw, Error) || Frame.Raw.Num() != RawWidth
+				|| !ValidateUERLFiniteValues(Frame.Raw, TEXT("raw_frame"), Error)
 				|| !Read(TEXT("prev_action"), Frame.Previous)
 				|| !Read(TEXT("policy_action"), Frame.Action)
 				|| !Read(TEXT("actuator_targets"), Frame.Targets)
@@ -111,6 +124,7 @@ namespace UERLPolicyPortProbe
 	template <typename T>
 	bool Acquire(const FString& Id, const FString& Stem, TStrongObjectPtr<T>& Out, FString& Error)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UERLPortProbe_Acquire);
 		const FString PackageName = TEXT("/Game/UERLPortProbe_") + Id + TEXT("/") + Stem;
 #if WITH_EDITOR
 		const FString Source = FixtureDir() / (Stem + (Stem == TEXT("legacy") ? TEXT(".uerlpol") : TEXT(".onnx")));
@@ -361,7 +375,8 @@ namespace UERLPolicyPortProbe
 			if (Frame.bReset) { FMemory::Memzero(Previous, sizeof(Previous)); }
 			else if (bReplay && Layout != EProbeLayout::Stateless)
 			{
-				FMemory::Memcpy(Previous, Frame.Previous.GetData(), sizeof(Previous));
+				Previous[0] = static_cast<float>(Frame.Previous[0]);
+				Previous[1] = static_cast<float>(Frame.Previous[1]);
 			}
 			if (Layout == EProbeLayout::Legacy)
 			{
@@ -417,14 +432,14 @@ namespace UERLPolicyPortProbe
 		}
 	};
 
-	bool Compare(const TCHAR* Port, const float* Actual, const TArray<float>& Expected, float& Max, FString& Error)
+	bool Compare(const TCHAR* Port, const float* Actual, const TArray<double>& Expected, double& Max, FString& Error)
 	{
 		for (int32 I = 0; I < 2; ++I)
 		{
-			const float Delta = FMath::Abs(Actual[I] - Expected[I]);
+			const double Delta = FMath::Abs(static_cast<double>(Actual[I]) - Expected[I]);
 			if (!FMath::IsFinite(Delta) || Delta >= Tolerance)
 			{
-				Error = FString::Printf(TEXT("%s[%d] got %.9g, expected %.9g"), Port, I, Actual[I], Expected[I]);
+				Error = FString::Printf(TEXT("%s[%d] got %.9g, expected %.17g"), Port, I, Actual[I], Expected[I]);
 				return false;
 			}
 			Max = FMath::Max(Max, Delta);
@@ -435,9 +450,12 @@ namespace UERLPolicyPortProbe
 	bool RunLayout(EProbeLayout Layout, const FString& Stem, const FString& Id, const TArray<FProbeFrame>& Frames, FString& Error)
 	{
 		FProbe Probe;
+		TRACE_BOOKMARK(TEXT("UERLPortProbe %s acquire"), *Stem);
+		const double AcquireStart = FPlatformTime::Seconds();
 		const bool bLoaded = Layout == EProbeLayout::Legacy
 			? Acquire(Id, Stem, Probe.Legacy, Error)
 			: Acquire(Id, Stem, Probe.ModelData, Error);
+		const double AcquireMs = (FPlatformTime::Seconds() - AcquireStart) * 1000.;
 		if (!bLoaded)
 		{
 			return false;
@@ -451,7 +469,7 @@ namespace UERLPolicyPortProbe
 		for (int32 Pass = 0; Pass < 2; ++Pass)
 		{
 			const TCHAR* Mode = Pass == 0 ? TEXT("replay") : TEXT("feedback");
-			float ActionMax = 0.f, TargetMax = 0.f, StateMax = 0.f;
+			double ActionMax = 0., TargetMax = 0., StateMax = 0.;
 			TRACE_BOOKMARK(TEXT("UERLPortProbe %s %s start"), *Stem, Mode);
 			for (int32 Index = 0; Index < Frames.Num(); ++Index)
 			{
@@ -480,12 +498,12 @@ namespace UERLPolicyPortProbe
 				}
 			}
 			TRACE_BOOKMARK(TEXT("UERLPortProbe %s %s end"), *Stem, Mode);
-			UE_LOG(LogTemp, Display, TEXT("UERLPortProbe %s %s n=%d max_abs action=%.9g targets=%.9g state=%.9g"),
+			UE_LOG(LogTemp, Display, TEXT("UERLPortProbe %s %s n=%d max_abs action=%.17g targets=%.17g state=%.17g"),
 				*Stem, Mode, Frames.Num(), ActionMax, TargetMax, StateMax);
 		}
 		UE_LOG(LogTemp, Display,
-			TEXT("UERLPortProbe %s build_ms=%.3f first/p50/p95_us pack=%s infer=%s apply_sink=%s"),
-			*Stem, ColdMs, *Pack.Summary(), *Infer.Summary(), *Apply.Summary());
+			TEXT("UERLPortProbe %s build_ms=%.3f acquire_ms=%.3f first/p50/p95_us pack=%s infer=%s apply_sink=%s"),
+			*Stem, ColdMs, AcquireMs, *Pack.Summary(), *Infer.Summary(), *Apply.Summary());
 		return true;
 	}
 }
@@ -534,6 +552,15 @@ bool FUERLPolicyPortProbeTest::RunTest(const FString& Parameters)
 	FString Error;
 	TArray<FProbeFrame> Frames;
 	if (!CheckBadDescriptors(*this)) { return false; }
+	// Rounding both sides to FP32 shrinks this error from 0.000100001 to 0.000099987.
+	const float Perturbed[] = {0.f, 0.2677616477012634f};
+	double Max = 0.;
+	if (!TestFalse(TEXT("do not round the oracle at the strict tolerance boundary"),
+		Compare(TEXT("policy_action"), Perturbed, {0., 0.26786164875475366}, Max, Error)))
+	{
+		return false;
+	}
+	Error.Reset();
 	if (!ReadFrames(Folder / TEXT("probe.expected.json"), Frames, Error))
 	{
 		AddError(Error);
