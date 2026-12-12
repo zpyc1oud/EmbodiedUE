@@ -93,6 +93,133 @@ class TrainingResult:
     iterations: int
 
 
+def _validate_resume_and_workers(
+    config: ResolvedRunConfig,
+    *,
+    freeze_observation_normalization: bool,
+    num_workers: int,
+) -> tuple[Path | None, Path]:
+    import torch
+
+    resume_checkpoint = config.runner.checkpoint
+    if resume_checkpoint is not None and not resume_checkpoint.is_file():
+        raise FileNotFoundError(resume_checkpoint)
+    if resume_checkpoint is not None and config.task.reference_dt_s is not None:
+        checkpoint_info = torch.load(resume_checkpoint, map_location="cpu", weights_only=False).get("infos")
+        if (
+            not isinstance(checkpoint_info, Mapping)
+            or checkpoint_info.get("uerl_training_objective") != PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+        ):
+            raise ValueError(
+                "PhantomX physical-time training requires a checkpoint from the same objective; "
+                "start a new Run for pre-change checkpoints"
+            )
+    checkpoint_path = config.logging.run_directory / "model_final.pt"
+    if freeze_observation_normalization and (resume_checkpoint is None or not resume_checkpoint.is_file()):
+        raise FileNotFoundError(
+            f"freeze_observation_normalization requires an existing checkpoint: {resume_checkpoint or checkpoint_path}"
+        )
+    if num_workers < 1:
+        raise ValueError("num_workers must be positive")
+    return resume_checkpoint, checkpoint_path
+
+
+def _prepare_training_task(
+    registry: TaskRegistry,
+    config: ResolvedRunConfig,
+    event_manager_factory: Callable[[RobotSpec], EventManager] | None,
+) -> tuple[DirectTask, object, Callable[[RobotSpec], EventManager] | None]:
+    import torch
+
+    task = registry.create_task(config.task_id, config.task)
+    task.capabilities.require("train", allow_unknown=True)
+    enable_noise: object = None
+    if isinstance(task, _ObservationCorruptionToggleable):
+        enable_noise = task.enable_observation_corruption
+        noise_generator = torch.Generator()
+        noise_generator.manual_seed(config.worker.run_seed)
+        task.enable_observation_corruption(noise_generator)
+    if event_manager_factory is None:
+        registered_events = registry.resolve(config.task_id).event_manager_factory
+        if registered_events is not None:
+
+            def _resolved_factory(spec: RobotSpec) -> EventManager:
+                return registered_events(
+                    config.task,
+                    spec,
+                    batch_size=config.worker.slot_count,
+                    device=ENVIRONMENT_DEVICE,
+                    run_seed=config.worker.run_seed,
+                )
+
+            event_manager_factory = _resolved_factory
+    return task, enable_noise, event_manager_factory
+
+
+def _create_debug_recorder(
+    config: ResolvedRunConfig,
+    train_config: Mapping[str, Any],
+    *,
+    debug_trace_path: Path | None,
+    debug_rollouts: int,
+) -> Any:
+    if debug_trace_path is None:
+        return None
+    from ..core.config.snapshot import resolved_config_to_yaml
+    from .debug_trace import TrainingDebugRecorder
+
+    return TrainingDebugRecorder(
+        debug_trace_path,
+        max_steps=min(debug_rollouts, config.runner.max_iterations) * config.runner.rollout_length,
+        metadata={
+            "task_id": config.task_id,
+            "num_slots": config.worker.slot_count,
+            "resolved_config_yaml": resolved_config_to_yaml(config),
+            "rsl_rl_train_config": train_config,
+            "step_unit": "policy control window; no intermediate solver substeps",
+        },
+    )
+
+
+def _record_debug_task_plans(debug_recorder: Any, runner: UERLOnPolicyRunner, task: DirectTask) -> None:
+    runner.alg.configure_debug(debug_recorder)
+    if isinstance(task, ManagerBasedTask):
+        try:
+            plans: dict[str, object] = {
+                "observations": task.observation_plan.to_json(),
+                "actions": task.action_plan.to_json(),
+            }
+        except RuntimeError:
+            plans = {"observations": None, "actions": None}
+    else:
+        plans = {"observations": None, "actions": None}
+    plans["schema"] = task.schema.as_request()
+    if task.robot_spec is not None:
+        plans["actuators"] = [asdict(actuator) for actuator in task.robot_spec.actuators]
+        plans["topology"] = asdict(task.robot_spec.topology)
+    debug_recorder.record("task_plans", 0, plans)
+
+
+def _close_training_resources(
+    *,
+    vec_env: UERLVecEnvWrapper | None,
+    direct_env: UERLDirectEnv | None,
+    session: UEWorkerSession | MultiWorkerDirectSession,
+    debug_recorder: Any,
+    debug_complete: bool,
+) -> None:
+    try:
+        if vec_env is not None:
+            vec_env.close("training_complete")
+        elif direct_env is not None:
+            direct_env.close("training_setup_failed")
+        else:
+            session.close("training_setup_failed")
+    finally:
+        if debug_recorder is not None:
+            debug_recorder.close(complete=debug_complete)
+
+
 def run_training(
     config: ResolvedRunConfig,
     *,
@@ -118,8 +245,6 @@ def run_training(
 
     import torch
 
-    from .debug_trace import TrainingDebugRecorder
-
     if config.runner.max_iterations < 1:
         raise ValueError("config.runner.max_iterations must be positive")
     if debug_rollouts < 1:
@@ -128,48 +253,15 @@ def run_training(
     if debug_trace_path is not None and debug_trace_path.exists():
         raise FileExistsError(debug_trace_path)
     apply_rsl_rl_runtime_overrides(train_config, debug_enabled=debug_trace_path is not None)
+    resume_checkpoint, checkpoint_path = _validate_resume_and_workers(
+        config,
+        freeze_observation_normalization=freeze_observation_normalization,
+        num_workers=num_workers,
+    )
     torch.manual_seed(config.worker.run_seed)
 
     registry = create_default_registry()
-    task = registry.create_task(config.task_id, config.task)
-    task.capabilities.require("train", allow_unknown=True)
-    enable_noise: object = None
-    if isinstance(task, _ObservationCorruptionToggleable):
-        enable_noise = task.enable_observation_corruption
-        noise_generator = torch.Generator()
-        noise_generator.manual_seed(config.worker.run_seed)
-        task.enable_observation_corruption(noise_generator)
-    if event_manager_factory is None:
-        registered_events = registry.resolve(config.task_id).event_manager_factory
-        if registered_events is not None:
-
-            def event_manager_factory(spec: RobotSpec) -> EventManager:
-                return registered_events(
-                    config.task,
-                    spec,
-                    batch_size=config.worker.slot_count,
-                    device=ENVIRONMENT_DEVICE,
-                    run_seed=config.worker.run_seed,
-                )
-
-    resume_checkpoint = config.runner.checkpoint
-    if resume_checkpoint is not None and not resume_checkpoint.is_file():
-        raise FileNotFoundError(resume_checkpoint)
-    if resume_checkpoint is not None and resume_checkpoint.is_file() and config.task.reference_dt_s is not None:
-        checkpoint_info = torch.load(resume_checkpoint, map_location="cpu", weights_only=False).get("infos")
-        if (
-            not isinstance(checkpoint_info, Mapping)
-            or checkpoint_info.get("uerl_training_objective") != PHANTOMX_PHYSICAL_TIME_OBJECTIVE
-        ):
-            raise ValueError(
-                "PhantomX physical-time training requires a checkpoint from the same objective; "
-                "start a new Run for pre-change checkpoints"
-            )
-    checkpoint_path = config.logging.run_directory / "model_final.pt"
-    if freeze_observation_normalization and (resume_checkpoint is None or not resume_checkpoint.is_file()):
-        raise FileNotFoundError(
-            f"freeze_observation_normalization requires an existing checkpoint: {resume_checkpoint or checkpoint_path}"
-        )
+    task, enable_noise, event_manager_factory = _prepare_training_task(registry, config, event_manager_factory)
     curriculum_manager = registry.create_curriculum(
         config.task_id,
         config.task,
@@ -177,46 +269,26 @@ def run_training(
         device=ENVIRONMENT_DEVICE,
         run_seed=config.worker.run_seed,
     )
-    if num_workers < 1:
-        raise ValueError("num_workers must be positive")
     session: UEWorkerSession | MultiWorkerDirectSession = (
-        MultiWorkerDirectSession.open(
-            config,
-            num_workers=num_workers,
-            device=ENVIRONMENT_DEVICE,
-        )
+        MultiWorkerDirectSession.open(config, num_workers=num_workers, device=ENVIRONMENT_DEVICE)
         if num_workers > 1
         else UEWorkerSession.open(config, device=ENVIRONMENT_DEVICE)
     )
     metrics_directory = config.logging.run_directory / "rsl_rl"
     direct_env: UERLDirectEnv | None = None
     vec_env: UERLVecEnvWrapper | None = None
-    debug_recorder: TrainingDebugRecorder | None = None
+    debug_recorder: Any = None
     debug_complete = False
     try:
-        if debug_trace_path is not None:
-            from ..core.config.snapshot import resolved_config_to_yaml
-
-            debug_recorder = TrainingDebugRecorder(
-                debug_trace_path,
-                max_steps=min(debug_rollouts, config.runner.max_iterations) * config.runner.rollout_length,
-                metadata={
-                    "task_id": config.task_id,
-                    "num_slots": config.worker.slot_count,
-                    "resolved_config_yaml": resolved_config_to_yaml(config),
-                    "rsl_rl_train_config": train_config,
-                    "step_unit": "policy control window; no intermediate solver substeps",
-                },
-            )
+        debug_recorder = _create_debug_recorder(
+            config, train_config, debug_trace_path=debug_trace_path, debug_rollouts=debug_rollouts
+        )
         stage_profiler = StageProfiler(
             rollout_length=config.runner.rollout_length,
             jsonl_path=config.logging.run_directory / "stage_latency.jsonl",
         )
         if terrain_level is None:
-            curriculum_manager = _attach_terrain_curriculum(
-                config,
-                curriculum_manager,
-            )
+            curriculum_manager = _attach_terrain_curriculum(config, curriculum_manager)
         direct_env = UERLDirectEnv(
             session,
             task,
@@ -242,32 +314,12 @@ def run_training(
             vec_env=vec_env,
         )
         runner_device = resolve_runner_device(config.runner.device)
-        runner = UERLOnPolicyRunner(
-            vec_env,
-            train_config,
-            log_dir=str(metrics_directory),
-            device=runner_device,
-        )
+        runner = UERLOnPolicyRunner(vec_env, train_config, log_dir=str(metrics_directory), device=runner_device)
         runner.resolved_config = config
         if debug_recorder is not None:
-            runner.alg.configure_debug(debug_recorder)
-            if isinstance(task, ManagerBasedTask):
-                try:
-                    plans: dict[str, object] = {
-                        "observations": task.observation_plan.to_json(),
-                        "actions": task.action_plan.to_json(),
-                    }
-                except RuntimeError:
-                    plans = {"observations": None, "actions": None}
-            else:
-                plans = {"observations": None, "actions": None}
-            plans["schema"] = task.schema.as_request()
-            if task.robot_spec is not None:
-                plans["actuators"] = [asdict(actuator) for actuator in task.robot_spec.actuators]
-                plans["topology"] = asdict(task.robot_spec.topology)
-            debug_recorder.record("task_plans", 0, plans)
+            _record_debug_task_plans(debug_recorder, runner, task)
         runner.training_options = TrainingOptions(terrain_level, freeze_observation_normalization).to_dict()
-        if resume_checkpoint is not None and resume_checkpoint.is_file():
+        if resume_checkpoint is not None:
             runner.load(
                 str(resume_checkpoint),
                 map_location=runner_device,
@@ -281,16 +333,13 @@ def run_training(
         runner.save(str(checkpoint_path))
         debug_complete = True
     finally:
-        try:
-            if vec_env is not None:
-                vec_env.close("training_complete")
-            elif direct_env is not None:
-                direct_env.close("training_setup_failed")
-            else:
-                session.close("training_setup_failed")
-        finally:
-            if debug_recorder is not None:
-                debug_recorder.close(complete=debug_complete)
+        _close_training_resources(
+            vec_env=vec_env,
+            direct_env=direct_env,
+            session=session,
+            debug_recorder=debug_recorder,
+            debug_complete=debug_complete,
+        )
 
     return TrainingResult(
         task_id=config.task_id,
@@ -300,6 +349,117 @@ def run_training(
         normalized_hash=config.normalized_hash,
         iterations=config.runner.max_iterations,
     )
+
+
+def _create_eval_trace_recorder(
+    config: ResolvedRunConfig,
+    train_config: Mapping[str, Any],
+    *,
+    checkpoint: Path,
+    trace_path: Path | None,
+    play_controller: str,
+) -> Any:
+    if trace_path is None:
+        return None
+    if config.worker.slot_count != 1:
+        raise ValueError("policy step tracing currently supports exactly one Slot")
+    from .policy_trace import TaskPolicyTraceRecorder
+
+    actor_observation_groups = tuple(train_config["obs_groups"]["actor"])
+    return TaskPolicyTraceRecorder(
+        trace_path,
+        source={
+            "task_id": config.task_id,
+            "robot_id": config.worker.robot_id,
+            "run_directory": config.logging.run_directory,
+            "checkpoint": checkpoint,
+            "map_package": config.session.map_path,
+            "seed": config.worker.run_seed,
+            "controller": play_controller,
+            "observation_normalization": bool(config.runner.parameters.get("obs_normalization", False)),
+        },
+        clock={
+            "physics_dt_s": config.worker.physics_dt,
+            "decimation_range": list(config.worker.decimation),
+        },
+        actor_observation_groups=actor_observation_groups,
+    )
+
+
+def _attach_play_controller(
+    task: DirectTask,
+    config: ResolvedRunConfig,
+    *,
+    play_controller: str,
+    fixed_velocity: tuple[float, float, float] | None,
+) -> Any:
+    if play_controller == "task":
+        return None
+    from ..tasks.controllers import PlayerVelocityController, create_play_controller
+
+    replacement = create_play_controller(
+        play_controller,
+        task,
+        config.worker.slot_count,
+        fixed_velocity=fixed_velocity,
+    )
+    if replacement is None:
+        return None
+    task.use_command_source(replacement)
+    return replacement if isinstance(replacement, PlayerVelocityController) else None
+
+
+def _run_evaluation_loop(
+    *,
+    policy: Any,
+    vec_env: UERLVecEnvWrapper,
+    runner_device: str,
+    steps: int,
+    player_controller: Any,
+    evaluator: TaskEvaluator | None,
+) -> tuple[int, int, float]:
+    import torch
+
+    observations = vec_env.get_observations().to(runner_device)
+    completed_episodes = 0
+    episode_length_sum = 0
+    reward_sum = 0.0
+    with torch.inference_mode():
+        for _ in range(steps):
+            actions = policy(observations)
+            if player_controller is not None:
+                actions = player_controller.gate_actions(actions)
+            previous_observations = observations
+            observations, rewards, dones, extras = vec_env.step(actions.to(vec_env.device))
+            observations = observations.to(runner_device)
+            metrics = {**extras["log"], "transition_dt_s": extras["transition_dt"]}
+            if evaluator is not None:
+                evaluator.observe(
+                    observations=previous_observations.to(vec_env.device),
+                    actions=actions.to(vec_env.device),
+                    metrics=metrics,
+                    rewards=rewards,
+                    dones=dones,
+                    terminal_episode_lengths=extras["terminal_episode_length"],
+                )
+            completed_episodes += int(dones.sum().item())
+            reward_sum += float(rewards.mean().item())
+            episode_length_sum += int(extras["terminal_episode_length"][dones].sum().item())
+    return completed_episodes, episode_length_sum, reward_sum
+
+
+def _close_evaluation_resources(
+    *,
+    vec_env: UERLVecEnvWrapper | None,
+    direct_env: UERLDirectEnv | None,
+    session: UEWorkerSession | None,
+) -> None:
+    if vec_env is not None:
+        vec_env.close("evaluation_complete")
+    elif direct_env is not None:
+        direct_env.close("evaluation_setup_failed")
+    elif session is not None:
+        session.close("evaluation_setup_failed")
 
 
 def run_evaluation(
@@ -330,32 +490,10 @@ def run_evaluation(
         raise FileNotFoundError(checkpoint)
     torch.manual_seed(config.worker.run_seed)
 
-    trace_recorder = None
     train_config = build_rsl_rl_train_config(config)
-    if trace_path is not None:
-        if config.worker.slot_count != 1:
-            raise ValueError("policy step tracing currently supports exactly one Slot")
-        from .policy_trace import TaskPolicyTraceRecorder
-
-        actor_observation_groups = tuple(train_config["obs_groups"]["actor"])
-        trace_recorder = TaskPolicyTraceRecorder(
-            trace_path,
-            source={
-                "task_id": config.task_id,
-                "robot_id": config.worker.robot_id,
-                "run_directory": config.logging.run_directory,
-                "checkpoint": checkpoint,
-                "map_package": config.session.map_path,
-                "seed": config.worker.run_seed,
-                "controller": play_controller,
-                "observation_normalization": bool(config.runner.parameters.get("obs_normalization", False)),
-            },
-            clock={
-                "physics_dt_s": config.worker.physics_dt,
-                "decimation_range": list(config.worker.decimation),
-            },
-            actor_observation_groups=actor_observation_groups,
-        )
+    trace_recorder = _create_eval_trace_recorder(
+        config, train_config, checkpoint=checkpoint, trace_path=trace_path, play_controller=play_controller
+    )
 
     session: UEWorkerSession | None = None
     direct_env: UERLDirectEnv | None = None
@@ -369,20 +507,9 @@ def run_evaluation(
             # Paired traces fingerprint the exported policy and its deployment plan.
             task.capabilities.require("export", allow_unknown=True)
         task.align_batch(config.worker.slot_count)
-        player_controller = None
-        if play_controller != "task":
-            from ..tasks.controllers import PlayerVelocityController, create_play_controller
-
-            replacement = create_play_controller(
-                play_controller,
-                task,
-                config.worker.slot_count,
-                fixed_velocity=fixed_velocity,
-            )
-            if replacement is not None:
-                task.use_command_source(replacement)
-                if isinstance(replacement, PlayerVelocityController):
-                    player_controller = replacement
+        player_controller = _attach_play_controller(
+            task, config, play_controller=play_controller, fixed_velocity=fixed_velocity
+        )
         curriculum_manager = registry.create_curriculum(
             config.task_id,
             config.task,
@@ -391,10 +518,7 @@ def run_evaluation(
             run_seed=config.worker.run_seed,
         )
         if terrain_level is None:
-            curriculum_manager = _attach_terrain_curriculum(
-                config,
-                curriculum_manager,
-            )
+            curriculum_manager = _attach_terrain_curriculum(config, curriculum_manager)
         else:
             # A requested playback tier is fixed for this evaluation.  A training
             # checkpoint may also contain adaptive command/terrain state; restoring
@@ -418,64 +542,32 @@ def run_evaluation(
             trace_recorder.set_deployment_state_fields(tuple(task.observation_plan.state_requirements))
         vec_env = UERLVecEnvWrapper(direct_env, cfg=config)
         runner_device = resolve_runner_device(config.runner.device)
-        runner = UERLOnPolicyRunner(
-            vec_env,
-            train_config,
-            log_dir=None,
-            device=runner_device,
-        )
+        runner = UERLOnPolicyRunner(vec_env, train_config, log_dir=None, device=runner_device)
         if restore_curriculum:
             runner.load(str(checkpoint), map_location=runner_device)
         else:
-            runner.load(
-                str(checkpoint),
-                map_location=runner_device,
-                restore_curriculum=False,
-            )
+            runner.load(str(checkpoint), map_location=runner_device, restore_curriculum=False)
         if trace_recorder is not None and isinstance(task, ManagerBasedTask):
             trace_recorder.set_policy_fingerprint(_export_policy_onnx_sha1(task=task, runner=runner, config=config))
         policy = runner.get_inference_policy(device=runner_device)
-        observations = vec_env.get_observations().to(runner_device)
-
         sample_hz = 1.0 / (config.worker.physics_dt * config.worker.decimation[1])
         evaluator = (
             evaluator_factory(sample_hz)
             if evaluator_factory is not None
             else registry.create_evaluator(config.task_id, sample_hz=sample_hz)
         )
-        completed_episodes = 0
-        episode_length_sum = 0
-        reward_sum = 0.0
-        with torch.inference_mode():
-            for _ in range(steps):
-                actions = policy(observations)
-                if player_controller is not None:
-                    actions = player_controller.gate_actions(actions)
-                previous_observations = observations
-                observations, rewards, dones, extras = vec_env.step(actions.to(vec_env.device))
-                observations = observations.to(runner_device)
-                metrics = {**extras["log"], "transition_dt_s": extras["transition_dt"]}
-                if evaluator is not None:
-                    evaluator.observe(
-                        observations=previous_observations.to(vec_env.device),
-                        actions=actions.to(vec_env.device),
-                        metrics=metrics,
-                        rewards=rewards,
-                        dones=dones,
-                        terminal_episode_lengths=extras["terminal_episode_length"],
-                    )
-                completed_episodes += int(dones.sum().item())
-                reward_sum += float(rewards.mean().item())
-                episode_length_sum += int(extras["terminal_episode_length"][dones].sum().item())
+        completed_episodes, episode_length_sum, reward_sum = _run_evaluation_loop(
+            policy=policy,
+            vec_env=vec_env,
+            runner_device=runner_device,
+            steps=steps,
+            player_controller=player_controller,
+            evaluator=evaluator,
+        )
         evaluation_complete = True
     finally:
         try:
-            if vec_env is not None:
-                vec_env.close("evaluation_complete")
-            elif direct_env is not None:
-                direct_env.close("evaluation_setup_failed")
-            elif session is not None:
-                session.close("evaluation_setup_failed")
+            _close_evaluation_resources(vec_env=vec_env, direct_env=direct_env, session=session)
         except BaseException:
             evaluation_complete = False
             raise

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import NoReturn, cast
+from pathlib import Path
+from typing import Any, NoReturn, cast
 
 import torch
 
@@ -40,14 +41,7 @@ class ResumeState:
     options_source: str
 
 
-def inspect_resume_checkpoint(
-    config: ResolvedRunConfig,
-    *,
-    terrain_level: int | None = None,
-) -> ResumeState:
-    """Validate saved continuation state before starting UE."""
-
-    checkpoint = config.runner.checkpoint
+def _load_checkpoint_payload(checkpoint: Path | None) -> Mapping[str, Any]:
     if checkpoint is None or not checkpoint.is_file():
         raise ConfigError("continuation checkpoint not found", code="INVALID_CHECKPOINT", path=str(checkpoint))
     try:
@@ -63,6 +57,10 @@ def inspect_resume_checkpoint(
         ) from exc
     if not isinstance(payload, Mapping):
         _fail("expected a checkpoint mapping", "checkpoint")
+    return payload
+
+
+def _validate_model_and_optimizer_state(payload: Mapping[str, Any]) -> int:
     for key in ("actor_state_dict", "critic_state_dict", "optimizer_state_dict"):
         if not isinstance(payload.get(key), Mapping):
             _fail("missing training state", key)
@@ -77,20 +75,10 @@ def inspect_resume_checkpoint(
     iteration = payload.get("iter")
     if type(iteration) is not int or iteration < 0:
         _fail("missing non-negative iteration", "iter")
-    raw_infos = payload.get("infos")
-    infos = {} if raw_infos is None else raw_infos
-    if not isinstance(infos, Mapping):
-        _fail("expected a mapping", "infos")
-    if (
-        config.task.reference_dt_s is not None
-        and infos.get("uerl_training_objective") != PHANTOMX_PHYSICAL_TIME_OBJECTIVE
-    ):
-        _fail(
-            "PhantomX physical-time training requires a checkpoint from the same objective", "uerl_training_objective"
-        )
-    curriculum = infos.get("uerl_curriculum", {})
-    if not isinstance(curriculum, Mapping):
-        _fail("expected a mapping", "uerl_curriculum")
+    return iteration
+
+
+def _validate_training_options(infos: Mapping[str, Any], *, terrain_level: int | None) -> TrainingOptions:
     saved_options = infos.get(TRAINING_OPTIONS_KEY)
     if saved_options is None:
         _fail(
@@ -110,28 +98,63 @@ def inspect_resume_checkpoint(
         _fail("expected a boolean", "freeze_observation_normalization")
     if terrain_level is not None and terrain_level != level:
         _fail("--terrain-level differs from the recorded training mode", "terrain_level")
-    options_source = "checkpoint"
-    options = TrainingOptions(level, frozen)
-    _validate_curriculum(config, options, curriculum)
+    return TrainingOptions(level, frozen)
+
+
+def _validate_random_state(config: ResolvedRunConfig, infos: Mapping[str, Any]) -> bool:
     random_state = infos.get("uerl_direct_env_random")
     if random_state is None:
         if config.worker.decimation[0] != config.worker.decimation[1]:
             _fail("variable-decimation continuation requires saved generator state", "uerl_direct_env_random")
-    else:
-        if not isinstance(random_state, Mapping) or set(random_state) != {"step_decimation_generator"}:
-            _fail("invalid decimation random state", "uerl_direct_env_random")
-        state = random_state["step_decimation_generator"]
-        if not isinstance(state, torch.Tensor) or state.dtype != torch.uint8:
-            _fail("expected uint8 generator state", "uerl_direct_env_random")
-        try:
-            torch.Generator(device="cpu").set_state(state.cpu())
-        except RuntimeError as exc:
-            _fail(str(exc), "uerl_direct_env_random")
-    if config.runner.parameters.get("rnd_cfg") is not None:
-        for key in ("rnd_state_dict", "rnd_optimizer_state_dict"):
-            if not isinstance(payload.get(key), Mapping):
-                _fail("missing RND training state", key)
-    return ResumeState(options, iteration, tuple(sorted(curriculum)), random_state is not None, options_source)
+        return False
+    if not isinstance(random_state, Mapping) or set(random_state) != {"step_decimation_generator"}:
+        _fail("invalid decimation random state", "uerl_direct_env_random")
+    state = random_state["step_decimation_generator"]
+    if not isinstance(state, torch.Tensor) or state.dtype != torch.uint8:
+        _fail("expected uint8 generator state", "uerl_direct_env_random")
+    try:
+        torch.Generator(device="cpu").set_state(state.cpu())
+    except RuntimeError as exc:
+        _fail(str(exc), "uerl_direct_env_random")
+    return True
+
+
+def _validate_rnd_state(config: ResolvedRunConfig, payload: Mapping[str, Any]) -> None:
+    if config.runner.parameters.get("rnd_cfg") is None:
+        return
+    for key in ("rnd_state_dict", "rnd_optimizer_state_dict"):
+        if not isinstance(payload.get(key), Mapping):
+            _fail("missing RND training state", key)
+
+
+def inspect_resume_checkpoint(
+    config: ResolvedRunConfig,
+    *,
+    terrain_level: int | None = None,
+) -> ResumeState:
+    """Validate saved continuation state before starting UE."""
+
+    payload = _load_checkpoint_payload(config.runner.checkpoint)
+    iteration = _validate_model_and_optimizer_state(payload)
+    raw_infos = payload.get("infos")
+    infos = {} if raw_infos is None else raw_infos
+    if not isinstance(infos, Mapping):
+        _fail("expected a mapping", "infos")
+    if (
+        config.task.reference_dt_s is not None
+        and infos.get("uerl_training_objective") != PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+    ):
+        _fail(
+            "PhantomX physical-time training requires a checkpoint from the same objective", "uerl_training_objective"
+        )
+    curriculum = infos.get("uerl_curriculum", {})
+    if not isinstance(curriculum, Mapping):
+        _fail("expected a mapping", "uerl_curriculum")
+    options = _validate_training_options(infos, terrain_level=terrain_level)
+    _validate_curriculum(config, options, curriculum)
+    restores_decimation_rng = _validate_random_state(config, infos)
+    _validate_rnd_state(config, payload)
+    return ResumeState(options, iteration, tuple(sorted(curriculum)), restores_decimation_rng, "checkpoint")
 
 
 def _validate_curriculum(
