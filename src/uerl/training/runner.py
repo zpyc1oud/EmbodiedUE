@@ -24,7 +24,7 @@ from ..tasks.evaluation import EvaluationSummary, TaskEvaluator
 from ..tasks.registry import TaskRegistry, create_default_registry
 from .checkpoint import TrainingOptions
 from .configuration import ENVIRONMENT_DEVICE, TERRAIN_CURRICULUM_TERM, build_run_curriculum
-from .export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_export_contract
+from .export_contract import ExportContract, record_training_contract
 from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
 from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config, resolve_runner_device
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
@@ -277,7 +277,7 @@ def run_training(
             event_manager_factory=event_manager_factory,
             training_debug=debug_recorder,
         ) as vec_env:
-            _maybe_write_export_contract(config, vec_env)
+            record_training_contract(config.logging.run_directory, _bound_export_contract(config, vec_env))
             runner_device = resolve_runner_device(config.runner.device)
             runner = UERLOnPolicyRunner(vec_env, train_config, log_dir=str(metrics_directory), device=runner_device)
             runner.resolved_config = config
@@ -502,7 +502,7 @@ def run_evaluation(
     return evaluator.finish(summary) if evaluator is not None else summary
 
 
-def _maybe_write_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvWrapper) -> Path | None:
+def _bound_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvWrapper) -> ExportContract | None:
     """Capture real bound plans and widths, never a guess from Task defaults."""
     import torch
 
@@ -529,7 +529,7 @@ def _maybe_write_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvW
     if not group_widths:
         return None
 
-    contract = ExportContract(
+    return ExportContract(
         task_id=config.task_id,
         robot_id=config.worker.robot_id,
         observation_plan=observation_plan,
@@ -539,7 +539,6 @@ def _maybe_write_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvW
         num_actions=action_plan.policy_width,
         control_interface=control_interface,
     )
-    return write_export_contract(config.logging.run_directory / EXPORT_CONTRACT_FILENAME, contract)
 
 
 def _export_policy_onnx_sha1(

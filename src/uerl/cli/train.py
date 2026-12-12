@@ -132,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     """Resolve one Run, execute generic PPO, and print durable evidence."""
 
     from ..application.continuation import Continuation
+    from ..errors import ConfigError
     from ..training import (
         build_run_config,
         make_run_directory,
@@ -140,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
         run_training,
     )
     from ..training.checkpoint import inspect_resume_checkpoint
+    from ..training.export_contract import EXPORT_CONTRACT_FILENAME
+    from ..training.runs import best_checkpoint
 
     parser = _parser()
     args, remaining = parser.parse_known_args(argv)
@@ -192,7 +195,16 @@ def main(argv: list[str] | None = None) -> int:
         launch_overrides,
         generated_output=generated_output,
     )
-    record_command(config.logging.run_directory, list(sys.argv[1:] if argv is None else argv))
+    directory = config.logging.run_directory
+    if continuation is None and (
+        (directory / EXPORT_CONTRACT_FILENAME).exists() or best_checkpoint(directory) is not None
+    ):
+        raise ConfigError(
+            "previous training output exists; choose a new --run-dir, optionally with --resume",
+            code="TRAINING_OUTPUT_CONFLICT",
+            path="logging.run_directory",
+        )
+    record_command(directory, list(sys.argv[1:] if argv is None else argv))
     resume_text = f" resume={config.runner.checkpoint}" if config.runner.checkpoint is not None else " resume=none"
     print(f"[RUN] directory={config.logging.run_directory}{resume_text}")
     debug_options = (

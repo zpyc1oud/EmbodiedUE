@@ -546,3 +546,49 @@ def test_manager_training_does_not_require_a_game_control_interface(
     assert len(session.step_commands) == 1
     assert session.close_calls == 1
     assert not (tmp_path / EXPORT_CONTRACT_FILENAME).exists()
+
+
+@pytest.mark.parametrize("case", ["same", "missing", "different", "checkpoint_only"])
+def test_programmatic_training_never_pairs_a_stale_contract_with_a_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from unittest.mock import Mock
+
+    import uerl.training.runner as module
+    from uerl.errors import ConfigError
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training import build_run_config, run_training
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract, write_export_contract
+
+    first, second = _ScriptedCartPoleSession(), _ScriptedCartPoleSession()
+    if case != "checkpoint_only":
+        monkeypatch.setattr(first, "input_requirements", (), raising=False)
+    if case != "missing":
+        monkeypatch.setattr(second, "input_requirements", (), raising=False)
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(side_effect=[first, second]))
+    runner = Mock()
+    monkeypatch.setattr(module, "UERLOnPolicyRunner", runner)
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={"worker.slot_count": str(_SLOT_COUNT), "logging.run_directory": str(tmp_path)},
+    )
+    checkpoint = run_training(config).checkpoint
+    checkpoint.write_bytes(b"prior checkpoint")
+    path = tmp_path / EXPORT_CONTRACT_FILENAME
+    if case == "different":
+        old = load_export_contract(path)
+        write_export_contract(path, replace(old, observation_group_widths={"policy": 4, "critic": 8}))
+    if path.exists():
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write("# retained original YAML\n")
+    before = path.read_bytes() if path.exists() else None
+    if case == "same":
+        run_training(replace(config, runner=replace(config.runner, checkpoint=checkpoint)))
+        runner.return_value.load.assert_called_once()
+    else:
+        with pytest.raises(ConfigError, match="--run-dir"):
+            run_training(config)
+        assert runner.call_count == 1
+    assert (path.read_bytes() if path.exists() else None) == before
+    assert checkpoint.read_bytes() == b"prior checkpoint"
+    assert second.close_calls == 1

@@ -18,6 +18,7 @@ from ..core.inputs.serialization import input_contract, parse_input_contract
 from ..core.mdp.plan import ActionPlan, ObservationPlan
 from ..errors import ConfigError
 from ..policy.artifact import ControlInterface
+from .runs import best_checkpoint
 
 EXPORT_CONTRACT_FILENAME: Final[str] = "export_contract.yaml"
 EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 2
@@ -248,6 +249,24 @@ def load_export_contract(path: Path) -> ExportContract:
     return export_contract_from_yaml(text, path=str(path))
 
 
+def record_training_contract(run_directory: Path, contract: ExportContract | None) -> None:
+    """Never pair an earlier Run's weights with different Task declarations, or vice versa."""
+    path = run_directory / EXPORT_CONTRACT_FILENAME
+    if path.exists():
+        if contract is not None and load_export_contract(path) == contract:
+            return
+    elif contract is None:
+        return
+    elif best_checkpoint(run_directory) is None:
+        write_export_contract(path, contract)
+        return
+    raise _contract_error(
+        "existing Run checkpoints and export declarations cannot be safely reused; choose a new --run-dir",
+        code="EXPORT_CONTRACT_CONFLICT",
+        path="logging.run_directory",
+    )
+
+
 __all__ = [
     "EXPORT_CONTRACT_FILENAME",
     "EXPORT_CONTRACT_SCHEMA_VERSION",
@@ -255,5 +274,6 @@ __all__ = [
     "export_contract_from_yaml",
     "export_contract_to_yaml",
     "load_export_contract",
+    "record_training_contract",
     "write_export_contract",
 ]
