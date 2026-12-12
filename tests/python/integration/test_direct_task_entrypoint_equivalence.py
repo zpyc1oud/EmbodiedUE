@@ -37,6 +37,7 @@ from uerl.tasks.cartpole import (
     create_cartpole_registration,
 )
 from uerl.tasks.registry import TaskRegistration, create_default_registry
+from uerl.training.rsl_rl import UERLVecEnvWrapper
 
 EXTERNAL_TASK_ID = "Test-CartPole-Minimal-v0"
 EXTERNAL_ENTRY_POINT = "test-minimal-cartpole"
@@ -438,3 +439,24 @@ def test_external_direct_task_handles_worker_scalar_fields_and_sparse_reset() ->
     task = _create_external_minimal_task(_external_config())
     result = _run_scripted_trajectory(task, scalar_fields=True)
     _assert_reviewed_behavior(result, edited_reward=True)
+
+
+@pytest.mark.parametrize("register", [create_external_minimal_registration, create_external_manager_registration])
+def test_cartpole_rejects_malformed_policy_batches_before_session(register: Callable[[], TaskRegistration]) -> None:
+    """Neither task style may flatten a malformed action or send it to the worker."""
+
+    session = _ScriptedCartPoleSession()
+    task = register().task_factory(_external_config())
+    wrapper = UERLVecEnvWrapper(UERLDirectEnv(session, task))
+    try:
+        for shape in [(_SLOT_COUNT,), (_SLOT_COUNT, 1, 1), (_SLOT_COUNT, 2)]:
+            with pytest.raises(ValueError, match="num_actions"):
+                wrapper.step(torch.zeros(shape))
+        for dtype in (torch.int64, torch.bool, torch.complex64):
+            with pytest.raises(ValueError, match="floating"):
+                wrapper.step(torch.zeros(_SLOT_COUNT, 1, dtype=dtype))
+        assert not session.step_commands
+        wrapper.step(torch.full((_SLOT_COUNT, 1), 1.4))
+        torch.testing.assert_close(session.step_commands[0], torch.full((_SLOT_COUNT, 1), 100.0))
+    finally:
+        wrapper.close()

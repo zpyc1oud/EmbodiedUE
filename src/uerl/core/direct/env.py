@@ -316,10 +316,12 @@ class UERLDirectEnv:
         self,
         policy_actions: torch.Tensor,
     ) -> tuple[Mapping[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
-        """Execute one fixed transition, Reset, and observation sequence."""
+        """Step, reset, and observe from a floating-point ``(num_envs, num_actions)`` policy batch."""
 
         self._ensure_open()
-        policy_actions = validate_step_actions(policy_actions, num_envs=self.num_envs, device=self.device)
+        policy_actions = validate_step_actions(
+            policy_actions, num_envs=self.num_envs, num_actions=self.task.num_actions, device=self.device
+        )
         step_decimation = self._ledger.sample_step_decimation()
         transition_dt = self._ledger.physics_dt * step_decimation
         previous_state = self._current_state

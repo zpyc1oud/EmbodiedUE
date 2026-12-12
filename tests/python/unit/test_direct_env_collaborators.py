@@ -72,13 +72,13 @@ def test_validate_step_actions_and_move_state_batch() -> None:
     """Action validation rejects bad shapes/NaN, and move_state_batch honors clone_local."""
 
     device = torch.device("cpu")
-    valid = validate_step_actions(torch.zeros((2, 3)), num_envs=2, device=device)
+    valid = validate_step_actions(torch.zeros((2, 3)), num_envs=2, num_actions=3, device=device)
     assert valid.shape == (2, 3)
 
     with pytest.raises(ValueError, match="num_envs"):
-        validate_step_actions(torch.zeros((3, 1)), num_envs=2, device=device)
+        validate_step_actions(torch.zeros((3, 1)), num_envs=2, num_actions=1, device=device)
     with pytest.raises(ValueError, match="finite"):
-        validate_step_actions(torch.tensor([[float("nan")], [0.0]]), num_envs=2, device=device)
+        validate_step_actions(torch.tensor([[float("nan")], [0.0]]), num_envs=2, num_actions=1, device=device)
 
     values = {"x": torch.tensor([1.0, 2.0])}
     batch = StateBatch(

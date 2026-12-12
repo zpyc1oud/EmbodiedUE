@@ -72,15 +72,19 @@ def validate_step_actions(
     policy_actions: torch.Tensor,
     *,
     num_envs: int,
+    num_actions: int,
     device: torch.device,
 ) -> torch.Tensor:
-    """Validate action batch shape and finiteness before mutating step state."""
+    """Validate raw policy actions before sampling the control window or decoding targets."""
 
-    actions = policy_actions.to(device=device)
-    if actions.ndim < 1 or actions.shape[0] != num_envs:
+    if policy_actions.shape != (num_envs, num_actions):
         raise ValueError(
-            f"policy_actions first dimension must equal num_envs ({num_envs}), got shape {tuple(actions.shape)}"
+            f"policy_actions must have shape (num_envs, num_actions) = ({num_envs}, {num_actions}), "
+            f"got {tuple(policy_actions.shape)}"
         )
+    if not policy_actions.is_floating_point():
+        raise ValueError(f"policy_actions must have a floating-point dtype, got {policy_actions.dtype}")
+    actions = policy_actions.to(device=device)
     if not bool(torch.isfinite(actions).all()):
         raise ValueError("policy_actions must contain only finite values (no NaN or Inf)")
     return actions

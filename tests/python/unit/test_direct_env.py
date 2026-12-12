@@ -352,6 +352,25 @@ def _variable_env(
     return env, session, task
 
 
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+def test_invalid_policy_batch_preserves_decimation_and_raw_history(dtype: torch.dtype) -> None:
+    """Reject before sampling a window or changing the preceding floating-point action."""
+
+    env, session, task = _variable_env(run_seed=7)
+    raw = torch.tensor([[1.4], [-0.3]], dtype=dtype)
+    env.step(raw)
+    before = cast(torch.Tensor, env.random_state_dict()["step_decimation_generator"]).clone()
+    with pytest.raises(ValueError, match="num_actions"):
+        env.step(torch.zeros(2, 2))
+    with pytest.raises(ValueError, match="floating"):
+        env.step(torch.zeros(2, 1, dtype=torch.int64))
+    assert len(session.step_decimations) == 1
+    assert torch.equal(before, cast(torch.Tensor, env.random_state_dict()["step_decimation_generator"]))
+    env.step(torch.zeros_like(raw))
+    torch.testing.assert_close(task.reward_previous_actions[-1], raw)
+    env.close()
+
+
 def test_ac_py_unit_dt_001_002_004_variable_decimation_is_seeded_shared_and_restorable() -> None:
     """Variable N uses both endpoints, isolates RNG, and restores its continuation."""
 
