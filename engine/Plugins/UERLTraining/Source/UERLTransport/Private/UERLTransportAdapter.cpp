@@ -63,7 +63,7 @@ namespace
 					Connection = Listener->Accept(TEXT("uerl-socket-bridge-session"));
 					if (Connection)
 					{
-						Connection->SetNonBlocking(false);
+						Connection->SetNonBlocking(true);
 						Connection->SetNoDelay(true);
 						return true;
 					}
@@ -75,20 +75,36 @@ namespace
 			return false;
 		}
 
-		template <typename TransferFn>
+		bool IsWouldBlock() const
+		{
+			return Subsystem && Subsystem->GetLastErrorCode() == SE_EWOULDBLOCK;
+		}
+
+		enum class ETransferStep : uint8
+		{
+			Progress,
+			WouldBlock,
+			Failed,
+		};
+
+		template <typename StepFn>
 		bool TransferExact(ESocketWaitConditions::Type Condition, int32 NumBytes, double DeadlineSeconds,
-			const FThreadSafeBool& StopRequested, TransferFn&& Transfer)
+			const FThreadSafeBool& StopRequested, StepFn&& Step)
 		{
 			if (!Connection) { return false; }
 			const FTimespan WaitSlice = FTimespan::FromMilliseconds(10);
 			int32 Total = 0;
 			while (Total < NumBytes && !bInterrupted.Load() && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
 			{
-				if (!Connection->Wait(Condition, WaitSlice)) { continue; }
-				if (bInterrupted.Load() || StopRequested) { return false; }
 				int32 Moved = 0;
-				if (!Transfer(Total, NumBytes - Total, Moved) || Moved <= 0) { return false; }
-				Total += Moved;
+				const ETransferStep Result = Step(Total, NumBytes - Total, Moved);
+				if (Result == ETransferStep::Progress)
+				{
+					Total += Moved;
+					continue;
+				}
+				if (Result == ETransferStep::Failed) { return false; }
+				Connection->Wait(Condition, WaitSlice);
 			}
 			return Total == NumBytes;
 		}
@@ -97,9 +113,10 @@ namespace
 			const FThreadSafeBool& StopRequested) override
 		{
 			return TransferExact(ESocketWaitConditions::WaitForRead, NumBytes, DeadlineSeconds, StopRequested,
-				[this, Buffer](int32 Offset, int32 Remaining, int32& OutRead)
+				[this, Buffer](int32 Offset, int32 Remaining, int32& OutMoved)
 				{
-					return Connection->Recv(Buffer + Offset, Remaining, OutRead);
+					if (!Connection->Recv(Buffer + Offset, Remaining, OutMoved)) { return ETransferStep::Failed; }
+					return OutMoved > 0 ? ETransferStep::Progress : ETransferStep::WouldBlock;
 				});
 		}
 
@@ -107,9 +124,13 @@ namespace
 			const FThreadSafeBool& StopRequested) override
 		{
 			return TransferExact(ESocketWaitConditions::WaitForWrite, NumBytes, DeadlineSeconds, StopRequested,
-				[this, Buffer](int32 Offset, int32 Remaining, int32& OutSent)
+				[this, Buffer](int32 Offset, int32 Remaining, int32& OutMoved)
 				{
-					return Connection->Send(Buffer + Offset, Remaining, OutSent);
+					if (Connection->Send(Buffer + Offset, Remaining, OutMoved))
+					{
+						return OutMoved > 0 ? ETransferStep::Progress : ETransferStep::Failed;
+					}
+					return IsWouldBlock() ? ETransferStep::WouldBlock : ETransferStep::Failed;
 				});
 		}
 

@@ -49,6 +49,8 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
             "1",
             "--logging.run_directory",
             str(run_directory),
+            "--logging.enable_perf_log",
+            "true",
         ],
         cwd=REPO_ROOT,
         timeout=300,
