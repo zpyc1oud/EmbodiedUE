@@ -6,8 +6,9 @@ import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
+import onnxruntime as ort
 import pytest
-import torch
 
 from uerl.policy.artifact import PolicyArtifact
 
@@ -82,21 +83,24 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert (rewritten.task_id, rewritten.robot_id) == (expected["task_id"], expected["robot_id"])
 
 
-def test_legacy_policynet_generator_preserves_source_timing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The legacy model inherits 5ms decimation1..7; synthetic models retain 1/60."""
-    from tests.parity.cases.policynet import generate_fixtures
+def test_frozen_phantomx_network_matches_reviewed_case() -> None:
+    """Replay the same network-only fixture and independent outputs as UE's PolicyNetwork test."""
+    path = _CASES_DIR.parent / "policynet" / "phantomx_115.uerlpol"
+    artifact = PolicyArtifact.read(path)
+    case = json.loads(path.with_suffix(".expected.json").read_text(encoding="utf-8"))
 
-    monkeypatch.setattr(generate_fixtures, "_OUT", tmp_path)
-    with torch.random.fork_rng(devices=[]):
-        generate_fixtures.generate_phantomx_fixture()
-    artifact = PolicyArtifact.read(tmp_path / "phantomx_115.uerlpol")
+    assert (
+        hashlib.sha256(artifact.onnx).hexdigest() == "2567a19fa9b7875252825b04d54776512ddde851bff3a0628cf92a81e2e4c96a"
+    )
     assert artifact.timing.to_json() == {
         "physics_dt": 0.005,
         "decimation_min": 1,
         "decimation_max": 7,
     }
-    assert artifact.observation_plan.group_widths["policy"] == 115
-    assert artifact.action_plan.policy_width == 18
+    assert artifact.observation_plan.group_widths["policy"] == len(case["input"]) == 115
+    assert artifact.action_plan.policy_width == len(case["expected"]) == 18
+
+    session = ort.InferenceSession(artifact.onnx, providers=["CPUExecutionProvider"])
+    (input_spec,) = session.get_inputs()
+    (actions,) = session.run(None, {input_spec.name: np.asarray([case["input"]], dtype=np.float32)})
+    np.testing.assert_allclose(actions, [case["expected"]], atol=case["tolerance"], rtol=0, equal_nan=False)

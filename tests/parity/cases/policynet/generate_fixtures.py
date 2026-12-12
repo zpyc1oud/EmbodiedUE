@@ -1,10 +1,12 @@
-"""Generate ONNX / .uerlpol fixtures for UE policy-network automation tests.
+"""Generate synthetic ONNX / .uerlpol fixtures for UE policy-network automation tests.
 
 Produces:
   - mlp_2x64.uerlpol          — 2-layer MLP, hidden 64 (AC_001 / AC_002)
   - mlp_5x256.uerlpol         — 5-layer MLP, hidden 256 (AC_002)
   - mlp_norm_nontrivial.uerlpol + expected.json  — mean≠0, std≠1 (AC_003)
-  - phantomx_115.uerlpol + expected.json — UERLMLP1→ONNX parity (2e-5)
+
+The historical phantomx_115 network and reviewed expected outputs are frozen,
+not generated here.
 
 Run from repo root:
   .venv/Scripts/python.exe tests/parity/cases/policynet/generate_fixtures.py
@@ -100,7 +102,6 @@ def _write_artifact(
     obs: int,
     act: int,
     onnx_bytes: bytes,
-    timing: ArtifactTiming = _SYNTHETIC_TIMING,
 ) -> None:
     artifact = PolicyArtifact(
         format_version=ARTIFACT_FORMAT_VERSION,
@@ -112,7 +113,7 @@ def _write_artifact(
         control_interface=ControlInterface(kind="custom", channels=()),
         onnx=onnx_bytes,
         metadata=_metadata(),
-        timing=timing,
+        timing=_SYNTHETIC_TIMING,
     )
     artifact.write(path)
 
@@ -261,7 +262,7 @@ def main() -> None:
     )
 
     print("wrote fixtures to", _OUT)
-    for name in sorted(p.name for p in _OUT.iterdir() if p.suffix in {".uerlpol", ".json"}):
+    for name in sorted(p.name for p in _OUT.glob("mlp_*") if p.suffix in {".uerlpol", ".json"}):
         print(" ", name)
 
 
