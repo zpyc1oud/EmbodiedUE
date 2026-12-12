@@ -31,7 +31,7 @@ from uerl.core.codec import (
 from uerl.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, StateTransition
 from uerl.errors import SessionError
 
-MIXED_CASE_GOLDEN_SHA256 = "4e37ea935b466ff504588cbec40a5f03155f4699727d58bc43dd4fef9d7c2324"
+MIXED_CASE_GOLDEN_SHA256 = "4f738403382a9b39ea9dbde38cc243a9e3e53b10fceb2479e7c2d706e3860e1d"
 _SESSION_ID = UUID("00112233-4455-4677-8899-aabbccddeeff")
 
 _TOPOLOGY = {
@@ -231,8 +231,8 @@ def _trigger_transition(session: SocketBridgeSession, transport: _ScriptedTransp
 def test_mixed_case_canonical_json_matches_cpp_golden() -> None:
     """Mixed-case object keys must sort by UTF-16 code units matching C++ UERLJson."""
 
-    payload = {"b": 1, "A": 2, "a": 3}
-    assert canonical_json(payload) == b'{"A":2,"a":3,"b":1}'
+    payload = {"b": 1, "Z": 2, "a": 3}
+    assert canonical_json(payload) == b'{"Z":2,"a":3,"b":1}'
     assert sha256_json(payload) == MIXED_CASE_GOLDEN_SHA256
 
 

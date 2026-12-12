@@ -82,18 +82,18 @@ bool FUERLCanonicalJsonTest::RunTest(const FString& Parameters)
 		TEXT("cdab067e9f3beb32d1252cfd63e492592fecbf591b0d08cadb24bb17f3864246"));
 	TSharedRef<FJsonObject> MixedCase = MakeShared<FJsonObject>();
 	MixedCase->SetNumberField(TEXT("b"), 1);
-	MixedCase->SetNumberField(TEXT("A"), 2);
+	MixedCase->SetNumberField(TEXT("Z"), 2);
 	MixedCase->SetNumberField(TEXT("a"), 3);
 	FString MixedCanonical;
 	TestTrue(TEXT("mixed-case object canonicalizes"),
 		UERLJson::CanonicalizeObject(MixedCase, MixedCanonical, Error));
 	TestEqual(TEXT("mixed-case keys use case-sensitive UTF-16 order"),
-		MixedCanonical, TEXT("{\"A\":2,\"a\":3,\"b\":1}"));
+		MixedCanonical, TEXT("{\"Z\":2,\"a\":3,\"b\":1}"));
 	FString MixedHash;
 	TestTrue(TEXT("mixed-case canonical hash succeeds"),
 		UERLJson::CanonicalSha256(MixedCase, MixedHash, Error));
 	TestEqual(TEXT("mixed-case JCS SHA-256 matches Python golden"), MixedHash,
-		TEXT("4e37ea935b466ff504588cbec40a5f03155f4699727d58bc43dd4fef9d7c2324"));
+		TEXT("4f738403382a9b39ea9dbde38cc243a9e3e53b10fceb2479e7c2d706e3860e1d"));
 	TSharedPtr<FJsonObject> Parsed;
 	const TArray<uint8> NumberJson = UERLJson::ToUtf8(TEXT("{\"numbers\":[1e30,4.50,2e-3,1e-27]}"));
 	if (!TestTrue(TEXT("strict number JSON parses"), UERLJson::ParseStrictObject(NumberJson, Parsed, Error))
