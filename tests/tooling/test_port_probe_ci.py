@@ -22,7 +22,9 @@ def test_windows_probe_is_opt_in_without_free_form_input_or_public_log_upload() 
     probe, upload = job["steps"][-2:]
     assert "run_verified_port_probe_ci.py" in probe["run"]
     assert "{{" not in probe["run"]
+    assert "-cnotmatch '^validation/pr01-port-[0-9a-f]{40}$'" in probe["run"].split("uv run")[0]
     for term in (
+        f"github.event.pull_request.base.sha == '{gate.BASE}'",
         "github.event.action == 'opened'",
         "github.event.pull_request.draft",
         "github.run_attempt == '1'",
@@ -159,9 +161,10 @@ def test_failure_is_private_and_scratch_is_scoped(
     assert list(tmp_path.iterdir()) == [tmp_path / "event.json"]
 
 
-def test_only_complete_sanitized_results_pass(tmp_path: Path) -> None:
+@pytest.fixture
+def summary_data(tmp_path: Path) -> dict[str, Any]:
     head = "c" * 40
-    summary = tmp_path / "summary.json"
+    rows: list[dict[str, Any]] = []
     data = {
         "sha": head,
         "engine": "5.8",
@@ -173,8 +176,8 @@ def test_only_complete_sanitized_results_pass(tmp_path: Path) -> None:
         "frames": 64,
         "passes": ["replay", "feedback"],
         "allocation_review": "pending",
+        "timings": rows,
     }
-    summary.write_text(json.dumps(data))
     evidence = tmp_path / ".scratch/port-probe" / ("b" * 32)
     evidence.mkdir(parents=True)
     for name in ("build-editor.log", "build-cook-stage.log", "editor-alloc.utrace", "game-alloc.utrace"):
@@ -182,7 +185,40 @@ def test_only_complete_sanitized_results_pass(tmp_path: Path) -> None:
     for run in gate.RUNS:
         ctx = "Editor" if run.startswith("editor") else "CookedGame"
         asset = "" if run == "editor" else evidence.name
-        (evidence / f"{run}.log").write_text(f"UERLPortProbe PASS context={ctx} id={asset} runtime=NNERuntimeORTCpu")
+        prefix = "[2026.12.12-15.45.00:123][  2]LogTemp: Display: UERLPortProbe"
+        lines = []
+        for i, layout in enumerate(("legacy", "packed", "stateless", "split")):
+            for mode in ("replay", "feedback"):
+                lines.append(f"{prefix} {layout} {mode} n=64 max_abs action=0 targets=0 state=0")
+            build = i + 10 * gate.RUNS.index(run)
+            lines.append(
+                f"{prefix} {layout} build_ms={build}.000 acquire_ms=0.125 first/p50/p95_us "
+                "pack=0.001/0.000/0.001 infer=1.000/0.100/2.000 apply_sink=0.000/0.001/0.001"
+            )
+            if run in ("editor", "game"):
+                rows.append(
+                    {
+                        "run": run,
+                        "layout": layout,
+                        "build_ms": build,
+                        "acquire_ms": 0.125,
+                        "pack_us": [0.001, 0, 0.001],
+                        "infer_us": [1, 0.1, 2],
+                        "apply_sink_us": [0, 0.001, 0.001],
+                    }
+                )
+        lines.append(f"{prefix} PASS context={ctx} id={asset} runtime=NNERuntimeORTCpu")
+        lines.append("LogAutomationController: Display: " + lines[-1])
+        (evidence / f"{run}.log").write_text("\n".join(lines))
+    return data
+
+
+def test_only_complete_sanitized_results_pass(tmp_path: Path, summary_data: dict[str, Any]) -> None:
+    head = "c" * 40
+    summary = tmp_path / "summary.json"
+    data = summary_data
+    evidence = tmp_path / ".scratch/port-probe" / ("b" * 32)
+    summary.write_text(json.dumps(data))
     assert json.loads(gate.verify_result(tmp_path, head, summary)) == data
     summary.write_text('{"sha":"bad",' + json.dumps(data)[1:])
     with pytest.raises(ValueError, match="Duplicate"):
@@ -200,3 +236,51 @@ def test_only_complete_sanitized_results_pass(tmp_path: Path) -> None:
     summary.write_text(json.dumps(data | {"path": "private"}))
     with pytest.raises(ValueError, match="Invalid summary"):
         gate.verify_result(tmp_path, head, summary)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("run", "editor-alloc"),
+        ("layout", "split"),
+        ("path", "private"),
+        ("acquire_ms", False),
+        ("acquire_ms", "0.125"),
+        ("acquire_ms", 360_001),
+        ("build_ms", float("nan")),
+        ("build_ms", -1),
+        ("build_ms", 0.0001),
+        ("pack_us", [0.001, False, 0.001]),
+        ("pack_us", [1, 2]),
+        ("infer_us", [1, 2, 1]),
+        ("infer_us", [float("inf"), 1, 2]),
+        ("apply_sink_us", [0, 1, 360_000_001]),
+        ("apply_sink_us", [0, 1, 1, 2]),
+    ],
+)
+def test_rejects_malformed_or_unverified_timings(
+    tmp_path: Path, summary_data: dict[str, Any], field: str, bad: object
+) -> None:
+    summary_data["timings"][0][field] = bad
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps(summary_data))
+    with pytest.raises(ValueError, match=r"timing|Timing|percentile|first/p50"):
+        gate.verify_result(tmp_path, "c" * 40, summary)
+
+
+def test_no_duplicate_reordered_or_invented_values(tmp_path: Path, summary_data: dict[str, Any]) -> None:
+    summary = tmp_path / "summary.json"
+    rows = summary_data["timings"]
+    for wrong in (rows[:-1], [rows[0]] * 8, rows[::-1], [rows[0] | {"acquire_ms": 0.5}, *rows[1:]]):
+        summary.write_text(json.dumps(summary_data | {"timings": wrong}))
+        with pytest.raises(ValueError, match=r"Invalid summary|Wrong timing|Timing differs"):
+            gate.verify_result(tmp_path, "c" * 40, summary)
+    raw = json.dumps(summary_data)
+    for forged in (
+        raw.replace('"run":', '"run":"unknown","run":', 1),
+        raw.replace('"build_ms": 0,', '"build_ms": 1e-999,', 1),
+    ):
+        assert forged != raw
+        summary.write_text(forged)
+        with pytest.raises(ValueError, match=r"Duplicate|representable"):
+            gate.verify_result(tmp_path, "c" * 40, summary)

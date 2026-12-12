@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: >-
       ${{ github.repository == 'zpyc1oud/EmbodiedUE' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.sha == '4f10215e9f458c3f23b3b962809c0e46805d76cf' &&
           github.event.action == 'opened' && github.event.pull_request.draft &&
           github.run_attempt == '1' && github.actor == github.repository_owner &&
           github.triggering_actor == github.repository_owner &&
@@ -102,6 +103,7 @@ jobs:
       - name: Verify reviewed Gate A ports in Editor and packaged Win64 Game
         if: >-
           success() && github.repository == 'zpyc1oud/EmbodiedUE' &&
+          github.event.pull_request.base.sha == '4f10215e9f458c3f23b3b962809c0e46805d76cf' &&
           github.event.action == 'opened' && github.event.pull_request.draft &&
           github.run_attempt == '1' && github.actor == github.repository_owner &&
           github.triggering_actor == github.repository_owner &&
@@ -110,6 +112,10 @@ jobs:
         shell: pwsh
         run: |
           try {
+            if ($env:GITHUB_HEAD_REF -cnotmatch '^validation/pr01-port-[0-9a-f]{40}$') {
+              Write-Host 'Invalid Gate A review ref'
+              exit 1
+            }
             uv run --offline --no-project python -I -B scripts/probes/run_verified_port_probe_ci.py 2>$null
             if ($LASTEXITCODE -ne 0) { exit 1 }
           } catch { Write-Host 'Gate A launcher failed'; exit 1 }
