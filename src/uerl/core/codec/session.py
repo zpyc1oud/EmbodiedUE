@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
@@ -50,6 +51,40 @@ from .transport import (
     default_transport_factory,
 )
 from .validation import validate_initialize_description, validate_initialize_response
+
+
+@dataclass(frozen=True, slots=True)
+class StateTransition:
+    """One legal U4 SocketBridgeSession lifecycle transition."""
+
+    source: BridgeState
+    event: str
+    target: BridgeState
+    closes_transport: bool = False
+
+
+SESSION_TRANSITIONS: tuple[StateTransition, ...] = (
+    StateTransition(BridgeState.DISCONNECTED, "connect_ok", BridgeState.CONNECTED),
+    StateTransition(BridgeState.DISCONNECTED, "connect_fault", BridgeState.FAILED, closes_transport=True),
+    StateTransition(BridgeState.DISCONNECTED, "close", BridgeState.CLOSED, closes_transport=True),
+    StateTransition(BridgeState.CONNECTED, "describe_ok", BridgeState.CONNECTED),
+    StateTransition(BridgeState.CONNECTED, "initialize_ok", BridgeState.INITIALIZED),
+    StateTransition(BridgeState.CONNECTED, "fault_or_timeout", BridgeState.FAILED, closes_transport=True),
+    StateTransition(BridgeState.CONNECTED, "shutdown_ok", BridgeState.CLOSED, closes_transport=True),
+    StateTransition(BridgeState.CONNECTED, "close", BridgeState.CLOSED, closes_transport=True),
+    StateTransition(BridgeState.INITIALIZED, "acknowledge_ready_ok", BridgeState.READY),
+    StateTransition(BridgeState.INITIALIZED, "fault_or_timeout", BridgeState.FAILED, closes_transport=True),
+    StateTransition(BridgeState.INITIALIZED, "shutdown_ok", BridgeState.CLOSED, closes_transport=True),
+    StateTransition(BridgeState.INITIALIZED, "close", BridgeState.CLOSED, closes_transport=True),
+    StateTransition(BridgeState.READY, "step_ok", BridgeState.READY),
+    StateTransition(BridgeState.READY, "reset_ok", BridgeState.READY),
+    StateTransition(BridgeState.READY, "event_ok", BridgeState.READY),
+    StateTransition(BridgeState.READY, "fault_or_timeout", BridgeState.FAILED, closes_transport=True),
+    StateTransition(BridgeState.READY, "shutdown_ok", BridgeState.CLOSED, closes_transport=True),
+    StateTransition(BridgeState.READY, "close", BridgeState.CLOSED, closes_transport=True),
+)
+
+TERMINAL_STATES: frozenset[BridgeState] = frozenset({BridgeState.FAILED, BridgeState.CLOSED})
 
 
 class SocketBridgeSession:
@@ -341,8 +376,9 @@ class SocketBridgeSession:
         """
 
         if self._state is not BridgeState.INITIALIZED:
+            previous_state = self._state.value
             self._fail_and_close()
-            raise SessionError(f"Ready is not valid in state {self._state.value}")
+            raise SessionError(f"Ready is not valid in state {previous_state}")
         try:
             header, response_payload = self._exchange(
                 READY,
@@ -643,7 +679,8 @@ class SocketBridgeSession:
         return BridgeProtocolError(message, code=code, phase=phase)
 
     def _fail_and_close(self) -> None:
-        self._state = BridgeState.FAILED
+        if self._state is not BridgeState.CLOSED:
+            self._state = BridgeState.FAILED
         self.close()
 
     def _raise_protocol(self, message: str, *, code: str, phase: str = "client") -> NoReturn:

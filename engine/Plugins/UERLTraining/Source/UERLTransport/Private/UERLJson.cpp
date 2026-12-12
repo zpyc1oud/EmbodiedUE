@@ -296,16 +296,22 @@ namespace
 		case EJson::Object:
 		{
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
-			TArray<FString> Keys;
-			for (const auto& Pair : Object->Values) { Keys.Add(FString(Pair.Key)); }
-			Keys.Sort();
+			TArray<TPair<FString, TSharedPtr<FJsonValue>>> Entries;
+			Entries.Reserve(Object->Values.Num());
+			for (const auto& Pair : Object->Values) { Entries.Emplace(FString(Pair.Key), Pair.Value); }
+			// Sort keys by UTF-16 code units (case-sensitive) so C++ matches Python JCS.
+			Entries.Sort([](const TPair<FString, TSharedPtr<FJsonValue>>& A,
+				const TPair<FString, TSharedPtr<FJsonValue>>& B)
+			{
+				return FCString::Strcmp(*A.Key, *B.Key) < 0;
+			});
 			Out.AppendChar(TEXT('{'));
-			for (int32 Index = 0; Index < Keys.Num(); ++Index)
+			for (int32 Index = 0; Index < Entries.Num(); ++Index)
 			{
 				if (Index > 0) { Out.AppendChar(TEXT(',')); }
-				AppendEscaped(Keys[Index], Out);
+				AppendEscaped(Entries[Index].Key, Out);
 				Out.AppendChar(TEXT(':'));
-				if (!CanonicalValue(Object->TryGetField(Keys[Index]), Out, OutError)) { return false; }
+				if (!CanonicalValue(Entries[Index].Value, Out, OutError)) { return false; }
 			}
 			Out.AppendChar(TEXT('}'));
 			return true;

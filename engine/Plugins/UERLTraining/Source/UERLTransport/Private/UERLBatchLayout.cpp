@@ -90,7 +90,7 @@ namespace
 		{
 			TSharedRef<FJsonObject> Version = MakeShared<FJsonObject>();
 			Version->SetNumberField(TEXT("major"), UERLProtocol::Major);
-			Version->SetNumberField(TEXT("minor"), 0);
+			Version->SetNumberField(TEXT("minor"), UERLProtocol::Minor);
 			return Version;
 		}());
 		HashInput->SetStringField(TEXT("layout_kind"), KindName(Layout.Kind));
