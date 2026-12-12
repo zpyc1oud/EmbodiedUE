@@ -21,7 +21,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     "check": {
         "boundaries": ("scripts.check_arch_boundaries", "Run static architectural boundary gates."),
-        "slop": ("scripts.check_slop", "Run ratcheted Python/C++ anti-slop quality gates."),
         "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
         "protocol": ("scripts.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
         "policy-zoo": ("scripts.validate_policy_zoo", "Validate the Policy Zoo catalog."),
@@ -58,12 +57,12 @@ _DEFAULT_FLAGS: dict[tuple[str, str], tuple[str, ...]] = {
 
 def _print_root_help() -> None:
     print("usage: python scripts/dev.py <group> <command> [args...]")
-    print("       python scripts/dev.py fix [--tighten]")
+    print("       python scripts/dev.py fix")
     print("\nUnified EmbodiedUE developer & CI tooling CLI:\n")
     for group, subcommands in _ROUTES.items():
         names = ", ".join(subcommands)
         print(f"  {group:<10} {names}")
-    print(f"  {'fix':<10} Format, auto-fix lint, regenerate protocol, and optionally tighten slop baseline.")
+    print(f"  {'fix':<10} Format, auto-fix lint, and regenerate protocol.")
     print("\nRun 'python scripts/dev.py <group> --help' for subcommand descriptions.")
 
 
@@ -89,20 +88,17 @@ def _run_fix_step(label: str, cmd: list[str]) -> int:
 
 def _run_fix(argv: list[str]) -> int:
     if any(arg in {"-h", "--help"} for arg in argv):
-        print("usage: python scripts/dev.py fix [--tighten]")
-        print("\nRun ruff format, ruff check --fix, protocol codegen, and optional slop baseline tightening.")
+        print("usage: python scripts/dev.py fix")
+        print("\nRun ruff format, ruff check --fix, and protocol codegen.")
         return 0
-    unknown = [arg for arg in argv if arg != "--tighten"]
-    if unknown:
-        print(f"Unknown fix argument(s): {', '.join(unknown)}. Supported: --tighten", file=sys.stderr)
+    if argv:
+        print(f"Unknown fix argument(s): {', '.join(argv)}", file=sys.stderr)
         return 2
     steps: list[tuple[str, list[str]]] = [
         ("ruff format", [sys.executable, "-m", "ruff", "format"]),
         ("ruff check --fix", [sys.executable, "-m", "ruff", "check", "--fix"]),
         ("protocol codegen", [sys.executable, "scripts/generate_protocol.py"]),
     ]
-    if "--tighten" in argv:
-        steps.append(("tighten slop baseline", [sys.executable, "scripts/check_slop.py", "--tighten"]))
     for label, cmd in steps:
         rc = _run_fix_step(label, cmd)
         if rc != 0:

@@ -22,7 +22,6 @@ def test_static_only_commands_mirror_ci_gates() -> None:
         "Policy Zoo",
         "Protocol Codegen",
         "Session State Chart",
-        "Anti-Slop",
         "Ruff",
         "Ruff format",
         "Mypy",
@@ -33,7 +32,6 @@ def test_static_only_commands_mirror_ci_gates() -> None:
     assert stages[2][1] == ["python", "scripts/validate_policy_zoo.py"]
     assert stages[3][1] == ["python", "scripts/generate_protocol.py", "--check"]
     assert stages[4][1] == ["python", "scripts/generate_state_chart.py", "--check"]
-    assert stages[5][1] == ["python", "scripts/check_slop.py"]
 
 
 def test_static_only_covers_every_gate_in_static_checks_workflow() -> None:

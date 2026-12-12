@@ -7,13 +7,6 @@
       "source": "obra/superpowers",
       "sourceType": "github"
     },
-    "deslop": {
-      "commit": "86d5f2770bd8e1695e40888e4242841eb7cbad4f",
-      "computedHash": "de68ef9befeeec8c8db0d1c2a8edaf3579e3e89d22e26800a3fbf7b3691d854b",
-      "skillPath": "skills/deslop/SKILL.md",
-      "source": "rohitg00/pro-workflow",
-      "sourceType": "github"
-    },
     "diagnosing-superpowers": {
       "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
       "computedHash": "44d0295c3d59d6418f80c96e40d8e7b7ece99513ab6e63e5d04b1cf87cc5bbab",

@@ -1,7 +1,7 @@
 """Select the minimal verification routing impacted by changed repository paths.
 
 Maps changed paths to Tier 1 Python targets and Tier 2 Windows PR routing flags
-(UE Automation, Python-UE E2E smoke, and BossArena verification).
+(UE Automation and Python-UE E2E smoke).
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ class ImpactedTestPlan:
     pytest_targets: tuple[str, ...]
     run_ue_automation: bool
     run_e2e_smoke: bool
-    run_boss_arena: bool
     run_docs_check: bool
     run_boundary_check: bool
 
@@ -36,7 +35,6 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
     pytest_targets: set[str] = set()
     run_ue_automation = False
     run_e2e_smoke = False
-    run_boss_arena = False
     run_docs_check = False
     run_boundary_check = False
 
@@ -88,18 +86,9 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
         elif path.startswith("src/uerl/"):
             run_boundary_check = True
             pytest_targets.add("tests/python/unit")
-        elif path.startswith("demos/BossArena/training/"):
-            pytest_targets.add("demos/BossArena/training/tests")
-        elif path.startswith("demos/BossArena/Source/"):
-            run_ue_automation = True
-            run_boss_arena = True
-            run_boundary_check = True
         elif path.startswith("tests/e2e/"):
             run_ue_automation = True
-            if "boss_arena" in path:
-                run_boss_arena = True
-            else:
-                run_e2e_smoke = True
+            run_e2e_smoke = True
         elif path.startswith("tests/"):
             pytest_targets.add(path if path.endswith(".py") else "tests/tooling")
         elif path.startswith(
@@ -122,7 +111,6 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
         pytest_targets=tuple(sorted(pytest_targets)),
         run_ue_automation=run_ue_automation,
         run_e2e_smoke=run_e2e_smoke,
-        run_boss_arena=run_boss_arena,
         run_docs_check=run_docs_check,
         run_boundary_check=run_boundary_check,
     )
@@ -162,8 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Changed files: {len(plan.changed_files)}")
         print(
             f"  boundary_check: {plan.run_boundary_check} | docs_check: {plan.run_docs_check} | "
-            f"ue_automation: {plan.run_ue_automation} | e2e_smoke: {plan.run_e2e_smoke} | "
-            f"boss_arena: {plan.run_boss_arena}"
+            f"ue_automation: {plan.run_ue_automation} | e2e_smoke: {plan.run_e2e_smoke}"
         )
         if plan.pytest_targets:
             print(f"  pytest: {' '.join(plan.pytest_targets)}")

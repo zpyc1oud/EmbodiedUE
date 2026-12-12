@@ -9,7 +9,6 @@ def test_codec_edit_routes_protocol_ue_automation_and_e2e_smoke() -> None:
     plan = plan_impacted_tests(["src/uerl/core/codec/session.py"])
     assert plan.run_ue_automation is True
     assert plan.run_e2e_smoke is True
-    assert plan.run_boss_arena is False
     assert "tests/protocol" in plan.pytest_targets
 
 
@@ -17,7 +16,6 @@ def test_cpp_robot_edit_routes_ue_automation_without_e2e_smoke() -> None:
     plan = plan_impacted_tests(["engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosPhysicsBackend.cpp"])
     assert plan.run_ue_automation is True
     assert plan.run_e2e_smoke is False
-    assert plan.run_boss_arena is False
     assert "tests/tooling/test_arch_boundaries.py" in plan.pytest_targets
 
 
@@ -25,13 +23,6 @@ def test_cpp_worker_edit_routes_ue_automation_and_e2e_smoke() -> None:
     plan = plan_impacted_tests(["engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLStepPipeline.cpp"])
     assert plan.run_ue_automation is True
     assert plan.run_e2e_smoke is True
-    assert plan.run_boss_arena is False
-
-
-def test_boss_arena_cpp_edit_routes_boss_arena_e2e() -> None:
-    plan = plan_impacted_tests(["demos/BossArena/Source/BossArena/Private/BossDemo.cpp"])
-    assert plan.run_ue_automation is True
-    assert plan.run_boss_arena is True
 
 
 def test_docs_only_edit_skips_pytest_and_ue() -> None:
@@ -62,4 +53,3 @@ def test_e2e_script_and_test_edits_route_e2e_smoke() -> None:
     assert plan_impacted_tests(["scripts/run_e2e.py"]).run_e2e_smoke is True
     assert plan_impacted_tests(["scripts/test_runner_support.py"]).run_e2e_smoke is True
     assert plan_impacted_tests(["tests/e2e/test_session_lifecycle.py"]).run_e2e_smoke is True
-    assert plan_impacted_tests(["tests/e2e/test_boss_arena.py"]).run_boss_arena is True

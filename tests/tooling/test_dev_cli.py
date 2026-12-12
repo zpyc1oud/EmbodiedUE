@@ -68,7 +68,7 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     ]
 
 
-def test_fix_runs_format_lint_codegen_and_optional_tighten(
+def test_fix_runs_format_lint_and_codegen(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -82,15 +82,6 @@ def test_fix_runs_format_lint_codegen_and_optional_tighten(
 
     assert dev.main(["fix"]) == 0
     assert [label for label, _ in ran] == ["ruff format", "ruff check --fix", "protocol codegen"]
-
-    ran.clear()
-    assert dev.main(["fix", "--tighten"]) == 0
-    assert [label for label, _ in ran] == [
-        "ruff format",
-        "ruff check --fix",
-        "protocol codegen",
-        "tighten slop baseline",
-    ]
 
     assert dev.main(["fix", "--bogus"]) == 2
     assert "Unknown fix argument(s): --bogus" in capsys.readouterr().err

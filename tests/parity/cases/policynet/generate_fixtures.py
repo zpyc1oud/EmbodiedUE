@@ -13,7 +13,6 @@ Run from repo root:
 from __future__ import annotations
 
 import json
-import struct
 from pathlib import Path
 
 import numpy as np
@@ -32,35 +31,6 @@ from uerl.policy.artifact import (
 )
 
 _OUT = Path(__file__).resolve().parent
-_PHANTOMX_POLICY = (
-    Path(__file__).resolve().parents[4]
-    / "engine"
-    / "Content"
-    / "UERLHost"
-    / "Policies"
-    / "PhantomXContinuousSmooth.uerlpolicy"
-)
-
-_PHANTOMX_EXPECTED = [
-    -1.86217892,
-    0.409937501,
-    0.238430738,
-    0.274483144,
-    -1.37132633,
-    -2.4545927,
-    -0.12709032,
-    0.07096266,
-    1.78657484,
-    2.30448246,
-    1.38961422,
-    -1.43666971,
-    -2.42620277,
-    -0.928907812,
-    1.4647702,
-    0.47180903,
-    -0.994486749,
-    2.43046641,
-]
 
 _NORM_EPS = 0.01
 _SYNTHETIC_TIMING = ArtifactTiming(1.0 / 60.0, 1, 1)
@@ -229,107 +199,6 @@ def _seeded_mlp(
     return model, _export_onnx(model, in_width)
 
 
-def _parse_uerlmlp1(path: Path) -> tuple[np.ndarray, np.ndarray, list[tuple[np.ndarray, np.ndarray]]]:
-    raw = path.read_bytes()
-    # C++ uses ANSICHAR PolicyMagic[] = "UERLMLP1" — includes the trailing NUL.
-    magic = raw[:9]
-    if magic != b"UERLMLP1\x00":
-        raise ValueError(f"bad magic {magic!r}")
-    offset = 9
-    version, in_width, layer_count = struct.unpack_from("<III", raw, offset)
-    offset += 12
-    if version != 1 or in_width != 115 or layer_count != 4:
-        raise ValueError(f"unexpected header {version=} {in_width=} {layer_count=}")
-    mean = np.frombuffer(raw, dtype=np.float32, count=in_width, offset=offset).copy()
-    offset += in_width * 4
-    std = np.frombuffer(raw, dtype=np.float32, count=in_width, offset=offset).copy()
-    offset += in_width * 4
-    layers: list[tuple[np.ndarray, np.ndarray]] = []
-    prev = in_width
-    for layer_index in range(layer_count):
-        lin, lout = struct.unpack_from("<II", raw, offset)
-        offset += 8
-        if lin != prev:
-            raise ValueError(f"layer {layer_index} input mismatch")
-        weights = np.frombuffer(raw, dtype=np.float32, count=lout * lin, offset=offset).copy()
-        offset += lout * lin * 4
-        bias = np.frombuffer(raw, dtype=np.float32, count=lout, offset=offset).copy()
-        offset += lout * 4
-        layers.append((weights.reshape(lout, lin), bias))
-        prev = lout
-    if offset != len(raw):
-        raise ValueError(f"trailing bytes: {len(raw) - offset}")
-    return mean, std, layers
-
-
-class _PhantomXmlOnnx(nn.Module):
-    def __init__(
-        self,
-        mean: np.ndarray,
-        std: np.ndarray,
-        layers: list[tuple[np.ndarray, np.ndarray]],
-    ) -> None:
-        super().__init__()
-        self.register_buffer("mean", torch.tensor(mean, dtype=torch.float32))
-        self.register_buffer("std", torch.tensor(std, dtype=torch.float32))
-        modules: list[nn.Module] = []
-        for index, (weight, bias) in enumerate(layers):
-            linear = nn.Linear(weight.shape[1], weight.shape[0])
-            with torch.no_grad():
-                linear.weight.copy_(torch.tensor(weight, dtype=torch.float32))
-                linear.bias.copy_(torch.tensor(bias, dtype=torch.float32))
-            modules.append(linear)
-            if index < len(layers) - 1:
-                modules.append(nn.ELU())
-        self.net = nn.Sequential(*modules)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        mean = self.mean
-        std = self.std
-        assert isinstance(mean, torch.Tensor) and isinstance(std, torch.Tensor)
-        x = (x - mean) / (std + _NORM_EPS)
-        out = self.net(x)
-        assert isinstance(out, torch.Tensor)
-        return out
-
-
-def generate_phantomx_fixture() -> None:
-    """Convert the legacy model while preserving its recorded deployment timing."""
-    # PhantomX parity — convert legacy UERLMLP1 to ONNX with baked normalizer.
-    if not _PHANTOMX_POLICY.is_file():
-        raise FileNotFoundError(_PHANTOMX_POLICY)
-    mean_p, std_p, layers = _parse_uerlmlp1(_PHANTOMX_POLICY)
-    phantom = _PhantomXmlOnnx(mean_p, std_p, layers)
-    onnx_p = _export_onnx(phantom, 115)
-    with torch.no_grad():
-        actual = phantom(torch.zeros(1, 115)).numpy().reshape(-1)
-    expected_p = np.asarray(_PHANTOMX_EXPECTED, dtype=np.float32)
-    max_err = float(np.max(np.abs(actual - expected_p)))
-    if max_err > 2.0e-5:
-        raise RuntimeError(f"PhantomX torch/ONNX reference max abs err {max_err} > 2e-5")
-    source_timing = PolicyArtifact.read(_PHANTOMX_POLICY.with_suffix(".uerlpol")).timing
-    _write_artifact(
-        _OUT / "phantomx_115.uerlpol",
-        obs=115,
-        act=18,
-        onnx_bytes=onnx_p,
-        timing=source_timing,
-    )
-    (_OUT / "phantomx_115.expected.json").write_text(
-        json.dumps(
-            {
-                "input": [0.0] * 115,
-                "expected": _PHANTOMX_EXPECTED,
-                "tolerance": 2.0e-5,
-                "max_torch_abs_err": max_err,
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-
 def main() -> None:
     _OUT.mkdir(parents=True, exist_ok=True)
 
@@ -390,8 +259,6 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
-
-    generate_phantomx_fixture()
 
     print("wrote fixtures to", _OUT)
     for name in sorted(p.name for p in _OUT.iterdir() if p.suffix in {".uerlpol", ".json"}):
