@@ -63,7 +63,7 @@ namespace
 					Connection = Listener->Accept(TEXT("uerl-socket-bridge-session"));
 					if (Connection)
 					{
-						Connection->SetNonBlocking(false);
+						Connection->SetNonBlocking(true);
 						Connection->SetNoDelay(true);
 						return true;
 					}
@@ -75,6 +75,11 @@ namespace
 			return false;
 		}
 
+		bool IsWouldBlock() const
+		{
+			return Subsystem && Subsystem->GetLastErrorCode() == SE_EWOULDBLOCK;
+		}
+
 		template <typename TransferFn>
 		bool TransferExact(ESocketWaitConditions::Type Condition, int32 NumBytes, double DeadlineSeconds,
 			const FThreadSafeBool& StopRequested, TransferFn&& Transfer)
@@ -84,10 +89,30 @@ namespace
 			int32 Total = 0;
 			while (Total < NumBytes && !bInterrupted.Load() && !StopRequested && FPlatformTime::Seconds() < DeadlineSeconds)
 			{
+				int32 Moved = 0;
+				if (Transfer(Total, NumBytes - Total, Moved))
+				{
+					if (Moved > 0)
+					{
+						Total += Moved;
+						continue;
+					}
+				}
+				else if (!IsWouldBlock())
+				{
+					return false;
+				}
+
 				if (!Connection->Wait(Condition, WaitSlice)) { continue; }
 				if (bInterrupted.Load() || StopRequested) { return false; }
-				int32 Moved = 0;
-				if (!Transfer(Total, NumBytes - Total, Moved) || Moved <= 0) { return false; }
+
+				Moved = 0;
+				if (!Transfer(Total, NumBytes - Total, Moved))
+				{
+					if (IsWouldBlock()) { continue; }
+					return false;
+				}
+				if (Moved <= 0) { return false; }
 				Total += Moved;
 			}
 			return Total == NumBytes;

@@ -216,11 +216,13 @@ class LoggingConfig:
     Attributes:
         run_directory: Directory for resolved Config, Manifest, and Run evidence.
         save_metrics: Whether the training layer persists metrics.
+        enable_perf_log: Whether Worker and StageProfiler emit per-step/rollout JSONL latency logs.
         parameters: Logging-specific settings retained by Python.
     """
 
     run_directory: Path = Path("runs")
     save_metrics: bool = True
+    enable_perf_log: bool = False
     parameters: Mapping[str, object] = field(default_factory=_empty_mapping)
 
     def __post_init__(self) -> None:

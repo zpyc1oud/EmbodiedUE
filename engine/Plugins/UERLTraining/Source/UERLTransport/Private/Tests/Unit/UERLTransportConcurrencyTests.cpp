@@ -4,7 +4,10 @@
 #include "Misc/AutomationTest.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
+#include "Dom/JsonObject.h"
 #include "UERLBridgeServer.h"
+#include "UERLJson.h"
+#include "UERLProtocol.h"
 #include "UERLTransportAdapter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -71,6 +74,108 @@ namespace UERLTransportConcurrencyTestsPrivate
 			Client->Close();
 			Subsystem->DestroySocket(Client);
 		}
+	}
+
+	class FShutdownOkBridgeHandler final : public IBridgeRequestHandler
+	{
+	public:
+		virtual void SubmitAndWait(FUERLBridgeRequest& InOutRequest) override
+		{
+			if (InOutRequest.Type == EUERLBridgeRequestType::Shutdown)
+			{
+				InOutRequest.bOk = true;
+				return;
+			}
+			InOutRequest.Fail(UERLBridgeError::ShuttingDown, TEXT("unexpected request"));
+		}
+		virtual void NotifyBridgeDisconnected() override {}
+		virtual void NotifyBridgeShutdownComplete() override {}
+	};
+
+	bool SendAllLoopback(FSocket* Client, const uint8* Data, int32 NumBytes)
+	{
+		int32 Total = 0;
+		while (Total < NumBytes)
+		{
+			int32 Sent = 0;
+			if (!Client->Send(Data + Total, NumBytes - Total, Sent) || Sent <= 0)
+			{
+				return false;
+			}
+			Total += Sent;
+		}
+		return true;
+	}
+
+	bool RecvAllLoopback(FSocket* Client, uint8* Data, int32 NumBytes, double TimeoutSeconds)
+	{
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		int32 Total = 0;
+		while (Total < NumBytes && FPlatformTime::Seconds() < Deadline)
+		{
+			if (!Client->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(20)))
+			{
+				continue;
+			}
+			int32 Read = 0;
+			if (!Client->Recv(Data + Total, NumBytes - Total, Read) || Read <= 0)
+			{
+				return false;
+			}
+			Total += Read;
+		}
+		return Total == NumBytes;
+	}
+
+	bool SendProtocolFrame(
+		FSocket* Client,
+		uint16 ProtocolMajor,
+		uint16 ProtocolMinor,
+		UERLProtocol::EMessage Message,
+		uint64 Sequence,
+		const FGuid& SessionId,
+		const TArray<uint8>& Payload)
+	{
+		UERLProtocol::FFrameHeader Header;
+		Header.ProtocolMajor = ProtocolMajor;
+		Header.ProtocolMinor = ProtocolMinor;
+		Header.Message = Message;
+		Header.Flags = UERLProtocol::Request;
+		Header.PayloadLength = Payload.Num();
+		Header.Sequence = Sequence;
+		Header.Session = SessionId;
+		Header.LayoutId = 0;
+		uint8 HeaderBytes[UERLProtocol::FrameHeaderSize];
+		Header.Encode(HeaderBytes);
+		return SendAllLoopback(Client, HeaderBytes, UERLProtocol::FrameHeaderSize)
+			&& (Payload.IsEmpty() || SendAllLoopback(Client, Payload.GetData(), Payload.Num()));
+	}
+
+	bool RecvProtocolFrame(
+		FSocket* Client,
+		UERLProtocol::FFrameHeader& OutHeader,
+		TArray<uint8>& OutPayload,
+		double TimeoutSeconds,
+		FString& OutError)
+	{
+		uint8 HeaderBytes[UERLProtocol::FrameHeaderSize];
+		if (!RecvAllLoopback(Client, HeaderBytes, UERLProtocol::FrameHeaderSize, TimeoutSeconds))
+		{
+			OutError = TEXT("timed out reading response header");
+			return false;
+		}
+		if (!UERLProtocol::FFrameHeader::Decode(HeaderBytes, OutHeader, OutError))
+		{
+			return false;
+		}
+		OutPayload.SetNumUninitialized(OutHeader.PayloadLength);
+		if (OutHeader.PayloadLength > 0
+			&& !RecvAllLoopback(Client, OutPayload.GetData(), OutPayload.Num(), TimeoutSeconds))
+		{
+			OutError = TEXT("timed out reading response payload");
+			return false;
+		}
+		return true;
 	}
 }
 
@@ -201,6 +306,93 @@ bool FUERLSocketEphemeralPortTest::RunTest(const FString& Parameters)
 	DestroyClientSocket(Client);
 	TestEqual(TEXT("GetBoundPort resets to 0 after Stop"), Server.GetBoundPort(), 0);
 	AddInfo(TEXT("[VERIFY] PR-3: Port=0 binds OS ephemeral port, exposes GetBoundPort(), and resets on Stop()"));
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLSocketReusableReceiveBufferTest,
+	"UERL.Unit.Transport.SocketReusableReceiveBuffer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLSocketReusableReceiveBufferTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLTransportConcurrencyTestsPrivate;
+
+	FShutdownOkBridgeHandler Handler;
+	FUERLBridgeCapabilities Capabilities;
+	FUERLBridgeServerConfig Config;
+	Config.Port = 0;
+	Config.HandshakeTimeoutMs = 5000;
+	Config.RequestTimeoutMs = 5000;
+
+	FUERLBridgeServer Server;
+	FString Error;
+	if (!TestTrue(TEXT("SocketBridge starts"), Server.Start(Config, Capabilities, Handler, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FSocket* Client = ConnectLoopbackClient(Server.GetBoundPort());
+	if (!TestNotNull(TEXT("loopback client connected"), Client))
+	{
+		Server.Stop();
+		return false;
+	}
+
+	const FGuid SessionId(0x11223344u, 0x55664778u, 0x899aabbcu, 0xddeeff00u);
+	const FString Padding = FString::ChrN(512, TEXT('x'));
+	const FString HelloJson = FString::Printf(
+		TEXT("{\"supported_protocols\":[{\"major\":%d,\"min_minor\":%d,\"max_minor\":%d}],")
+		TEXT("\"client_name\":\"test\",\"client_version\":\"1.0\",\"extensions\":{\"pad\":\"%s\"}}"),
+		UERLProtocol::Major,
+		UERLProtocol::Minor,
+		UERLProtocol::Minor,
+		*Padding);
+	const TArray<uint8> HelloPayload = UERLJson::ToUtf8(HelloJson);
+	const TArray<uint8> ShutdownPayload = UERLJson::ToUtf8(TEXT("{\"reason\":\"ok\"}"));
+	TestTrue(TEXT("Hello frame is strictly larger than following Shutdown frame"),
+		HelloPayload.Num() > ShutdownPayload.Num() * 10);
+
+	const bool bSentHello = SendProtocolFrame(
+		Client, 0, 0, UERLProtocol::EMessage::Hello, 1, SessionId, HelloPayload);
+	TestTrue(TEXT("large Hello frame sent"), bSentHello);
+
+	UERLProtocol::FFrameHeader HelloRespHeader;
+	TArray<uint8> HelloRespPayload;
+	const bool bGotHello = bSentHello && RecvProtocolFrame(Client, HelloRespHeader, HelloRespPayload, 2.0, Error);
+	TestTrue(TEXT("Hello response received"), bGotHello);
+	if (bGotHello)
+	{
+		TestEqual(TEXT("Hello response message type"), HelloRespHeader.Message, UERLProtocol::EMessage::Hello);
+		TestEqual(TEXT("Hello response flags"), HelloRespHeader.Flags, UERLProtocol::Response);
+		TestEqual(TEXT("Hello response sequence"), HelloRespHeader.Sequence, static_cast<uint64>(1));
+	}
+
+	const bool bSentShutdown = bGotHello && SendProtocolFrame(
+		Client, UERLProtocol::Major, UERLProtocol::Minor, UERLProtocol::EMessage::Shutdown, 2, SessionId, ShutdownPayload);
+	TestTrue(TEXT("short Shutdown frame sent after large Hello"), bSentShutdown);
+
+	UERLProtocol::FFrameHeader ShutdownRespHeader;
+	TArray<uint8> ShutdownRespPayload;
+	const bool bGotShutdown = bSentShutdown
+		&& RecvProtocolFrame(Client, ShutdownRespHeader, ShutdownRespPayload, 2.0, Error);
+	TestTrue(TEXT("Shutdown response received without stale tail bytes"), bGotShutdown);
+	if (bGotShutdown)
+	{
+		TestEqual(TEXT("Shutdown response message type"), ShutdownRespHeader.Message, UERLProtocol::EMessage::Shutdown);
+		TestEqual(TEXT("Shutdown response flags"), ShutdownRespHeader.Flags, UERLProtocol::Response);
+		TestEqual(TEXT("Shutdown response sequence"), ShutdownRespHeader.Sequence, static_cast<uint64>(2));
+		TSharedPtr<FJsonObject> ParsedShutdown;
+		FString ParseError;
+		TestTrue(TEXT("Shutdown response JSON parses cleanly"),
+			UERLJson::ParseStrictObject(ShutdownRespPayload, ParsedShutdown, ParseError));
+	}
+
+	DestroyClientSocket(Client);
+	Server.Stop();
+	AddInfo(TEXT("[VERIFY] PR-4: consecutive variable-length frames reuse ReceiveBuffer with zero stale tail bytes"));
 	return true;
 }
 

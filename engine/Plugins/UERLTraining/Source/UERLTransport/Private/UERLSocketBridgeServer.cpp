@@ -82,6 +82,7 @@ public:
 		States.Reset();
 		Faults.Reset();
 		Episodes.Reset();
+		ReceiveBuffer.Reset();
 		if (!Config.PerformancePath.IsEmpty())
 		{
 			PerformanceLog.Reset(IFileManager::Get().CreateFileWriter(
@@ -142,14 +143,13 @@ public:
 		while (!bStopRequested && State != ESessionState::Failed && !bGracefulShutdown)
 		{
 			FFrameHeader Header;
-			TArray<uint8> Payload;
 			FString Error;
-			if (!ReceiveFrame(Header, Payload, Error))
+			if (!ReceiveFrame(Header, ReceiveBuffer, Error))
 			{
 				if (!bStopRequested) { UE_LOG(LogUERLTransport, Error, TEXT("[VERIFY] SocketBridge receive failed: %s"), *Error); }
 				break;
 			}
-			if (!ProcessFrame(Header, Payload)) { break; }
+			if (!ProcessFrame(Header, ReceiveBuffer)) { break; }
 		}
 
 		if (bTerminalErrorResponseSent && !bStopRequested && Transport)
@@ -175,6 +175,7 @@ private:
 	{
 		BoundPort.Store(0);
 		if (Transport) { Transport->Close(); Transport.Reset(); }
+		ReceiveBuffer.Empty();
 	}
 
 	bool ReceiveFrame(FFrameHeader& OutHeader, TArray<uint8>& OutPayload, FString& OutError)
@@ -195,7 +196,7 @@ private:
 			Fail(Code, OutError, OutHeader.Sequence);
 			return false;
 		}
-		OutPayload.SetNumUninitialized(OutHeader.PayloadLength);
+		OutPayload.SetNumUninitialized(OutHeader.PayloadLength, EAllowShrinking::No);
 		if (OutHeader.PayloadLength > 0
 			&& (!Transport || !Transport->ReadExact(
 				OutPayload.GetData(), OutPayload.Num(), ActiveDeadlineSeconds, bStopRequested)))
@@ -985,6 +986,7 @@ private:
 	TArray<float> States;
 	TArray<uint8> Faults;
 	TArray<uint64> Episodes;
+	TArray<uint8> ReceiveBuffer;
 	double ActiveDeadlineSeconds = 0.0;
 };
 

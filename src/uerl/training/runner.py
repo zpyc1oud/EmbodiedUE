@@ -285,7 +285,9 @@ def run_training(
         )
         stage_profiler = StageProfiler(
             rollout_length=config.runner.rollout_length,
-            jsonl_path=config.logging.run_directory / "stage_latency.jsonl",
+            jsonl_path=(config.logging.run_directory / "stage_latency.jsonl")
+            if config.logging.enable_perf_log
+            else None,
         )
         if terrain_level is None:
             curriculum_manager = _attach_terrain_curriculum(config, curriculum_manager)

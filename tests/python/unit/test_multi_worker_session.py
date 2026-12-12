@@ -232,7 +232,12 @@ def test_build_launch_overrides_handles_editor_and_standalone_binaries(tmp_path:
     assert "-uerlport=40101" in standalone_args
 
 
-def test_session_open_adds_per_worker_abslog_and_perf_path(tmp_path: Path) -> None:
+def test_session_open_omits_perf_log_by_default_and_supports_opt_in(tmp_path: Path) -> None:
+    import json
+
+    from uerl.core.direct.profiling import StageProfiler
+    from uerl.runtime.session.process import WorkerProcessController
+
     launched: list[list[str]] = []
 
     class _FakeProc:
@@ -249,23 +254,73 @@ def test_session_open_adds_per_worker_abslog_and_perf_path(tmp_path: Path) -> No
         def close(self) -> None:
             return None
 
-    from uerl.runtime.session.process import WorkerProcessController
-
     def popen(args: list[str], **_kwargs: object) -> _FakeProc:
         launched.append(args)
         return _FakeProc()
 
-    run_dir = tmp_path / "run/worker_0"
-    cfg = _config(run_dir)
+    default_dir = tmp_path / "run/default_worker"
+    default_cfg = _config(default_dir)
+    assert default_cfg.logging.enable_perf_log is False
     controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
-    session = UERLSession.open(cfg, process_controller=controller, bridge_factory=lambda _c: _FakeBridge())  # type: ignore[arg-type]
+    session = UERLSession.open(default_cfg, process_controller=controller, bridge_factory=lambda _c: _FakeBridge())  # type: ignore[arg-type]
     session.close("done")
 
     assert len(launched) == 1
-    expected_perf = f"-uerlperformancepath={(run_dir.resolve() / 'worker_stage_latency.jsonl').as_posix()}"
-    expected_log = f"-abslog={(run_dir.resolve() / 'worker.log').as_posix()}"
-    assert expected_perf in launched[0]
+    expected_log = f"-abslog={(default_dir.resolve() / 'worker.log').as_posix()}"
     assert expected_log in launched[0]
+    assert not any(arg.startswith("-uerlperformancepath=") for arg in launched[0])
+    assert list(default_dir.glob("*.jsonl")) == []
+
+    opt_in_dir = tmp_path / "run/opt_in_worker"
+    opt_in_cfg = _config(opt_in_dir)
+    opt_in_controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
+    opt_in_session = UERLSession.open(
+        opt_in_cfg,
+        process_controller=opt_in_controller,
+        bridge_factory=lambda _c: _FakeBridge(),  # type: ignore[arg-type]
+        enable_perf_log=True,
+    )
+    opt_in_session.close("done")
+
+    expected_perf = f"-uerlperformancepath={(opt_in_dir.resolve() / 'worker_stage_latency.jsonl').as_posix()}"
+    assert expected_perf in launched[1]
+
+    cfg_opt_in_dir = tmp_path / "run/cfg_opt_in_worker"
+    cfg_opt_in = replace(
+        _config(cfg_opt_in_dir),
+        logging=LoggingConfig(run_directory=cfg_opt_in_dir, enable_perf_log=True),
+    )
+    cfg_controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
+    cfg_session = UERLSession.open(
+        cfg_opt_in,
+        process_controller=cfg_controller,
+        bridge_factory=lambda _c: _FakeBridge(),  # type: ignore[arg-type]
+    )
+    cfg_session.close("done")
+
+    expected_cfg_perf = f"-uerlperformancepath={(cfg_opt_in_dir.resolve() / 'worker_stage_latency.jsonl').as_posix()}"
+    assert expected_cfg_perf in launched[2]
+
+    default_profiler = StageProfiler(
+        rollout_length=2,
+        jsonl_path=(default_dir / "stage_latency.jsonl") if default_cfg.logging.enable_perf_log else None,
+    )
+    default_profiler.commit_step()
+    default_profiler.commit_step()
+    assert list(default_dir.glob("*.jsonl")) == []
+
+    opt_in_jsonl = cfg_opt_in_dir / "stage_latency.jsonl"
+    opt_in_profiler = StageProfiler(
+        rollout_length=2,
+        jsonl_path=opt_in_jsonl if cfg_opt_in.logging.enable_perf_log else None,
+    )
+    opt_in_profiler.commit_step()
+    opt_in_profiler.commit_step()
+    lines = opt_in_jsonl.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["iteration"] == 0
+    assert record["steps"] == 2
 
 
 def test_multi_worker_session_rejects_invalid_modes(tmp_path: Path) -> None:
@@ -851,3 +906,36 @@ def test_build_launch_overrides_defaults_to_ephemeral_port_zero(tmp_path: Path) 
     )
     assert overrides["session.port"] == "0"
     assert "-uerlport=0" in decode_worker_args(overrides["session.worker_args"])
+
+
+def test_multi_worker_perf_log_defaults_off_and_propagates_opt_in(tmp_path: Path) -> None:
+    seen_default: list[ResolvedRunConfig] = []
+    seen_opt_in: list[ResolvedRunConfig] = []
+    spec = _robot_spec()
+
+    def make_default(cfg: ResolvedRunConfig, _dev: object) -> _FakeWorkerSession:
+        seen_default.append(cfg)
+        return _FakeWorkerSession(cfg, spec)
+
+    def make_opt_in(cfg: ResolvedRunConfig, _dev: object) -> _FakeWorkerSession:
+        seen_opt_in.append(cfg)
+        return _FakeWorkerSession(cfg, spec)
+
+    session_default = MultiWorkerDirectSession.open(
+        _config(tmp_path / "perf-default", slot_count=4),
+        num_workers=2,
+        worker_factory=make_default,
+    )
+    session_default.close("done")
+    assert len(seen_default) == 2
+    assert all(cfg.logging.enable_perf_log is False for cfg in seen_default)
+
+    session_opt_in = MultiWorkerDirectSession.open(
+        _config(tmp_path / "perf-opt-in", slot_count=4),
+        num_workers=2,
+        worker_factory=make_opt_in,
+        enable_perf_log=True,
+    )
+    session_opt_in.close("done")
+    assert len(seen_opt_in) == 2
+    assert all(cfg.logging.enable_perf_log is True for cfg in seen_opt_in)
