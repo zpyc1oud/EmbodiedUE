@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
+#include "NNEModelData.h"
 #include "UERLPolicyLog.h"
 #include "UERLPolicyPhysicsGate.h"
 
@@ -243,7 +244,12 @@ bool FUERLPolicyRuntimeHost::Start(
 		bHasMeasuredGroundOrigin = true;
 	}
 
-	if (!Controller.InitializeFromBytes(World, PolicyAsset.ArtifactBytes, Config, OutError))
+	if (!Controller.InitializeFromBytes(
+		World,
+		PolicyAsset.ArtifactBytes,
+		Config,
+		OutError,
+		PolicyAsset.CookedModelData.Get()))
 	{
 		Fault(OutError);
 		return false;
@@ -423,7 +429,8 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		NewConfig,
 		BlendDurationSeconds,
 		bCompletedImmediately,
-		OutError))
+		OutError,
+		NewAsset.CookedModelData.Get()))
 	{
 		LastError = OutError;
 		return false;

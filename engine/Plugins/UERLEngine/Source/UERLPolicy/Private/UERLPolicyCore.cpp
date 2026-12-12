@@ -97,9 +97,10 @@ bool FUERLPolicyCore::LoadArtifactFromBytes(TConstArrayView<uint8> ArtifactBytes
 bool FUERLPolicyCore::Compile(
 	const TArray<FUERLFieldDescriptor>& AvailableStateFields,
 	int32 ActuatorCount,
-	FString& OutError)
+	FString& OutError,
+	UNNEModelData* CookedModelData)
 {
-	if (!Network.Build(Artifact, OutError))
+	if (!Network.Build(Artifact, OutError, CookedModelData))
 	{
 		return false;
 	}

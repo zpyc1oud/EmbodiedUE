@@ -4,12 +4,10 @@
 #include "NNEModelData.h"
 #include "NNERuntimeCPU.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace
 {
-	/** Preferred CPU runtime: formal NNE ORT plugin (loads RSL-RL ONNX). */
-	constexpr TCHAR GUERLPolicyNneRuntimeName[] = TEXT("NNERuntimeORTCpu");
-
 	// Unique name: unity builds merge TUs and collide on anonymous Fail helpers.
 	bool PolicyNetworkFail(FString& OutError, const FString& Message)
 	{
@@ -20,20 +18,24 @@ namespace
 	class FUERLNNEOrtInferenceBackend final : public IUERLInferenceBackend
 	{
 	public:
-		bool Build(const FUERLPolicyArtifact& Artifact, FString& OutError) override
+		bool Build(
+			const FUERLPolicyArtifact& Artifact,
+			FString& OutError,
+			UNNEModelData* CookedModelData = nullptr) override
 		{
 			Reset();
 			OutError.Reset();
 
-			if (!Artifact.IsLoaded())
+			if (!IsValid(CookedModelData))
 			{
-				return PolicyNetworkFail(OutError, TEXT("policy artifact is not loaded"));
-			}
-
-			const TConstArrayView<uint8> OnnxBytes = Artifact.OnnxBytes();
-			if (OnnxBytes.Num() == 0)
-			{
-				return PolicyNetworkFail(OutError, TEXT("policy artifact ONNX segment is empty"));
+				if (!Artifact.IsLoaded())
+				{
+					return PolicyNetworkFail(OutError, TEXT("policy artifact is not loaded"));
+				}
+				if (Artifact.OnnxBytes().Num() == 0)
+				{
+					return PolicyNetworkFail(OutError, TEXT("policy artifact ONNX segment is empty"));
+				}
 			}
 
 			const TWeakInterfacePtr<INNERuntimeCPU> Runtime =
@@ -47,29 +49,53 @@ namespace
 						GUERLPolicyNneRuntimeName));
 			}
 
-			UNNEModelData* ModelData = NewObject<UNNEModelData>(GetTransientPackageAsObject());
-			if (ModelData == nullptr)
+			TSharedPtr<UE::NNE::IModelCPU> Model;
+			if (IsValid(CookedModelData))
 			{
-				return PolicyNetworkFail(OutError, TEXT("failed to allocate UNNEModelData"));
+				Model = Runtime->CreateModelCPU(CookedModelData);
+				if (!Model.IsValid())
+				{
+					return PolicyNetworkFail(
+						OutError,
+						FString::Printf(
+							TEXT("NNE runtime '%s' failed to create a CPU model from cooked UNNEModelData '%s'"),
+							GUERLPolicyNneRuntimeName,
+							*CookedModelData->GetName()));
+				}
 			}
-			ModelData->AddToRoot();
-			ModelData->Init(
-				TEXT("onnx"),
-				TConstArrayView64<uint8>(OnnxBytes.GetData(), static_cast<int64>(OnnxBytes.Num())));
-
-			const FString TargetRuntime(GUERLPolicyNneRuntimeName);
-			ModelData->SetTargetRuntimes(MakeArrayView(&TargetRuntime, 1));
-
-			const TSharedPtr<UE::NNE::IModelCPU> Model = Runtime->CreateModelCPU(ModelData);
-			ModelData->RemoveFromRoot();
-			if (!Model.IsValid())
+			else
 			{
+#if WITH_EDITOR
+				const TConstArrayView<uint8> OnnxBytes = Artifact.OnnxBytes();
+				const TStrongObjectPtr<UNNEModelData> TransientModelData(
+					NewObject<UNNEModelData>(GetTransientPackageAsObject()));
+				if (!TransientModelData.IsValid())
+				{
+					return PolicyNetworkFail(OutError, TEXT("failed to allocate UNNEModelData"));
+				}
+
+				TransientModelData->Init(
+					TEXT("onnx"),
+					TConstArrayView64<uint8>(OnnxBytes.GetData(), static_cast<int64>(OnnxBytes.Num())));
+
+				const FString TargetRuntime(GUERLPolicyNneRuntimeName);
+				TransientModelData->SetTargetRuntimes(MakeArrayView(&TargetRuntime, 1));
+
+				Model = Runtime->CreateModelCPU(TransientModelData.Get());
+				if (!Model.IsValid())
+				{
+					return PolicyNetworkFail(
+						OutError,
+						FString::Printf(
+							TEXT("NNE runtime '%s' failed to create a CPU model from ONNX (%d bytes)"),
+							GUERLPolicyNneRuntimeName,
+							OnnxBytes.Num()));
+				}
+#else
 				return PolicyNetworkFail(
 					OutError,
-					FString::Printf(
-						TEXT("NNE runtime '%s' failed to create a CPU model from ONNX (%d bytes)"),
-						GUERLPolicyNneRuntimeName,
-						OnnxBytes.Num()));
+					TEXT("cooked builds require pre-cooked UNNEModelData; raw ONNX runtime initialization is editor-only"));
+#endif
 			}
 
 			ModelInstance = Model->CreateModelInstanceCPU();
@@ -225,9 +251,14 @@ FUERLPolicyNetwork::~FUERLPolicyNetwork() = default;
 FUERLPolicyNetwork::FUERLPolicyNetwork(FUERLPolicyNetwork&&) noexcept = default;
 FUERLPolicyNetwork& FUERLPolicyNetwork::operator=(FUERLPolicyNetwork&&) noexcept = default;
 
-bool FUERLPolicyNetwork::Build(const FUERLPolicyArtifact& Artifact, FString& OutError)
+bool FUERLPolicyNetwork::Build(
+	const FUERLPolicyArtifact& Artifact,
+	FString& OutError,
+	UNNEModelData* CookedModelData)
 {
-	return Backend.IsValid() ? Backend->Build(Artifact, OutError) : PolicyNetworkFail(OutError, TEXT("missing inference backend"));
+	return Backend.IsValid()
+		? Backend->Build(Artifact, OutError, CookedModelData)
+		: PolicyNetworkFail(OutError, TEXT("missing inference backend"));
 }
 
 bool FUERLPolicyNetwork::Evaluate(

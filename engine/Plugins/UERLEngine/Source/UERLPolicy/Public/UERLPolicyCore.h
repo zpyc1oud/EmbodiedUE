@@ -72,7 +72,8 @@ struct UERLPOLICY_API FUERLPolicyCore
 	bool Compile(
 		const TArray<FUERLFieldDescriptor>& AvailableStateFields,
 		int32 ActuatorCount,
-		FString& OutError);
+		FString& OutError,
+		UNNEModelData* CookedModelData = nullptr);
 
 	/**
 	 * Execute observation plan -> network inference -> action plan using current RawState.

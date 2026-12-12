@@ -226,7 +226,8 @@ bool FUERLPolicyController::InitializeFromBytes(
 	UWorld& World,
 	TConstArrayView<uint8> ArtifactBytes,
 	const FUERLPolicyControllerConfig& Config,
-	FString& OutError)
+	FString& OutError,
+	UNNEModelData* CookedModelData)
 {
 	// Full teardown before (re)building — soft Reset() only clears history buffers.
 	Shutdown();
@@ -259,7 +260,7 @@ bool FUERLPolicyController::InitializeFromBytes(
 		return false;
 	}
 
-	if (!ActivePipeline.Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError))
+	if (!ActivePipeline.Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError, CookedModelData))
 	{
 		Robot.Reset();
 		ActivePipeline.Reset();
@@ -277,7 +278,8 @@ bool FUERLPolicyController::BeginHotSwap(
 	const FUERLPolicyControllerConfig& NewConfig,
 	float BlendDurationSeconds,
 	bool& bOutCompletedImmediately,
-	FString& OutError)
+	FString& OutError,
+	UNNEModelData* CookedModelData)
 {
 	(void)World;
 	bOutCompletedImmediately = false;
@@ -348,7 +350,7 @@ bool FUERLPolicyController::BeginHotSwap(
 		{
 			return false;
 		}
-		if (!Candidate->Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError))
+		if (!Candidate->Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError, CookedModelData))
 		{
 			FString RollbackError;
 			Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
@@ -439,7 +441,7 @@ bool FUERLPolicyController::BeginHotSwap(
 		return false;
 	}
 	const TArray<FUERLFieldDescriptor>& UnionFields = Robot.SelectedStateFields();
-	if (!Candidate->Compile(UnionFields, Robot.ActuatorCount(), OutError))
+	if (!Candidate->Compile(UnionFields, Robot.ActuatorCount(), OutError, CookedModelData))
 	{
 		FString RollbackError;
 		Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);

@@ -4,10 +4,18 @@
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "NNEModelData.h"
 #include "UERLPolicyArtifact.h"
+#include "UERLPolicyAsset.h"
 #include "UERLPolicyNetwork.h"
 #include "UERLPolicyTestHelpers.h"
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -313,6 +321,138 @@ bool FUERLPolicyNetworkPhantomXParityTest::RunTest(const FString& Parameters)
 		TEXT("[VERIFY] phantomx_115 Build+Evaluate wall time %.3f ms (50 Hz budget 20 ms; not a gate)"),
 		ElapsedMs));
 	return bOk;
+}
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyNetworkCookedModelPathTest,
+	"UERL.Unit.Policy.Network.AC_UE_UNIT_POLICYNET_005.CookedModelDataPath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLPolicyNetworkTestsPrivate;
+	FString CorpusDir;
+	FString Error;
+	if (!TestTrue(TEXT("resolve policynet corpus"), ResolvePolicyNetCorpusDir(CorpusDir, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TArray<uint8> Bytes;
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
+	if (!TestTrue(TEXT("read mlp_2x64.uerlpol"), FFileHelper::LoadFileToArray(Bytes, *ArtifactPath)))
+	{
+		return false;
+	}
+
+	const TStrongObjectPtr<UUERLPolicyAsset> Asset(
+		NewObject<UUERLPolicyAsset>(GetTransientPackage()));
+	if (!TestTrue(TEXT("import bytes into UUERLPolicyAsset"), Asset->SetImportedBytes(Bytes, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	UNNEModelData* CookedData = Asset->CookedModelData.Get();
+	if (!TestNotNull(TEXT("CookedModelData populated on import"), CookedData))
+	{
+		return false;
+	}
+	TestEqual(TEXT("CookedModelData outer is PolicyAsset"), CookedData->GetOuter(), static_cast<UObject*>(Asset.Get()));
+
+	// Passing an unloaded artifact proves Build uses CookedModelData directly without reading Artifact ONNX bytes.
+	FUERLPolicyArtifact UnloadedArtifact;
+	FUERLPolicyNetwork Network;
+	if (!TestTrue(TEXT("build directly from CookedModelData"), Network.Build(UnloadedArtifact, Error, CookedData)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestEqual(TEXT("cooked model input width"), Network.InputWidth(), 8);
+	TestEqual(TEXT("cooked model output width"), Network.OutputWidth(), 4);
+	const bool bParityOk = EvaluateReviewedCase(*this, Network, CorpusDir, TEXT("mlp_2x64"));
+
+	// PreSave must refresh missing CookedModelData and survive empty or invalid bytes without crashing.
+	Asset->CookedModelData = nullptr;
+	{
+		FObjectSaveContextData SaveData;
+		Asset->PreSave(FObjectPreSaveContext(SaveData));
+	}
+	TestNotNull(TEXT("PreSave repopulates missing CookedModelData"), Asset->CookedModelData.Get());
+
+	Asset->ArtifactBytes = {0x00, 0x01, 0x02, 0x03};
+	{
+		FObjectSaveContextData SaveData;
+		Asset->PreSave(FObjectPreSaveContext(SaveData));
+	}
+	TestNull(TEXT("PreSave clears CookedModelData on invalid bytes"), Asset->CookedModelData.Get());
+
+	Asset->ArtifactBytes.Reset();
+	{
+		FObjectSaveContextData SaveData;
+		Asset->PreSave(FObjectPreSaveContext(SaveData));
+	}
+	TestNull(TEXT("PreSave clears CookedModelData on empty bytes"), Asset->CookedModelData.Get());
+
+	return bParityOk;
+}
+#endif // WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyNetworkTransientLifecycleTest,
+	"UERL.Unit.Policy.Network.AC_UE_UNIT_POLICYNET_006.TransientModelDataLifecycle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyNetworkTransientLifecycleTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLPolicyNetworkTestsPrivate;
+	FString CorpusDir;
+	FString Error;
+	if (!TestTrue(TEXT("resolve policynet corpus"), ResolvePolicyNetCorpusDir(CorpusDir, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	TArray<uint8> Bytes;
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
+	if (!TestTrue(TEXT("read mlp_2x64.uerlpol"), FFileHelper::LoadFileToArray(Bytes, *ArtifactPath)))
+	{
+		return false;
+	}
+
+	FUERLPolicyArtifact Artifact;
+	if (!TestTrue(TEXT("load mlp_2x64 artifact"), Artifact.LoadFromBytes(Bytes, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const int32 OnnxByteCount = Artifact.OnnxBytes().Num();
+	if (!TestTrue(TEXT("artifact has non-empty ONNX payload"), OnnxByteCount > 0 && Bytes.Num() >= OnnxByteCount))
+	{
+		return false;
+	}
+	FMemory::Memset(
+		Bytes.GetData() + (Bytes.Num() - OnnxByteCount),
+		0xFF,
+		static_cast<SIZE_T>(OnnxByteCount));
+
+	FUERLPolicyArtifact CorruptArtifact;
+	if (!TestTrue(TEXT("load artifact with corrupt ONNX payload"), CorruptArtifact.LoadFromBytes(Bytes, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLPolicyNetwork Network;
+	TestFalse(TEXT("corrupt ONNX artifact build fails"), Network.Build(CorruptArtifact, Error));
+	TestFalse(TEXT("corrupt ONNX failure reports an error message"), Error.IsEmpty());
+	TestFalse(TEXT("failed build leaves network unbuilt"), Network.IsBuilt());
+
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
