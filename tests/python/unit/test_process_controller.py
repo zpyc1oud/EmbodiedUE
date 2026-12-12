@@ -226,3 +226,33 @@ def test_port_dir_cleaned_up_on_launch_error_and_abort() -> None:
     abort_controller.launch(SessionConfig(mode=LaunchMode.LAUNCH, worker_executable=Path("Worker.exe"), port=0))
     abort_controller.abort("abort_before_wait")
     assert not port_file_abort.parent.exists()
+
+
+def test_wait_for_port_retries_transient_permission_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transient Windows sharing locks (PermissionError) must be retried until readable."""
+
+    process = _FakeProcess()
+    controller = WorkerProcessController(
+        close_timeout_s=0.05,
+        popen_factory=cast(PopenFactory, lambda _args, **_kwargs: process),
+    )
+    port_file = controller.prepare_port_file()
+    port_file.write_text("49201\n", encoding="ascii")
+    controller.launch(SessionConfig(mode=LaunchMode.LAUNCH, worker_executable=Path("Worker.exe"), port=0))
+
+    original_read_text = Path.read_text
+    attempts = 0
+
+    def flaky_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        nonlocal attempts
+        if self == port_file and attempts < 2:
+            attempts += 1
+            raise PermissionError("WinError 32: file locked during rename")
+        return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", flaky_read_text)
+    bound_port = controller.wait_for_port(timeout_s=1.0)
+    assert bound_port == 49201
+    assert attempts == 2
+    assert not port_file.parent.exists()
+    controller.close()

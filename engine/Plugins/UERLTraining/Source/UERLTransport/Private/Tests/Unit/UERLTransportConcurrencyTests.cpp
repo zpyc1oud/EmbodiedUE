@@ -197,9 +197,8 @@ bool FUERLSocketEphemeralPortTest::RunTest(const FString& Parameters)
 
 	FSocket* Client = ConnectLoopbackClient(BoundPort);
 	TestNotNull(TEXT("loopback client connects to resolved ephemeral port"), Client);
-	DestroyClientSocket(Client);
-
 	Server.Stop();
+	DestroyClientSocket(Client);
 	TestEqual(TEXT("GetBoundPort resets to 0 after Stop"), Server.GetBoundPort(), 0);
 	AddInfo(TEXT("[VERIFY] PR-3: Port=0 binds OS ephemeral port, exposes GetBoundPort(), and resets on Stop()"));
 	return true;

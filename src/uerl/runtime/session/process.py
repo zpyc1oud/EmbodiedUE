@@ -149,17 +149,20 @@ class WorkerProcessController:
             controller never discovers or terminates unrelated processes.
         """
 
-        if config.mode is not LaunchMode.LAUNCH:
-            raise SessionError("launch requires LaunchMode.LAUNCH")
-        if config.worker_executable is None:
-            raise SessionError("launch requires a Worker executable")
-        self._ensure_empty()
-        args = [str(config.worker_executable), *config.worker_args, *extra_args]
         try:
-            process = self._popen_factory(args, stdin=subprocess.DEVNULL)
-        except OSError as exc:
+            if config.mode is not LaunchMode.LAUNCH:
+                raise SessionError("launch requires LaunchMode.LAUNCH")
+            if config.worker_executable is None:
+                raise SessionError("launch requires a Worker executable")
+            self._ensure_empty()
+            args = [str(config.worker_executable), *config.worker_args, *extra_args]
+            try:
+                process = self._popen_factory(args, stdin=subprocess.DEVNULL)
+            except OSError as exc:
+                raise SessionError("Worker process launch failed") from exc
+        except Exception:
             self._cleanup_port_file()
-            raise SessionError("Worker process launch failed") from exc
+            raise
         self._handle = ProcessHandle(WorkerOwnership.PROCESS, process)
         return self._handle
 
@@ -261,7 +264,7 @@ class WorkerProcessController:
 def _parse_port_file(port_file: Path) -> int | None:
     try:
         raw = port_file.read_text(encoding="ascii")
-    except FileNotFoundError:
+    except (FileNotFoundError, PermissionError):
         return None
     except UnicodeDecodeError as exc:
         raise SessionError(f"Worker wrote non-ASCII port file {port_file}") from exc

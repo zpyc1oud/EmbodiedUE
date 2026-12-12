@@ -13,6 +13,28 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+namespace
+{
+bool ParsePathCommandLineOption(const TCHAR* CommandLine, const TCHAR* KeyWithEquals, FString& OutValue)
+{
+	if (!CommandLine || !KeyWithEquals)
+	{
+		return false;
+	}
+	const FString WholeTokenPrefix = FString::Printf(TEXT("\"-%s"), KeyWithEquals);
+	if (const TCHAR* Found = FCString::Stristr(CommandLine, *WholeTokenPrefix))
+	{
+		const TCHAR* ValueStart = Found + WholeTokenPrefix.Len();
+		if (const TCHAR* ClosingQuote = FCString::Strchr(ValueStart, TEXT('"')))
+		{
+			OutValue = FString(static_cast<int32>(ClosingQuote - ValueStart), ValueStart);
+			return true;
+		}
+	}
+	return FParse::Value(CommandLine, KeyWithEquals, OutValue, false);
+}
+}
+
 void UUERLSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -37,7 +59,7 @@ EUERLCommandLineParseResult UUERLSessionSubsystem::ParseCommandLine(
 	FParse::Value(CommandLine, TEXT("uerlhandshaketimeoutms="), HandshakeTimeoutMs);
 	FParse::Value(CommandLine, TEXT("uerlrequesttimeoutms="), RequestTimeoutMs);
 	FParse::Value(CommandLine, TEXT("uerlperformancepath="), OutConfig.Bridge.PerformancePath);
-	FParse::Value(CommandLine, TEXT("uerlportfile="), OutConfig.PortFilePath);
+	ParsePathCommandLineOption(CommandLine, TEXT("uerlportfile="), OutConfig.PortFilePath);
 	OutConfig.Bridge.HandshakeTimeoutMs = HandshakeTimeoutMs > 0 ? static_cast<uint32>(HandshakeTimeoutMs) : 0;
 	OutConfig.Bridge.RequestTimeoutMs = RequestTimeoutMs > 0 ? static_cast<uint32>(RequestTimeoutMs) : 0;
 	OutConfig.Ownership = FParse::Param(CommandLine, TEXT("uerlattach"))

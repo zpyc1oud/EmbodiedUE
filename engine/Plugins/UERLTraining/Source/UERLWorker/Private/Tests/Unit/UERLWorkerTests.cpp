@@ -291,6 +291,22 @@ bool FUERLSessionCommandLineTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ephemeral port 0 is retained"), Config.Bridge.Port, 0);
 	TestEqual(TEXT("port file path is retained"), Config.PortFilePath, FString(TEXT("C:/run/worker.port")));
 
+	TestEqual(TEXT("whole-token quoted Windows -uerlportfile with spaces is parsed"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=0 \"-uerlportfile=C:/Users/John Doe/AppData/Local/Temp/bridge.port\" -uerlpresentation=none -nullrhi -unattended -nosound"),
+			Config, Error),
+		EUERLCommandLineParseResult::Valid);
+	TestEqual(TEXT("whole-token quoted port file path preserves spaces"),
+		Config.PortFilePath, FString(TEXT("C:/Users/John Doe/AppData/Local/Temp/bridge.port")));
+
+	TestEqual(TEXT("value-quoted -uerlportfile with spaces is parsed"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=0 -uerlportfile=\"C:/Users/Jane Doe/bridge.port\" -uerlpresentation=none -nullrhi -unattended -nosound"),
+			Config, Error),
+		EUERLCommandLineParseResult::Valid);
+	TestEqual(TEXT("value-quoted port file path preserves spaces"),
+		Config.PortFilePath, FString(TEXT("C:/Users/Jane Doe/bridge.port")));
+
 	TestEqual(TEXT("negative port is rejected"),
 		UUERLSessionSubsystem::ParseCommandLine(
 			TEXT("-game -uerlport=-1 -uerlpresentation=none -nullrhi -unattended -nosound"), Config, Error),
