@@ -6,6 +6,7 @@ import argparse
 import json
 import keyword
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -33,6 +34,26 @@ from .new_templates import (
 from .new_templates import (
     slugify as _slug,
 )
+
+_TASK_ID_PATTERN = re.compile(r"UERL-[A-Za-z0-9][A-Za-z0-9._-]*-v\d+")
+
+
+def _add_cartpole_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    command: str,
+    *,
+    help_text: str,
+    example_name: str,
+) -> None:
+    subparser = subparsers.add_parser(command, help=help_text)
+    subparser.add_argument("name", help=f"Package name, such as {example_name}.")
+    subparser.add_argument("--task-id", help="Stable Task ID (default: UERL-<Name>-v0).")
+    subparser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Destination project directory (default: <name> under the current directory).",
+    )
+    subparser.add_argument("--json", action="store_true", help="Print a machine-readable result.")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -77,31 +98,18 @@ def _parser() -> argparse.ArgumentParser:
     )
     task_parser.add_argument("--json", action="store_true", help="Print a machine-readable result.")
 
-    cartpole_parser = subparsers.add_parser(
+    _add_cartpole_subparser(
+        subparsers,
         "external-cartpole",
-        help="generate an independently installable CartPole Task package",
+        help_text="generate an independently installable CartPole Task package",
+        example_name="balance-demo",
     )
-    cartpole_parser.add_argument("name", help="Package name, such as balance-demo.")
-    cartpole_parser.add_argument("--task-id", help="Stable Task ID (default: UERL-<Name>-v0).")
-    cartpole_parser.add_argument(
-        "--output-dir",
-        type=Path,
-        help="Destination project directory (default: <name> under the current directory).",
-    )
-    cartpole_parser.add_argument("--json", action="store_true", help="Print a machine-readable result.")
-
-    direct_cartpole_parser = subparsers.add_parser(
+    _add_cartpole_subparser(
+        subparsers,
         "direct-cartpole",
-        help="generate an independently installable CartPole Task using Python hooks",
+        help_text="generate an independently installable CartPole Task using Python hooks",
+        example_name="direct-balance-demo",
     )
-    direct_cartpole_parser.add_argument("name", help="Package name, such as direct-balance-demo.")
-    direct_cartpole_parser.add_argument("--task-id", help="Stable Task ID (default: UERL-<Name>-v0).")
-    direct_cartpole_parser.add_argument(
-        "--output-dir",
-        type=Path,
-        help="Destination project directory (default: <name> under the current directory).",
-    )
-    direct_cartpole_parser.add_argument("--json", action="store_true", help="Print a machine-readable result.")
     return parser
 
 
@@ -128,6 +136,13 @@ def _emit(result: dict[str, object], *, as_json: bool) -> None:
     print(f"[NEXT] {result['next_step']}")
 
 
+def _resolve_task_id(raw_task_id: str | None, slug: str) -> str:
+    task_id = raw_task_id or _task_id(slug)
+    if not _TASK_ID_PATTERN.fullmatch(task_id):
+        raise _ScaffoldError("--task-id must look like UERL-Name-v0")
+    return task_id
+
+
 def _generate_robot(args: argparse.Namespace) -> dict[str, object]:
     slug = _slug(args.name, label="robot name")
     if not args.asset.startswith("/") or "\\" in args.asset:
@@ -145,9 +160,7 @@ def _generate_task(args: argparse.Namespace) -> dict[str, object]:
     slug = _slug(args.name, label="task name")
     robot_slug = _slug(args.robot, label="robot name")
     template = _TASK_TEMPLATES[args.template]
-    task_id = args.task_id or _task_id(slug)
-    if not re.fullmatch(r"UERL-[A-Za-z0-9][A-Za-z0-9._-]*-v\d+", task_id):
-        raise _ScaffoldError("--task-id must look like UERL-Name-v0")
+    task_id = _resolve_task_id(args.task_id, slug)
     environment_id = args.environment_id or template.default_environment_id
     if not environment_id or " " in environment_id:
         raise _ScaffoldError("--environment-id must be a non-empty identifier")
@@ -174,42 +187,26 @@ def _generate_task(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
-def _generate_external_cartpole(args: argparse.Namespace) -> dict[str, object]:
+def _generate_cartpole_package(
+    args: argparse.Namespace,
+    *,
+    kind: str,
+    build_files: Callable[[Path, str, str], dict[Path, str]],
+    distribution_suffix: str = "",
+) -> dict[str, object]:
     slug = _slug(args.name, label="package name")
     if keyword.iskeyword(slug):
         raise _ScaffoldError("package name must not be a Python keyword")
-    task_id = args.task_id or _task_id(slug)
-    if not re.fullmatch(r"UERL-[A-Za-z0-9][A-Za-z0-9._-]*-v\d+", task_id):
-        raise _ScaffoldError("--task-id must look like UERL-Name-v0")
-    root = args.output_dir if args.output_dir is not None else Path(slug.replace("_", "-"))
-    files = _write_files(_external_cartpole_files(root, slug, task_id))
+    task_id = _resolve_task_id(args.task_id, slug)
+    hyphenated = slug.replace("_", "-")
+    root = args.output_dir if args.output_dir is not None else Path(hyphenated)
+    files = _write_files(build_files(root, slug, task_id))
     return {
-        "kind": "external-cartpole",
+        "kind": kind,
         "name": slug,
         "package_name": slug,
-        "distribution_name": f"uerl-{slug.replace('_', '-')}",
-        "entry_point": slug.replace("_", "-"),
-        "task_id": task_id,
-        "files": [str(path) for path in files],
-        "next_step": f"install the package, enable its entry point, then run `uerl check task {task_id}`",
-    }
-
-
-def _generate_direct_cartpole(args: argparse.Namespace) -> dict[str, object]:
-    slug = _slug(args.name, label="package name")
-    if keyword.iskeyword(slug):
-        raise _ScaffoldError("package name must not be a Python keyword")
-    task_id = args.task_id or _task_id(slug)
-    if not re.fullmatch(r"UERL-[A-Za-z0-9][A-Za-z0-9._-]*-v\d+", task_id):
-        raise _ScaffoldError("--task-id must look like UERL-Name-v0")
-    root = args.output_dir if args.output_dir is not None else Path(slug.replace("_", "-"))
-    files = _write_files(_direct_cartpole_files(root, slug, task_id))
-    return {
-        "kind": "direct-cartpole",
-        "name": slug,
-        "package_name": slug,
-        "distribution_name": f"uerl-{slug.replace('_', '-')}-direct",
-        "entry_point": slug.replace("_", "-"),
+        "distribution_name": f"uerl-{hyphenated}{distribution_suffix}",
+        "entry_point": hyphenated,
         "task_id": task_id,
         "files": [str(path) for path in files],
         "next_step": f"install the package, enable its entry point, then run `uerl check task {task_id}`",
@@ -224,9 +221,18 @@ def main(argv: list[str] | None = None) -> int:
         elif args.kind == "task":
             result = _generate_task(args)
         elif args.kind == "direct-cartpole":
-            result = _generate_direct_cartpole(args)
+            result = _generate_cartpole_package(
+                args,
+                kind="direct-cartpole",
+                build_files=_direct_cartpole_files,
+                distribution_suffix="-direct",
+            )
         else:
-            result = _generate_external_cartpole(args)
+            result = _generate_cartpole_package(
+                args,
+                kind="external-cartpole",
+                build_files=_external_cartpole_files,
+            )
     except (_ScaffoldError, OSError) as exc:
         print(f"[FAIL] scaffold: {exc}")
         return 1

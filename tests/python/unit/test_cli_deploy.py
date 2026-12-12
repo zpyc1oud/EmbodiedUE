@@ -147,7 +147,7 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
     monkeypatch.setattr(
         deploy,
         "check_project",
-        lambda **_kwargs: (SimpleNamespace(name="ok", passed=True, detail=""),),
+        lambda **_kwargs: (SimpleNamespace(name="ok", passed=True, detail="", severity="pass", tier=None),),
     )
     monkeypatch.setattr(deploy, "resolve_project", lambda project_dir: (project.parent, project))
 

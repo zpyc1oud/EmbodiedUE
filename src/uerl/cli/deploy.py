@@ -194,38 +194,18 @@ def _import_command(
     return command
 
 
-@guard
-def main(argv: list[str] | None = None) -> int:
-    parser = _parser()
-    args = parser.parse_args(argv)
+def _validate_deploy_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    has_install_flags = args.force or args.demo is not None or args.from_package is not None
     if args.check and (
-        args.force
-        or args.demo is not None
-        or args.from_package is not None
-        or args.import_artifact
-        or args.init_cpp_target
-        or args.apply_physics
-        or args.dry_run
+        has_install_flags or args.import_artifact or args.init_cpp_target or args.apply_physics or args.dry_run
     ):
         parser.error(
             "--check cannot be combined with install, --init-cpp-target, --apply-physics, --dry-run, or --import"
         )
-    if args.apply_physics and (
-        args.force
-        or args.demo is not None
-        or args.from_package is not None
-        or args.import_artifact
-        or args.init_cpp_target
-    ):
+    if args.apply_physics and (has_install_flags or args.import_artifact or args.init_cpp_target):
         parser.error("--apply-physics cannot be combined with install, --init-cpp-target, or --import")
     if args.init_cpp_target and (
-        args.force
-        or args.demo is not None
-        or args.from_package is not None
-        or args.import_artifact
-        or args.artifact
-        or args.apply_physics
-        or args.strict_physics
+        has_install_flags or args.import_artifact or args.artifact or args.apply_physics or args.strict_physics
     ):
         parser.error(
             "--init-cpp-target cannot be combined with install, --apply-physics, --strict-physics, "
@@ -238,82 +218,136 @@ def main(argv: list[str] | None = None) -> int:
     if args.import_artifact and args.artifact is None:
         parser.error("--import requires --artifact")
 
-    artifact: Path | None = None
-    run_directory: Path | None = None
-    robotmesh = args.robotmesh
-    asset = args.asset
-    if args.artifact is not None:
-        artifact, run_directory = _resolve_artifact(args.artifact, args.task)
-        if robotmesh is None and args.task:
-            robotmesh = _mesh_from_task(args.task)
-        if robotmesh is None:
-            robotmesh = _mesh_from_run(run_directory)
-        if asset is None and args.task:
-            asset = _policy_asset(args.task)
-        if args.import_artifact and (not robotmesh or not asset):
-            print("[FAIL] pass --task or both --asset and --robotmesh")
-            return 1
+
+def _resolve_deploy_artifact(args: argparse.Namespace) -> tuple[Path | None, str | None, str | None]:
+    robotmesh: str | None = args.robotmesh
+    asset: str | None = args.asset
+    if args.artifact is None:
+        return None, robotmesh, asset
+    artifact, run_directory = _resolve_artifact(args.artifact, args.task)
+    if robotmesh is None and args.task:
+        robotmesh = _mesh_from_task(args.task)
+    if robotmesh is None:
+        robotmesh = _mesh_from_run(run_directory)
+    if asset is None and args.task:
+        asset = _policy_asset(args.task)
+    return artifact, robotmesh, asset
+
+
+def _run_init_cpp_target(args: argparse.Namespace) -> int:
+    project_root, uproject = resolve_project(args.project)
+    if args.dry_run:
+        module_plan = plan_game_module_scaffold(project_root, uproject)
+        print(f"[DRY-RUN] {module_plan.summary}")
+        if module_plan.prebuilt_game_binary is not None:
+            print(f"[INFO] prebuilt UnrealGame binary already present: {module_plan.prebuilt_game_binary}")
+        for target_file in module_plan.files_to_create:
+            print(f"[DRY-RUN] create {target_file}")
+        if module_plan.updates_uproject_modules:
+            print(f"[DRY-RUN] add Modules entry '{module_plan.module_name}' to {uproject.name}")
+        return 0
+    print(scaffold_game_module(project_root, uproject))
+    print("[NEXT] regenerate Visual Studio project files or build the project target before Win64 packaging")
+    return 0
+
+
+def _run_apply_physics(args: argparse.Namespace, artifact: Path | None) -> int:
+    project_root, _uproject = resolve_project(args.project)
+    timing = _read_artifact_timing(artifact)
+    physics_plan = plan_physics_ini_changes(project_root / "Config" / "DefaultEngine.ini", timing=timing)
+    print(f"[IMPACT] {physics_plan.impact_summary}")
+    if not physics_plan.changed:
+        print(f"deploy physics keys already satisfied in {physics_plan.ini_path.as_posix()}")
+        return 0
+    for line in physics_plan.diff_lines:
+        print(line)
+    if args.dry_run:
+        print(f"[DRY-RUN] No files modified ({physics_plan.ini_path}).")
+        return 0
+    print(upsert_physics_ini(physics_plan.ini_path, timing=timing))
+    return 0
+
+
+def _run_project_check(args: argparse.Namespace, artifact: Path | None) -> bool:
+    checks = (
+        check_project(project_dir=args.project, artifact=artifact, strict_physics=True)
+        if args.strict_physics
+        else check_project(project_dir=args.project, artifact=artifact)
+    )
+    has_failure = False
+    for check in checks:
+        if not check.passed or check.severity == "fail":
+            status = "FAIL"
+            has_failure = True
+        elif check.severity == "advisory":
+            status = "WARN"
+        else:
+            status = "PASS"
+        print(f"[{status}] {check.name}: {check.detail}")
+        if check.name == "physics" and check.tier not in {None, "Ready"}:
+            project_root, _uproject = resolve_project(args.project)
+            physics_plan = plan_physics_ini_changes(
+                project_root / "Config" / "DefaultEngine.ini",
+                timing=_read_artifact_timing(artifact),
+            )
+            print(f"[DIFF] {physics_plan.impact_summary}")
+            for diff_line in physics_plan.diff_lines:
+                print(diff_line)
+    return has_failure
+
+
+def _run_artifact_import(
+    args: argparse.Namespace,
+    *,
+    artifact: Path,
+    asset: str,
+    robotmesh: str,
+) -> int:
+    project_root, uproject = resolve_project(args.project)
+    del project_root
+    ue_executable = resolve_host_profile(
+        profile_path=args.host_profile,
+        ue_executable=args.ue_executable,
+    ).ue_executable
+    command = _import_command(
+        ue_executable=ue_executable,
+        uproject=uproject,
+        artifact=artifact,
+        asset=asset,
+        robotmesh=robotmesh,
+        replace_existing=args.replace_existing,
+    )
+    print(f"[NEXT] {subprocess.list2cmdline(command)}")
+    if not args.import_artifact:
+        print(
+            "[NEXT] add --import to run that command, then run UERL.CheckProject "
+            "and place AUERLRobotPawn with DefaultBehavior assigned"
+        )
+        return 0
+    if not ue_executable.is_file():
+        print(f"[FAIL] Unreal Editor not found: {ue_executable}")
+        return 1
+    return subprocess.run(command, check=False).returncode
+
+
+@guard
+def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    _validate_deploy_args(parser, args)
+
+    artifact, robotmesh, asset = _resolve_deploy_artifact(args)
+    if artifact is not None and args.import_artifact and (not robotmesh or not asset):
+        print("[FAIL] pass --task or both --asset and --robotmesh")
+        return 1
 
     try:
         if args.init_cpp_target:
-            project_root, uproject = resolve_project(args.project)
-            if args.dry_run:
-                module_plan = plan_game_module_scaffold(project_root, uproject)
-                print(f"[DRY-RUN] {module_plan.summary}")
-                if module_plan.prebuilt_game_binary is not None:
-                    print(f"[INFO] prebuilt UnrealGame binary already present: {module_plan.prebuilt_game_binary}")
-                for target_file in module_plan.files_to_create:
-                    print(f"[DRY-RUN] create {target_file}")
-                if module_plan.updates_uproject_modules:
-                    print(f"[DRY-RUN] add Modules entry '{module_plan.module_name}' to {uproject.name}")
-                return 0
-            print(scaffold_game_module(project_root, uproject))
-            print("[NEXT] regenerate Visual Studio project files or build the project target before Win64 packaging")
-            return 0
-
+            return _run_init_cpp_target(args)
         if args.apply_physics:
-            project_root, _uproject = resolve_project(args.project)
-            timing = _read_artifact_timing(artifact)
-            physics_plan = plan_physics_ini_changes(project_root / "Config" / "DefaultEngine.ini", timing=timing)
-            print(f"[IMPACT] {physics_plan.impact_summary}")
-            if not physics_plan.changed:
-                print(f"deploy physics keys already satisfied in {physics_plan.ini_path.as_posix()}")
-                return 0
-            for line in physics_plan.diff_lines:
-                print(line)
-            if args.dry_run:
-                print(f"[DRY-RUN] No files modified ({physics_plan.ini_path}).")
-                return 0
-            print(upsert_physics_ini(physics_plan.ini_path, timing=timing))
-            return 0
-
+            return _run_apply_physics(args, artifact)
         if args.check:
-            checks = (
-                check_project(project_dir=args.project, artifact=artifact, strict_physics=True)
-                if args.strict_physics
-                else check_project(project_dir=args.project, artifact=artifact)
-            )
-            has_failure = False
-            for check in checks:
-                severity = getattr(check, "severity", "pass" if check.passed else "fail")
-                if not check.passed or severity == "fail":
-                    status = "FAIL"
-                    has_failure = True
-                elif severity == "advisory":
-                    status = "WARN"
-                else:
-                    status = "PASS"
-                print(f"[{status}] {check.name}: {check.detail}")
-                if check.name == "physics" and getattr(check, "tier", None) not in {None, "Ready"}:
-                    project_root, _uproject = resolve_project(args.project)
-                    physics_plan = plan_physics_ini_changes(
-                        project_root / "Config" / "DefaultEngine.ini",
-                        timing=_read_artifact_timing(artifact),
-                    )
-                    print(f"[DIFF] {physics_plan.impact_summary}")
-                    for diff_line in physics_plan.diff_lines:
-                        print(diff_line)
-            if has_failure:
+            if _run_project_check(args, artifact):
                 return 1
         else:
             for line in install(
@@ -331,31 +365,7 @@ def main(argv: list[str] | None = None) -> int:
         if not robotmesh or not asset:
             print("[NEXT] pass --task or both --asset and --robotmesh to print the import command")
             return 1 if args.import_artifact else 0
-        project_root, uproject = resolve_project(args.project)
-        del project_root
-        ue_executable = resolve_host_profile(
-            profile_path=args.host_profile,
-            ue_executable=args.ue_executable,
-        ).ue_executable
-        command = _import_command(
-            ue_executable=ue_executable,
-            uproject=uproject,
-            artifact=artifact,
-            asset=asset,
-            robotmesh=robotmesh,
-            replace_existing=args.replace_existing,
-        )
-        print(f"[NEXT] {subprocess.list2cmdline(command)}")
-        if not args.import_artifact:
-            print(
-                "[NEXT] add --import to run that command, then run UERL.CheckProject "
-                "and place AUERLRobotPawn with DefaultBehavior assigned"
-            )
-            return 0
-        if not ue_executable.is_file():
-            print(f"[FAIL] Unreal Editor not found: {ue_executable}")
-            return 1
-        return subprocess.run(command, check=False).returncode
+        return _run_artifact_import(args, artifact=artifact, asset=asset, robotmesh=robotmesh)
     except InstallError as exc:
         print(f"[FAIL] {exc}", file=sys.stderr)
         return 1

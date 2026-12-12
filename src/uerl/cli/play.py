@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast, runtime_checkable
 
 from ..core.config.canonical import canonical_json
 from ..core.config.manifest import capture_git_identity
-from ..core.config.snapshot import decode_worker_args, encode_worker_args
 from ..host.profile import DEFAULT_UE_EXECUTABLE
 from ..presentation import InternalViewportRecorder
 from .boundary import guard, parse_overrides, validate_saved_run_overrides
-from .flags import PLAY_FLAGS, add_common_flags, add_host_flags, apply_common_flags, resolve_host_flags
+from .flags import PLAY_FLAGS, add_common_flags, add_host_flags, apply_common_flags, build_host_launch_overrides
 
 __all__ = ["DEFAULT_UE_EXECUTABLE", "InternalViewportRecorder", "_parser", "main"]
+
+
+@runtime_checkable
+class _HasTerminationEvents(Protocol):
+    @property
+    def termination_events(self) -> object: ...
 
 
 def _write_record_evidence(
@@ -26,6 +31,7 @@ def _write_record_evidence(
     """Persist one evaluation and its UE-internal recording metadata beside the video."""
 
     evidence_path = recorder.output.with_suffix(".json")
+    termination_events = result.termination_events if isinstance(result, _HasTerminationEvents) else ()
     payload = {
         "evaluation": result,
         "git_identity": capture_git_identity(),
@@ -36,7 +42,7 @@ def _write_record_evidence(
             "recording": "PASS",
             "resolution": recorder.size,
             "terrain_level": terrain_level,
-            "termination_events": getattr(result, "termination_events", ()),
+            "termination_events": termination_events,
             "video": recorder.output,
         },
     }
@@ -125,20 +131,13 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-@guard
-def main(argv: list[str] | None = None) -> int:
-    from ..core.config import PresentationMode
-    from ..tasks.evaluation import EvaluationSummary, format_generic_evaluation
-    from ..tasks.registry import create_default_registry
-    from ..training import (
-        build_launch_overrides,
-        resolve_resume_checkpoint,
-        resolve_run_directory,
-        run_evaluation,
-    )
+def _resolve_play_target(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+) -> tuple[Path, Path | None]:
+    from ..application.run_config import find_run_directory_for_checkpoint
+    from ..training import resolve_resume_checkpoint, resolve_run_directory
 
-    parser = _parser()
-    args, remaining = parser.parse_known_args(argv)
     if args.run is not None and args.checkpoint is not None:
         parser.error("--run cannot be combined with --checkpoint")
     if args.run is None and args.checkpoint is None:
@@ -148,89 +147,99 @@ def main(argv: list[str] | None = None) -> int:
     if args.run is None:
         checkpoint = args.checkpoint
         assert checkpoint is not None
-        from ..application.run_config import find_run_directory_for_checkpoint
-
         run_directory = find_run_directory_for_checkpoint(checkpoint)
     else:
         run_directory = resolve_run_directory(args.run, task_id=args.task)
         checkpoint = resolve_resume_checkpoint(run_directory, task_id=args.task)
     if not checkpoint.is_file():
         parser.error(f"checkpoint not found: {checkpoint}")
-    print(f"[RUN] checkpoint={checkpoint}")
-    direct_overrides = apply_common_flags(parser, args, parse_overrides(parser, remaining), PLAY_FLAGS)
-    direct_overrides.setdefault("worker.slot_count", "1")
+    return checkpoint, run_directory
+
+
+def _parse_play_controller(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+) -> tuple[float, float, float] | None:
     from ..tasks.controllers import known_play_controllers
 
     if args.controller not in known_play_controllers():
         parser.error(f"unknown play controller {args.controller!r}")
-    fixed_velocity = None
-    if args.controller == "fixed":
-        if args.fixed_velocity is None:
-            parser.error("--controller fixed requires --fixed-velocity FORWARD,LATERAL,YAW_RATE")
-        try:
-            fixed_values = tuple(float(value.strip()) for value in args.fixed_velocity.split(","))
-        except ValueError:
-            parser.error("--fixed-velocity must contain three comma-separated numbers")
-        if len(fixed_values) != 3:
-            parser.error("--fixed-velocity must contain exactly three comma-separated numbers")
-        fixed_velocity = (fixed_values[0], fixed_values[1], fixed_values[2])
-    elif args.fixed_velocity is not None:
-        parser.error("--fixed-velocity requires --controller fixed")
+    if args.controller != "fixed":
+        if args.fixed_velocity is not None:
+            parser.error("--fixed-velocity requires --controller fixed")
+        return None
+    if args.fixed_velocity is None:
+        parser.error("--controller fixed requires --fixed-velocity FORWARD,LATERAL,YAW_RATE")
+    try:
+        fixed_values = tuple(float(value.strip()) for value in args.fixed_velocity.split(","))
+    except ValueError:
+        parser.error("--fixed-velocity must contain three comma-separated numbers")
+    if len(fixed_values) != 3:
+        parser.error("--fixed-velocity must contain exactly three comma-separated numbers")
+    return (fixed_values[0], fixed_values[1], fixed_values[2])
+
+
+def _start_viewport_recorder(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    direct_overrides: dict[str, str],
+) -> InternalViewportRecorder | None:
+    if args.record is None:
+        return None
+    if args.presentation != "viewport":
+        parser.error("--record requires --presentation viewport")
+    if direct_overrides.get("session.mode") == "attach":
+        parser.error("--record requires play to launch a new viewport")
+    if args.record_seconds <= 0.0:
+        parser.error("--record-seconds must be positive")
+    if args.record_fps < 1:
+        parser.error("--record-fps must be positive")
+    if args.res_x < 1 or args.res_y < 1:
+        parser.error("--res-x and --res-y must be positive")
+    recorder = InternalViewportRecorder(
+        args.record,
+        fps=args.record_fps,
+        seconds=args.record_seconds,
+        size=(args.res_x, args.res_y),
+    )
+    recorder.start()
+    return recorder
+
+
+@guard
+def main(argv: list[str] | None = None) -> int:
+    from ..application.run_config import load_run_config_source
+    from ..tasks.evaluation import EvaluationSummary, format_generic_evaluation
+    from ..tasks.registry import create_default_registry
+    from ..training import run_evaluation
+
+    parser = _parser()
+    args, remaining = parser.parse_known_args(argv)
+    checkpoint, run_directory = _resolve_play_target(parser, args)
+    print(f"[RUN] checkpoint={checkpoint}")
+    direct_overrides = apply_common_flags(parser, args, parse_overrides(parser, remaining), PLAY_FLAGS)
+    direct_overrides.setdefault("worker.slot_count", "1")
+    fixed_velocity = _parse_play_controller(parser, args)
     if args.map_name:
         direct_overrides["session.map_path"] = args.map_name
     validate_saved_run_overrides(parser, direct_overrides, operation="play")
-    from ..application.run_config import load_run_config_source
-
     run_config_source = load_run_config_source(args.task, run_directory, strict=True, checkpoint=checkpoint)
     base_config = run_config_source.resolve(direct_overrides).config
     if base_config.worker.slot_count != 1:
         parser.error("play controls one robot")
     map_name = base_config.session.map_path
-    recorder = None
-    if args.record is not None:
-        if args.presentation != "viewport":
-            parser.error("--record requires --presentation viewport")
-        if direct_overrides.get("session.mode") == "attach":
-            parser.error("--record requires play to launch a new viewport")
-        if args.record_seconds <= 0.0:
-            parser.error("--record-seconds must be positive")
-        if args.record_fps < 1:
-            parser.error("--record-fps must be positive")
-        if args.res_x < 1 or args.res_y < 1:
-            parser.error("--res-x and --res-y must be positive")
-        recorder = InternalViewportRecorder(
-            args.record,
-            fps=args.record_fps,
-            seconds=args.record_seconds,
-            size=(args.res_x, args.res_y),
-        )
-        recorder.start()
+    recorder = _start_viewport_recorder(parser, args, direct_overrides)
 
     try:
-        launch_overrides: dict[str, str] = {}
-        if direct_overrides.get("session.mode") != "attach":
-            host = resolve_host_flags(args)
-            launch_overrides = build_launch_overrides(
-                ue_executable=host.ue_executable,
-                project=host.project,
-                map_name=map_name,
-                presentation=PresentationMode(args.presentation),
-                window_size=(args.res_x, args.res_y),
-            )
-            explicit_port = direct_overrides.get("session.port")
-            if explicit_port is not None or recorder is not None:
-                worker_args = decode_worker_args(launch_overrides["session.worker_args"])
-                if explicit_port is not None:
-                    worker_args = [
-                        f"-uerlport={explicit_port}" if item.startswith("-uerlport=") else item for item in worker_args
-                    ]
-                if recorder is not None:
-                    worker_args.extend(recorder.worker_arguments())
-                launch_overrides["session.worker_args"] = encode_worker_args(worker_args)
+        launch_overrides = build_host_launch_overrides(
+            args,
+            direct_overrides,
+            map_name,
+            extra_worker_args=recorder.worker_arguments() if recorder is not None else (),
+        )
         resolved = run_config_source.resolve({**launch_overrides, **direct_overrides, "session.map_path": map_name})
         config = resolved.config
-        config_source = resolved.source_path or "task defaults"
-        print(f"[RUN] config={config_source}")
+        print(f"[RUN] config={resolved.source_path or 'task defaults'}")
     except BaseException:
         if recorder is not None:
             recorder.abort()
@@ -252,18 +261,14 @@ def main(argv: list[str] | None = None) -> int:
         if recorder is not None:
             recorder.stop(raise_on_error=False)
         raise
+
+    record_evidence: Path | None = None
     if recorder is not None:
         recorder.stop()
-        record_evidence = _write_record_evidence(
-            recorder,
-            result,
-            terrain_level=args.terrain_level,
-        )
-    else:
-        record_evidence = None
-    task_id = cast(EvaluationSummary, result).task_id
-    formatted = create_default_registry().format_evaluation(task_id, result)
-    line = formatted or format_generic_evaluation(cast(EvaluationSummary, result))
+        record_evidence = _write_record_evidence(recorder, result, terrain_level=args.terrain_level)
+    summary = cast(EvaluationSummary, result)
+    formatted = create_default_registry().format_evaluation(summary.task_id, result)
+    line = formatted or format_generic_evaluation(summary)
     terrain_text = f"terrain_level={args.terrain_level if args.terrain_level is not None else 'auto'}"
     print(line.replace("shutdown=PASS", f"{terrain_text} shutdown=PASS"))
     if recorder is not None:

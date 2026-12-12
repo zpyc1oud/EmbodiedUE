@@ -33,7 +33,7 @@ def run_host_check(args: argparse.Namespace) -> int:
         else:
             print(f"[FAIL] {exc.code}: {exc}")
         return 1
-    report = check_host(profile, robot_ids=tuple(getattr(args, "robots", ())))
+    report = check_host(profile, robot_ids=tuple(vars(args).get("robots", ())))
     selected = {
         "ue_executable": str(profile.ue_executable),
         "project": str(profile.project),

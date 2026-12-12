@@ -6,9 +6,15 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .boundary import guard, parse_overrides
-from .flags import TRAIN_FLAGS, add_common_flags, add_host_flags, apply_common_flags, resolve_host_flags
+from .flags import TRAIN_FLAGS, add_common_flags, add_host_flags, apply_common_flags, build_host_launch_overrides
+
+if TYPE_CHECKING:
+    from ..application.continuation import Continuation
+    from ..core.config import ResolvedRunConfig
+    from ..training.checkpoint import ResumeState
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -89,93 +95,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-@guard
-def main(argv: list[str] | None = None) -> int:
-    """Resolve one Run, execute generic PPO, and print durable evidence."""
-
-    from ..application.continuation import Continuation
-    from ..core.config import PresentationMode
-    from ..core.config.snapshot import decode_worker_args, encode_worker_args
-    from ..training import (
-        build_launch_overrides,
-        build_run_config,
-        make_run_directory,
-        record_command,
-        resolve_resume_checkpoint,
-        run_training,
-    )
-    from ..training.checkpoint import inspect_resume_checkpoint
-
-    parser = _parser()
-    args, remaining = parser.parse_known_args(argv)
-    if args.debug_rollouts < 1:
-        parser.error("--debug-rollouts must be positive")
-    if args.num_workers < 1:
-        parser.error("--num-workers must be positive")
-    direct_overrides = apply_common_flags(
-        parser,
-        args,
-        parse_overrides(parser, remaining),
-        TRAIN_FLAGS,
-    )
-    if args.run_dir is not None and "logging.run_directory" in direct_overrides:
-        parser.error("--run-dir cannot be combined with --logging.run_directory")
-    if args.resume is not None and "runner.checkpoint" in direct_overrides:
-        parser.error("--resume cannot be combined with --runner.checkpoint")
-    reference = args.resume or direct_overrides.get("runner.checkpoint")
-    continuation = None
-    if reference is not None:
-        checkpoint = resolve_resume_checkpoint(reference, task_id=args.task)
-        continuation = Continuation.open(args.task, checkpoint)
-    if args.map_name:
-        direct_overrides["session.map_path"] = args.map_name
-    base_config = (
-        continuation.resolve(direct_overrides)
-        if continuation is not None
-        else build_run_config(args.task, overrides=direct_overrides)
-    )
-    resume_state = (
-        None
-        if continuation is None
-        else inspect_resume_checkpoint(
-            base_config,
-            terrain_level=args.terrain_level,
-        )
-    )
-    map_name = base_config.session.map_path
-    launch_overrides: dict[str, str] = {}
-    if direct_overrides.get("session.mode") != "attach":
-        host = resolve_host_flags(args)
-        launch_overrides = build_launch_overrides(
-            ue_executable=host.ue_executable,
-            project=host.project,
-            map_name=map_name,
-            presentation=PresentationMode(args.presentation),
-            window_size=(args.res_x, args.res_y),
-        )
-        explicit_port = direct_overrides.get("session.port")
-        if explicit_port is not None:
-            worker_args = decode_worker_args(launch_overrides["session.worker_args"])
-            launch_overrides["session.worker_args"] = encode_worker_args(
-                [f"-uerlport={explicit_port}" if item.startswith("-uerlport=") else item for item in worker_args]
-            )
-    generated_output = False
-    if args.run_dir is not None:
-        direct_overrides["logging.run_directory"] = str(args.run_dir)
-    elif "logging.run_directory" not in direct_overrides:
-        generated_output = True
-        configured_name = base_config.runner.parameters.get("run_name", "run")
-        run_directory = make_run_directory(
-            args.task,
-            run_name=args.run_name or str(configured_name),
-        )
-        direct_overrides["logging.run_directory"] = str(run_directory)
-    overrides = {**launch_overrides, **direct_overrides, "session.map_path": map_name}
-    config = (
-        continuation.resolve(direct_overrides, launch_overrides=launch_overrides)
-        if continuation is not None
-        else build_run_config(args.task, overrides=overrides)
-    )
+def _report_continuation_and_resume(
+    continuation: Continuation | None,
+    resume_state: ResumeState | None,
+    config: ResolvedRunConfig,
+    direct_overrides: dict[str, str],
+    launch_overrides: dict[str, str],
+    *,
+    generated_output: bool,
+) -> None:
     if continuation is not None:
         continuation.validate_output(config.logging.run_directory)
         print(f"[RUN] config={continuation.source.source_path} intent=continuation")
@@ -197,6 +125,73 @@ def main(argv: list[str] | None = None) -> int:
             f"terrain_level={resume_state.options.terrain_level} options_source={resume_state.options_source} "
             "episodes=fresh full_rng=not_saved physics_state=not_saved"
         )
+
+
+@guard
+def main(argv: list[str] | None = None) -> int:
+    """Resolve one Run, execute generic PPO, and print durable evidence."""
+
+    from ..application.continuation import Continuation
+    from ..training import (
+        build_run_config,
+        make_run_directory,
+        record_command,
+        resolve_resume_checkpoint,
+        run_training,
+    )
+    from ..training.checkpoint import inspect_resume_checkpoint
+
+    parser = _parser()
+    args, remaining = parser.parse_known_args(argv)
+    if args.debug_rollouts < 1:
+        parser.error("--debug-rollouts must be positive")
+    if args.num_workers < 1:
+        parser.error("--num-workers must be positive")
+    direct_overrides = apply_common_flags(parser, args, parse_overrides(parser, remaining), TRAIN_FLAGS)
+    if args.run_dir is not None and "logging.run_directory" in direct_overrides:
+        parser.error("--run-dir cannot be combined with --logging.run_directory")
+    if args.resume is not None and "runner.checkpoint" in direct_overrides:
+        parser.error("--resume cannot be combined with --runner.checkpoint")
+    reference = args.resume or direct_overrides.get("runner.checkpoint")
+    continuation = (
+        Continuation.open(args.task, resolve_resume_checkpoint(reference, task_id=args.task))
+        if reference is not None
+        else None
+    )
+    if args.map_name:
+        direct_overrides["session.map_path"] = args.map_name
+    base_config = (
+        continuation.resolve(direct_overrides)
+        if continuation is not None
+        else build_run_config(args.task, overrides=direct_overrides)
+    )
+    resume_state = (
+        None if continuation is None else inspect_resume_checkpoint(base_config, terrain_level=args.terrain_level)
+    )
+    map_name = base_config.session.map_path
+    launch_overrides = build_host_launch_overrides(args, direct_overrides, map_name)
+    generated_output = False
+    if args.run_dir is not None:
+        direct_overrides["logging.run_directory"] = str(args.run_dir)
+    elif "logging.run_directory" not in direct_overrides:
+        generated_output = True
+        configured_name = base_config.runner.parameters.get("run_name", "run")
+        run_directory = make_run_directory(args.task, run_name=args.run_name or str(configured_name))
+        direct_overrides["logging.run_directory"] = str(run_directory)
+    overrides = {**launch_overrides, **direct_overrides, "session.map_path": map_name}
+    config = (
+        continuation.resolve(direct_overrides, launch_overrides=launch_overrides)
+        if continuation is not None
+        else build_run_config(args.task, overrides=overrides)
+    )
+    _report_continuation_and_resume(
+        continuation,
+        resume_state,
+        config,
+        direct_overrides,
+        launch_overrides,
+        generated_output=generated_output,
+    )
     record_command(config.logging.run_directory, list(sys.argv[1:] if argv is None else argv))
     resume_text = f" resume={config.runner.checkpoint}" if config.runner.checkpoint is not None else " resume=none"
     print(f"[RUN] directory={config.logging.run_directory}{resume_text}")
