@@ -390,8 +390,8 @@ bool FUERLSocketReusableReceiveBufferTest::RunTest(const FString& Parameters)
 			UERLJson::ParseStrictObject(ShutdownRespPayload, ParsedShutdown, ParseError));
 	}
 
-	DestroyClientSocket(Client);
 	Server.Stop();
+	DestroyClientSocket(Client);
 	AddInfo(TEXT("[VERIFY] PR-4: consecutive variable-length frames reuse ReceiveBuffer with zero stale tail bytes"));
 	return true;
 }
