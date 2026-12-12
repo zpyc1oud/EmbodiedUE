@@ -4,8 +4,14 @@
 #include "EditorFramework/AssetImportData.h"
 #endif
 #include "Engine/SkeletalMesh.h"
+#if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#include "UERLPolicyNetwork.h"
+#include "UObject/ObjectSaveContext.h"
+#endif
+#include "NNEModelData.h"
 #include "UERLPolicyAssetValidation.h"
+#include "UERLPolicyLog.h"
 
 namespace
 {
@@ -247,6 +253,10 @@ bool UUERLPolicyAsset::SetImportedBytes(TConstArrayView<uint8> Bytes, FString& O
 		}
 	}
 
+#if WITH_EDITOR
+	RefreshCookedModelDataFromArtifact(Parsed);
+#endif
+
 	OutError.Reset();
 	return true;
 }
@@ -303,6 +313,58 @@ bool UUERLPolicyAsset::ValidateForDeployment(FString& OutError) const
 }
 
 #if WITH_EDITOR
+void UUERLPolicyAsset::RefreshCookedModelDataFromArtifact(const FUERLPolicyArtifact& ParsedArtifact)
+{
+	const TConstArrayView<uint8> OnnxBytes = ParsedArtifact.OnnxBytes();
+	if (OnnxBytes.IsEmpty())
+	{
+		CookedModelData = nullptr;
+		return;
+	}
+
+	if (CookedModelData == nullptr || CookedModelData->GetOuter() != this)
+	{
+		CookedModelData = NewObject<UNNEModelData>(
+			this,
+			TEXT("CookedModelData"),
+			GetMaskedFlags(RF_PropagateToSubObjects));
+	}
+
+	CookedModelData->Init(
+		TEXT("onnx"),
+		TConstArrayView64<uint8>(OnnxBytes.GetData(), static_cast<int64>(OnnxBytes.Num())));
+
+	const FString TargetRuntime(GUERLPolicyNneRuntimeName);
+	CookedModelData->SetTargetRuntimes(MakeArrayView(&TargetRuntime, 1));
+}
+
+void UUERLPolicyAsset::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	if (ArtifactBytes.IsEmpty())
+	{
+		CookedModelData = nullptr;
+		return;
+	}
+
+	FUERLPolicyArtifact Parsed;
+	FString ParseError;
+	if (!LoadArtifact(Parsed, ParseError))
+	{
+		UE_LOG(
+			LogUERLPolicy,
+			Warning,
+			TEXT("[UUERLPolicyAsset::PreSave] Skipping CookedModelData refresh for '%s': %s"),
+			*GetPathName(),
+			*ParseError);
+		CookedModelData = nullptr;
+		return;
+	}
+
+	RefreshCookedModelDataFromArtifact(Parsed);
+}
+
 EDataValidationResult UUERLPolicyAsset::IsDataValid(FDataValidationContext& Context) const
 {
 	FString Error;
