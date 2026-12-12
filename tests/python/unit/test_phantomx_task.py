@@ -525,7 +525,7 @@ def test_training_noise_spares_the_command_and_keeps_the_critic_clean() -> None:
 
 def test_clean_phantomx_actor_matches_export_plan_and_noise_keeps_export_unknown() -> None:
     assert PhantomXTask().capabilities.export.status is CapabilityStatus.UNKNOWN
-    assert PhantomXTask().clean_policy_plans is None
+    assert PhantomXTask().clean_export_declarations is None
     task = _task()
     state = _state(task, num_envs=2, linear_velocity=torch.tensor([[0.3, 0.0, 0.0], [0.3, 0.0, 0.0]]))
     previous_action = torch.zeros(2, 18)
@@ -543,14 +543,15 @@ def test_clean_phantomx_actor_matches_export_plan_and_noise_keeps_export_unknown
     torch.testing.assert_close(clean["policy"], planned["policy"], atol=0, rtol=0)
     clean_report = task.capabilities
     assert clean_report.export.status is CapabilityStatus.SUPPORTED
-    clean_plans = task.clean_policy_plans
-    assert clean_plans is not None
+    declarations = task.clean_export_declarations
+    assert declarations is not None
     task.enable_observation_corruption(torch.Generator().manual_seed(1))
     noisy_report = task.capabilities
     assert noisy_report.export.status is CapabilityStatus.UNKNOWN
-    assert task.clean_policy_plans == clean_plans
-    assert clean_plans[0] is task.observation_plan
-    assert clean_plans[1] is task.action_plan
+    assert task.clean_export_declarations == declarations
+    assert declarations[0] is task.observation_plan
+    assert declarations[1] is task.action_plan
+    assert declarations[2] is task.control_interface
 
 
 @pytest.mark.parametrize(
@@ -560,7 +561,7 @@ def test_custom_task_overrides_cannot_imply_a_clean_export_plan(name: str, monke
     task = _task()
     task.enable_observation_corruption(torch.Generator().manual_seed(1))
     monkeypatch.setattr(PhantomXTask, name, lambda *_: None)
-    assert task.clean_policy_plans is None
+    assert task.clean_export_declarations is None
 
 
 @pytest.mark.parametrize("reverse_actuators", [False, True])

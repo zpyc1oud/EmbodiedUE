@@ -509,10 +509,10 @@ def _maybe_write_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvW
     task = vec_env.direct_env.task
     if not isinstance(task, ManagerBasedTask) or task.robot_spec is None:
         return None
-    plans = task.clean_policy_plans
-    if plans is None:
+    declarations = task.clean_export_declarations
+    if declarations is None:
         return None
-    observation_plan, action_plan = plans
+    observation_plan, action_plan, control_interface = declarations
     session = vec_env.direct_env.session
     raw_inputs = session.input_requirements if isinstance(session, _HasInputRequirements) else None
     if not isinstance(raw_inputs, Sequence) or isinstance(raw_inputs, (str, bytes)):
@@ -537,7 +537,7 @@ def _maybe_write_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvW
         input_requirements=input_requirements,
         observation_group_widths=group_widths,
         num_actions=action_plan.policy_width,
-        control_interface=task.control_interface,
+        control_interface=control_interface,
     )
     return write_export_contract(config.logging.run_directory / EXPORT_CONTRACT_FILENAME, contract)
 

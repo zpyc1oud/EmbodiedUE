@@ -285,15 +285,17 @@ class ManagerBasedTask(DirectTask):
         )
 
     @property
-    def clean_policy_plans(self) -> tuple[ObservationPlan, ActionPlan] | None:
-        """Return the bound policy-only plans, independent of rollout noise.
+    def clean_export_declarations(self) -> tuple[ObservationPlan, ActionPlan, ControlInterface] | None:
+        """Collect the optional export contract inputs without enabling live export.
 
         Recording these declarations does not certify the live, noisy policy.
         Custom Python execution, plans or capability checks cannot be inferred.
         """
         if not self._managers_ready or self._policy_overrides():
             return None
-        return self.observation_plan, self.action_plan
+        if self._cfg is None or self._cfg.control_interface is None:
+            return None
+        return self.observation_plan, self.action_plan, self.control_interface
 
     @property
     def capabilities(self) -> TaskCapabilities:

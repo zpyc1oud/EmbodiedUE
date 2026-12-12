@@ -806,6 +806,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
     cfg = replace(build_cartpole_composed_cfg(CartPoleTaskConfig(), spec), control_interface=None)
     task = ManagerBasedTask(cfg, robot_spec=spec, observation_shapes=CARTPOLE_SHAPES)
 
+    assert task.clean_export_declarations is None
     with pytest.raises(ConfigError) as prop_err:
         _ = task.control_interface
     assert prop_err.value.code == "MISSING_CONTROL_INTERFACE"

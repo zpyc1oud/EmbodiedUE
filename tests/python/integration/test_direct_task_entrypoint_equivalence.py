@@ -125,7 +125,8 @@ class _Trajectory:
 class _ScriptedCartPoleSession:
     """Return reviewed state cases and retain action/reset effects at the seam."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, expected_decimation: int = 1) -> None:
+        self.expected_decimation = expected_decimation
         self.num_slots = _SLOT_COUNT
         self.robot_spec = _robot_spec()
         self.observation_shapes = CARTPOLE_SHAPES
@@ -219,7 +220,7 @@ class _ScriptedCartPoleSession:
         command: PhysicalCommandBatch,
         step_decimation: int | None = None,
     ) -> TransitionState:
-        assert step_decimation == 1
+        assert step_decimation == self.expected_decimation
         self.step_commands.append(command[_ACTION_FIELD].clone())
         state = self.transitions[self._transition_index]
         self._transition_index += 1
@@ -510,3 +511,38 @@ def test_training_records_the_single_bound_managers_clean_policy(
     assert contract.observation_group_widths == {"policy": 4}
     assert contract.num_actions == 1
     assert contract.input_requirements == ((resolved,) if inputs == "resolved" else ())
+
+
+def test_manager_training_does_not_require_a_game_control_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A train-only declaration can learn and save a checkpoint without declaring deployment."""
+    from unittest.mock import Mock
+
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID, build_cartpole_composed_cfg
+    from uerl.training import build_run_config, run_training
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME
+
+    monkeypatch.setattr(
+        "uerl.tasks.cartpole.registration.build_cartpole_composed_cfg",
+        lambda params, spec: replace(build_cartpole_composed_cfg(params, spec), control_interface=None),
+    )
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={
+            "worker.slot_count": str(_SLOT_COUNT),
+            "runner.device": "cpu",
+            "runner.rollout_length": "1",
+            "runner.max_iterations": "1",
+            "logging.run_directory": str(tmp_path),
+        },
+    )
+    session = _ScriptedCartPoleSession(expected_decimation=config.worker.decimation[0])
+    monkeypatch.setattr(session, "input_requirements", (), raising=False)
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
+
+    result = run_training(config)
+    assert result.checkpoint.is_file()
+    assert len(session.step_commands) == 1
+    assert session.close_calls == 1
+    assert not (tmp_path / EXPORT_CONTRACT_FILENAME).exists()
