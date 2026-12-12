@@ -65,6 +65,14 @@ from .types import (
 _planar_command = planar_command
 
 
+def _velocity_unchanged(before: torch.Tensor | None, after: torch.Tensor | None) -> bool:
+    if before is None and after is None:
+        return True
+    if before is None or after is None:
+        return False
+    return bool(torch.equal(before, after))
+
+
 @runtime_checkable
 class _FreshBatchSession(Protocol):
     owns_fresh_batches: bool
@@ -358,7 +366,6 @@ class UERLDirectEnv:
         terminal = self._capture_pre_reset_terminal(
             step,
             scored,
-            any_reset=any_reset,
             next_action_interval_dt=next_action_interval_dt,
         )
         metrics: Mapping[str, torch.Tensor | float] = scored.metrics
@@ -412,23 +419,27 @@ class UERLDirectEnv:
         )
         self._ledger.action_interval_dt = next_action_interval_dt
         self._ledger.previous_policy_actions = next_policy_actions
-        with self._stage("build_obs"):
-            observations = dict(
-                self.task.build_observations(
-                    self._task_values(reset.next_values),
-                    reset.next_state_valid,
-                    self._ledger.previous_policy_actions,
-                    self._ledger.action_interval_dt,
-                    self._ledger.episode_elapsed_s(),
-                )
-            )
-        self._last_observations = _clone_observations(observations)
-        terminal = self._finalize_terminal_snapshot(
-            terminal,
-            any_reset=any_reset,
-            transition=transition,
-            observations=observations,
+        can_reuse_terminal_obs = (
+            not any_reset
+            and self._include_terminal_info
+            and self.event_manager is None
+            and bool(terminal.observation)
+            and _velocity_unchanged(command_velocity, self.task.published_velocity())
         )
+        with self._stage("build_obs"):
+            if can_reuse_terminal_obs:
+                observations = _clone_observations(terminal.observation)
+            else:
+                observations = dict(
+                    self.task.build_observations(
+                        self._task_values(reset.next_values),
+                        reset.next_state_valid,
+                        self._ledger.previous_policy_actions,
+                        self._ledger.action_interval_dt,
+                        self._ledger.episode_elapsed_s(),
+                    )
+                )
+        self._last_observations = _clone_observations(observations)
         reason, info = build_step_info(
             self._ledger,
             step,
@@ -455,10 +466,9 @@ class UERLDirectEnv:
         step: StepTransition,
         scored: ScoredStep,
         *,
-        any_reset: bool,
         next_action_interval_dt: torch.Tensor,
     ) -> TerminalSnapshot:
-        if not (self._include_terminal_info and any_reset):
+        if not self._include_terminal_info:
             return TerminalSnapshot(raw_state={}, observation={})
         with self._stage("terminal_obs"):
             return capture_terminal_snapshots(
@@ -467,22 +477,6 @@ class UERLDirectEnv:
                 scored,
                 last_observations=self._last_observations,
                 next_action_interval_dt=next_action_interval_dt,
-            )
-
-    def _finalize_terminal_snapshot(
-        self,
-        terminal: TerminalSnapshot,
-        *,
-        any_reset: bool,
-        transition: TransitionState,
-        observations: Mapping[str, torch.Tensor],
-    ) -> TerminalSnapshot:
-        if not (self._include_terminal_info and not any_reset):
-            return terminal
-        with self._stage("terminal_obs"):
-            return TerminalSnapshot(
-                raw_state=_clone_mapping(transition.values),
-                observation=_clone_observations(observations),
             )
 
     def _execute_session_step(

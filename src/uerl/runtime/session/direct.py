@@ -6,7 +6,7 @@ import math
 import struct
 import time
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 import torch
@@ -102,6 +102,13 @@ class _RawSession(Protocol):
         """Close the raw Session."""
 
         ...
+
+
+@runtime_checkable
+class _AbortableSession(Protocol):
+    """Optional immediate-abort capability for raw sessions."""
+
+    def abort(self, reason: str = "aborted") -> None: ...
 
 
 # Wire matrix widths required by the UE SocketBridge event handler for each EventEffect kind.
@@ -440,6 +447,21 @@ class UEWorkerSession:
             return
         self._closed = True
         self._session.close(reason)
+
+    def abort(self, reason: str = "aborted") -> None:
+        """Immediately abort the underlying Session without graceful shutdown.
+
+        Safe to call concurrently while another thread is blocked inside an
+        in-flight Step/Reset exchange. Repeated calls are no-ops.
+        """
+
+        if self._closed:
+            return
+        self._closed = True
+        if isinstance(self._session, _AbortableSession):
+            self._session.abort(reason)
+        else:
+            self._session.close(reason)
 
     def _decode_state(
         self,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import socket
 import time
+from contextlib import suppress
 from typing import Protocol, runtime_checkable
 
 
@@ -127,8 +128,10 @@ class SocketTransport:
         return self._socket.recv(length)
 
     def close(self) -> None:
-        """Close the socket and release its OS resource."""
+        """Shut down and close the socket so blocked I/O unblocks immediately."""
 
+        with suppress(OSError):
+            self._socket.shutdown(socket.SHUT_RDWR)
         self._socket.close()
 
     def set_deadline(self, deadline: float) -> None:

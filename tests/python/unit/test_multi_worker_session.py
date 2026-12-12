@@ -547,3 +547,140 @@ def test_multi_worker_fails_fast_aborts_blocked_sibling_and_rejects_subsequent_c
     session.close("done")
     assert workers[0].close_calls == ["multi_worker_fault"]
     assert workers[1].close_calls == ["multi_worker_fault"]
+
+
+def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention(tmp_path: Path) -> None:
+    """Aborting a live UERLSession unblocks SocketTransport.recv() immediately with no lock contention."""
+    import socket
+    import subprocess
+
+    from uerl.core.codec.frames import HEADER_SIZE, HELLO, PROTOCOL, RESPONSE, FrameHeader
+    from uerl.core.codec.json import canonical_json
+    from uerl.core.codec.session import SocketBridgeSession
+    from uerl.core.codec.transport import SocketTransport
+    from uerl.runtime.session.process import WorkerProcessController
+    from uerl.runtime.session.worker import SessionState
+
+    client_sock, server_sock = socket.socketpair()
+    request_received = threading.Event()
+    stop_server = threading.Event()
+
+    def _recv_exact(sock: socket.socket, size: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining:
+            data = sock.recv(remaining)
+            if not data:
+                return b""
+            chunks.append(data)
+            remaining -= len(data)
+        return b"".join(chunks)
+
+    def _peer_server() -> None:
+        try:
+            raw_header = _recv_exact(server_sock, HEADER_SIZE)
+            if len(raw_header) < HEADER_SIZE:
+                return
+            req_header = FrameHeader.unpack(raw_header)
+            _recv_exact(server_sock, req_header.payload_length)
+            hello_body = canonical_json({"selected_protocol": {"major": PROTOCOL[0], "minor": PROTOCOL[1]}})
+            resp_header = FrameHeader(
+                PROTOCOL[0],
+                PROTOCOL[1],
+                HELLO,
+                RESPONSE,
+                len(hello_body),
+                req_header.sequence,
+                req_header.session,
+                0,
+            )
+            server_sock.sendall(resp_header.pack() + hello_body)
+
+            # Read the subsequent Describe request and intentionally hold the socket open without replying.
+            next_header_bytes = _recv_exact(server_sock, HEADER_SIZE)
+            if len(next_header_bytes) == HEADER_SIZE:
+                next_header = FrameHeader.unpack(next_header_bytes)
+                _recv_exact(server_sock, next_header.payload_length)
+                request_received.set()
+            stop_server.wait(timeout=5.0)
+        except OSError:
+            pass
+
+    class _HungProc:
+        def __init__(self) -> None:
+            self.terminated = False
+            self.killed = False
+            self.wait_calls: list[float | None] = []
+
+        def poll(self) -> int | None:
+            return 0 if (self.terminated or self.killed) else None
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.wait_calls.append(timeout)
+            if self.terminated or self.killed:
+                return 0
+            raise subprocess.TimeoutExpired(cmd=["UERLHost.exe"], timeout=timeout or 0.0)
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def kill(self) -> None:
+            self.killed = True
+
+    hung_proc = _HungProc()
+    server_thread = threading.Thread(target=_peer_server, daemon=True)
+    server_thread.start()
+    try:
+        cfg = _config(tmp_path / "real-socket-abort")
+        controller = WorkerProcessController(
+            popen_factory=cast(PopenFactory, lambda _args, **_kw: hung_proc),
+            close_timeout_s=5.0,
+        )
+        session = UERLSession.open(
+            cfg,
+            process_controller=controller,
+            bridge_factory=lambda _c: SocketBridgeSession(
+                "127.0.0.1",
+                0,
+                transport_factory=lambda _h, _p, _t: SocketTransport(client_sock),
+                connect_timeout_s=2.0,
+                request_timeout_s=5.0,
+                protocol_range=(PROTOCOL[0], 0, PROTOCOL[1]),
+            ),
+        )
+
+        worker_errors: list[BaseException] = []
+
+        def _blocked_describe() -> None:
+            try:
+                session.describe({"state_requirements": [], "action_schema": []})
+            except BaseException as exc:
+                worker_errors.append(exc)
+
+        worker_thread = threading.Thread(target=_blocked_describe, daemon=True)
+        worker_thread.start()
+        assert request_received.wait(timeout=2.0)
+        # Allow the worker thread to enter SocketTransport.recv().
+        time.sleep(0.02)
+
+        start = time.perf_counter()
+        session.abort("multi_worker_fault")
+        worker_thread.join(timeout=2.0)
+        elapsed_s = time.perf_counter() - start
+
+        assert not worker_thread.is_alive()
+        assert elapsed_s < 0.5
+        assert hung_proc.terminated
+        assert hung_proc.wait_calls == []
+        assert session.state is SessionState.FAILED
+        assert len(worker_errors) == 1
+        assert isinstance(worker_errors[0], SessionError)
+        assert "Bridge session permits only one request in flight" not in repr(worker_errors[0])
+        assert not any(
+            "Bridge session permits only one request in flight" in note
+            for note in getattr(worker_errors[0], "__notes__", ())
+        )
+    finally:
+        stop_server.set()
+        server_sock.close()
+        server_thread.join(timeout=2.0)

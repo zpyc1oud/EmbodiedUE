@@ -9,7 +9,7 @@ from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 import torch
 
@@ -70,6 +70,13 @@ class _WorkerAdapter(Protocol):
     def apply_event(self, effect: EventEffect) -> Mapping[str, Any]: ...
 
     def close(self, reason: str = "session_close") -> None: ...
+
+
+@runtime_checkable
+class _AbortableWorkerAdapter(Protocol):
+    """Optional immediate-abort capability for worker adapters."""
+
+    def abort(self, reason: str = "aborted") -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,7 +506,10 @@ class MultiWorkerDirectSession:
             future.cancel()
         for worker in self._workers:
             try:
-                worker.adapter.close("multi_worker_fault")
+                if isinstance(worker.adapter, _AbortableWorkerAdapter):
+                    worker.adapter.abort("multi_worker_fault")
+                else:
+                    worker.adapter.close("multi_worker_fault")
             except Exception as close_exc:
                 error.add_note(f"worker {worker.index} abort failed: {close_exc}")
         self._executor.shutdown(wait=False, cancel_futures=True)

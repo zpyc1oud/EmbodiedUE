@@ -445,6 +445,21 @@ class UERLSession:
         if error is not None:
             raise error
 
+    def abort(self, reason: str = "aborted") -> None:
+        """Immediately abort the Bridge transport and owned Worker without graceful shutdown.
+
+        Safe to call concurrently while another thread is blocked inside an
+        in-flight Bridge exchange; never calls ``bridge.shutdown()`` so it does
+        not contend on the single-request exchange lock.
+        """
+
+        if self._state is SessionState.CLOSED:
+            return
+        self._state = SessionState.FAILED
+        error = _close_resources(self._controller, self._bridge, reason, abort_process=True)
+        if error is not None:
+            raise error
+
     def _fail(self, reason: str, error: BaseException) -> None:
         self._state = SessionState.FAILED
         _close_resources(self._controller, self._bridge, reason, error)
@@ -459,11 +474,14 @@ def _close_resources(
     bridge: IBridgeSession | None,
     reason: str,
     error: BaseException | None = None,
+    *,
+    abort_process: bool = False,
 ) -> BaseException | None:
     """Attempt both Session cleanups and retain the first failure with later notes."""
 
     bridge_cleanup = (("Bridge", bridge.close),) if bridge is not None else ()
-    for resource, close in (*bridge_cleanup, ("Worker", lambda: controller.close(reason))):
+    worker_cleanup = controller.abort if abort_process else controller.close
+    for resource, close in (*bridge_cleanup, ("Worker", lambda: worker_cleanup(reason))):
         try:
             close()
         except BaseException as cleanup_error:
