@@ -37,6 +37,9 @@ def _number(value: float, path: str) -> None:
     # Range check before conversion also rejects huge integers without OverflowError.
     if type(value) not in (int, float) or not -_MAX_FLOAT <= value <= _MAX_FLOAT:
         raise _invalid(path, "expected a finite float32 value")
+    # Half the minimum subnormal is a tie that rounds to zero in float32.
+    if 0 < abs(value) <= 2**-150:
+        raise _invalid(path, "nonzero value would underflow to float32 zero")
 
 
 def _index(value: int, path: str, *, minimum: int = 0) -> None:

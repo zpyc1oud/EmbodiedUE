@@ -13,9 +13,11 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from uerl.core.config.robot import RobotSpec
 from uerl.core.inputs import InputField, InputRegistry
 
 from .io_contract import DeployContract, RawFieldSpec, _invalid, _number, _unique
+from .schema import RobotRuntimeActuator
 
 _ELAPSED = "episode_elapsed_s"
 
@@ -42,24 +44,73 @@ def _provider_unit(descriptor: InputField, field: RawFieldSpec) -> str:
     return descriptor.unit
 
 
+def _host_names(values: Sequence[str], path: str) -> frozenset[str]:
+    if isinstance(values, (str, bytes, bytearray)) or not isinstance(values, Sequence):
+        raise _invalid(path, "expected a sequence of complete identifiers")
+    names = tuple(values)
+    _unique(names, path)
+    return frozenset(names)
+
+
+def _check_targets(contract: DeployContract, robot_spec: RobotSpec) -> None:
+    """InputField carries no joint index. Use the Run's actual actuator projection, not sensor name parsing."""
+    if not isinstance(robot_spec, RobotSpec) or len(contract.robot_runtime) != len(robot_spec.actuators):
+        raise _invalid("robot_runtime", "expected one target per bound RobotSpec actuator")
+    joints = robot_spec.topology.joints
+    _unique(tuple(joint.name for joint in joints), "topology.joints")
+    for index, (target, actuator) in enumerate(zip(contract.robot_runtime, robot_spec.actuators, strict=True)):
+        name = target.drive.joint
+        if (
+            type(actuator.index) is not int
+            or actuator.index != index
+            or type(actuator.joint_index) is not int
+            or not 0 <= actuator.joint_index < len(joints)
+        ):
+            raise _invalid(name, "invalid actuator column or topology index")
+        joint = joints[actuator.joint_index]
+        if (
+            type(joint.degrees_of_freedom) is not int
+            or joint.degrees_of_freedom != 1
+            or joint.unit != ("m" if joint.coordinate_type == "prismatic" else "rad")
+            or joint.name != actuator.joint
+            or joint.child_body_index != actuator.body_index
+            or (joint.coordinate, joint.coordinate_type) != (actuator.coordinate, actuator.coordinate_type)
+            or (joint.lower_limit, joint.upper_limit) != (target.lower_limit, target.upper_limit)
+        ):
+            raise _invalid(name, "actuator or position limits disagree with the bound topology")
+        if (target.coordinate, target.coordinate_type, target.target_mode, target.unit) != (
+            actuator.coordinate,
+            actuator.coordinate_type,
+            actuator.target_mode,
+            actuator.target_unit,
+        ):
+            raise _invalid(name, "target axis, mode or unit differs from the bound actuator")
+        if target.drive != RobotRuntimeActuator(
+            actuator.joint, actuator.stiffness, actuator.damping, actuator.effort_limit, actuator.default_pos
+        ):
+            raise _invalid(name, "joint order or drive parameters differ from the bound actuator")
+
+
 def resolve_frame_layout(
     contract: DeployContract,
     registry: InputRegistry,
     *,
+    robot_spec: RobotSpec,
     attachments: Sequence[str] = (),
     scene_bindings: Sequence[str] = (),
 ) -> FrameLayout:
     """Check persisted descriptors against installed providers and host bindings before use."""
+    _check_targets(contract, robot_spec)
     compiled = registry.compile(tuple(entry.spec for entry in contract.input_contract))
     if compiled.inputs != contract.input_contract:
         raise _invalid("input_contract", "installed provider and declared fields differ")
-    _unique(tuple(attachments), "attachments")
-    _unique(tuple(scene_bindings), "scene_bindings")
+    attachment_names = _host_names(attachments, "attachments")
+    scene_names = _host_names(scene_bindings, "scene_bindings")
     for entry in compiled.inputs:
         spec = entry.spec
-        if spec.attachment is not None and spec.attachment not in attachments:
+        if spec.attachment is not None and spec.attachment not in attachment_names:
             raise _invalid(spec.name, f"missing attachment {spec.attachment}")
-        if not set(spec.scene_bindings).issubset(scene_bindings):
+        if not set(spec.scene_bindings).issubset(scene_names):
             raise _invalid(spec.name, "missing scene binding")
 
     providers = {item.descriptor.name: item.descriptor for item in compiled.fields}

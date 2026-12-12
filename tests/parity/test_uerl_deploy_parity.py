@@ -18,6 +18,8 @@ import pytest
 import torch
 
 from tests.parity.cases.uerl.generate_models import generate
+from tests.python.builders import build_chain_topology
+from uerl.core.config.robot import ActuatorConfig, ResetConfig, RobotConfig, merge_robot_spec
 from uerl.core.inputs import InputField, InputRegistry, InputSpec, StateInputFactory
 from uerl.errors import ConfigError
 from uerl.policy.artifact import PolicyArtifact
@@ -42,6 +44,17 @@ _POSE = "robot.body.base_link.body_pose"
 _LINEAR = "robot.body.base_link.body_linear_velocity"
 _RIGHT = "robot.joint.right.joint_position"
 _LEFT = "robot.joint.left.joint_position"
+
+
+# Topology order differs from target order so a positional topology lookup fails.
+_ROBOT = merge_robot_spec(
+    RobotConfig(
+        actuators=(ActuatorConfig("right", 10, 1, 8, 0.125, 0.5), ActuatorConfig("left", 10, 1, 8, -0.25, 0.5)),
+        observations=(),
+        reset=ResetConfig(()),
+    ),
+    build_chain_topology(("base_link", "left_link", "right_link"), ("left", "right")),
+)
 
 
 def _binding(artifact: PolicyArtifact, *, stateful: bool) -> tuple[DeployContract, InputRegistry]:
@@ -82,7 +95,8 @@ def _binding(artifact: PolicyArtifact, *, stateful: bool) -> tuple[DeployContrac
         input_contract=registry.compile((spec,)).inputs,
         control_interface=artifact.control_interface,
         robot_runtime=tuple(
-            ActuatorTargetSpec(d, "twist", "revolute", "position", "rad") for d in artifact.robot_runtime.actuators
+            ActuatorTargetSpec(d, "twist", "revolute", "position", "rad", lower_limit=-1, upper_limit=1)
+            for d in artifact.robot_runtime.actuators
         ),
         timing=FixedTiming(0.005, 4),
     )
@@ -100,9 +114,16 @@ def _snapshot(frame: list[float]) -> dict[str, list[float]]:
     }
 
 
+def test_output_columns_follow_actuator_order_not_topology_order() -> None:
+    contract, registry = _binding(PolicyArtifact.read(_CASE / "legacy.uerlpol"), stateful=True)
+    wrong = replace(contract, robot_runtime=tuple(reversed(contract.robot_runtime)))
+    with pytest.raises(ConfigError, match="joint order"):
+        resolve_frame_layout(wrong, registry, robot_spec=_ROBOT)
+
+
 def test_masked_measurements_never_become_valid_zeros() -> None:
     contract, registry = _binding(PolicyArtifact.read(_CASE / "legacy.uerlpol"), stateful=False)
-    layout = resolve_frame_layout(contract, registry)
+    layout = resolve_frame_layout(contract, registry, robot_spec=_ROBOT)
     sample = _snapshot(_samples()[0]["raw_frame"])
     missing = np.ma.array(sample[_LINEAR], dtype=np.float32, mask=[False, True, False])
     with pytest.raises(ConfigError):
@@ -111,12 +132,13 @@ def test_masked_measurements_never_become_valid_zeros() -> None:
 
 def test_invalid_pose_clock_and_command_fail_before_inference() -> None:
     contract, registry = _binding(PolicyArtifact.read(_CASE / "legacy.uerlpol"), stateful=True)
-    layout = resolve_frame_layout(contract, registry)
+    layout = resolve_frame_layout(contract, registry, robot_spec=_ROBOT)
     sample = _snapshot(_samples()[1]["raw_frame"])
     for invalid in (
         {_POSE: [0] * 7},
         {_POSE: [0, 0, 0, 0, 0, 0, 1.02]},
         {"episode_elapsed_s": [-0.01]},
+        {"episode_elapsed_s": [-1e-50]},
         {"velocity": [0.0, 1.0]},
     ):
         with pytest.raises(ConfigError):
@@ -130,7 +152,7 @@ def test_invalid_pose_clock_and_command_fail_before_inference() -> None:
     ):
         io = replace(contract.io_contract, raw_fields=(*raw[:index], field, *raw[index + 1 :]))
         with pytest.raises(ConfigError):
-            resolve_frame_layout(replace(contract, io_contract=io), registry)
+            resolve_frame_layout(replace(contract, io_contract=io), registry, robot_spec=_ROBOT)
 
 
 def _samples() -> list[dict[str, Any]]:
@@ -231,7 +253,7 @@ def test_probe_replay(feedback: bool) -> None:
     layouts = {}
     for name in ("packed", "stateless"):
         contract, registry = _binding(artifact, stateful=name == "packed")
-        layouts[name] = resolve_frame_layout(contract, registry)
+        layouts[name] = resolve_frame_layout(contract, registry, robot_spec=_ROBOT)
         io = contract.io_contract
         assert {p.name: p.shape for p in io.inputs} == {p.name: tuple(p.shape) for p in sessions[name].get_inputs()}
         assert {p.name: p.shape for p in io.outputs} == {p.name: tuple(p.shape) for p in sessions[name].get_outputs()}

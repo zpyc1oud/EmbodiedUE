@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests.python.builders import build_cartpole_robot_spec
 from uerl.core.inputs import InputField, InputRegistry, InputSpec, RayGroundFactory, StateInputFactory
 from uerl.core.inputs.serialization import parse_input_contract
 from uerl.errors import ConfigError
@@ -28,6 +29,8 @@ from uerl.policy.io_contract import (
 from uerl.policy.packing import pack_raw_frame, resolve_frame_layout
 from uerl.policy.schema import RobotRuntimeActuator
 
+# examples/external-direct-cartpole is the DirectTask, not the built-in Manager.
+_ROBOT = build_cartpole_robot_spec()
 # Deliberately use an order different from the negotiated provider descriptor.
 _CART = (
     ("pole", "joint_position", "rad", -0.125),
@@ -73,6 +76,8 @@ def _cart() -> DeployContract:
                 "prismatic",
                 "effort",
                 "N",
+                lower_limit=-1,
+                upper_limit=1,
                 safe_effort=0,
             ),
         ),
@@ -91,9 +96,46 @@ def test_contract_and_packer_do_not_load_torch_or_runtime() -> None:
     )
 
 
+def test_target_is_checked_against_the_bound_cart_axis() -> None:
+    contract = _cart()
+    target = contract.robot_runtime[0]
+    for wrong in (
+        replace(target, coordinate="twist", coordinate_type="revolute", unit="N*m"),
+        replace(target, coordinate="linear_y"),
+        replace(target, target_mode="position", unit="m", safe_effort=None),
+        replace(target, drive=replace(target.drive, joint="pole")),
+        replace(target, drive=replace(target.drive, damping=0.25)),
+        replace(target, lower_limit=-2, upper_limit=2),
+    ):
+        with pytest.raises(ConfigError, match=r"cart|pole"):
+            resolve_frame_layout(replace(contract, robot_runtime=(wrong,)), _registry(), robot_spec=_ROBOT)
+
+
+def test_bind_checks_the_reflected_joint_and_does_not_infer_mode_from_stiffness() -> None:
+    contract = _cart()
+    actuator = _ROBOT.actuators[0]
+    cart, pole = _ROBOT.topology.joints
+    for wrong in (
+        replace(_ROBOT, actuators=(replace(actuator, joint_index=1),)),
+        replace(_ROBOT, topology=replace(_ROBOT.topology, joints=(replace(cart, unit="rad"), pole))),
+        replace(_ROBOT, topology=replace(_ROBOT.topology, joints=(replace(cart, degrees_of_freedom=True), pole))),
+    ):
+        with pytest.raises(ConfigError, match="topology"):
+            resolve_frame_layout(contract, _registry(), robot_spec=wrong)
+    explicit = replace(_ROBOT, actuators=(replace(actuator, target_mode="position", target_unit="m"),))
+    position = replace(contract.robot_runtime[0], target_mode="position", unit="m", safe_effort=None)
+    resolve_frame_layout(replace(contract, robot_runtime=(position,)), _registry(), robot_spec=explicit)
+
+
+def test_positive_effort_limit_cannot_round_to_zero() -> None:
+    target = _cart().robot_runtime[0]
+    with pytest.raises(ConfigError, match="effort_limit"):
+        replace(target, drive=replace(target.drive, effort_limit=1e-50))
+
+
 def test_direct_cartpole_uses_declared_order_si_and_zero_effort_baseline() -> None:
     contract = _cart()
-    layout = resolve_frame_layout(contract, _registry())
+    layout = resolve_frame_layout(contract, _registry(), robot_spec=_ROBOT)
     frame = pack_raw_frame(layout, dict(reversed(_SAMPLES.items())))
     assert frame.dtype == np.float32 and frame.shape == (1, 4)
     np.testing.assert_array_equal(frame, [[-0.125, 2.75, 0.875, -0.75]])
@@ -172,7 +214,7 @@ def test_duplicate_hole_overlap_bounds_and_unknown_sources() -> None:
 @pytest.mark.parametrize("value", [True, float("nan"), float("inf"), 10**400, 1e40, "1", None])
 def test_invalid_physical_values(value: Any) -> None:
     contract = _cart()
-    layout = resolve_frame_layout(contract, _registry())
+    layout = resolve_frame_layout(contract, _registry(), robot_spec=_ROBOT)
     with pytest.raises(ConfigError):
         pack_raw_frame(layout, {**_SAMPLES, _FIELDS[0].name: [value]})
     with pytest.raises(ConfigError):
@@ -207,7 +249,7 @@ def test_version_timing_target_mapping_and_limits() -> None:
         {"safe_effort": 101},
         {"safe_effort": None},
         {"lower_limit": 1, "upper_limit": 2},
-        {"lower_limit": 1},
+        {"lower_limit": None},
         {"drive": replace(target.drive, effort_limit=0)},
     ):
         with pytest.raises(ConfigError):
@@ -235,26 +277,52 @@ def test_provider_metadata_and_scene_are_checked_before_sampling() -> None:
     bound = replace(contract, io_contract=io, input_contract=tuple(reversed(rows)))
     registry = _registry()
     with pytest.raises(ConfigError, match="not installed"):
-        resolve_frame_layout(bound, registry)
+        resolve_frame_layout(bound, registry, robot_spec=_ROBOT)
     registry.register(RayGroundFactory())
     with pytest.raises(ConfigError, match="attachment"):
-        resolve_frame_layout(bound, registry, scene_bindings=("ground",))
+        resolve_frame_layout(bound, registry, robot_spec=_ROBOT, scene_bindings=("ground",))
     with pytest.raises(ConfigError, match="scene"):
-        resolve_frame_layout(bound, registry, attachments=("root",))
-    layout = resolve_frame_layout(bound, registry, attachments=("root",), scene_bindings=("ground",))
+        resolve_frame_layout(bound, registry, robot_spec=_ROBOT, attachments=("root",))
+    layout = resolve_frame_layout(bound, registry, robot_spec=_ROBOT, attachments=("root",), scene_bindings=("ground",))
     frame = pack_raw_frame(layout, {"input.ground.clearance": [0.0], _FIELDS[0].name: [0.25]})
     np.testing.assert_array_equal(frame, [[0.25, 0]])
     bad = replace(rows[0], spec=replace(rows[0].spec, provider_version=2))
     with pytest.raises(ConfigError, match="version"):
-        resolve_frame_layout(replace(contract, input_contract=(bad,)), registry)
+        resolve_frame_layout(replace(contract, input_contract=(bad,)), registry, robot_spec=_ROBOT)
     bad = replace(rows[0], fields=(replace(rows[0].fields[0], shape=(2,)),))
     with pytest.raises(ConfigError):
-        resolve_frame_layout(replace(contract, input_contract=(bad,)), registry)
+        resolve_frame_layout(replace(contract, input_contract=(bad,)), registry, robot_spec=_ROBOT)
+
+
+@pytest.mark.parametrize(
+    "attachments,bindings",
+    [
+        ("farm", ("g",)),
+        (("arm",), "ground"),
+        ("arm", ("g",)),
+        (("arm",), "g"),
+        (("farm",), ("g",)),
+        (("arm",), ("ground",)),
+        (b"arm", ("g",)),
+        (("arm",), b"g"),
+    ],
+)
+def test_host_bindings_require_sequences_of_exact_identifiers(attachments: Any, bindings: Any) -> None:
+    registry = _registry()
+    registry.register(RayGroundFactory())
+    ray = InputSpec("probe", "uerl.ray_ground", 1, attachment="arm", scene_bindings=("g",))
+    field = RawFieldSpec(0, 1, "provider", "input.probe.height", 0, "m", "world/z-relative")
+    cart = _cart()
+    io = replace(cart.io_contract, raw_fields=(field, *cart.io_contract.raw_fields[1:]))
+    contract = replace(cart, io_contract=io, input_contract=registry.compile((cart.input_contract[0].spec, ray)).inputs)
+    resolve_frame_layout(contract, registry, robot_spec=_ROBOT, attachments=("arm",), scene_bindings=["g"])
+    with pytest.raises(ConfigError):
+        resolve_frame_layout(contract, registry, robot_spec=_ROBOT, attachments=attachments, scene_bindings=bindings)
 
 
 def test_missing_wrong_or_ambiguous_samples_fail() -> None:
     contract = _cart()
-    layout = resolve_frame_layout(contract, _registry())
+    layout = resolve_frame_layout(contract, _registry(), robot_spec=_ROBOT)
     name = _FIELDS[0].name
     for invalid in ({}, {**_SAMPLES, name: [0, 1]}, {**_SAMPLES, name.upper(): [1]}, {**_SAMPLES, name: np.ones(1)}):
         with pytest.raises(ConfigError):
@@ -263,7 +331,7 @@ def test_missing_wrong_or_ambiguous_samples_fail() -> None:
         first, *rest = contract.io_contract.raw_fields
         io = replace(contract.io_contract, raw_fields=(replace(first, **change), *rest))
         with pytest.raises(ConfigError):
-            resolve_frame_layout(replace(contract, io_contract=io), _registry())
+            resolve_frame_layout(replace(contract, io_contract=io), _registry(), robot_spec=_ROBOT)
 
 
 def test_command_timeout_is_decided_by_caller_and_default_is_opt_in() -> None:
@@ -273,16 +341,16 @@ def test_command_timeout_is_decided_by_caller_and_default_is_opt_in() -> None:
     field = RawFieldSpec(0, 1, "command", "command", 0, "m/s", "body")
     io = replace(contract.io_contract, raw_fields=(field, *contract.io_contract.raw_fields[1:]))
     with pytest.raises(ConfigError, match="command"):
-        resolve_frame_layout(replace(contract, io_contract=io), _registry())
+        resolve_frame_layout(replace(contract, io_contract=io), _registry(), robot_spec=_ROBOT)
     required = replace(contract, io_contract=io, control_interface=controls)
     with pytest.raises(ConfigError, match="command"):
-        pack_raw_frame(resolve_frame_layout(required, _registry()), _SAMPLES)
+        pack_raw_frame(resolve_frame_layout(required, _registry(), robot_spec=_ROBOT), _SAMPLES)
     defaulted = replace(io, raw_fields=(replace(field, missing_data="channel_default"), *io.raw_fields[1:]))
-    layout = resolve_frame_layout(replace(required, io_contract=defaulted), _registry())
+    layout = resolve_frame_layout(replace(required, io_contract=defaulted), _registry(), robot_spec=_ROBOT)
     assert pack_raw_frame(layout, {**_SAMPLES, "command": [0.0]})[0, 0] == 0
     assert pack_raw_frame(layout, _SAMPLES)[0, 0] == 0.125
     with pytest.raises(ConfigError):
         pack_raw_frame(layout, {**_SAMPLES, "command": [float("nan")]})
     duplicate = replace(controls, channels=(channel, replace(channel, name="COMMAND")))
     with pytest.raises(ConfigError):
-        resolve_frame_layout(replace(required, control_interface=duplicate), _registry())
+        resolve_frame_layout(replace(required, control_interface=duplicate), _registry(), robot_spec=_ROBOT)
