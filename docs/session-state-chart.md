@@ -10,16 +10,18 @@ stateDiagram-v2
     disconnected --> connected: connect_ok
     disconnected --> failed: connect_fault (close transport)
     disconnected --> closed: close (close transport)
+    connected --> connected: describe_ok
     connected --> initialized: initialize_ok
     connected --> failed: fault_or_timeout (close transport)
     connected --> closed: shutdown_ok (close transport)
     connected --> closed: close (close transport)
-    initialized --> ready: reset_ok
+    initialized --> ready: acknowledge_ready_ok
     initialized --> failed: fault_or_timeout (close transport)
     initialized --> closed: shutdown_ok (close transport)
     initialized --> closed: close (close transport)
     ready --> ready: step_ok
     ready --> ready: reset_ok
+    ready --> ready: event_ok
     ready --> failed: fault_or_timeout (close transport)
     ready --> closed: shutdown_ok (close transport)
     ready --> closed: close (close transport)

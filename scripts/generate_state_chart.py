@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -13,38 +12,15 @@ for _p in (REPO_ROOT, REPO_ROOT / "src"):
         sys.path.insert(0, str(_p))
 
 from uerl.core.codec.protocol_types import BridgeState
-
-
-@dataclass(frozen=True, slots=True)
-class StateTransition:
-    """One legal U4 SocketBridgeSession lifecycle transition."""
-
-    source: BridgeState
-    event: str
-    target: BridgeState
-    closes_transport: bool = False
-
-
-SESSION_TRANSITIONS: tuple[StateTransition, ...] = (
-    StateTransition(BridgeState.DISCONNECTED, "connect_ok", BridgeState.CONNECTED),
-    StateTransition(BridgeState.DISCONNECTED, "connect_fault", BridgeState.FAILED, closes_transport=True),
-    StateTransition(BridgeState.DISCONNECTED, "close", BridgeState.CLOSED, closes_transport=True),
-    StateTransition(BridgeState.CONNECTED, "initialize_ok", BridgeState.INITIALIZED),
-    StateTransition(BridgeState.CONNECTED, "fault_or_timeout", BridgeState.FAILED, closes_transport=True),
-    StateTransition(BridgeState.CONNECTED, "shutdown_ok", BridgeState.CLOSED, closes_transport=True),
-    StateTransition(BridgeState.CONNECTED, "close", BridgeState.CLOSED, closes_transport=True),
-    StateTransition(BridgeState.INITIALIZED, "reset_ok", BridgeState.READY),
-    StateTransition(BridgeState.INITIALIZED, "fault_or_timeout", BridgeState.FAILED, closes_transport=True),
-    StateTransition(BridgeState.INITIALIZED, "shutdown_ok", BridgeState.CLOSED, closes_transport=True),
-    StateTransition(BridgeState.INITIALIZED, "close", BridgeState.CLOSED, closes_transport=True),
-    StateTransition(BridgeState.READY, "step_ok", BridgeState.READY),
-    StateTransition(BridgeState.READY, "reset_ok", BridgeState.READY),
-    StateTransition(BridgeState.READY, "fault_or_timeout", BridgeState.FAILED, closes_transport=True),
-    StateTransition(BridgeState.READY, "shutdown_ok", BridgeState.CLOSED, closes_transport=True),
-    StateTransition(BridgeState.READY, "close", BridgeState.CLOSED, closes_transport=True),
+from uerl.core.codec.session import (
+    SESSION_TRANSITIONS as SESSION_TRANSITIONS,
 )
-
-TERMINAL_STATES: frozenset[BridgeState] = frozenset({BridgeState.FAILED, BridgeState.CLOSED})
+from uerl.core.codec.session import (
+    TERMINAL_STATES as TERMINAL_STATES,
+)
+from uerl.core.codec.session import (
+    StateTransition as StateTransition,
+)
 
 
 def render_session_state_chart_markdown() -> str:

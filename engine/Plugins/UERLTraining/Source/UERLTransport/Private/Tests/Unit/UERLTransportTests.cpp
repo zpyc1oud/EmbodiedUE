@@ -80,6 +80,20 @@ bool FUERLCanonicalJsonTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("canonical hash succeeds"), UERLJson::CanonicalSha256(Object, Hash, Error));
 	TestEqual(TEXT("cross-language JCS golden"), Hash,
 		TEXT("cdab067e9f3beb32d1252cfd63e492592fecbf591b0d08cadb24bb17f3864246"));
+	TSharedRef<FJsonObject> MixedCase = MakeShared<FJsonObject>();
+	MixedCase->SetNumberField(TEXT("b"), 1);
+	MixedCase->SetNumberField(TEXT("A"), 2);
+	MixedCase->SetNumberField(TEXT("a"), 3);
+	FString MixedCanonical;
+	TestTrue(TEXT("mixed-case object canonicalizes"),
+		UERLJson::CanonicalizeObject(MixedCase, MixedCanonical, Error));
+	TestEqual(TEXT("mixed-case keys use case-sensitive UTF-16 order"),
+		MixedCanonical, TEXT("{\"A\":2,\"a\":3,\"b\":1}"));
+	FString MixedHash;
+	TestTrue(TEXT("mixed-case canonical hash succeeds"),
+		UERLJson::CanonicalSha256(MixedCase, MixedHash, Error));
+	TestEqual(TEXT("mixed-case JCS SHA-256 matches Python golden"), MixedHash,
+		TEXT("4e37ea935b466ff504588cbec40a5f03155f4699727d58bc43dd4fef9d7c2324"));
 	TSharedPtr<FJsonObject> Parsed;
 	const TArray<uint8> NumberJson = UERLJson::ToUtf8(TEXT("{\"numbers\":[1e30,4.50,2e-3,1e-27]}"));
 	if (!TestTrue(TEXT("strict number JSON parses"), UERLJson::ParseStrictObject(NumberJson, Parsed, Error))
@@ -274,6 +288,60 @@ bool FUERLStepDecimationLayoutTest::RunTest(const FString& Parameters)
 		WrongDType, Payload, Decimation, Error));
 
 	AddInfo(TEXT("[VERIFY] AC_PY_UNIT_DT_009: UE decodes one little-endian int32 step_decimation scalar and rejects malformed segments"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLLayoutHashProtocolVersionTest,
+	"UERL.Unit.Transport.LayoutHashProtocolVersion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLLayoutHashProtocolVersionTest::RunTest(const FString& Parameters)
+{
+	FUERLFieldDescriptor Field;
+	Field.Name = TEXT("robot.state");
+	Field.Shape = {};
+	Field.Unit = TEXT("unit");
+	Field.CoordinateFrame = TEXT("test-frame");
+	Field.Semantic = TEXT("state");
+	Field.Source = TEXT("uerl.test");
+	Field.Width = 1;
+	FUERLBatchSchema Schema;
+	Schema.ActionFields = { { Field, 0 } };
+	Schema.StateFields = { { Field, 0 } };
+	Schema.ActionWidth = 1;
+	Schema.StateWidth = 1;
+
+	UERLBatchLayout::FSet Layouts;
+	FString Error;
+	TestTrue(TEXT("layout compiles"), UERLBatchLayout::Compile(2, Schema, Layouts, Error));
+
+	auto MakeHashInput = [&Layouts](uint16 MinorVersion)
+	{
+		TSharedRef<FJsonObject> HashInput = MakeShared<FJsonObject>();
+		TSharedRef<FJsonObject> Version = MakeShared<FJsonObject>();
+		Version->SetNumberField(TEXT("major"), UERLProtocol::Major);
+		Version->SetNumberField(TEXT("minor"), MinorVersion);
+		HashInput->SetObjectField(TEXT("protocol_version"), Version);
+		HashInput->SetStringField(TEXT("layout_kind"), TEXT("initial_state"));
+		HashInput->SetNumberField(TEXT("batch_size"), 2);
+		HashInput->SetStringField(TEXT("byte_order"), TEXT("little"));
+		HashInput->SetNumberField(TEXT("alignment"), 8);
+		HashInput->SetArrayField(TEXT("ordered_segments"), Layouts.InitialState.ToJson()->GetArrayField(TEXT("segments")));
+		return HashInput;
+	};
+
+	FString ExpectedHash;
+	TestTrue(TEXT("expected protocol-version hash computes"),
+		UERLJson::CanonicalSha256(MakeHashInput(UERLProtocol::Minor), ExpectedHash, Error));
+	TestEqual(TEXT("FinishLayout hashes UERLProtocol::Minor"), Layouts.InitialState.LayoutHash, ExpectedHash);
+	TestEqual(TEXT("LayoutId derives from protocol-version hash"), Layouts.InitialState.LayoutId,
+		FCString::Strtoui64(*ExpectedHash.Left(16), nullptr, 16));
+
+	FString DifferentMinorHash;
+	TestTrue(TEXT("bumped minor hash computes"),
+		UERLJson::CanonicalSha256(MakeHashInput(static_cast<uint16>(UERLProtocol::Minor + 1u)), DifferentMinorHash, Error));
+	TestNotEqual(TEXT("changing minor version changes layout hash"), Layouts.InitialState.LayoutHash, DifferentMinorHash);
 	return true;
 }
 
