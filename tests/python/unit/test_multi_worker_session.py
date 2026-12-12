@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -434,3 +436,114 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert rc == 0
     assert captured[0]["num_workers"] == 4
+
+
+class _BlockingFaultWorker(_FakeWorkerSession):
+    """Fake worker that either fails immediately or blocks until close() interrupts it."""
+
+    def __init__(
+        self,
+        config: ResolvedRunConfig,
+        spec: RobotSpec,
+        *,
+        fail_on: str | None = None,
+        block_on: str | None = None,
+        block_timeout_s: float = 5.0,
+    ) -> None:
+        super().__init__(config, spec)
+        self._fail_on = fail_on
+        self._block_on = block_on
+        self._block_timeout_s = block_timeout_s
+        self.aborted = threading.Event()
+        self.entered_block = threading.Event()
+        self.unblocked_by_close = False
+
+    def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
+        if self._fail_on == "step":
+            raise SessionError("worker 0 step crashed")
+        if self._block_on == "step":
+            self.entered_block.set()
+            self.unblocked_by_close = self.aborted.wait(timeout=self._block_timeout_s)
+            raise SessionError("sibling step aborted")
+        return super().step(command, step_decimation=step_decimation)
+
+    def reset(
+        self,
+        reset_mask: torch.Tensor,
+        terrain_levels: torch.Tensor | None = None,
+        reset_values: torch.Tensor | None = None,
+    ) -> PostResetState:
+        if self._fail_on == "reset":
+            raise SessionError("worker 0 reset crashed")
+        if self._block_on == "reset":
+            self.entered_block.set()
+            self.unblocked_by_close = self.aborted.wait(timeout=self._block_timeout_s)
+            raise SessionError("sibling reset aborted")
+        return super().reset(reset_mask, terrain_levels=terrain_levels, reset_values=reset_values)
+
+    def close(self, reason: str = "session_close") -> None:
+        super().close(reason)
+        self.aborted.set()
+
+
+@pytest.mark.parametrize("failing_op", ["step", "reset"])
+def test_multi_worker_fails_fast_aborts_blocked_sibling_and_rejects_subsequent_calls(
+    tmp_path: Path,
+    failing_op: str,
+) -> None:
+    workers: dict[int, _BlockingFaultWorker] = {}
+    spec = _robot_spec()
+
+    def make_worker(cfg: ResolvedRunConfig, _dev: object) -> _BlockingFaultWorker:
+        idx = cfg.worker.run_seed - 100
+        worker = _BlockingFaultWorker(
+            cfg,
+            spec,
+            fail_on=failing_op if idx == 0 else None,
+            block_on=failing_op if idx == 1 else None,
+            block_timeout_s=5.0,
+        )
+        workers[idx] = worker
+        return worker
+
+    session = MultiWorkerDirectSession.open(
+        _config(tmp_path / f"fault-{failing_op}", slot_count=4),
+        num_workers=2,
+        worker_factory=make_worker,
+        port_allocator=lambda n: [51000 + i for i in range(n)],
+    )
+    session.initialize_with_robot_spec(
+        SessionSchema((), ()),
+        lambda _s, _o: SessionSchema(({"name": "robot.body.root.body_pose", "dtype": "float32", "shape": [7]},), ()),
+    )
+    session.acknowledge_ready()
+
+    actions = torch.zeros((4, 2), dtype=torch.float32)
+    mask = torch.ones(4, dtype=torch.bool)
+
+    def _invoke() -> object:
+        if failing_op == "step":
+            return session.step(PhysicalCommandBatch({"robot.actuator.target": actions}), step_decimation=4)
+        return session.reset(mask)
+
+    start = time.perf_counter()
+    with pytest.raises(SessionError, match=f"worker 0 {failing_op} crashed"):
+        _invoke()
+    elapsed_s = time.perf_counter() - start
+
+    assert elapsed_s < 0.2
+    assert workers[0].close_calls == ["multi_worker_fault"]
+    assert workers[1].close_calls == ["multi_worker_fault"]
+    assert workers[1].aborted.is_set()
+
+    with pytest.raises(SessionError, match="failed"):
+        session.step(PhysicalCommandBatch({"robot.actuator.target": actions}), step_decimation=4)
+    with pytest.raises(SessionError, match="failed"):
+        session.reset(mask)
+    with pytest.raises(SessionError, match="failed"):
+        session.reset(torch.zeros(4, dtype=torch.bool))
+
+    # Closing an already-failed session is an idempotent no-op.
+    session.close("done")
+    assert workers[0].close_calls == ["multi_worker_fault"]
+    assert workers[1].close_calls == ["multi_worker_fault"]

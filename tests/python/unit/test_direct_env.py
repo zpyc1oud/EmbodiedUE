@@ -1492,3 +1492,35 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
 
     env.close()
     assert events[-1] == "close"
+
+
+def test_include_terminal_info_skips_double_observation_computation_when_no_reset() -> None:
+    """include_terminal_info=True builds observations once on non-reset steps and twice on reset steps."""
+
+    session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.4]))
+    task = _LifecycleTask(max_episode_steps=10)
+    env = UERLDirectEnv(session, task, include_terminal_info=True)
+    assert len(task.observed_previous_actions) == 1
+
+    # Non-reset step (any_reset == False): build_observations must run exactly once.
+    obs_no_reset, _rew, terminated, truncated, info_no_reset = env.step(torch.tensor([[0.5], [-0.5]]))
+    assert not bool((terminated | truncated).any())
+    assert len(task.observed_previous_actions) == 2
+    assert torch.equal(obs_no_reset["policy"], torch.tensor([[0.2], [0.3]]))
+    assert torch.equal(info_no_reset["terminal_observation"]["policy"], torch.tensor([[0.2], [0.3]]))
+    assert torch.equal(info_no_reset["terminal_raw_state"]["state.value"], torch.tensor([[0.2], [0.3]]))
+
+    # Verify terminal_observation is cloned (no aliasing with returned obs or internal cache).
+    obs_no_reset["policy"].fill_(-9.0)
+    assert torch.equal(info_no_reset["terminal_observation"]["policy"], torch.tensor([[0.2], [0.3]]))
+    assert torch.equal(env.get_observations()["policy"], torch.tensor([[0.2], [0.3]]))
+
+    # Reset step (any_reset == True): build_observations runs twice (pre-reset terminal + post-reset).
+    session.transition = _state([1.5, 0.2])
+    obs_reset, _rew, terminated, truncated, info_reset = env.step(torch.tensor([[0.25], [0.75]]))
+    assert bool((terminated | truncated).any())
+    assert len(task.observed_previous_actions) == 4
+    assert torch.equal(info_reset["terminal_observation"]["policy"], torch.tensor([[1.5], [0.2]]))
+    assert torch.equal(obs_reset["policy"], torch.tensor([[0.1], [0.2]]))
+
+    env.close()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import socket
 import time
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -165,6 +165,7 @@ class MultiWorkerDirectSession:
         self._last_step_timing: dict[str, float] = {}
         self._last_reset_timing: dict[str, float] = {}
         self._closed = False
+        self._failed = False
 
     @classmethod
     def open(
@@ -284,6 +285,7 @@ class MultiWorkerDirectSession:
     ) -> InitialState:
         """Describe topology on all workers in parallel, bind schema once, and commit in parallel."""
 
+        self._ensure_operational()
         try:
             described = self._run_parallel(self._workers, lambda w: w.adapter.describe_topology(schema))
             _desc0, spec0, shapes0 = described[0]
@@ -319,6 +321,7 @@ class MultiWorkerDirectSession:
     def acknowledge_ready(self) -> None:
         """Acknowledge Ready across all workers in parallel."""
 
+        self._ensure_operational()
         try:
             self._run_parallel(self._workers, lambda w: w.adapter.acknowledge_ready())
         except Exception:
@@ -328,6 +331,7 @@ class MultiWorkerDirectSession:
     def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
         """Dispatch full-batch commands across all workers in parallel and gather TransitionState."""
 
+        self._ensure_operational()
         sub_commands = [
             PhysicalCommandBatch({name: tensor[w.start : w.end] for name, tensor in command.values.items()})
             for w in self._workers
@@ -351,6 +355,7 @@ class MultiWorkerDirectSession:
     ) -> PostResetState:
         """Reset only workers whose slice has ``True`` entries in ``reset_mask``."""
 
+        self._ensure_operational()
         mask_vec = reset_mask.to(device=self._device, dtype=torch.bool).reshape(-1)
         if mask_vec.shape != (self.num_slots,):
             raise SessionError("reset mask must be a vector with one value per Slot")
@@ -417,6 +422,7 @@ class MultiWorkerDirectSession:
     def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
         """Partition an event effect across workers whose masks select any rows."""
 
+        self._ensure_operational()
         mask_vec = effect.mask.detach().to(device="cpu", dtype=torch.bool).reshape(-1)
         if mask_vec.numel() != self.num_slots:
             raise SessionError("event mask must contain one value per Slot")
@@ -480,18 +486,36 @@ class MultiWorkerDirectSession:
         if first_error is not None:
             raise first_error
 
+    def _ensure_operational(self) -> None:
+        if self._failed:
+            raise SessionError("multi-worker session has failed")
+        if self._closed:
+            raise SessionError("multi-worker session is closed")
+
+    def _fail_and_abort(self, error: BaseException, pending: set[Future[Any]]) -> None:
+        self._failed = True
+        self._closed = True
+        for future in pending:
+            future.cancel()
+        for worker in self._workers:
+            try:
+                worker.adapter.close("multi_worker_fault")
+            except Exception as close_exc:
+                error.add_note(f"worker {worker.index} abort failed: {close_exc}")
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
     def _run_parallel(self, items: Sequence[Any], fn: Callable[[Any], Any]) -> list[Any]:
+        self._ensure_operational()
         futures = [self._executor.submit(fn, item) for item in items]
-        wait(futures)
-        results: list[Any] = []
+        done, not_done = wait(futures, return_when=FIRST_EXCEPTION)
         first_error: BaseException | None = None
         for future in futures:
-            exc = future.exception()
-            if exc is not None:
-                if first_error is None:
+            if future in done:
+                exc = future.exception()
+                if exc is not None:
                     first_error = exc
-            else:
-                results.append(future.result())
+                    break
         if first_error is not None:
+            self._fail_and_abort(first_error, not_done)
             raise first_error
-        return results
+        return [future.result() for future in futures]

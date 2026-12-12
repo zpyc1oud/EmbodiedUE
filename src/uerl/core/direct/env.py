@@ -353,20 +353,14 @@ class UERLDirectEnv:
         self._record_post_step(step, scored)
 
         next_action_interval_dt = torch.full((self.num_envs,), transition_dt, dtype=torch.float32, device=self.device)
-        if self._include_terminal_info:
-            with self._stage("terminal_obs"):
-                terminal = capture_terminal_snapshots(
-                    self.task,
-                    step,
-                    scored,
-                    last_observations=self._last_observations,
-                    next_action_interval_dt=next_action_interval_dt,
-                )
-        else:
-            terminal = TerminalSnapshot(raw_state={}, observation={})
-
         reset_mask = scored.terminated | scored.truncated
         any_reset = bool(reset_mask.any())
+        terminal = self._capture_pre_reset_terminal(
+            step,
+            scored,
+            any_reset=any_reset,
+            next_action_interval_dt=next_action_interval_dt,
+        )
         metrics: Mapping[str, torch.Tensor | float] = scored.metrics
         if any_reset:
             metrics = {**metrics, **self.task.episode_reward_log(reset_mask)}
@@ -429,6 +423,12 @@ class UERLDirectEnv:
                 )
             )
         self._last_observations = _clone_observations(observations)
+        terminal = self._finalize_terminal_snapshot(
+            terminal,
+            any_reset=any_reset,
+            transition=transition,
+            observations=observations,
+        )
         reason, info = build_step_info(
             self._ledger,
             step,
@@ -449,6 +449,41 @@ class UERLDirectEnv:
             observations=observations,
         )
         return observations, scored.rewards, scored.terminated, scored.truncated, info
+
+    def _capture_pre_reset_terminal(
+        self,
+        step: StepTransition,
+        scored: ScoredStep,
+        *,
+        any_reset: bool,
+        next_action_interval_dt: torch.Tensor,
+    ) -> TerminalSnapshot:
+        if not (self._include_terminal_info and any_reset):
+            return TerminalSnapshot(raw_state={}, observation={})
+        with self._stage("terminal_obs"):
+            return capture_terminal_snapshots(
+                self.task,
+                step,
+                scored,
+                last_observations=self._last_observations,
+                next_action_interval_dt=next_action_interval_dt,
+            )
+
+    def _finalize_terminal_snapshot(
+        self,
+        terminal: TerminalSnapshot,
+        *,
+        any_reset: bool,
+        transition: TransitionState,
+        observations: Mapping[str, torch.Tensor],
+    ) -> TerminalSnapshot:
+        if not (self._include_terminal_info and not any_reset):
+            return terminal
+        with self._stage("terminal_obs"):
+            return TerminalSnapshot(
+                raw_state=_clone_mapping(transition.values),
+                observation=_clone_observations(observations),
+            )
 
     def _execute_session_step(
         self,
