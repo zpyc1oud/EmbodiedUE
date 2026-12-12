@@ -19,14 +19,17 @@ public class UERLPolicy : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
-			"AIModule",
 			"Json",
-			"NavigationSystem",
-			// NNE interface + ORT CPU runtime (ticket 14). Runtime is also
-			// declared in UERLEngine.uplugin so GetRuntime("NNERuntimeORTCpu") works.
+			// NNE interface only; NNERuntimeORT is declared in UERLEngine.uplugin
+			// so GetRuntime("NNERuntimeORTCpu") resolves at runtime without a link dep.
 			"NNE",
-			"NNERuntimeORT",
 		});
+
+		if (Target.bBuildEditor || Target.bBuildDeveloperTools)
+		{
+			// AIController / PathFollowingComponent are only used by Private/Tests/.
+			PrivateDependencyModuleNames.Add("AIModule");
+		}
 
 		SetupGameplayDebuggerSupport(Target);
 	}

@@ -362,3 +362,108 @@ def test_cpp_test_layout_parity_handles_ancestor_tests_dir_and_stray_files(tmp_p
     assert not report.ok
     flagged = {Path(item.path).name for item in report.violations}
     assert flagged == {"StrayTests.cpp", "BadPrefixTests.cpp"}
+
+
+def test_plugin_split_enforces_explicit_plugin_allowlist(tmp_path: Path) -> None:
+    uplugin = tmp_path / "engine/Plugins/UERLEngine/UERLEngine.uplugin"
+    uplugin.parent.mkdir(parents=True)
+    uplugin.write_text(
+        json.dumps(
+            {
+                "Modules": [{"Name": "UERLPolicy"}],
+                "Plugins": [
+                    {"Name": "NNERuntimeORT", "Enabled": True},
+                    {"Name": "DataValidation", "Enabled": True},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_PLUGIN_SPLIT}))
+    assert ok_report.ok, ok_report.violations
+
+    uplugin.write_text(
+        json.dumps(
+            {
+                "Modules": [{"Name": "UERLPolicy"}],
+                "Plugins": [
+                    {"Name": "NNERuntimeORT", "Enabled": True},
+                    {"Name": "DataValidation", "Enabled": True},
+                    {"Name": "NavigationSystem", "Enabled": True},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_PLUGIN_SPLIT}))
+    assert not bad_report.ok
+    assert any("NavigationSystem" in item.message for item in bad_report.violations)
+    assert any(
+        "DataValidation" in item.remediation and "NNERuntimeORT" in item.remediation for item in bad_report.violations
+    )
+
+
+def test_build_closure_bans_unrealed_and_nneruntimeort_in_engine_runtime_modules(tmp_path: Path) -> None:
+    policy_build = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/UERLPolicy.Build.cs"
+    editor_build = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicyEditor/UERLPolicyEditor.Build.cs"
+    policy_build.parent.mkdir(parents=True)
+    editor_build.parent.mkdir(parents=True)
+
+    policy_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "NNE", "NNERuntimeORT", "UnrealEd" });\n',
+        encoding="utf-8",
+    )
+    editor_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd" });\n',
+        encoding="utf-8",
+    )
+    bad_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert not bad_report.ok
+    policy_violations = [item for item in bad_report.violations if "UERLPolicy.Build.cs" in item.path]
+    assert any("NNERuntimeORT" in item.message and "UnrealEd" in item.message for item in policy_violations)
+    assert all("UERLPolicyEditor" not in item.path for item in bad_report.violations)
+
+    policy_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "NNE" });\n',
+        encoding="utf-8",
+    )
+    ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert ok_report.ok, ok_report.violations
+
+
+def test_build_closure_ignores_commented_out_module_names_in_build_cs(tmp_path: Path) -> None:
+    policy_build = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/UERLPolicy.Build.cs"
+    policy_build.parent.mkdir(parents=True)
+    policy_build.write_text(
+        "PrivateDependencyModuleNames.AddRange(new[]\n"
+        "{\n"
+        '    // "UnrealEd" and "NNERuntimeORT" are intentionally not linked\n'
+        '    /* "NNERuntimeORT", "UnrealEd" */\n'
+        '    "NNE",\n'
+        "});\n",
+        encoding="utf-8",
+    )
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert report.ok, report.violations
+
+
+def test_build_closure_bans_unrealed_and_nneruntimeort_in_terrain_module(tmp_path: Path) -> None:
+    terrain_build = tmp_path / "engine/Plugins/UERLTraining/Source/UERLTerrain/UERLTerrain.Build.cs"
+    terrain_build.parent.mkdir(parents=True)
+    terrain_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "Chaos", "UnrealEd", "NNERuntimeORT" });\n',
+        encoding="utf-8",
+    )
+    bad_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert not bad_report.ok
+    assert any(
+        "UERLTerrain.Build.cs" in item.path and "UnrealEd" in item.message and "NNERuntimeORT" in item.message
+        for item in bad_report.violations
+    )
+
+    terrain_build.write_text(
+        'PrivateDependencyModuleNames.AddRange(new[] { "Chaos", "ProceduralMeshComponent" });\n',
+        encoding="utf-8",
+    )
+    ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
+    assert ok_report.ok, ok_report.violations

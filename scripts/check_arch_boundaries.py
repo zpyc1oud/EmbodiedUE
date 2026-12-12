@@ -60,7 +60,7 @@ ALL_RULES: tuple[str, ...] = (
     RULE_CPP_TEST_LAYOUT_PARITY,
 )
 
-ENGINE_FORBIDDEN_PLUGINS = frozenset({"UERLTraining", "ProceduralMeshComponent", "AIModule", "StateTreeModule"})
+ENGINE_ALLOWED_PLUGINS = frozenset({"NNERuntimeORT", "DataValidation"})
 ENGINE_FORBIDDEN_MODULES = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain"})
 RUNTIME_FORBIDDEN_DEPS = frozenset(
     {
@@ -71,17 +71,22 @@ RUNTIME_FORBIDDEN_DEPS = frozenset(
         "Networking",
         "UERLPolicyEditor",
         "UERLRobotEditor",
+        "UnrealEd",
+        "NNERuntimeORT",
     }
 )
 EDITOR_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLTransport", "UERLTerrain", "Sockets", "Networking"})
-TERRAIN_FORBIDDEN_DEPS = frozenset({"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking"})
+TERRAIN_FORBIDDEN_DEPS = frozenset(
+    {"UERLWorker", "UERLProvider", "UERLTransport", "Sockets", "Networking", "UnrealEd", "NNERuntimeORT"}
+)
 
+_BUILD_DEP_LIST_PATTERN = r"(?:(?:Public|Private)(?:Dependency|IncludePath)|DynamicallyLoaded)ModuleNames"
 _MODULE_DEP_RE = re.compile(
-    r"(?:Public|Private)DependencyModuleNames\.Add(?:Range)?\((.*?)\)\s*;",
+    rf"{_BUILD_DEP_LIST_PATTERN}\.Add(?:Range)?\((.*?)\)\s*;",
     re.DOTALL,
 )
 _STRING_RE = re.compile(r'"([^"]+)"')
-_SINGLE_ADD_RE = re.compile(r'(?:Public|Private)DependencyModuleNames\.Add\(\s*"([^"]+)"\s*\)')
+_SINGLE_ADD_RE = re.compile(rf'{_BUILD_DEP_LIST_PATTERN}\.Add\(\s*"([^"]+)"\s*\)')
 
 _CPP_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 _CPP_ROBOT_LITERAL_RE = re.compile(
@@ -216,7 +221,7 @@ def _strip_cpp_comments_preserving_lines(text: str) -> str:
 
 
 def _direct_build_deps(build_cs: Path) -> set[str]:
-    text = build_cs.read_text(encoding="utf-8-sig")
+    text = _strip_cpp_comments_preserving_lines(build_cs.read_text(encoding="utf-8-sig"))
     deps: set[str] = set()
     for block in _MODULE_DEP_RE.findall(text):
         deps.update(_STRING_RE.findall(block))
@@ -284,16 +289,17 @@ def _check_plugin_split(repo_root: Path) -> list[BoundaryViolation]:
         )
 
     engine_plugins = {str(item["Name"]): bool(item.get("Enabled", False)) for item in engine_data.get("Plugins", [])}
-    leaked_plugins = sorted(set(engine_plugins) & ENGINE_FORBIDDEN_PLUGINS)
-    if leaked_plugins:
+    disallowed_plugins = sorted(set(engine_plugins) - ENGINE_ALLOWED_PLUGINS)
+    if disallowed_plugins:
+        allowed_list = ", ".join(sorted(ENGINE_ALLOWED_PLUGINS))
         violations.append(
             BoundaryViolation(
                 RULE_UE_PLUGIN_SPLIT,
                 "error",
                 _rel(repo_root, engine_uplugin),
                 None,
-                f"UERLEngine.uplugin lists forbidden plugin dependencies: {leaked_plugins}",
-                "UERLEngine may depend only on NNERuntimeORT.",
+                f"UERLEngine.uplugin lists disallowed plugin dependencies: {disallowed_plugins}",
+                f"UERLEngine.uplugin may depend only on allowlisted plugins ({allowed_list}).",
             )
         )
     if engine_plugins.get("NNERuntimeORT") is not True:
@@ -348,7 +354,8 @@ def _check_build_closure(repo_root: Path) -> list[BoundaryViolation]:
                         _rel(repo_root, build_cs),
                         None,
                         f"{module} dependency closure includes forbidden modules: {leaked}",
-                        "Remove reverse dependencies on UERLTraining, Sockets/Networking, or Editor modules.",
+                        "Remove reverse dependencies on UERLTraining, Sockets/Networking, Editor/UnrealEd modules, "
+                        "or direct NNERuntimeORT link deps (use NNE + UERLEngine.uplugin).",
                     )
                 )
 
@@ -363,7 +370,7 @@ def _check_build_closure(repo_root: Path) -> list[BoundaryViolation]:
                     _rel(repo_root, terrain_build),
                     None,
                     f"UERLTerrain dependency closure includes forbidden modules: {leaked}",
-                    "Keep UERLTerrain independent of Worker, Provider, and Transport.",
+                    "Keep UERLTerrain independent of Worker, Provider, Transport, UnrealEd, and NNERuntimeORT.",
                 )
             )
     return violations
