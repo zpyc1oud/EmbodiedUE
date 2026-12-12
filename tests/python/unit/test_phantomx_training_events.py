@@ -121,7 +121,6 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
     monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_type)
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
-    monkeypatch.setattr(runner_module, "_attach_terrain_curriculum", lambda *_args, **_kwargs: None)
 
     from tests.python.unit.test_training_runner import _config
 

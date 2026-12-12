@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Protocol, cast, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from ..core.config import ResolvedRunConfig
 from ..core.config.options import parse_config_options as parse_config_options
 from ..core.config.robot import RobotSpec
 from ..core.direct.capabilities import CapabilityStatus
-from ..core.direct.curriculum import CurriculumManager
 from ..core.direct.env import UERLDirectEnv
 from ..core.direct.manager_task import ManagerBasedTask
 from ..core.direct.profiling import StageProfiler
 from ..core.direct.task import DirectTask
 from ..core.inputs import ResolvedInput
-from ..core.mdp.lib.curriculum import TerrainLevelTerm
 from ..core.mdp.managers.event import EventManager
 from ..core.mdp.plan import ActionPlan, ObservationPlan
 from ..runtime.session import (
@@ -30,6 +27,13 @@ from ..tasks.registry import TaskRegistry, create_default_registry
 from .checkpoint import TrainingOptions
 from .configuration import (
     DEFAULT_TRAINING_MAP as DEFAULT_TRAINING_MAP,
+)
+from .configuration import (
+    ENVIRONMENT_DEVICE as ENVIRONMENT_DEVICE,
+)
+from .configuration import (
+    TERRAIN_CURRICULUM_TERM,
+    build_run_curriculum,
 )
 from .configuration import (
     WORKER_LOCKSTEP_PHYSICS_ARGS as WORKER_LOCKSTEP_PHYSICS_ARGS,
@@ -61,14 +65,6 @@ class _HasInputRequirements(Protocol):
 class _HasShape(Protocol):
     @property
     def shape(self) -> tuple[int, ...]: ...
-
-
-# Adaptive Runs register the terrain term under this name; fixed-level Runs omit it.
-_TERRAIN_CURRICULUM_TERM = "terrain"
-# Keep UE/Session state and Task mathematics on CPU. RSL-RL receives this
-# environment device separately and moves observations/actions to its runner
-# device for model inference and PPO updates.
-ENVIRONMENT_DEVICE = "cpu"
 
 
 def resolve_runner_device(device: str) -> str:
@@ -262,13 +258,7 @@ def run_training(
 
     registry = create_default_registry()
     task, enable_noise, event_manager_factory = _prepare_training_task(registry, config, event_manager_factory)
-    curriculum_manager = registry.create_curriculum(
-        config.task_id,
-        config.task,
-        num_envs=config.worker.slot_count,
-        device=ENVIRONMENT_DEVICE,
-        run_seed=config.worker.run_seed,
-    )
+    curriculum_manager = build_run_curriculum(registry, config, terrain_level=terrain_level)
     session: UEWorkerSession | MultiWorkerDirectSession = (
         MultiWorkerDirectSession.open(config, num_workers=num_workers, device=ENVIRONMENT_DEVICE)
         if num_workers > 1
@@ -289,8 +279,6 @@ def run_training(
             if config.logging.enable_perf_log
             else None,
         )
-        if terrain_level is None:
-            curriculum_manager = _attach_terrain_curriculum(config, curriculum_manager)
         direct_env = UERLDirectEnv(
             session,
             task,
@@ -326,7 +314,7 @@ def run_training(
                 str(resume_checkpoint),
                 map_location=runner_device,
                 restore_curriculum=restore_curriculum,
-                skip_curriculum_terms=() if terrain_level is None else (_TERRAIN_CURRICULUM_TERM,),
+                skip_curriculum_terms=() if terrain_level is None else (TERRAIN_CURRICULUM_TERM,),
             )
             if freeze_observation_normalization:
                 runner.freeze_observation_normalization()
@@ -512,16 +500,8 @@ def run_evaluation(
         player_controller = _attach_play_controller(
             task, config, play_controller=play_controller, fixed_velocity=fixed_velocity
         )
-        curriculum_manager = registry.create_curriculum(
-            config.task_id,
-            config.task,
-            num_envs=config.worker.slot_count,
-            device=ENVIRONMENT_DEVICE,
-            run_seed=config.worker.run_seed,
-        )
-        if terrain_level is None:
-            curriculum_manager = _attach_terrain_curriculum(config, curriculum_manager)
-        else:
+        curriculum_manager = build_run_curriculum(registry, config, terrain_level=terrain_level)
+        if terrain_level is not None:
             # A requested playback tier is fixed for this evaluation.  A training
             # checkpoint may also contain adaptive command/terrain state; restoring
             # it into the fixed-tier manager would either change the requested tier
@@ -687,40 +667,6 @@ def _export_policy_onnx_sha1(
             robot_id=config.worker.robot_id,
         )
     return hashlib.sha1(artifact.onnx).hexdigest()
-
-
-def _task_name(task_id: str) -> str:
-    """Derive a stable generic RSL-RL name from a registered Task ID."""
-
-    return re.sub(r"[^A-Za-z0-9]+", "_", task_id).strip("_").lower()
-
-
-def _attach_terrain_curriculum(
-    config: ResolvedRunConfig,
-    curriculum_manager: CurriculumManager | None,
-) -> CurriculumManager | None:
-    """Add the registered terrain term to a normal adaptive Run.
-
-    Training and evaluation must expose the same named curriculum terms before
-    a checkpoint's curriculum state is restored.  Fixed-level playback omits
-    this helper so the requested terrain tier remains unchanged.
-    """
-
-    terrain_config = config.worker.terrain_config
-    if not terrain_config:
-        return curriculum_manager
-    terrain_term = TerrainLevelTerm(
-        num_levels=cast(int, terrain_config["num_levels"]),
-        num_envs=config.worker.slot_count,
-        terrain_size_x=float(cast(Sequence[float], terrain_config["cell_size"])[0]),
-        device=ENVIRONMENT_DEVICE,
-        seed=config.worker.run_seed,
-    )
-    if curriculum_manager is None:
-        return CurriculumManager({_TERRAIN_CURRICULUM_TERM: terrain_term})
-    if _TERRAIN_CURRICULUM_TERM in curriculum_manager.terms:
-        raise ValueError("curriculum manager already registers a terrain term")
-    return CurriculumManager({**curriculum_manager.terms, _TERRAIN_CURRICULUM_TERM: terrain_term})
 
 
 __all__ = [

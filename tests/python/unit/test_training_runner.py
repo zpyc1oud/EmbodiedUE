@@ -20,6 +20,7 @@ from uerl.core.config import (
 )
 from uerl.core.config.robot import RobotSpec
 from uerl.core.config.snapshot import decode_worker_args
+from uerl.core.direct.curriculum import CurriculumManager, CurriculumTerm
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
@@ -423,6 +424,8 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     checkpoint.write_bytes(b"adaptive terrain checkpoint")
     raw_session = Mock()
     registry = Mock()
+    commands = CurriculumManager({"command": CurriculumTerm()})
+    registry.create_curriculum.return_value = commands
     registry.create_task.return_value = Mock()
     direct_env = Mock()
     vec_env = Mock()
@@ -441,10 +444,56 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     run_training(config, terrain_level=3)
 
     assert direct_env_factory.call_args.kwargs["initial_terrain_level"] == 3
-    assert direct_env_factory.call_args.kwargs.get("curriculum") is None
+    assert direct_env_factory.call_args.kwargs["curriculum_manager"] is commands
     assert load_kwargs["restore_curriculum"] is True
     assert load_kwargs["skip_curriculum_terms"] == ("terrain",)
     vec_env.close.assert_called_once_with("training_complete")
+
+
+@pytest.mark.parametrize("operation", ["train", "evaluate"])
+@pytest.mark.parametrize("terrain_level", [None, 2])
+def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
+    operation: str, terrain_level: int | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Include the same terms in train/play, but never restore playback over a selected tier."""
+    import uerl.training.runner as module
+    from tests.python.unit.test_phantomx_task import SHAPES, _robot_spec
+    from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
+
+    def bind_task(session: object, task: DirectTask, **kwargs: object) -> Mock:
+        task.align_batch(config.worker.slot_count)
+        task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
+        return Mock()
+
+    checkpoint = tmp_path / "model.pt"
+    checkpoint.touch()
+    config = build_run_config(
+        PHANTOMX_TERRAIN_TASK_ID,
+        overrides={"worker.slot_count": "3", "runner.device": "cpu", "logging.run_directory": str(tmp_path)},
+    )
+    env = Mock(side_effect=bind_task)
+    vec_env = Mock()
+    runner = Mock()
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=Mock()))
+    monkeypatch.setattr(module, "UERLDirectEnv", env)
+    monkeypatch.setattr(module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
+    monkeypatch.setattr(module, "UERLOnPolicyRunner", Mock(return_value=runner))
+    monkeypatch.setattr(module, "_run_evaluation_loop", Mock(return_value=(0, 0, 0.0)))
+    if operation == "train":
+        run_training(config, terrain_level=terrain_level)
+        runner.load.assert_not_called()
+    else:
+        run_evaluation(
+            config, checkpoint=checkpoint, steps=1, terrain_level=terrain_level, evaluator_factory=lambda _: None
+        )
+        assert runner.load.call_args.kwargs.get("restore_curriculum", True) is (terrain_level is None)
+
+    kwargs = env.call_args.kwargs
+    assert kwargs["initial_terrain_level"] == terrain_level
+    manager = kwargs["curriculum_manager"]
+    assert manager.active_terms == (["command", "terrain"] if terrain_level is None else ["command"])
+    if terrain_level is None:
+        assert len(manager.state_dict()["terrain"]["levels"]) == config.worker.slot_count
 
 
 def test_run_training_closes_raw_session_when_env_setup_fails(
