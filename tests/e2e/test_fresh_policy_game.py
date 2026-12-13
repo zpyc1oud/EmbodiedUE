@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from scripts.test_runner_support import TestRun
+from scripts.testing.test_runner_support import TestRun
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
 from uerl.policy.artifact import PolicyArtifact
 

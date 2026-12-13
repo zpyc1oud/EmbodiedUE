@@ -1,4 +1,4 @@
-"""Tests for scripts/generate_pr_evidence.py and TestRun git provenance."""
+"""Tests for scripts/reports/generate_pr_evidence.py and TestRun git provenance."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.generate_pr_evidence import main, map_stage_status, render_pr_evidence_markdown
+from scripts.reports.generate_pr_evidence import main, map_stage_status, render_pr_evidence_markdown
 
 
 def test_map_stage_status_covers_all_runner_states() -> None:

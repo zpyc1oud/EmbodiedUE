@@ -122,7 +122,7 @@ def run_owned_command(
     timeout: float,
 ) -> subprocess.CompletedProcess[str]:
     """Capture a trainer/export child and reclaim its owned tree on failure."""
-    from scripts.test_runner_support import stop_owned_process
+    from scripts.testing.test_runner_support import stop_owned_process
 
     process = subprocess.Popen(
         command,

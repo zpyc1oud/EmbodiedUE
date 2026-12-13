@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.check_docs import (
+from scripts.checks.check_docs import (
     REPO_ROOT,
     check_command,
     check_document,

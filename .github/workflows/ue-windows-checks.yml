@@ -8,10 +8,11 @@ on:
       - "src/uerl/core/codec/**"
       - "src/uerl/core/mdp/**"
       - "src/uerl/policy/**"
-      - "scripts/run_all_tests.py"
-      - "scripts/run_e2e.py"
-      - "scripts/select_impacted_tests.py"
-      - "scripts/test_runner_support.py"
+      - "scripts/dev.py"
+      - "scripts/testing/run_all_tests.py"
+      - "scripts/testing/run_e2e.py"
+      - "scripts/testing/select_impacted_tests.py"
+      - "scripts/testing/test_runner_support.py"
       - "tests/e2e/**"
       - ".github/workflows/ue-windows-checks.yml"
 
@@ -54,7 +55,7 @@ jobs:
         id: route
         shell: pwsh
         run: |
-          $plan = uv run --no-project python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
+          $plan = uv run --no-project python scripts/dev.py test impacted --base origin/main --json | ConvertFrom-Json
           "run_ue_automation=$($plan.run_ue_automation.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "run_e2e_smoke=$($plan.run_e2e_smoke.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Route: ue_automation=$($plan.run_ue_automation) e2e_smoke=$($plan.run_e2e_smoke)"
@@ -73,13 +74,13 @@ jobs:
       - name: Run UE 5.8 Automation (Unit + Integration)
         shell: pwsh
         run: |
-          uv run --no-project --with pyyaml python scripts/run_all_tests.py --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
+          uv run --no-project --with pyyaml python scripts/dev.py test all --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
 
       - name: Run Python-UE E2E smoke (Worker / Transport / Codec changes)
         if: ${{ steps.route.outputs.run_e2e_smoke == 'true' }}
         shell: pwsh
         run: |
-          uv run --no-sync python scripts/run_e2e.py --suite smoke --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
+          uv run --no-sync python scripts/dev.py test e2e --suite smoke --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
 
       - name: Upload UE verification artifacts
         if: always()

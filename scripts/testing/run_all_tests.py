@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 PYTHON_TEST_ROOTS: tuple[str, ...] = (
     "tests/python/unit",
@@ -110,10 +110,6 @@ def discover_python_shards(jobs: int) -> list[list[str]]:
     return [sorted(bucket) for bucket in buckets if bucket]
 
 
-sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "src"))
-
-
 def _resolve_jobs(args: argparse.Namespace) -> tuple[int, int, int]:
     # Measured on 16 GB Windows host: E2E (85% of total time) speeds up ~1.8x at 2 workers,
     # while parallelizing Python (torch+cu128 DLL load) or 3 UE Automation Editors adds contention.
@@ -131,9 +127,9 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
     """Return the CI-equivalent static verification stages for ``--static-only``."""
 
     return [
-        ("Arch Boundaries", [python_executable, "scripts/check_arch_boundaries.py", "--strict"]),
-        ("Docs", [python_executable, "scripts/check_docs.py"]),
-        ("Protocol Codegen", [python_executable, "scripts/generate_protocol.py", "--check"]),
+        ("Arch Boundaries", [python_executable, "scripts/dev.py", "check", "boundaries"]),
+        ("Docs", [python_executable, "scripts/dev.py", "check", "docs"]),
+        ("Protocol Codegen", [python_executable, "scripts/dev.py", "check", "protocol"]),
         ("Ruff", [python_executable, "-m", "ruff", "check"]),
         ("Ruff format", [python_executable, "-m", "ruff", "format", "--check"]),
         ("Mypy", [python_executable, "-m", "mypy"]),
@@ -142,8 +138,8 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
 
 
 def main(argv: list[str] | None = None) -> int:
-    from scripts.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
-    from scripts.test_runner_support import TestRun, add_runner_flags, positive_int
+    from scripts.testing.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
+    from scripts.testing.test_runner_support import TestRun, add_runner_flags, positive_int
 
     parser = argparse.ArgumentParser(description=__doc__)
     add_runner_flags(parser)
@@ -350,7 +346,3 @@ def main(argv: list[str] | None = None) -> int:
         for idx, shard in enumerate(e2e_shards)
     ]
     return run.run_parallel(e2e_tasks, max_workers=len(e2e_shards), stagger_s=2.0)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

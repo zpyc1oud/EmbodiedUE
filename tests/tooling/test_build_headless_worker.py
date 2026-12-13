@@ -1,34 +1,25 @@
-"""Tests for the standalone headless worker build/cook CLI helper."""
+"""Tests for the headless worker build/cook CLI helper."""
 
 from __future__ import annotations
 
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "build_headless_worker.py"
+from scripts.build_tools import build_headless_worker
 
-
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("build_headless_worker", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+DEV = Path(__file__).resolve().parents[2] / "scripts/dev.py"
 
 
 def test_build_uat_command_avoids_cookall_and_includes_robots_cookdir(tmp_path: Path) -> None:
-    module = _load()
     engine = tmp_path / "UE_5.8"
     project = tmp_path / "engine" / "UERLHost.uproject"
     output = tmp_path / ".scratch" / "cooked-host"
     robots = tmp_path / "engine" / "Content" / "Robots"
 
-    cmd = module.build_uat_command(
+    cmd = build_headless_worker.build_uat_command(
         engine_root=engine,
         project=project,
         output_dir=output,
@@ -54,8 +45,7 @@ def test_build_uat_command_avoids_cookall_and_includes_robots_cookdir(tmp_path: 
 
 
 def test_build_uat_command_skip_build_omits_build_flag(tmp_path: Path) -> None:
-    module = _load()
-    cmd = module.build_uat_command(
+    cmd = build_headless_worker.build_uat_command(
         engine_root=tmp_path / "UE_5.8",
         project=tmp_path / "UERLHost.uproject",
         output_dir=tmp_path / "out",
@@ -69,14 +59,13 @@ def test_build_uat_command_skip_build_omits_build_flag(tmp_path: Path) -> None:
 
 
 def test_resolve_staged_executable_returns_real_binary_not_wrapper(tmp_path: Path) -> None:
-    module = _load()
-    dev_exe = module.resolve_staged_executable(tmp_path, "Development")
-    test_exe = module.resolve_staged_executable(tmp_path, "Test")
+    dev_exe = build_headless_worker.resolve_staged_executable(tmp_path, "Development")
+    test_exe = build_headless_worker.resolve_staged_executable(tmp_path, "Test")
 
     assert dev_exe == tmp_path.resolve() / "Windows" / "UERLHost" / "Binaries" / "Win64" / "UERLHost.exe"
     assert test_exe == tmp_path.resolve() / "Windows" / "UERLHost" / "Binaries" / "Win64" / "UERLHost-Win64-Test.exe"
     with pytest.raises(ValueError, match="unsupported config"):
-        module.resolve_staged_executable(tmp_path, "Shipping")
+        build_headless_worker.resolve_staged_executable(tmp_path, "Shipping")
 
 
 def test_cli_dry_run_prints_command_and_staged_path(tmp_path: Path) -> None:
@@ -91,7 +80,9 @@ def test_cli_dry_run_prints_command_and_staged_path(tmp_path: Path) -> None:
     completed = subprocess.run(
         [
             sys.executable,
-            str(SCRIPT),
+            str(DEV),
+            "build",
+            "worker",
             "--ue-root",
             str(engine),
             "--project",

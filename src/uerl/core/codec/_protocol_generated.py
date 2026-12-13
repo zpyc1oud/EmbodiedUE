@@ -1,4 +1,4 @@
-"""Generated U4 SocketBridge wire constants. DO NOT EDIT — regenerate via scripts/generate_protocol.py."""
+"""Generated U4 SocketBridge wire constants. DO NOT EDIT — regenerate via scripts/dev.py gen protocol."""
 
 from __future__ import annotations
 

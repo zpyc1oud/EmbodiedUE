@@ -361,7 +361,7 @@ bool UERLPolicyEditorChecks::EvaluatePackagingReadiness(
 		"packaging with an installed engine will fail at startup with 'UERLInterface could not be found'. "
 		"Add any empty C++ class via Tools > New C++ Class, or run 'uerl deploy --project <dir> --init-cpp-target', "
 		"so UAT links the plugin into the game target. "
-		"scripts/package_plugin.py only distributes editor/static plugin libraries and does not replace a C++ Game Target");
+		"python scripts/dev.py build plugin only distributes editor/static plugin libraries and does not replace a C++ Game Target");
 	return false;
 }
 

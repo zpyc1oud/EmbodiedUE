@@ -24,7 +24,7 @@ class RejectTorch(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, RejectTorch())
 import uerl
 from uerl.host import resolve_host_profile
-from scripts.test_runner_support import StageResult, positive_seconds
+from scripts.testing.test_runner_support import StageResult, positive_seconds
 assert "torch" not in sys.modules
 assert positive_seconds("2") == 2.0
 assert StageResult("native").status == "not_run"

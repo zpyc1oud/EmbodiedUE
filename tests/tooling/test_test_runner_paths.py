@@ -13,7 +13,7 @@ from typing import NoReturn, cast
 import pytest
 import yaml
 
-from scripts.test_runner_support import TestRun, add_runner_flags
+from scripts.testing.test_runner_support import TestRun, add_runner_flags
 from tests.e2e.support.host import host_environment, resolve_test_host, worker_log_path
 from uerl.errors import ConfigError
 
@@ -121,7 +121,7 @@ def test_saved_run_preserves_git_uncertainty_and_detached_head(
         git("add", "-f", "change.txt")
     # In the Git directory HEAD resolves, but status needs a working tree.
     root = repo / ".git" if case == "status_unavailable" else repo
-    monkeypatch.setattr("scripts.test_runner_support.REPO_ROOT", root)
+    monkeypatch.setattr("scripts.testing.test_runner_support.REPO_ROOT", root)
     run = TestRun(tmp_path / "reports", ["Probe"], 15, show_progress=False)
     assert run.run(0, [sys.executable, "-c", "print('ok')"]) == 0
     path = run.directory / "summary.yaml"

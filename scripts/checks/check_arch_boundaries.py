@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 RULE_UE_PLUGIN_SPLIT = "UE_PLUGIN_SPLIT"
 RULE_UE_BUILD_CLOSURE = "UE_BUILD_CLOSURE"
@@ -136,7 +136,7 @@ _STALE_SCAN_SKIP_DIRS = frozenset(
     }
 )
 _STALE_SCAN_SKIP_FILES = frozenset(
-    {"CHANGELOG.md", "scripts/check_arch_boundaries.py", "tests/tooling/test_arch_boundaries.py"}
+    {"CHANGELOG.md", "scripts/checks/check_arch_boundaries.py", "tests/tooling/test_arch_boundaries.py"}
 )
 _CPP_OP_NAME_ASSIGN_RE = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.Name\s*=\s*TEXT\(\s*"([^"]+)"\s*\)\s*;')
 _CPP_OP_REGISTER_RE = re.compile(r"\bRegisterPlanOperator\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;")
@@ -784,7 +784,7 @@ def _check_py_escape_hatch_budget(repo_root: Path) -> list[BoundaryViolation]:
             continue
         for py_file in sorted(root_dir.rglob("*.py")):
             rel = _rel(repo_root, py_file)
-            if rel == "scripts/check_arch_boundaries.py":
+            if rel == "scripts/checks/check_arch_boundaries.py":
                 continue
             content = py_file.read_text(encoding="utf-8-sig")
             for line_no, line in enumerate(content.splitlines(), 1):
@@ -1111,7 +1111,3 @@ def main(argv: list[str] | None = None) -> int:
         status = "FAIL" if failed else "PASS"
         print(f"[{status}] Checked {len(report.rules_checked)} boundary rules; {len(report.violations)} violation(s).")
     return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

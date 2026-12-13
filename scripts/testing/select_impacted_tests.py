@@ -14,7 +14,7 @@ from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 _PYTHON_SUITES = ("tests/python/unit", "tests/python/integration")
 _NON_UE_ROOTS = (*_PYTHON_SUITES, "tests/protocol", "tests/parity", "tests/tooling")
 _PROTOCOL_TARGETS = (
@@ -100,14 +100,15 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
             run_boundary_check = True
             pytest_targets.add("tests/tooling")
             if path in {
-                "scripts/run_all_tests.py",
-                "scripts/run_e2e.py",
-                "scripts/select_impacted_tests.py",
-                "scripts/test_runner_support.py",
+                "scripts/dev.py",
+                "scripts/testing/run_all_tests.py",
+                "scripts/testing/run_e2e.py",
+                "scripts/testing/select_impacted_tests.py",
+                "scripts/testing/test_runner_support.py",
                 ".github/workflows/ue-windows-checks.yml",
             }:
                 run_ue_automation = True
-            if path in {"scripts/run_e2e.py", "scripts/test_runner_support.py"}:
+            if path in {"scripts/dev.py", "scripts/testing/run_e2e.py", "scripts/testing/test_runner_support.py"}:
                 run_e2e_smoke = True
         elif path.startswith("src/uerl/core/codec/"):
             run_boundary_check = True
@@ -229,7 +230,3 @@ def main(argv: list[str] | None = None) -> int:
         )
         return result.returncode
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

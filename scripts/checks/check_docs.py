@@ -10,14 +10,13 @@ import io
 import re
 import shlex
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 from urllib.parse import unquote, urlsplit
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass
@@ -291,7 +290,6 @@ def project_documents(root: Path) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description=__doc__).parse_args(argv)
-    sys.path.insert(0, str(REPO_ROOT / "src"))
     errors: list[str] = []
     commands = 0
     paths = project_documents(REPO_ROOT)
@@ -303,7 +301,3 @@ def main(argv: list[str] | None = None) -> int:
         print(error)
     print(f"Checked {len(paths)} project Markdown files and {commands} uerl examples; {len(errors)} findings.")
     return 1 if errors else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

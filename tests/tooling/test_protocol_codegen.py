@@ -1,4 +1,4 @@
-"""Unit tests for protocol/bridge_protocol.json and scripts/generate_protocol.py."""
+"""Unit tests for protocol/bridge_protocol.json and scripts/checks/generate_protocol.py."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import generate_protocol
+from scripts.checks import generate_protocol
 from uerl.core.codec import frames
 from uerl.core.codec import json as codec_json
 

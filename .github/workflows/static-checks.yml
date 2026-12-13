@@ -48,16 +48,16 @@ jobs:
         run: uv run --no-sync mypy
 
       - name: Run documentation checks
-        run: uv run --no-sync python scripts/check_docs.py
+        run: uv run --no-sync python scripts/dev.py check docs
 
       - name: Fetch plugin content for boundary checks
         run: git lfs pull --include='engine/Plugins/UERLEngine/Content/**' --exclude='' origin
 
       - name: Run architecture boundary checks
-        run: uv run --no-sync python scripts/check_arch_boundaries.py --strict
+        run: uv run --no-sync python scripts/dev.py check boundaries
 
       - name: Verify generated protocol artifacts
-        run: uv run --no-sync python scripts/generate_protocol.py --check
+        run: uv run --no-sync python scripts/dev.py check protocol
 
       - name: Run Python test suite
         run: uv run --no-sync pytest -q --strict-markers --strict-config -o addopts=

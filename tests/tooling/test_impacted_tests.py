@@ -1,4 +1,4 @@
-"""Tests for scripts/select_impacted_tests.py PR verification routing."""
+"""Tests for scripts/testing/select_impacted_tests.py PR verification routing."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
-from scripts.select_impacted_tests import main, plan_impacted_tests
+from scripts.testing.select_impacted_tests import main, plan_impacted_tests
 
 
 def test_codec_edit_routes_protocol_ue_automation_and_e2e_smoke() -> None:
@@ -167,9 +168,26 @@ def test_cli_edit_targets_existing_import_isolation_test() -> None:
     assert "tests/tooling/test_lightweight_host_import.py" not in plan.pytest_targets
 
 
-def test_e2e_script_and_test_edits_route_e2e_smoke() -> None:
-    assert plan_impacted_tests(["scripts/run_e2e.py"]).run_e2e_smoke is True
-    assert plan_impacted_tests(["scripts/test_runner_support.py"]).run_e2e_smoke is True
+@pytest.mark.parametrize(
+    ("path", "smoke"),
+    [
+        ("scripts/dev.py", True),
+        ("scripts/testing/run_all_tests.py", False),
+        ("scripts/testing/run_e2e.py", True),
+        ("scripts/testing/select_impacted_tests.py", False),
+        ("scripts/testing/test_runner_support.py", True),
+    ],
+)
+def test_windows_runner_changes_reach_the_requested_jobs(path: str, smoke: bool) -> None:
+    workflow = Path(__file__).resolve().parents[2] / ".github/workflows/ue-windows-checks.yml"
+    config = yaml.load(workflow.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert path in config["on"]["pull_request"]["paths"]
+    plan = plan_impacted_tests([path])
+    assert plan.run_ue_automation
+    assert plan.run_e2e_smoke is smoke
+
+
+def test_e2e_test_edits_route_e2e_smoke() -> None:
     assert plan_impacted_tests(["tests/e2e/test_session_lifecycle.py"]).run_e2e_smoke is True
 
 
@@ -203,7 +221,7 @@ def test_deleted_test_selects_its_suite_only_for_git_deletions(
     (tmp_path / existing).write_text("changed", encoding="utf-8")
     git("commit", "-qam", "change")
 
-    monkeypatch.setattr("scripts.select_impacted_tests.REPO_ROOT", tmp_path)
+    monkeypatch.setattr("scripts.testing.select_impacted_tests.REPO_ROOT", tmp_path)
     assert main(["--base", "HEAD^", "--json"]) == 0
     plan = json.loads(capsys.readouterr().out)
     assert plan["changed_files"] == sorted([removed, existing, moved, destination])
@@ -216,7 +234,7 @@ def test_deleted_test_selects_its_suite_only_for_git_deletions(
 def test_missing_explicit_input_cannot_be_masked_by_a_suite(
     missing: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("scripts.select_impacted_tests.REPO_ROOT", tmp_path)
+    monkeypatch.setattr("scripts.testing.select_impacted_tests.REPO_ROOT", tmp_path)
     with pytest.raises(SystemExit) as error:
         main(["--files", missing, "--execute"])
     assert error.value.code == 2

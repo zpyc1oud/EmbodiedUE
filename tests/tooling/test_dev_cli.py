@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts import check_arch_boundaries, dev
+from scripts import dev
+from scripts.checks import check_arch_boundaries
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -57,13 +58,13 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     assert dev.main(["evidence", "render", "--summary", "summary.yaml"]) == 0
     assert dev.main(["evidence", "contact-sheet", "walk.mp4"]) == 0
     assert captured == [
-        ("scripts.check_arch_boundaries", ["--strict", "--json"]),
-        ("scripts.generate_protocol", ["--check"]),
-        ("scripts.generate_protocol", []),
-        ("scripts.run_e2e", ["--suite", "worker"]),
-        ("scripts.run_all_tests", ["--static-only", "--no-progress"]),
-        ("scripts.generate_pr_evidence", ["--summary", "summary.yaml"]),
-        ("scripts.make_contact_sheet", ["walk.mp4"]),
+        ("scripts.checks.check_arch_boundaries", ["--strict", "--json"]),
+        ("scripts.checks.generate_protocol", ["--check"]),
+        ("scripts.checks.generate_protocol", []),
+        ("scripts.testing.run_e2e", ["--suite", "worker"]),
+        ("scripts.testing.run_all_tests", ["--static-only", "--no-progress"]),
+        ("scripts.reports.generate_pr_evidence", ["--summary", "summary.yaml"]),
+        ("scripts.reports.make_contact_sheet", ["walk.mp4"]),
     ]
 
 
@@ -96,6 +97,8 @@ def test_fix_runs_format_lint_and_codegen(
 
     assert dev.main(["fix"]) == 0
     assert [label for label, _ in ran] == ["ruff format", "ruff check --fix", "protocol codegen"]
+
+    assert ran[-1][1] == [sys.executable, "scripts/dev.py", "gen", "protocol"]
 
     ran.clear()
     for arg in ("--tighten", "--bogus"):

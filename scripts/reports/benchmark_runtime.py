@@ -6,14 +6,9 @@ import argparse
 import math
 import os
 import statistics
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from time import perf_counter
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import torch
 import yaml
@@ -225,7 +220,3 @@ def main(argv: list[str] | None = None) -> int:
             yaml.safe_dump(report, stream, allow_unicode=True, sort_keys=False)
     print(f"[BENCHMARK] status={report['status']} report={output}", flush=True)
     return exit_code
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

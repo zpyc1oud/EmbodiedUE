@@ -18,7 +18,7 @@ _SUPPORTED_CONFIGS = ("Development", "Test")
 
 def repo_root_from_script() -> Path:
     """Return the repository root containing ``scripts/``."""
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[2]
 
 
 def resolve_engine_root(explicit: Path | None = None) -> Path:
@@ -180,7 +180,3 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Headless worker ready: {staged_exe}")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

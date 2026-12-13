@@ -15,7 +15,7 @@ _ZIP_EXCLUDED_TOP_DIRS = frozenset({"Intermediate", "Saved", "DerivedDataCache"}
 
 
 def repo_root_from_script() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[2]
 
 
 def resolve_engine(explicit: Path | None) -> Path:
@@ -56,14 +56,17 @@ def create_plugin_zip(*, package_dir: Path, zip_path: Path) -> Path:
 
 
 def _check_plugin_boundaries(repo_root: Path) -> bool:
-    script = repo_root / "scripts" / "check_arch_boundaries.py"
-    if not script.is_file():
-        print(f"Plugin boundary checker not found: {script}", file=sys.stderr)
-        return False
+    dev = repo_root / "scripts/dev.py"
+    for path in (repo_root / "scripts/checks/check_arch_boundaries.py", dev):
+        if not path.is_file():
+            print(f"Plugin boundary checker not found: {path}", file=sys.stderr)
+            return False
     completed = subprocess.run(
         [
             sys.executable,
-            str(script),
+            str(dev),
+            "check",
+            "boundaries",
             "--root",
             str(repo_root),
             "--rule",
@@ -74,7 +77,6 @@ def _check_plugin_boundaries(repo_root: Path) -> bool:
             "CPP_ROBOT_HARDCODE",
             "--rule",
             "PLUGIN_GAME_REF",
-            "--strict",
         ],
         check=False,
     )
@@ -134,7 +136,3 @@ def main(argv: list[str] | None = None) -> int:
         created = create_plugin_zip(package_dir=args.output, zip_path=zip_target)
         print(f"Created plugin archive: {created}")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

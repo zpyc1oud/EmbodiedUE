@@ -24,7 +24,7 @@ from uerl.cli.flags import add_host_flags
 from uerl.errors import ConfigError
 from uerl.host import HostProfile
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 _REAL_POPEN = subprocess.Popen
 
 _AUTOMATION_DONE_RE = re.compile(r"Test Completed\. Result=\{([^}]+)\} Name=\{([^}]*)\} Path=\{([^}]+)\}")

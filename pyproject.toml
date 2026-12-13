@@ -113,9 +113,8 @@ ignore = ["SIM300"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["ARG"]
-# Standalone scripts that bootstrap sys.path before importing uerl (including python -I wheel probes).
+# The installed wheel probe runs under python -I.
 "tests/tooling/support/installed_direct_task_probe.py" = ["ARG", "E402"]
-"scripts/benchmark_runtime.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -126,12 +125,12 @@ mypy_path = ["src", "."]
 files = [
     "src",
     "tests",
-    "scripts/check_arch_boundaries.py",
-    "scripts/check_docs.py",
+    "scripts/checks/check_arch_boundaries.py",
+    "scripts/checks/check_docs.py",
     "scripts/dev.py",
-    "scripts/generate_pr_evidence.py",
-    "scripts/package_plugin.py",
-    "scripts/select_impacted_tests.py",
+    "scripts/reports/generate_pr_evidence.py",
+    "scripts/build_tools/package_plugin.py",
+    "scripts/testing/select_impacted_tests.py",
 ]
 
 [tool.pyright]

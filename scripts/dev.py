@@ -1,8 +1,7 @@
 """Unified repository developer and CI CLI for EmbodiedUE.
 
 Keeps contributor/agent tooling strictly separate from the user-facing ``uerl``
-product CLI while providing one discoverable, lazy-loaded entry point over
-``scripts/*.py``.
+product CLI while providing one discoverable, lazy-loaded entry point for repository tooling.
 """
 
 from __future__ import annotations
@@ -20,29 +19,32 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     "check": {
-        "boundaries": ("scripts.check_arch_boundaries", "Run strict architectural boundary checks."),
-        "docs": ("scripts.check_docs", "Verify documentation links and CLI references."),
-        "protocol": ("scripts.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
-        "static": ("scripts.run_all_tests", "Run CI checks and the non-UE Python test suite."),
+        "boundaries": ("scripts.checks.check_arch_boundaries", "Run strict architectural boundary checks."),
+        "docs": ("scripts.checks.check_docs", "Verify documentation links and CLI references."),
+        "protocol": ("scripts.checks.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
+        "static": ("scripts.testing.run_all_tests", "Run CI checks and the non-UE Python test suite."),
     },
     "gen": {
-        "protocol": ("scripts.generate_protocol", "Regenerate Python and C++ protocol files from JSON schema."),
+        "protocol": ("scripts.checks.generate_protocol", "Regenerate Python and C++ protocol files from JSON schema."),
     },
     "test": {
-        "all": ("scripts.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
-        "e2e": ("scripts.run_e2e", "Run targeted or sharded UE E2E test suites."),
-        "impacted": ("scripts.select_impacted_tests", "Select PR verification routing from git diff."),
+        "all": ("scripts.testing.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
+        "e2e": ("scripts.testing.run_e2e", "Run targeted or sharded UE E2E test suites."),
+        "impacted": ("scripts.testing.select_impacted_tests", "Select PR verification routing from git diff."),
     },
     "evidence": {
-        "render": ("scripts.generate_pr_evidence", "Render deterministic PR validation Markdown from summary.yaml."),
-        "contact-sheet": ("scripts.make_contact_sheet", "Assemble a labeled PNG contact sheet from a video."),
+        "render": (
+            "scripts.reports.generate_pr_evidence",
+            "Render deterministic PR validation Markdown from summary.yaml.",
+        ),
+        "contact-sheet": ("scripts.reports.make_contact_sheet", "Assemble a labeled PNG contact sheet from a video."),
     },
     "build": {
-        "worker": ("scripts.build_headless_worker", "Build the headless UE training worker binary."),
-        "plugin": ("scripts.package_plugin", "Package the standalone UERLEngine plugin archive."),
+        "worker": ("scripts.build_tools.build_headless_worker", "Build the headless UE training worker binary."),
+        "plugin": ("scripts.build_tools.package_plugin", "Package the standalone UERLEngine plugin archive."),
     },
     "bench": {
-        "runtime": ("scripts.benchmark_runtime", "Run the manual UE runtime throughput benchmark."),
+        "runtime": ("scripts.reports.benchmark_runtime", "Run the manual UE runtime throughput benchmark."),
     },
 }
 
@@ -71,9 +73,9 @@ def _print_group_help(group: str) -> None:
 
 
 def _dispatch(module_name: str, argv: list[str]) -> int:
-    repo_root = str(_REPO_ROOT)
-    if repo_root not in sys.path:
-        sys.path.insert(0, repo_root)
+    for path in (_REPO_ROOT, _REPO_ROOT / "src"):
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
     module = importlib.import_module(module_name)
     entry = cast(_EntryFn, module.main)
     return int(entry(argv))
@@ -95,7 +97,7 @@ def _run_fix(argv: list[str]) -> int:
     steps: list[tuple[str, list[str]]] = [
         ("ruff format", [sys.executable, "-m", "ruff", "format"]),
         ("ruff check --fix", [sys.executable, "-m", "ruff", "check", "--fix"]),
-        ("protocol codegen", [sys.executable, "scripts/generate_protocol.py"]),
+        ("protocol codegen", [sys.executable, "scripts/dev.py", "gen", "protocol"]),
     ]
     for label, cmd in steps:
         rc = _run_fix_step(label, cmd)

@@ -1,4 +1,4 @@
-"""Tests for scripts/run_all_tests.py --static-only preset."""
+"""Tests for scripts/dev.py check static preset."""
 
 from __future__ import annotations
 
@@ -9,39 +9,25 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import run_all_tests
-from scripts.test_runner_support import TestRun
+from scripts.testing import run_all_tests
+from scripts.testing.test_runner_support import TestRun
 
 REPO = Path(__file__).resolve().parents[2]
 
 
 def test_static_only_commands_mirror_ci_gates() -> None:
-    gates: dict[str, list[str]] = {}
-    for _, (python, *args) in run_all_tests.static_only_commands("python"):
-        assert python == "python"
-        if args[0] == "-m":
-            args = args[1:]
-        else:
-            assert args[0].endswith(".py")
-        tool = args.pop(0)
-        if tool == "ruff":
-            tool = f"ruff {args.pop(0)}"
-        assert tool not in gates, f"duplicate gate: {tool}"
-        gates[tool] = args
-
-    assert gates.keys() == {
-        "scripts/check_arch_boundaries.py",
-        "scripts/check_docs.py",
-        "scripts/generate_protocol.py",
-        "ruff check",
-        "ruff format",
-        "mypy",
-        "pytest",
-    }
-    assert "--strict" in gates["scripts/check_arch_boundaries.py"]
-    assert "--check" in gates["scripts/generate_protocol.py"]
-    assert "--check" in gates["ruff format"]
-    assert gates["pytest"] == ["-q", "--strict-markers", "--strict-config", "-o", "addopts="]
+    commands = [tuple(cmd) for _, cmd in run_all_tests.static_only_commands("python")]
+    assert Counter(commands) == Counter(
+        [
+            ("python", "scripts/dev.py", "check", "boundaries"),
+            ("python", "scripts/dev.py", "check", "docs"),
+            ("python", "scripts/dev.py", "check", "protocol"),
+            ("python", "-m", "ruff", "check"),
+            ("python", "-m", "ruff", "format", "--check"),
+            ("python", "-m", "mypy"),
+            ("python", "-m", "pytest", "-q", "--strict-markers", "--strict-config", "-o", "addopts="),
+        ]
+    )
 
 
 def test_static_only_covers_every_gate_in_static_checks_workflow() -> None:

@@ -12,8 +12,8 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from scripts import run_all_tests, run_e2e
-from scripts.test_runner_support import (
+from scripts.testing import run_all_tests, run_e2e
+from scripts.testing.test_runner_support import (
     ProgressSnapshot,
     TestRun,
     _stop_windows_process,
@@ -72,9 +72,9 @@ def test_interrupt_records_result_and_cleans_owned_process(tmp_path: Path, monke
     process.pid = 12345
     process.wait.side_effect = KeyboardInterrupt
     process.poll.return_value = -15
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.Popen", Mock(return_value=process))
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.Popen", Mock(return_value=process))
     cleanup = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.stop_owned_process", cleanup)
+    monkeypatch.setattr("scripts.testing.test_runner_support.stop_owned_process", cleanup)
     run = TestRun(tmp_path, ["interrupt", "later"], 10)
     assert run.run(0, ["selected-child"]) == 130
     cleanup.assert_called_once_with(process)
@@ -136,7 +136,7 @@ def test_windows_cleanup_targets_only_owned_pid(monkeypatch: pytest.MonkeyPatch)
     process.pid = 12345
     process.poll.return_value = None
     command = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.run", command)
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.run", command)
     _stop_windows_process(process)
     assert command.call_args.args[0] == ["taskkill", "/PID", "12345", "/T", "/F"]
     assert command.call_args.kwargs["check"] is True
@@ -148,7 +148,7 @@ def test_windows_cleanup_does_not_target_an_exited_pid(monkeypatch: pytest.Monke
     process.pid = 12345
     process.poll.return_value = 0
     command = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.run", command)
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.run", command)
     _stop_windows_process(process)
     command.assert_not_called()
 
@@ -158,8 +158,10 @@ def test_cleanup_failure_is_visible(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     process.pid = 12345
     process.wait.side_effect = subprocess.TimeoutExpired("child", 1)
     process.poll.return_value = None
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.Popen", Mock(return_value=process))
-    monkeypatch.setattr("scripts.test_runner_support.stop_owned_process", Mock(side_effect=PermissionError("denied")))
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.Popen", Mock(return_value=process))
+    monkeypatch.setattr(
+        "scripts.testing.test_runner_support.stop_owned_process", Mock(side_effect=PermissionError("denied"))
+    )
     run = TestRun(tmp_path, ["slow"], 1)
     assert run.run(0, ["owned-child"]) == 124
     assert run.stages[0].status == "timed_out"
@@ -280,10 +282,10 @@ def test_report_write_failure_after_spawn_still_cleans_child(tmp_path: Path, mon
     process = Mock()
     process.pid = 12345
     process.poll.return_value = None
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.Popen", Mock(return_value=process))
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.Popen", Mock(return_value=process))
     monkeypatch.setattr(run, "save", Mock(side_effect=[None, OSError("disk full"), None]))
     cleanup = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.stop_owned_process", cleanup)
+    monkeypatch.setattr("scripts.testing.test_runner_support.stop_owned_process", cleanup)
     assert run.run(0, ["owned-child"]) == 2
     assert run.stages[0].status == "failed"
     assert run.stages[0].detail == "disk full"

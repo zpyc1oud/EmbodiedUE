@@ -1,11 +1,11 @@
-"""Negative and positive unit tests for scripts/check_arch_boundaries.py."""
+"""Negative and positive unit tests for scripts/checks/check_arch_boundaries.py."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from scripts.check_arch_boundaries import (
+from scripts.checks.check_arch_boundaries import (
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_CPP_HEADER_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,

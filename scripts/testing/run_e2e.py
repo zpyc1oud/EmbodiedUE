@@ -7,7 +7,7 @@ import ast
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTEST_TARGETS = {
     "all": ("tests/e2e",),
     "session": ("tests/e2e/test_session_lifecycle.py",),
@@ -37,11 +37,6 @@ _E2E_WEIGHT_HINTS: dict[str, int] = {
     "test_direct_env_stepping.py": 60,
     "test_session_lifecycle.py": 40,
 }
-
-
-# Support direct script execution without an editable package install.
-sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "src"))
 
 
 def _has_heavy_memory_marker(relative_path: str) -> bool:
@@ -98,7 +93,7 @@ def plan_e2e_shards(suite: str, jobs: int) -> list[list[str]]:
 
 
 def _parser() -> argparse.ArgumentParser:
-    from scripts.test_runner_support import add_runner_flags, positive_int
+    from scripts.testing.test_runner_support import add_runner_flags, positive_int
 
     parser = argparse.ArgumentParser(description="Run real external-process end-to-end tests.")
     parser.add_argument("--suite", choices=tuple(PYTEST_TARGETS), default="all")
@@ -144,7 +139,7 @@ def pytest_shard_command(
 
 
 def main(argv: list[str] | None = None) -> int:
-    from scripts.test_runner_support import TestRun
+    from scripts.testing.test_runner_support import TestRun
 
     args = _parser().parse_args(argv)
     shards = plan_e2e_shards(args.suite, args.jobs)
@@ -180,7 +175,3 @@ def main(argv: list[str] | None = None) -> int:
         for idx, shard in enumerate(shards)
     ]
     return run.run_parallel(tasks, max_workers=len(shards), stagger_s=2.0)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

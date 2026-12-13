@@ -65,7 +65,7 @@ jobs:
       - name: Run full UE Automation & E2E suite
         shell: pwsh
         run: |
-          uv run --no-sync python scripts/run_all_tests.py --fast --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
+          uv run --no-sync python scripts/dev.py test all --fast --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
 
       - name: Run UE DataValidation
         shell: pwsh
@@ -83,7 +83,7 @@ jobs:
         if: ${{ inputs.mode == 'release' }}
         shell: pwsh
         run: |
-          uv run --no-sync python scripts/package_plugin.py --output artifacts/ci-ue-run/UERLEngine-release --zip artifacts/ci-ue-run/UERLEngine-release.zip
+          uv run --no-sync python scripts/dev.py build plugin --output artifacts/ci-ue-run/UERLEngine-release --zip artifacts/ci-ue-run/UERLEngine-release.zip
 
       - name: Upload UE release verification artifacts
         if: always()

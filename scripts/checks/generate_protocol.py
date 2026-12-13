@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SCHEMA_PATH = REPO_ROOT / "protocol" / "bridge_protocol.json"
 PY_OUTPUT_REL = Path("src/uerl/core/codec/_protocol_generated.py")
 CPP_OUTPUT_REL = Path("engine/Plugins/UERLTraining/Source/UERLTransport/Public/UERLProtocolGenerated.h")
@@ -52,7 +52,7 @@ def render_python(schema: dict[str, Any]) -> str:
     error_codes = schema["bridge_error_codes"]
 
     lines: list[str] = [
-        '"""Generated U4 SocketBridge wire constants. DO NOT EDIT — regenerate via scripts/generate_protocol.py."""',
+        '"""Generated U4 SocketBridge wire constants. DO NOT EDIT — regenerate via scripts/dev.py gen protocol."""',
         "",
         "from __future__ import annotations",
         "",
@@ -133,7 +133,7 @@ def render_cpp(schema: dict[str, Any]) -> str:
         "#pragma once",
         "",
         "// Generated from protocol/bridge_protocol.json. DO NOT EDIT.",
-        "// Regenerate with: uv run python scripts/generate_protocol.py",
+        "// Regenerate with: uv run python scripts/dev.py gen protocol",
         "",
         '#include "CoreMinimal.h"',
         "",
@@ -261,13 +261,9 @@ def main(argv: list[str] | None = None) -> int:
             for path in stale:
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 print(f"[ERROR] Protocol artifact out of date: {rel}", file=sys.stderr)
-            print("Run `uv run python scripts/generate_protocol.py` to regenerate.", file=sys.stderr)
+            print("Run `uv run python scripts/dev.py gen protocol` to regenerate.", file=sys.stderr)
             return 1
         print("[PASS] Protocol generated artifacts match protocol/bridge_protocol.json.")
         return 0
     print("[OK] Regenerated Python and C++ protocol artifacts from protocol/bridge_protocol.json.")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

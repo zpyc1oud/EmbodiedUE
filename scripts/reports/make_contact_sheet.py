@@ -140,7 +140,3 @@ def main(argv: list[str] | None = None) -> int:
     out = build_contact_sheet(args.video, args.output, cols=args.cols, rows=args.rows)
     print(f"[PASS] Contact sheet written -> {out} ({out.stat().st_size} bytes)")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -16,15 +16,15 @@ repos:
     hooks:
       - id: documentation
         name: check project documentation and native skills
-        entry: uv run python scripts/check_docs.py
+        entry: uv run python scripts/dev.py check docs
         language: system
         pass_filenames: false
-        files: \.md$|^scripts/check_docs\.py$|^src/uerl/cli/
+        files: \.md$|^scripts/(dev|checks/check_docs)\.py$|^src/uerl/cli/
         exclude: ^\.agents/skills/(?!embodied-)
         stages: [pre-commit]
       - id: arch-boundaries
         name: enforce architectural boundaries
-        entry: uv run python scripts/check_arch_boundaries.py --strict
+        entry: uv run python scripts/dev.py check boundaries
         language: system
         pass_filenames: false
         files: ^(src|scripts|engine/Plugins|tests/parity/cases)/

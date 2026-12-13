@@ -9,7 +9,7 @@ import pytest
 import torch
 import yaml
 
-from scripts import benchmark_runtime
+from scripts.reports import benchmark_runtime
 from uerl import UERLDirectEnv, UEWorkerSession
 
 
