@@ -71,11 +71,46 @@ namespace
 		return true;
 	}
 
+	bool ValidateSlotBodyHandles(
+		const FUERLChaosSlotCache& Slot,
+		int32 SlotIdx,
+		int32 BodiesPerSlot,
+		const TCHAR* Context,
+		FString& OutError)
+	{
+		if (!Slot.Component.IsValid() || !Slot.Component->IsPhysicsStateCreated())
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d has no active physics state"), Context, SlotIdx);
+			return false;
+		}
+		if (Slot.BodyInstances.Num() != BodiesPerSlot)
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d body count mismatch (%d vs %d)"),
+				Context, SlotIdx, Slot.BodyInstances.Num(), BodiesPerSlot);
+			return false;
+		}
+		for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
+		{
+			FBodyInstance* Body = Slot.BodyInstances[BodyIdx];
+			if (!Body || !Body->GetPhysicsActorHandle())
+			{
+				OutError = FString::Printf(
+					TEXT("Chaos backend %s Slot %d body %d has no valid physics handle"),
+					Context, SlotIdx, BodyIdx);
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool ValidateResetEntry(
 		const FUERLSlotResetEntry& Entry,
 		const TArray<FUERLChaosSlotCache>& Slots,
 		int32 BodiesPerSlot,
 		int32 ActuatorsPerSlot,
+		TBitArray<TInlineAllocator<16>>& SeenSlots,
 		FString& OutError)
 	{
 		if (!Slots.IsValidIndex(Entry.SlotIndex))
@@ -83,34 +118,85 @@ namespace
 			OutError = FString::Printf(TEXT("Chaos backend ResetSlots invalid SlotIndex %d"), Entry.SlotIndex);
 			return false;
 		}
-		const FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
-		if (!Slot.Component.IsValid())
+		if (SeenSlots[Entry.SlotIndex])
 		{
-			OutError = FString::Printf(TEXT("Chaos backend ResetSlots missing Component for Slot %d"), Entry.SlotIndex);
+			OutError = FString::Printf(TEXT("Chaos backend ResetSlots duplicate SlotIndex %d"), Entry.SlotIndex);
 			return false;
 		}
-		if (Entry.bResetOwnerTransform && !Slot.Owner.IsValid())
+		SeenSlots[Entry.SlotIndex] = true;
+		const FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
+		if (!ValidateSlotBodyHandles(Slot, Entry.SlotIndex, BodiesPerSlot, TEXT("ResetSlots"), OutError))
 		{
-			OutError = FString::Printf(TEXT("Chaos backend ResetSlots missing Owner for Slot %d"), Entry.SlotIndex);
+			return false;
+		}
+		if (Entry.bUpdateSlotFrame
+			&& (Entry.SlotFrame.OriginCm.ContainsNaN() || Entry.SlotFrame.GroundRotation.ContainsNaN()))
+		{
+			OutError = FString::Printf(TEXT("Chaos backend ResetSlots non-finite SlotFrame for Slot %d"), Entry.SlotIndex);
+			return false;
+		}
+		if (Entry.bResetOwnerTransform)
+		{
+			if (!Slot.Owner.IsValid())
+			{
+				OutError = FString::Printf(TEXT("Chaos backend ResetSlots missing Owner for Slot %d"), Entry.SlotIndex);
+				return false;
+			}
+			if (Entry.TargetOwnerWorld.ContainsNaN())
+			{
+				OutError = FString::Printf(TEXT("Chaos backend ResetSlots non-finite TargetOwnerWorld for Slot %d"), Entry.SlotIndex);
+				return false;
+			}
+		}
+		if (Entry.bResetComponentTransform && Entry.TargetComponentWorld.ContainsNaN())
+		{
+			OutError = FString::Printf(TEXT("Chaos backend ResetSlots non-finite TargetComponentWorld for Slot %d"), Entry.SlotIndex);
 			return false;
 		}
 		const bool bHasBodyOverride = !Entry.BodyWorldTransforms.IsEmpty()
 			|| !Entry.BodyLinVelMeters.IsEmpty()
 			|| !Entry.BodyAngVelRad.IsEmpty();
-		if (bHasBodyOverride
-			&& (Entry.BodyWorldTransforms.Num() != BodiesPerSlot
+		if (bHasBodyOverride)
+		{
+			if (Entry.BodyWorldTransforms.Num() != BodiesPerSlot
 				|| Entry.BodyLinVelMeters.Num() != BodiesPerSlot
-				|| Entry.BodyAngVelRad.Num() != BodiesPerSlot))
-		{
-			OutError = FString::Printf(
-				TEXT("Chaos backend ResetSlots body array count mismatch for Slot %d"), Entry.SlotIndex);
-			return false;
+				|| Entry.BodyAngVelRad.Num() != BodiesPerSlot)
+			{
+				OutError = FString::Printf(
+					TEXT("Chaos backend ResetSlots body array count mismatch for Slot %d"), Entry.SlotIndex);
+				return false;
+			}
+			for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
+			{
+				if (Entry.BodyWorldTransforms[BodyIdx].ContainsNaN()
+					|| Entry.BodyLinVelMeters[BodyIdx].ContainsNaN()
+					|| Entry.BodyAngVelRad[BodyIdx].ContainsNaN())
+				{
+					OutError = FString::Printf(
+						TEXT("Chaos backend ResetSlots non-finite body override for Slot %d body %d"),
+						Entry.SlotIndex, BodyIdx);
+					return false;
+				}
+			}
 		}
-		if (!Entry.InitialActuatorTargets.IsEmpty() && Entry.InitialActuatorTargets.Num() != ActuatorsPerSlot)
+		if (!Entry.InitialActuatorTargets.IsEmpty())
 		{
-			OutError = FString::Printf(
-				TEXT("Chaos backend ResetSlots InitialActuatorTargets count mismatch for Slot %d"), Entry.SlotIndex);
-			return false;
+			if (Entry.InitialActuatorTargets.Num() != ActuatorsPerSlot)
+			{
+				OutError = FString::Printf(
+					TEXT("Chaos backend ResetSlots InitialActuatorTargets count mismatch for Slot %d"), Entry.SlotIndex);
+				return false;
+			}
+			for (int32 Idx = 0; Idx < ActuatorsPerSlot; ++Idx)
+			{
+				if (!FMath::IsFinite(Entry.InitialActuatorTargets[Idx]))
+				{
+					OutError = FString::Printf(
+						TEXT("Chaos backend ResetSlots non-finite InitialActuatorTargets[%d] for Slot %d"),
+						Idx, Entry.SlotIndex);
+					return false;
+				}
+			}
 		}
 		return true;
 	}
@@ -161,15 +247,22 @@ namespace
 		{
 			return false;
 		}
-	
-		OutState.Resize(Model.NumSlots, Model.BodiesPerSlot, Model.JointsPerSlot);
-	
+
 		FPhysScene* Scene = World.GetPhysicsScene();
 		if (!Scene || !Scene->GetSolver())
 		{
 			OutError = TEXT("Chaos backend ReadBatchState has no active physics scene or solver");
 			return false;
 		}
+		for (const int32 SlotIdx : SlotIndices)
+		{
+			if (!ValidateSlotBodyHandles(Slots[SlotIdx], SlotIdx, Model.BodiesPerSlot, TEXT("ReadBatchState"), OutError))
+			{
+				return false;
+			}
+		}
+
+		OutState.Resize(Model.NumSlots, Model.BodiesPerSlot, Model.JointsPerSlot);
 	
 		FPhysicsCommand::ExecuteRead(Scene, [&]()
 		{
@@ -276,13 +369,20 @@ namespace
 			OutError = TEXT("Chaos backend ResetSlots called before BindSlots");
 			return false;
 		}
+		FPhysScene* Scene = World.GetPhysicsScene();
+		if (!Scene || !Scene->GetSolver())
+		{
+			OutError = TEXT("Chaos backend ResetSlots has no active physics scene or solver");
+			return false;
+		}
 		const FUERLPhysicsModel& Model = Registry.Model();
 		TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
-	
-		// Phase 1: Validate every entry before mutating any body.
+
+		// Phase 1: Validate every entry and live physics handle before mutating any state.
+		TBitArray<TInlineAllocator<16>> SeenSlots(false, Slots.Num());
 		for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 		{
-			if (!ValidateResetEntry(Entry, Slots, Model.BodiesPerSlot, Model.Actuators.Num(), OutError))
+			if (!ValidateResetEntry(Entry, Slots, Model.BodiesPerSlot, Model.Actuators.Num(), SeenSlots, OutError))
 			{
 				return false;
 			}
@@ -343,22 +443,19 @@ namespace
 		// Phase 3: Apply all rigid-body pose/velocity/force resets under a single Chaos write lock.
 		if (bAnyBodyOverride)
 		{
-			if (FPhysScene* Scene = World.GetPhysicsScene())
+			FPhysicsCommand::ExecuteWrite(Scene, [&]()
 			{
-				FPhysicsCommand::ExecuteWrite(Scene, [&]()
+				for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 				{
-					for (const FUERLSlotResetEntry& Entry : Batch.Entries)
+					if (!Entry.BodyWorldTransforms.IsEmpty())
 					{
-						if (!Entry.BodyWorldTransforms.IsEmpty())
-						{
-							ApplySlotBodyResets_AssumesLocked(Entry, Slots[Entry.SlotIndex], Model.BodiesPerSlot);
-						}
+						ApplySlotBodyResets_AssumesLocked(Entry, Slots[Entry.SlotIndex], Model.BodiesPerSlot);
 					}
-				});
-			}
+				}
+			});
 		}
-	
-		Registry.SimCallback().MarkSlotsReset(ResetSlotIndices);
+
+		Registry.SimCallback().MarkSlotsReset(ResetSlotIndices, Slots);
 		if (bAnyTargetsUpdated)
 		{
 			Registry.SimCallback().PublishControl(Slots, Model.Actuators.Num(), false);

@@ -344,7 +344,12 @@ bool FUERLPolicyController::BeginHotSwap(
 	{
 		FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
 		FString OldConfigError;
-		BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError);
+		if (!BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError))
+		{
+			return ControllerFail(
+				OutError,
+				FString::Printf(TEXT("HotSwapPolicy failed to build rollback config: %s"), *OldConfigError));
+		}
 
 		if (!Robot.ReconfigureInPlace(NewRuntimeConfig, OutError))
 		{
@@ -353,7 +358,12 @@ bool FUERLPolicyController::BeginHotSwap(
 		if (!Candidate->Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError, CookedModelData))
 		{
 			FString RollbackError;
-			Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
+			if (!Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError))
+			{
+				Shutdown();
+				OutError = FString::Printf(
+					TEXT("%s (rollback also failed; controller shut down: %s)"), *OutError, *RollbackError);
+			}
 			return false;
 		}
 		ActivePipeline = MoveTemp(*Candidate);
@@ -434,7 +444,12 @@ bool FUERLPolicyController::BeginHotSwap(
 
 	FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
 	FString OldConfigError;
-	BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError);
+	if (!BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError))
+	{
+		return ControllerFail(
+			OutError,
+			FString::Printf(TEXT("HotSwapPolicy failed to build rollback config: %s"), *OldConfigError));
+	}
 
 	if (!Robot.ReconfigureInPlace(UnionConfig, OutError))
 	{
@@ -444,7 +459,12 @@ bool FUERLPolicyController::BeginHotSwap(
 	if (!Candidate->Compile(UnionFields, Robot.ActuatorCount(), OutError, CookedModelData))
 	{
 		FString RollbackError;
-		Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
+		if (!Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError))
+		{
+			Shutdown();
+			OutError = FString::Printf(
+				TEXT("%s (rollback also failed; controller shut down: %s)"), *OutError, *RollbackError);
+		}
 		return false;
 	}
 
@@ -478,7 +498,15 @@ bool FUERLPolicyController::BeginHotSwap(
 	if (!BuildCopyMap(ActivePipeline) || !BuildCopyMap(*Candidate))
 	{
 		FString RollbackError;
-		Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError);
+		if (!Robot.ReconfigureInPlace(OldRuntimeConfig, RollbackError))
+		{
+			Shutdown();
+			return ControllerFail(
+				OutError,
+				FString::Printf(
+					TEXT("HotSwapPolicy failed to map union observation state (rollback also failed; controller shut down: %s)"),
+					*RollbackError));
+		}
 		return ControllerFail(OutError, TEXT("HotSwapPolicy failed to map union observation state"));
 	}
 
@@ -667,17 +695,21 @@ bool FUERLPolicyController::Step(
 		LastPreviousActionInput.Reset();
 		LastStepCommands.Reset();
 	}
-	ActivePipeline.CommitActionHistory();
 	if (PendingPipeline.IsValid())
 	{
-		PendingPipeline->CommitActionHistory();
 		if (CrossfadeElapsedSeconds >= CrossfadeDurationSeconds)
 		{
 			FString ReconfError;
 			if (!Robot.ReconfigureInPlace(PendingFinalRuntimeConfig, ReconfError))
 			{
-				return ControllerFail(OutError, ReconfError);
+				Shutdown();
+				return ControllerFail(
+					OutError,
+					FString::Printf(
+						TEXT("HotSwapPolicy final reconfigure failed; controller shut down: %s"),
+						*ReconfError));
 			}
+			PendingPipeline->CommitActionHistory();
 			ActivePipeline = MoveTemp(*PendingPipeline);
 			ActivePipeline.UnionStateCopyMap.Reset();
 			PendingPipeline.Reset();
@@ -686,6 +718,15 @@ bool FUERLPolicyController::Step(
 			CrossfadeElapsedSeconds = 0.0f;
 			bHotSwapJustCompleted = true;
 		}
+		else
+		{
+			ActivePipeline.CommitActionHistory();
+			PendingPipeline->CommitActionHistory();
+		}
+	}
+	else
+	{
+		ActivePipeline.CommitActionHistory();
 	}
 
 	LastTiming = Timing;

@@ -514,12 +514,14 @@ FUERLControlStepAccumulator::EClockAdvanceStatus FUERLControlStepAccumulator::Ad
 	{
 		return EClockAdvanceStatus::IgnoredStaleOrNonPositive;
 	}
+	if (!FMath::IsFinite(ClockSolverTime))
+	{
+		return EClockAdvanceStatus::IgnoredStaleOrNonPositive;
+	}
 	const int32 PreviousFrame = LastSolverFrame;
 	const double PhysicsSeconds = PreviousFrame == INDEX_NONE
 		? ClockLastDt
 		: ClockSolverTime - LastSolverTime;
-	LastSolverFrame = ClockFrame;
-	LastSolverTime = ClockSolverTime;
 	if (!FMath::IsFinite(PhysicsSeconds) || PhysicsSeconds <= 0.0)
 	{
 		return EClockAdvanceStatus::IgnoredStaleOrNonPositive;
@@ -528,6 +530,8 @@ FUERLControlStepAccumulator::EClockAdvanceStatus FUERLControlStepAccumulator::Ad
 	{
 		return EClockAdvanceStatus::InvalidLastDt;
 	}
+	LastSolverFrame = ClockFrame;
+	LastSolverTime = ClockSolverTime;
 	AccumulatedPhysicsSeconds += PhysicsSeconds;
 	return EClockAdvanceStatus::Advanced;
 }

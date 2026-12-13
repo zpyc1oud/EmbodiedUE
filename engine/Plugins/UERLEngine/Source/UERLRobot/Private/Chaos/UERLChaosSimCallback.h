@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/UniquePtr.h"
+#include "UERLPhysicsSnapshot.h"
 #include "UERLPhysicsTypes.h"
 
 class UWorld;
@@ -13,8 +14,8 @@ struct FUERLChaosSlotCache;
  * Owns one Chaos::TSimCallbackObject per bound UWorld solver:
  * - OnPreSimulate_Internal: applies all slots' revolute angular drives and
  *   explicit effort/prismatic actuators on the physics thread before every substep.
- * - OnPostSolve_Internal: accumulates real Chaos contact impulses across all
- *   substeps and publishes the aligned solver clock through FSimCallbackOutput.
+ * - OnPostSolve_Internal: samples real Chaos contact impulses on the final
+ *   completed solver step and publishes the aligned solver clock through FSimCallbackOutput.
  */
 class FUERLChaosSimCallbackHost final
 {
@@ -45,7 +46,9 @@ public:
 		int32 TargetsPerSlot,
 		bool bTorqueScalesChanged);
 
-	void MarkSlotsReset(TConstArrayView<int32> ResetSlotIndices);
+	void MarkSlotsReset(
+		TConstArrayView<int32> ResetSlotIndices,
+		TConstArrayView<FUERLChaosSlotCache> Slots);
 
 	bool ReadCompletedClock(FUERLSolverClockSnapshot& OutClock) const;
 

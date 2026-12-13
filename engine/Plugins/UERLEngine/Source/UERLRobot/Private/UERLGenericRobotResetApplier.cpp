@@ -317,11 +317,14 @@ bool BuildGenericRobotResetBatch(
 	TConstArrayView<FUERLResetBinding> ResetBindings,
 	const FUERLResetBatch& Reset,
 	FUERLSlotResetBatch& OutBatch,
+	TArray<FUERLStagedSlotResetCommit>& OutStagedCommits,
 	FString& OutError)
 {
 	OutBatch.Entries.Reset(Reset.Rows.Num());
+	OutStagedCommits.Reset(Reset.Rows.Num());
 	TArray<FComputedSlotReset> Computed;
 	Computed.Reserve(Reset.Rows.Num());
+	TBitArray<TInlineAllocator<16>> SeenSlots(false, Slots.Num());
 
 	for (const FUERLResetRow& Row : Reset.Rows)
 	{
@@ -332,6 +335,12 @@ bool BuildGenericRobotResetBatch(
 			OutError = FString::Printf(TEXT("missing generic Robot body for reset Slot %d"), Row.SlotId);
 			return false;
 		}
+		if (SeenSlots[Row.SlotId])
+		{
+			OutError = FString::Printf(TEXT("duplicate generic Robot reset Slot %d"), Row.SlotId);
+			return false;
+		}
+		SeenSlots[Row.SlotId] = true;
 		FComputedSlotReset& Plan = Computed.AddDefaulted_GetRef();
 		if (!BuildSingleSlotResetPlan(
 			*Slot, Topology, ParentBodyIndices, Actuators, ResetBindings, Row, Plan, OutError))
@@ -340,14 +349,14 @@ bool BuildGenericRobotResetBatch(
 		}
 	}
 
-	// Commit provider-side metadata and hand off the validated batch to the physics backend.
+	// Stage provider-side metadata so caller commits only after PhysicsBackend->ResetSlots() succeeds.
 	for (FComputedSlotReset& Plan : Computed)
 	{
-		FUERLRobotResetSlotRef& Slot = Slots[Plan.SlotId];
-		*Slot.Origin = Plan.NewOrigin;
-		*Slot.GroundRotation = Plan.NewGroundRotation;
-		*Slot.bTerrainBoundary = false;
-		*Slot.Targets = MoveTemp(Plan.NewTargets);
+		FUERLStagedSlotResetCommit& Commit = OutStagedCommits.AddDefaulted_GetRef();
+		Commit.SlotId = Plan.SlotId;
+		Commit.NewOrigin = Plan.NewOrigin;
+		Commit.NewGroundRotation = Plan.NewGroundRotation;
+		Commit.NewTargets = MoveTemp(Plan.NewTargets);
 		OutBatch.Entries.Add(MoveTemp(Plan.Entry));
 	}
 

@@ -87,7 +87,7 @@ namespace
 				{
 					if (!Slots.IsValidIndex(SlotId) || !Slots[SlotId].Component.IsValid())
 					{ Error = TEXT("input attachment Robot is unavailable"); return false; }
-					Value = ObservedBodyWorldTransform(Slots[SlotId], BodyIndex); return true;
+					return TryObserveBodyWorldTransform(Slots[SlotId], BodyIndex, Value, Error);
 				});
 			};
 			for (int32 I = 0; I < Topology.BodyNames.Num(); ++I) { AddReader(Topology.BodyNames[I].ToString(), I); }
@@ -476,14 +476,27 @@ namespace
 				Ref.bPreserveOwnerTransform = Slot.bPreserveOwnerTransform;
 			}
 			FUERLSlotResetBatch BackendBatch;
+			TArray<FUERLStagedSlotResetCommit> StagedCommits;
 			if (!BuildGenericRobotResetBatch(
-				SlotRefs, Topology, ParentBodyIndices, Actuators, ResetBindings, Reset, BackendBatch, OutError))
+				SlotRefs, Topology, ParentBodyIndices, Actuators, ResetBindings, Reset, BackendBatch, StagedCommits, OutError))
 			{
 				return false;
 			}
 			if (!BackendBatch.Entries.IsEmpty() && !PhysicsBackend->ResetSlots(BackendBatch, OutError))
 			{
 				return false;
+			}
+			for (FUERLStagedSlotResetCommit& Commit : StagedCommits)
+			{
+				if (!Slots.IsValidIndex(Commit.SlotId))
+				{
+					continue;
+				}
+				FSlot& Slot = Slots[Commit.SlotId];
+				Slot.Origin = Commit.NewOrigin;
+				Slot.GroundRotation = Commit.NewGroundRotation;
+				Slot.bTerrainBoundary = false;
+				Slot.Targets = MoveTemp(Commit.NewTargets);
 			}
 			for (const FUERLResetRow& Row : Reset.Rows)
 			{
@@ -521,7 +534,10 @@ namespace
 			}
 			if (bFloatingRoot && Slots[0].bOwnsActor && !FApp::CanEverRender())
 			{
-				OutTransform = ObservedBodyWorldTransform(Slots[0], Topology.RootBodyIndex);
+				if (!TryObserveBodyWorldTransform(Slots[0], Topology.RootBodyIndex, OutTransform, OutError))
+				{
+					return false;
+				}
 			}
 			else
 			{
@@ -653,10 +669,18 @@ namespace
 				const FSlot& Slot = Slots[SlotId];
 				// State collection runs after the physics step. Terminate only when
 				// the root reference point itself has left the generated tile.
-				if (Slot.bTerrainBoundsValid && IsTerrainBoundary(Slot))
+				if (Slot.bTerrainBoundsValid)
 				{
-					Slot.bTerrainBoundary = true;
-					continue;
+					bool bBoundary = false;
+					if (!TryCheckTerrainBoundary(Slot, bBoundary, OutError))
+					{
+						return false;
+					}
+					if (bBoundary)
+					{
+						Slot.bTerrainBoundary = true;
+						continue;
+					}
 				}
 				ActiveSlotIds.Add(SlotId);
 				ActiveSlotViews.Add(MakeObservationSlotView(Slot));
@@ -843,31 +867,64 @@ namespace
 			return View;
 		}
 
-		bool IsTerrainBoundary(const FSlot& Slot) const
+		bool TryCheckTerrainBoundary(const FSlot& Slot, bool& bOutIsBoundary, FString& OutError) const
 		{
 			checkf(Slot.bTerrainBoundsValid, TEXT("terrain boundary query requires generated terrain bounds"));
 			const FTransform BoundsFrame(
 				Slot.GroundRotation, Slot.Origin + Slot.TerrainBoundsOriginOffset);
-			const FTransform BodyTransform = ObservedBodyWorldTransform(Slot, Topology.RootBodyIndex);
+			FTransform BodyTransform = FTransform::Identity;
+			if (!TryObserveBodyWorldTransform(Slot, Topology.RootBodyIndex, BodyTransform, OutError))
+			{
+				bOutIsBoundary = false;
+				return false;
+			}
 			const FVector LocalRoot = BoundsFrame.InverseTransformPosition(BodyTransform.GetLocation());
-			return FMath::Abs(LocalRoot.X) >= Slot.TerrainHalfExtent.X
+			bOutIsBoundary = FMath::Abs(LocalRoot.X) >= Slot.TerrainHalfExtent.X
 				|| FMath::Abs(LocalRoot.Y) >= Slot.TerrainHalfExtent.Y;
+			return true;
 		}
 
-		FTransform ObservedBodyWorldTransform(const FSlot& Slot, int32 BodyIndex) const
+		bool TryObserveBodyWorldTransform(
+			const FSlot& Slot,
+			int32 BodyIndex,
+			FTransform& OutTransform,
+			FString& OutError) const
 		{
 			const int32 SlotId = static_cast<int32>(&Slot - Slots.GetData());
-			if (PhysicsBackend.IsValid() && Slots.IsValidIndex(SlotId)
-				&& (CachedPhysicsState.NumSlots != Slots.Num()
-					|| !CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(SlotId)
-					|| CachedPhysicsState.SlotUpdatedFrame[SlotId] < 0))
+			if (!Slots.IsValidIndex(SlotId) || !Slot.Component.IsValid() || !Slot.Component->IsPhysicsStateCreated())
 			{
-				FString ReadError;
-				const int32 SingleSlot[1] = { SlotId };
-				PhysicsBackend->ReadBatchState(SingleSlot, CachedPhysicsState, ReadError);
+				OutTransform = FTransform::Identity;
+				OutError = FString::Printf(TEXT("generic Robot Slot %d has no active physics state"), SlotId);
+				return false;
 			}
-			return ObserveGenericRobotBodyWorldTransform(
+			const bool bNeedsRead = CachedPhysicsState.NumSlots != Slots.Num()
+				|| !CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(SlotId)
+				|| CachedPhysicsState.SlotUpdatedFrame[SlotId] < 0;
+			if (bNeedsRead)
+			{
+				if (!PhysicsBackend.IsValid())
+				{
+					OutTransform = FTransform::Identity;
+					OutError = TEXT("generic Robot has no active physics backend for body transform read");
+					return false;
+				}
+				const int32 SingleSlot[1] = { SlotId };
+				if (!PhysicsBackend->ReadBatchState(SingleSlot, CachedPhysicsState, OutError))
+				{
+					OutTransform = FTransform::Identity;
+					return false;
+				}
+			}
+			OutTransform = ObserveGenericRobotBodyWorldTransform(
 				MakeObservationSlotView(Slot), Topology, BodyIndex);
+			if (OutTransform.ContainsNaN())
+			{
+				OutTransform = FTransform::Identity;
+				OutError = TEXT("generic Robot observed body transform is non-finite");
+				return false;
+			}
+			OutError.Reset();
+			return true;
 		}
 
 		void BuildPhysicsModelAndBindings(TArray<FUERLSlotRuntimeBinding>& OutBindings)

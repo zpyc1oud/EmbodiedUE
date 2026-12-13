@@ -680,9 +680,8 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 		Issue.Category = FName(TEXT("DeployPhysics"));
 		Issue.PhysicsTier = Gate.Tier;
 		Issue.Message = FString::Printf(
-			TEXT("[%s] %s: %s. Optional project tuning in Config/DefaultEngine.ini under [/Script/Engine.PhysicsSettings]: "
-				"either Async Physics (bTickPhysicsAsync=True, AsyncFixedTimeStepSize <= artifact physics_dt) "
-				"or Synchronous Substepping (bSubstepping=True, MaxSubstepDeltaTime <= artifact physics_dt, MaxSubsteps covering artifact DtMax). "
+			TEXT("[%s] %s: %s. Recommended project tuning in Config/DefaultEngine.ini under [/Script/Engine.PhysicsSettings]: "
+				"Synchronous Substepping (bTickPhysicsAsync=False, bSubstepping=True, MaxSubstepDeltaTime <= artifact physics_dt, MaxSubsteps covering artifact DtMax). "
 				"Policies still run in non-strict mode when tier is TimingWarning or InstabilityRisk."),
 			FUERLPhysicsGateReport::TierToString(Gate.Tier),
 			*Asset->GetPathName(),

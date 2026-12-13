@@ -180,12 +180,15 @@ FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 
 	// Determine the effective Chaos solver step size for the project's active ticking mode.
 	FName EffectiveDtItem = TEXT("MaxPhysicsDeltaTime");
-	FString EffectiveDtChange = TEXT("Project Settings > Engine > Physics > Async Fixed Time Step Size or Substepping");
+	FString EffectiveDtChange = TEXT("Project Settings > Engine > Physics > enable Substepping with MaxSubstepDeltaTime <= artifact physics_dt");
 	if (Snapshot.bTickPhysicsAsync)
 	{
 		Report.EffectiveSolverDt = Snapshot.AsyncFixedTimeStepSize;
-		EffectiveDtItem = TEXT("AsyncFixedTimeStepSize");
-		EffectiveDtChange = TEXT("Project Settings > Engine > Physics > Async Fixed Time Step Size");
+		FailUnsupported(
+			TEXT("bTickPhysicsAsync"),
+			TEXT("true"),
+			TEXT("false (synchronous physics required)"),
+			TEXT("Project Settings > Engine > Physics > disable Tick Physics Async and enable Substepping"));
 	}
 	else if (Snapshot.bSubstepping)
 	{
@@ -197,11 +200,11 @@ FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 	{
 		Report.EffectiveSolverDt = Snapshot.MaxPhysicsDeltaTime;
 		EffectiveDtItem = TEXT("MaxPhysicsDeltaTime");
-		EffectiveDtChange = TEXT("Project Settings > Engine > Physics > enable Substepping or Async Physics with step <= artifact physics_dt");
+		EffectiveDtChange = TEXT("Project Settings > Engine > Physics > enable Substepping with MaxSubstepDeltaTime <= artifact physics_dt");
 	}
 
 	const bool bEffectiveDtValid = FMath::IsFinite(Report.EffectiveSolverDt) && Report.EffectiveSolverDt > 0.0;
-	if (!bEffectiveDtValid)
+	if (!Snapshot.bTickPhysicsAsync && !bEffectiveDtValid)
 	{
 		FailUnsupported(
 			EffectiveDtItem,
@@ -209,7 +212,7 @@ FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 			TEXT("finite and > 0"),
 			EffectiveDtChange);
 	}
-	else if (bTimingDtValid && bTimingRangeValid && Report.EffectiveSolverDt > Timing.PhysicsDt + GateTolerance)
+	else if (!Snapshot.bTickPhysicsAsync && bTimingDtValid && bTimingRangeValid && Report.EffectiveSolverDt > Timing.PhysicsDt + GateTolerance)
 	{
 		const double SolverRatio = Report.EffectiveSolverDt / Timing.PhysicsDt;
 		const EUERLPhysicsCompatibilityTier StepTier =

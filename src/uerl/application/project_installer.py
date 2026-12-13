@@ -33,7 +33,6 @@ PHYSICS_BOOLS = {
 DEFAULT_MAX_SUBSTEP_DELTA = 0.005
 DEFAULT_MAX_SUBSTEPS = 7
 DEFAULT_MAX_PHYSICS_DELTA = "0.033333"
-_UE_DEFAULT_ASYNC_FIXED_DT = 1.0 / 30.0
 _UE_DEFAULT_SUBSTEP_DT = 1.0 / 60.0
 _UE_DEFAULT_MAX_SUBSTEPS = 6
 _UE_DEFAULT_MAX_PHYSICS_DT = 1.0 / 30.0
@@ -584,9 +583,14 @@ def _parse_physics_snapshot(
         )
 
     if async_enabled:
-        mode, dt_key = "Async", "AsyncFixedTimeStepSize"
-        effective_dt = _parse_ini_float(_get_key(physics_lines, dt_key), _UE_DEFAULT_ASYNC_FIXED_DT)
-    elif substep_enabled:
+        return None, _check(
+            "physics",
+            False,
+            f"Unsupported bTickPhysicsAsync=True in {ini_path} {PHYSICS_SECTION} (synchronous physics required)",
+            severity="fail",
+            tier="Unsupported",
+        )
+    if substep_enabled:
         mode, dt_key = "SyncSubstep", "MaxSubstepDeltaTime"
         effective_dt = _parse_ini_float(_get_key(physics_lines, dt_key), _UE_DEFAULT_SUBSTEP_DT)
     else:

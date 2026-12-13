@@ -71,7 +71,10 @@ namespace
 		double BaseSolverTime = 0.0;
 
 		TArray<FPhysicsActorHandle> BodyProxies;
-		TArray<TPair<int32, Chaos::FUniqueIdx>> SlotGroundUniqueIds;
+		TArray<Chaos::FUniqueIdx> FlatGroundUniqueIds;
+		TArray<int32> SlotGroundOffsets;
+		TArray<FVector> SlotGroundUps;
+		TArray<uint8> SlotRequireGroundWhitelist;
 		TArray<EUERLCollisionIsolationMode> SlotIsolationModes;
 		TArray<FSimDriveActuator> DriveActuators;
 		TArray<FSimEffortActuator> EffortActuators;
@@ -85,6 +88,7 @@ namespace
 		TArray<int32> ResetSlotIndices;
 
 		bool bTopologyUpdated = false;
+		bool bSlotGroundUpsUpdated = false;
 		bool bTargetsUpdated = false;
 		bool bWrenchesUpdated = false;
 		bool bTorqueScalesUpdated = false;
@@ -98,7 +102,10 @@ namespace
 			BaseSolverFrame = 0;
 			BaseSolverTime = 0.0;
 			BodyProxies.Reset();
-			SlotGroundUniqueIds.Reset();
+			FlatGroundUniqueIds.Reset();
+			SlotGroundOffsets.Reset();
+			SlotGroundUps.Reset();
+			SlotRequireGroundWhitelist.Reset();
 			SlotIsolationModes.Reset();
 			DriveActuators.Reset();
 			EffortActuators.Reset();
@@ -110,6 +117,7 @@ namespace
 			SlotTorqueScales.Reset();
 			ResetSlotIndices.Reset();
 			bTopologyUpdated = false;
+			bSlotGroundUpsUpdated = false;
 			bTargetsUpdated = false;
 			bWrenchesUpdated = false;
 			bTorqueScalesUpdated = false;
@@ -129,6 +137,7 @@ namespace
 		TArray<double> BodyContactPointWeightSum;
 		TArray<uint8> bBodyAnyContact;
 		TArray<uint8> bBodyGroundContact;
+		TArray<uint8> bBodyGroundSupported;
 		TArray<float> JointAppliedTorque;
 
 		void Reset()
@@ -144,6 +153,7 @@ namespace
 			BodyContactPointWeightSum.Reset();
 			bBodyAnyContact.Reset();
 			bBodyGroundContact.Reset();
+			bBodyGroundSupported.Reset();
 			JointAppliedTorque.Reset();
 		}
 	};
@@ -410,20 +420,45 @@ namespace
 		}
 	}
 
+	FVector ResolveSlotGroundUp(const FUERLChaosSlotCache& Slot)
+	{
+		const FVector Up = Slot.Frame.GroundRotation.RotateVector(FVector::UpVector).GetSafeNormal();
+		return Up.IsNearlyZero() ? FVector::UpVector : Up;
+	}
+
+	bool SlotRequiresGroundWhitelist(const FUERLChaosSlotCache& Slot)
+	{
+		if (Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::DeploymentWorldStatic)
+		{
+			return false;
+		}
+		if (Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::ExplicitBinding)
+		{
+			return true;
+		}
+		const bool bSharedWorld = Slot.CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld;
+		return bSharedWorld && !Slot.TerrainQueryActors.IsEmpty();
+	}
+
 	bool AccumulateBodyCollisionsPT(
 		Chaos::FPBDRigidParticleHandle* Particle,
 		const TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>>& SlotParticles,
-		const TArray<Chaos::FUniqueIdx, TInlineAllocator<16>>& SlotGroundIds,
+		TConstArrayView<Chaos::FUniqueIdx> SlotGroundIds,
 		EUERLCollisionIsolationMode Mode,
+		const FVector& GroundUp,
+		bool bRequireGroundWhitelist,
+		double InvCmDt,
 		FVector& OutNetImpulse,
 		FVector& OutWeightedPointCm,
 		double& OutWeightSum,
-		bool& bOutGroundContact)
+		bool& bOutGroundContact,
+		bool& bOutGroundSupported)
 	{
 		OutNetImpulse = FVector::ZeroVector;
 		OutWeightedPointCm = FVector::ZeroVector;
 		OutWeightSum = 0.0;
 		bOutGroundContact = false;
+		bOutGroundSupported = false;
 		if (!Particle)
 		{
 			return false;
@@ -455,9 +490,22 @@ namespace
 				OutNetImpulse += ImpVec;
 				AccumulateConstraintManifoldPointsPT(
 					Constraint, ImpVec.Size(), OutWeightedPointCm, OutWeightSum, FallbackPointCm, FallbackCount);
-				if (SlotGroundIds.Contains(Other->UniqueIdx()))
+				const bool bPairIsGround = SlotGroundIds.Contains(Other->UniqueIdx());
+				if (bPairIsGround)
 				{
 					bOutGroundContact = true;
+				}
+				if (!bRequireGroundWhitelist || bPairIsGround)
+				{
+					const FVector PairForce = ImpVec * InvCmDt;
+					const double PairForceMag = PairForce.Size();
+					const double PairNormalForce = FVector::DotProduct(PairForce, GroundUp);
+					if (PairNormalForce > static_cast<double>(GroundSupportForceThresholdN)
+						&& PairForceMag > static_cast<double>(GroundSupportForceThresholdN)
+						&& (PairNormalForce / PairForceMag) >= GroundSupportNormalCosThreshold)
+					{
+						bOutGroundSupported = true;
+					}
 				}
 				bAnyValidContact = true;
 				return Chaos::ECollisionVisitorResult::Continue;
@@ -530,12 +578,19 @@ namespace
 					bClockInitialized = true;
 				}
 				BodyProxies = Input.BodyProxies;
-				SlotGroundUniqueIds = Input.SlotGroundUniqueIds;
+				FlatGroundUniqueIds = Input.FlatGroundUniqueIds;
+				SlotGroundOffsets = Input.SlotGroundOffsets;
+				SlotGroundUps = Input.SlotGroundUps;
+				SlotRequireGroundWhitelist = Input.SlotRequireGroundWhitelist;
 				SlotIsolationModes = Input.SlotIsolationModes;
 				DriveActuators = Input.DriveActuators;
 				EffortActuators = Input.EffortActuators;
 				LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), DriveActuators.Num());
 				bDriveParamsDirty = true;
+			}
+			if (Input.bSlotGroundUpsUpdated && !Input.bTopologyUpdated)
+			{
+				SlotGroundUps = Input.SlotGroundUps;
 			}
 			if (Input.bTorqueScalesUpdated || Input.bTopologyUpdated)
 			{
@@ -703,19 +758,25 @@ namespace
 			Output.BodyContactPointWeightSum.SetNumZeroed(TotalBodies);
 			Output.bBodyAnyContact.SetNumZeroed(TotalBodies);
 			Output.bBodyGroundContact.SetNumZeroed(TotalBodies);
+			Output.bBodyGroundSupported.SetNumZeroed(TotalBodies);
 			if (TotalBodies <= 0 || BodyProxies.Num() < TotalBodies)
 			{
 				return;
 			}
 
+			const double InvCmDt = 1.0 / (100.0 * StepDt);
 			TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>> SlotParticles;
-			TArray<Chaos::FUniqueIdx, TInlineAllocator<16>> SlotGroundIds;
 			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 			{
 				const int32 SlotBase = SlotIdx * BodiesPerSlot;
 				const EUERLCollisionIsolationMode Mode = SlotIsolationModes.IsValidIndex(SlotIdx)
 					? SlotIsolationModes[SlotIdx]
 					: EUERLCollisionIsolationMode::SharedWorldGroup;
+				const FVector GroundUp = SlotGroundUps.IsValidIndex(SlotIdx)
+					? SlotGroundUps[SlotIdx]
+					: FVector::UpVector;
+				const bool bRequireGroundWhitelist = SlotRequireGroundWhitelist.IsValidIndex(SlotIdx)
+					&& SlotRequireGroundWhitelist[SlotIdx] != 0;
 				SlotParticles.Reset();
 				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
 				{
@@ -725,12 +786,16 @@ namespace
 						SlotParticles.Add(Handle);
 					}
 				}
-				SlotGroundIds.Reset();
-				for (const TPair<int32, Chaos::FUniqueIdx>& Pair : SlotGroundUniqueIds)
+				TConstArrayView<Chaos::FUniqueIdx> SlotGroundIds;
+				if (SlotGroundOffsets.IsValidIndex(SlotIdx + 1))
 				{
-					if (Pair.Key == SlotIdx)
+					const int32 GroundStart = SlotGroundOffsets[SlotIdx];
+					const int32 GroundEnd = SlotGroundOffsets[SlotIdx + 1];
+					if (GroundStart >= 0 && GroundEnd >= GroundStart && GroundEnd <= FlatGroundUniqueIds.Num())
 					{
-						SlotGroundIds.Add(Pair.Value);
+						SlotGroundIds = MakeArrayView(
+							FlatGroundUniqueIds.GetData() + GroundStart,
+							GroundEnd - GroundStart);
 					}
 				}
 				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
@@ -742,13 +807,26 @@ namespace
 					FVector WeightedPointCm = FVector::ZeroVector;
 					double WeightSum = 0.0;
 					bool bGroundHit = false;
+					bool bGroundSupported = false;
 					const bool bAnyContact = AccumulateBodyCollisionsPT(
-						Rigid, SlotParticles, SlotGroundIds, Mode, NetImpulse, WeightedPointCm, WeightSum, bGroundHit);
+						Rigid,
+						SlotParticles,
+						SlotGroundIds,
+						Mode,
+						GroundUp,
+						bRequireGroundWhitelist,
+						InvCmDt,
+						NetImpulse,
+						WeightedPointCm,
+						WeightSum,
+						bGroundHit,
+						bGroundSupported);
 					Output.BodyImpulses[SlotBase + BodyIdx] = NetImpulse;
 					Output.BodyContactPointWeightedCm[SlotBase + BodyIdx] = WeightedPointCm;
 					Output.BodyContactPointWeightSum[SlotBase + BodyIdx] = WeightSum;
 					Output.bBodyAnyContact[SlotBase + BodyIdx] = bAnyContact ? 1 : 0;
 					Output.bBodyGroundContact[SlotBase + BodyIdx] = bGroundHit ? 1 : 0;
+					Output.bBodyGroundSupported[SlotBase + BodyIdx] = bGroundSupported ? 1 : 0;
 				}
 			}
 		}
@@ -764,7 +842,10 @@ namespace
 		double AccumulatedSolverTime = 0.0;
 
 		TArray<FPhysicsActorHandle> BodyProxies;
-		TArray<TPair<int32, Chaos::FUniqueIdx>> SlotGroundUniqueIds;
+		TArray<Chaos::FUniqueIdx> FlatGroundUniqueIds;
+		TArray<int32> SlotGroundOffsets;
+		TArray<FVector> SlotGroundUps;
+		TArray<uint8> SlotRequireGroundWhitelist;
 		TArray<EUERLCollisionIsolationMode> SlotIsolationModes;
 		TArray<FSimDriveActuator> DriveActuators;
 		TArray<FSimEffortActuator> EffortActuators;
@@ -883,15 +964,6 @@ namespace
 	}
 
 	template <typename T>
-	void ZeroBuffer(TArray<T>& Buffer)
-	{
-		if (!Buffer.IsEmpty())
-		{
-			FMemory::Memzero(Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()) * sizeof(T));
-		}
-	}
-
-	template <typename T>
 	void PackSlotSlices(
 		TConstArrayView<FUERLChaosSlotCache> InSlots,
 		int32 CountPerSlot,
@@ -933,6 +1005,7 @@ namespace
 		double ContactPointWeightSum,
 		bool bAnyContact,
 		bool bGroundContact,
+		bool bGroundSupported,
 		double InvCmDt,
 		const FVector& GroundUp,
 		int32 Offset,
@@ -945,8 +1018,6 @@ namespace
 			: FVector::ZeroVector;
 		const float NormalForce = static_cast<float>(FVector::DotProduct(NetForce, GroundUp));
 		const bool bInContact = bAnyContact || ForceMag > GroundSupportForceThresholdN;
-		const bool bSupported = NormalForce > GroundSupportForceThresholdN
-			&& FVector::DotProduct(WeightedNormal, GroundUp) >= GroundSupportNormalCosThreshold;
 
 		OutContacts.NetForceNewtons[Offset] = NetForce;
 		OutContacts.NormalForceNewtons[Offset] = FMath::Max(0.0f, NormalForce);
@@ -956,7 +1027,7 @@ namespace
 			: FVector::ZeroVector;
 		OutContacts.bInContact[Offset] = bInContact ? 1 : 0;
 		OutContacts.bGroundContact[Offset] = bGroundContact ? 1 : 0;
-		OutContacts.bGroundSupported[Offset] = bSupported ? 1 : 0;
+		OutContacts.bGroundSupported[Offset] = bGroundSupported ? 1 : 0;
 	}
 }
 
@@ -974,34 +1045,24 @@ public:
 	// Mutable GT cache drained by either ReadCompletedClock or ConsumeContacts.
 	mutable bool bHasCompletedClock = false;
 	mutable FUERLSolverClockSnapshot CachedClock;
-	mutable TArray<FVector> PendingImpulses;
-	mutable TArray<FVector> PendingPointWeightedCm;
-	mutable TArray<double> PendingPointWeightSum;
-	mutable TArray<uint8> PendingAnyContact;
-	mutable TArray<uint8> PendingGroundContact;
-	mutable double PendingContactDt = 0.0;
 	mutable TArray<FVector> LatestImpulses;
 	mutable TArray<FVector> LatestPointWeightedCm;
 	mutable TArray<double> LatestPointWeightSum;
 	mutable TArray<uint8> LatestAnyContact;
 	mutable TArray<uint8> LatestGroundContact;
+	mutable TArray<uint8> LatestGroundSupported;
 	mutable double LatestContactDt = 0.0;
 	mutable TArray<float> LatestJointTorques;
 
 	void ResetContactBuffers(int32 InNumSlots, int32 InBodiesPerSlot, int32 InJointsPerSlot)
 	{
 		const int32 Total = FMath::Max(0, InNumSlots * InBodiesPerSlot);
-		PendingImpulses.SetNumZeroed(Total);
-		PendingPointWeightedCm.SetNumZeroed(Total);
-		PendingPointWeightSum.SetNumZeroed(Total);
-		PendingAnyContact.SetNumZeroed(Total);
-		PendingGroundContact.SetNumZeroed(Total);
-		PendingContactDt = 0.0;
 		LatestImpulses.SetNumZeroed(Total);
 		LatestPointWeightedCm.SetNumZeroed(Total);
 		LatestPointWeightSum.SetNumZeroed(Total);
 		LatestAnyContact.SetNumZeroed(Total);
 		LatestGroundContact.SetNumZeroed(Total);
+		LatestGroundSupported.SetNumZeroed(Total);
 		LatestContactDt = 0.0;
 		LatestJointTorques.SetNumZeroed(FMath::Max(0, InNumSlots * InJointsPerSlot));
 	}
@@ -1022,7 +1083,10 @@ public:
 		Input.BaseSolverFrame = Solver.GetCurrentFrame();
 		Input.BaseSolverTime = static_cast<double>(Solver.GetSolverTime());
 		Input.BodyProxies.SetNumZeroed(TotalBodies);
-		Input.SlotGroundUniqueIds.Reset();
+		Input.FlatGroundUniqueIds.Reset();
+		Input.SlotGroundOffsets.SetNum(Model.NumSlots + 1);
+		Input.SlotGroundUps.SetNum(Model.NumSlots);
+		Input.SlotRequireGroundWhitelist.SetNum(Model.NumSlots);
 		Input.SlotIsolationModes.SetNum(Model.NumSlots);
 		Input.DriveActuators.Reset();
 		Input.EffortActuators.Reset();
@@ -1032,6 +1096,9 @@ public:
 		for (int32 SlotIdx = 0; SlotIdx < Model.NumSlots; ++SlotIdx)
 		{
 			const FUERLChaosSlotCache& Slot = Slots[SlotIdx];
+			Input.SlotGroundOffsets[SlotIdx] = Input.FlatGroundUniqueIds.Num();
+			Input.SlotGroundUps[SlotIdx] = ResolveSlotGroundUp(Slot);
+			Input.SlotRequireGroundWhitelist[SlotIdx] = SlotRequiresGroundWhitelist(Slot) ? 1 : 0;
 			Input.SlotIsolationModes[SlotIdx] = Slot.CollisionIsolation.Mode;
 			Input.SlotTorqueScales[SlotIdx] = Slot.TorqueScale;
 			for (int32 BodyIdx = 0; BodyIdx < Model.BodiesPerSlot; ++BodyIdx)
@@ -1046,7 +1113,7 @@ public:
 				FBodyInstance* GroundBody = GroundComp ? GroundComp->GetBodyInstance() : nullptr;
 				if (FPhysicsActorHandle GroundHandle = GroundBody ? GroundBody->GetPhysicsActorHandle() : nullptr)
 				{
-					Input.SlotGroundUniqueIds.Emplace(SlotIdx, GroundHandle->GetGameThreadAPI().UniqueIdx());
+					Input.FlatGroundUniqueIds.Add(GroundHandle->GetGameThreadAPI().UniqueIdx());
 				}
 			}
 			if (TargetsCount > 0 && Slot.CachedTargets.Num() >= TargetsCount)
@@ -1061,6 +1128,7 @@ public:
 				return false;
 			}
 		}
+		Input.SlotGroundOffsets[Model.NumSlots] = Input.FlatGroundUniqueIds.Num();
 
 		if (TargetsCount > 0)
 		{
@@ -1070,13 +1138,14 @@ public:
 		PackSlotSlices(Slots, Model.BodiesPerSlot, &FUERLChaosSlotCache::CachedBodyForcesN, Input.BodyForcesN);
 		PackSlotSlices(Slots, Model.BodiesPerSlot, &FUERLChaosSlotCache::CachedBodyTorquesNm, Input.BodyTorquesNm);
 		Input.bTopologyUpdated = true;
+		Input.bSlotGroundUpsUpdated = true;
 		Input.bTargetsUpdated = true;
 		Input.bWrenchesUpdated = true;
 		Input.bTorqueScalesUpdated = true;
 		return true;
 	}
 
-	void AccumulateContactOutput(const FSimOutput& Output, int32 ExpectedTotal) const
+	void RecordLatestContactOutput(const FSimOutput& Output, int32 ExpectedTotal) const
 	{
 		if (ExpectedTotal <= 0
 			|| Output.NumSlots != NumSlots
@@ -1087,44 +1156,36 @@ public:
 		{
 			return;
 		}
-		PendingContactDt += Output.StepDt;
-		const bool bHasPoints = Output.BodyContactPointWeightedCm.Num() == ExpectedTotal
-			&& Output.BodyContactPointWeightSum.Num() == ExpectedTotal;
-		const bool bHasGround = Output.bBodyGroundContact.Num() == ExpectedTotal;
-		for (int32 Idx = 0; Idx < ExpectedTotal; ++Idx)
+		LatestContactDt = Output.StepDt;
+		LatestImpulses = Output.BodyImpulses;
+		LatestAnyContact = Output.bBodyAnyContact;
+		if (Output.BodyContactPointWeightedCm.Num() == ExpectedTotal
+			&& Output.BodyContactPointWeightSum.Num() == ExpectedTotal)
 		{
-			PendingImpulses[Idx] += Output.BodyImpulses[Idx];
-			PendingAnyContact[Idx] |= Output.bBodyAnyContact[Idx];
-			if (bHasPoints)
-			{
-				PendingPointWeightedCm[Idx] += Output.BodyContactPointWeightedCm[Idx];
-				PendingPointWeightSum[Idx] += Output.BodyContactPointWeightSum[Idx];
-			}
-			if (bHasGround)
-			{
-				PendingGroundContact[Idx] |= Output.bBodyGroundContact[Idx];
-			}
+			LatestPointWeightedCm = Output.BodyContactPointWeightedCm;
+			LatestPointWeightSum = Output.BodyContactPointWeightSum;
 		}
-	}
-
-	void PromotePendingContacts() const
-	{
-		if (PendingContactDt <= 0.0)
+		else
 		{
-			return;
+			LatestPointWeightedCm.SetNumZeroed(ExpectedTotal);
+			LatestPointWeightSum.SetNumZeroed(ExpectedTotal);
 		}
-		LatestImpulses = PendingImpulses;
-		LatestPointWeightedCm = PendingPointWeightedCm;
-		LatestPointWeightSum = PendingPointWeightSum;
-		LatestAnyContact = PendingAnyContact;
-		LatestGroundContact = PendingGroundContact;
-		LatestContactDt = PendingContactDt;
-		ZeroBuffer(PendingImpulses);
-		ZeroBuffer(PendingPointWeightedCm);
-		ZeroBuffer(PendingPointWeightSum);
-		ZeroBuffer(PendingAnyContact);
-		ZeroBuffer(PendingGroundContact);
-		PendingContactDt = 0.0;
+		if (Output.bBodyGroundContact.Num() == ExpectedTotal)
+		{
+			LatestGroundContact = Output.bBodyGroundContact;
+		}
+		else
+		{
+			LatestGroundContact.SetNumZeroed(ExpectedTotal);
+		}
+		if (Output.bBodyGroundSupported.Num() == ExpectedTotal)
+		{
+			LatestGroundSupported = Output.bBodyGroundSupported;
+		}
+		else
+		{
+			LatestGroundSupported.SetNumZeroed(ExpectedTotal);
+		}
 	}
 
 	void DrainOutputs() const
@@ -1146,7 +1207,7 @@ public:
 					bHasCompletedClock = true;
 				}
 			}
-			AccumulateContactOutput(*Output, ExpectedTotal);
+			RecordLatestContactOutput(*Output, ExpectedTotal);
 			const int32 ExpectedJoints = NumSlots * JointsPerSlot;
 			if (ExpectedJoints > 0
 				&& Output->JointsPerSlot == JointsPerSlot
@@ -1293,7 +1354,9 @@ void FUERLChaosSimCallbackHost::PublishControl(
 	}
 }
 
-void FUERLChaosSimCallbackHost::MarkSlotsReset(TConstArrayView<int32> ResetSlotIndices)
+void FUERLChaosSimCallbackHost::MarkSlotsReset(
+	TConstArrayView<int32> ResetSlotIndices,
+	TConstArrayView<FUERLChaosSlotCache> Slots)
 {
 	if (!IsRegistered() || ResetSlotIndices.IsEmpty())
 	{
@@ -1310,14 +1373,6 @@ void FUERLChaosSimCallbackHost::MarkSlotsReset(TConstArrayView<int32> ResetSlotI
 		for (int32 BodyIdx = 0; BodyIdx < Impl->BodiesPerSlot; ++BodyIdx)
 		{
 			const int32 Off = Base + BodyIdx;
-			if (Impl->PendingImpulses.IsValidIndex(Off))
-			{
-				Impl->PendingImpulses[Off] = FVector::ZeroVector;
-				Impl->PendingPointWeightedCm[Off] = FVector::ZeroVector;
-				Impl->PendingPointWeightSum[Off] = 0.0;
-				Impl->PendingAnyContact[Off] = 0;
-				Impl->PendingGroundContact[Off] = 0;
-			}
 			if (Impl->LatestImpulses.IsValidIndex(Off))
 			{
 				Impl->LatestImpulses[Off] = FVector::ZeroVector;
@@ -1325,6 +1380,7 @@ void FUERLChaosSimCallbackHost::MarkSlotsReset(TConstArrayView<int32> ResetSlotI
 				Impl->LatestPointWeightSum[Off] = 0.0;
 				Impl->LatestAnyContact[Off] = 0;
 				Impl->LatestGroundContact[Off] = 0;
+				Impl->LatestGroundSupported[Off] = 0;
 			}
 		}
 		const int32 JointBase = SlotIdx * Impl->JointsPerSlot;
@@ -1340,6 +1396,15 @@ void FUERLChaosSimCallbackHost::MarkSlotsReset(TConstArrayView<int32> ResetSlotI
 	for (const int32 SlotIdx : ResetSlotIndices)
 	{
 		Input->ResetSlotIndices.AddUnique(SlotIdx);
+	}
+	if (Slots.Num() == Impl->NumSlots)
+	{
+		Input->SlotGroundUps.SetNum(Impl->NumSlots);
+		for (int32 SlotIdx = 0; SlotIdx < Impl->NumSlots; ++SlotIdx)
+		{
+			Input->SlotGroundUps[SlotIdx] = ResolveSlotGroundUp(Slots[SlotIdx]);
+		}
+		Input->bSlotGroundUpsUpdated = true;
 	}
 }
 
@@ -1412,7 +1477,6 @@ bool FUERLChaosSimCallbackHost::ConsumeContacts(
 	}
 
 	Impl->DrainOutputs();
-	Impl->PromotePendingContacts();
 
 	OutContacts.Resize(Impl->NumSlots, Impl->BodiesPerSlot);
 	const double EffectiveDt = (Impl->LatestContactDt > 0.0) ? Impl->LatestContactDt : FallbackStepSeconds;
@@ -1424,7 +1488,7 @@ bool FUERLChaosSimCallbackHost::ConsumeContacts(
 		OutContacts.ClearSlot(SlotIdx);
 		FUERLChaosSlotCache& Slot = Slots[SlotIdx];
 		const bool bAdvanceAge = (CurrentFrame == INDEX_NONE || Slot.LastContactFrame != CurrentFrame);
-		const FVector GroundUp = Slot.Frame.GroundRotation.RotateVector(FVector::UpVector).GetSafeNormal();
+		const FVector GroundUp = ResolveSlotGroundUp(Slot);
 		for (int32 BodyIdx = 0; BodyIdx < Impl->BodiesPerSlot; ++BodyIdx)
 		{
 			const int32 Offset = OutContacts.BodyOffset(SlotIdx, BodyIdx);
@@ -1438,8 +1502,19 @@ bool FUERLChaosSimCallbackHost::ConsumeContacts(
 				&& Impl->LatestAnyContact[Offset] != 0;
 			const bool bGroundContact = Impl->LatestGroundContact.IsValidIndex(Offset)
 				&& Impl->LatestGroundContact[Offset] != 0;
+			const bool bGroundSupported = Impl->LatestGroundSupported.IsValidIndex(Offset)
+				&& Impl->LatestGroundSupported[Offset] != 0;
 			WriteBodyContactEntry(
-				NetImpulse, WeightedPt, WeightSum, bAnyContact, bGroundContact, InvCmDt, GroundUp, Offset, OutContacts);
+				NetImpulse,
+				WeightedPt,
+				WeightSum,
+				bAnyContact,
+				bGroundContact,
+				bGroundSupported,
+				InvCmDt,
+				GroundUp,
+				Offset,
+				OutContacts);
 			const bool bInContact = OutContacts.bInContact[Offset] != 0;
 			if (bAdvanceAge)
 			{

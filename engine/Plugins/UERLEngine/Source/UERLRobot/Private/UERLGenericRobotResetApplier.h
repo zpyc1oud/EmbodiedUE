@@ -25,9 +25,18 @@ struct FUERLRobotResetSlotRef
 	bool bPreserveOwnerTransform = false;
 };
 
+struct FUERLStagedSlotResetCommit
+{
+	int32 SlotId = INDEX_NONE;
+	FVector NewOrigin = FVector::ZeroVector;
+	FQuat NewGroundRotation = FQuat::Identity;
+	TArray<float> NewTargets;
+};
+
 /**
  * Validate a Reset batch and compute per-slot kinematic body targets into OutBatch
- * for single-track execution by IUERLPhysicsBackend::ResetSlots().
+ * and staged provider metadata into OutStagedCommits without mutating Slot state
+ * before IUERLPhysicsBackend::ResetSlots() succeeds.
  */
 UERLROBOT_API bool BuildGenericRobotResetBatch(
 	TArrayView<FUERLRobotResetSlotRef> Slots,
@@ -37,4 +46,5 @@ UERLROBOT_API bool BuildGenericRobotResetBatch(
 	TConstArrayView<FUERLResetBinding> ResetBindings,
 	const FUERLResetBatch& Reset,
 	FUERLSlotResetBatch& OutBatch,
+	TArray<FUERLStagedSlotResetCommit>& OutStagedCommits,
 	FString& OutError);

@@ -176,7 +176,7 @@ def test_preflight_is_read_only_and_classifies_default_ue58_as_advisory(tmp_path
     assert ready["physics"].tier == "Ready"
 
 
-def test_preflight_accepts_matching_async_physics_and_prebuilt_game_binaries(tmp_path: Path) -> None:
+def test_preflight_rejects_async_physics_and_accepts_prebuilt_game_binaries(tmp_path: Path) -> None:
     install = _load()
     repo, game = _layout(tmp_path)
     install.install(project_dir=game, repo_root=repo)
@@ -190,9 +190,11 @@ def test_preflight_accepts_matching_async_physics_and_prebuilt_game_binaries(tmp
         "prebuilt",
     )
 
-    checks = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
-    assert checks["physics"].severity == "pass"
-    assert checks["physics"].tier == "Ready"
+    checks = {check.name: check for check in install.check_project(project_dir=game, strict_physics=False)}
+    assert not checks["physics"].passed
+    assert checks["physics"].severity == "fail"
+    assert checks["physics"].tier == "Unsupported"
+    assert "bTickPhysicsAsync" in checks["physics"].detail
     assert checks["packaging"].severity == "pass"
     assert "UnrealGame-UERLInterface.dll" in checks["packaging"].detail
 
@@ -357,8 +359,8 @@ def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -
     assert ini_path.read_text(encoding="utf-8") == original_ini
     assert (game / "Source" / "ThirdPersonGame.Target.cs").read_text(encoding="utf-8") == "// existing target\n"
 
-    # 2. Read-only --check returns 0 (non-strict advisory) and does not modify DefaultEngine.ini.
-    assert deploy.main(["--project", str(game), "--check"]) == 0
+    # 2. Read-only --check fails (exit 1) on Unsupported bTickPhysicsAsync=True without modifying DefaultEngine.ini.
+    assert deploy.main(["--project", str(game), "--check"]) == 1
     assert ini_path.read_text(encoding="utf-8") == original_ini
 
     # 3. --apply-physics --dry-run previews diff without modifying DefaultEngine.ini.

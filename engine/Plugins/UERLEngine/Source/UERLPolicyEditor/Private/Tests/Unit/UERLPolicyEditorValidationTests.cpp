@@ -145,13 +145,20 @@ bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
 	TestEqual(TEXT("deploy baseline settings satisfy the shipped artifact"), Issues.Num(), 0);
 
-	// Async Physics with matching fixed dt is also Ready with zero issues.
+	// Async Physics is rejected as Unsupported even when AsyncFixedTimeStepSize matches physics_dt.
 	Settings->bTickPhysicsAsync = true;
 	Settings->AsyncFixedTimeStepSize = 0.005f;
 	Settings->bSubstepping = false;
 	Issues.Reset();
 	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
-	TestEqual(TEXT("async physics with matching fixed dt reports zero issues"), Issues.Num(), 0);
+	TestTrue(TEXT("async physics reports Unsupported issue"), Issues.Num() > 0);
+	if (Issues.Num() > 0)
+	{
+		TestEqual(TEXT("async physics tier is Unsupported"),
+			Issues[0].PhysicsTier, EUERLPhysicsCompatibilityTier::Unsupported);
+		TestTrue(TEXT("async physics issue names bTickPhysicsAsync"),
+			Issues[0].Message.Contains(TEXT("bTickPhysicsAsync")));
+	}
 
 	// Sync without substepping reports InstabilityRisk/TimingWarning with ini remedies.
 	Settings->bTickPhysicsAsync = false;
