@@ -123,7 +123,7 @@ def test_render_pr_evidence_includes_behavior_metrics_and_visual_artifacts(tmp_p
             "--behavior-report",
             str(behavior_path),
             "--artifact",
-            "BossArena Contact Sheet=docs/media/contact_sheet.png",
+            "Physics Contact Sheet=docs/media/contact_sheet.png",
             "--artifact",
             "Walk Clip=docs/media/phantomx-walk.mp4",
             "--output",
@@ -137,5 +137,5 @@ def test_render_pr_evidence_includes_behavior_metrics_and_visual_artifacts(tmp_p
     assert "`/Game/Policies/DA_PhantomX_Walk`" in rendered
     assert "| WalkForward | **Passed** | 100 | 60.0 | 0.0 | vx=58.4cm/s |" in rendered
     assert "### Verification Artifacts" in rendered
-    assert "![BossArena Contact Sheet](docs/media/contact_sheet.png)" in rendered
+    assert "![Physics Contact Sheet](docs/media/contact_sheet.png)" in rendered
     assert "- **Walk Clip**: `docs/media/phantomx-walk.mp4`" in rendered

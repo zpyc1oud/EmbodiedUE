@@ -131,7 +131,7 @@
         <text x="654" y="380" fill="#9fb0c3" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">GAMEPLAY</text>
         <text x="756" y="398" fill="#e6edf3" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Standard UE 5.8 Gameplay</text>
         <text x="756" y="416" fill="#9fb0c3" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">AddMovementInput · MoveTo · NavMesh</text>
-        <text x="756" y="430" fill="#8b949e" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Ragdoll recovery · BossArena demo</text>
+        <text x="756" y="430" fill="#8b949e" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace" text-anchor="middle">Ragdoll recovery</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="476" x2="920" y2="476" stroke="#30363d" stroke-width="1"/>

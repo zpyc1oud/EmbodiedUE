@@ -97,11 +97,6 @@ where = ["src"]
 line-length = 120
 target-version = "py311"
 force-exclude = true
-# One-off authoring/setup scripts outside the maintained Python package & test roots.
-extend-exclude = [
-    "demos/BossArena/scripts/one_off",
-    "demos/BossArena/setup_plugins.py",
-]
 
 [tool.ruff.format]
 # Byte-identical golden output verified against `uerl new` in test_cli_new.py.
@@ -119,7 +114,6 @@ ignore = ["SIM300"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["ARG"]
-"demos/**/tests/**/*.py" = ["ARG"]
 # Standalone scripts that bootstrap sys.path before importing uerl (including python -I wheel probes).
 "tests/tooling/support/installed_direct_task_probe.py" = ["ARG", "E402"]
 "scripts/benchmark_runtime.py" = ["E402"]
@@ -145,7 +139,6 @@ files = [
     "scripts/package_plugin.py",
     "scripts/select_impacted_tests.py",
     "scripts/validate_policy_zoo.py",
-    "demos/BossArena/training/src",
 ]
 
 [tool.pyright]
@@ -166,9 +159,8 @@ testpaths = [
     "tests/protocol/integration",
     "tests/tooling",
     "tests/parity",
-    "demos/BossArena/training/tests",
 ]
-pythonpath = ["src", ".", "demos/BossArena/training/src"]
+pythonpath = ["src", "."]
 markers = [
     "heavy_memory: serialize in one E2E shard to bound peak host RAM usage",
     "slow: long-running wheel/packaging tests excluded from default fast local runs",

@@ -96,7 +96,6 @@ uv run python scripts/run_e2e.py --suite worker
 uv run python scripts/run_e2e.py --suite all
 
 # Build the standalone demo and run its native Automation test.
-uv run python scripts/run_e2e.py --suite boss-arena
 
 # Typed DirectEnv stepping lifecycle.
 uv run python scripts/run_e2e.py --suite direct-env
@@ -167,7 +166,6 @@ For direct UE Automation, run the complete core and extended filters.
 Use a separate Editor process for each group.
 A fresh terrain process prevents order-dependent preview-scene physics.
 The command `scripts/run_e2e.py --suite all` includes `PIEAttach` and supplies its port and Python client.
-It also builds the standalone `BossArenaEditor` test in a temporary project with plugins copied from `engine/Plugins`.
 The demo's training-package test runs in the default Python suite.
 
 ```powershell
