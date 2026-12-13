@@ -7,7 +7,6 @@ from uuid import UUID
 
 import pytest
 
-from scripts import generate_state_chart
 from uerl.core.codec import (
     EVENT,
     HEADER_SIZE,
@@ -236,11 +235,8 @@ def test_mixed_case_canonical_json_matches_cpp_golden() -> None:
     assert sha256_json(payload) == MIXED_CASE_GOLDEN_SHA256
 
 
-def test_state_chart_imports_authoritative_table_from_session() -> None:
-    """generate_state_chart must reuse session.py's single authoritative transition table."""
-
-    assert generate_state_chart.SESSION_TRANSITIONS is SESSION_TRANSITIONS
-    assert generate_state_chart.TERMINAL_STATES is TERMINAL_STATES
+def test_only_failed_and_closed_are_terminal_states() -> None:
+    assert TERMINAL_STATES == {BridgeState.FAILED, BridgeState.CLOSED}
 
 
 @pytest.mark.parametrize("transition", SESSION_TRANSITIONS, ids=lambda tr: f"{tr.source.value}__{tr.event}")

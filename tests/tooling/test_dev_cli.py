@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import dev
+from scripts import check_arch_boundaries, dev
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -66,7 +67,22 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     ]
 
 
-def test_fix_runs_format_lint_codegen_and_optional_tighten(
+def test_boundaries_reject_unpulled_plugin_assets_by_default(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    content = tmp_path / "engine/Plugins/UERLEngine/Content"
+    content.mkdir(parents=True)
+    (content / "Pointer.uasset").write_bytes(b"version https://git-lfs.github.com/spec/v1\n")
+
+    args = ["--root", str(tmp_path), "--rule", "PLUGIN_GAME_REF", "--json"]
+    assert check_arch_boundaries.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert dev.main(["check", "boundaries", *args]) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+
+
+def test_fix_runs_format_lint_and_codegen(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -82,16 +98,10 @@ def test_fix_runs_format_lint_codegen_and_optional_tighten(
     assert [label for label, _ in ran] == ["ruff format", "ruff check --fix", "protocol codegen"]
 
     ran.clear()
-    assert dev.main(["fix", "--tighten"]) == 0
-    assert [label for label, _ in ran] == [
-        "ruff format",
-        "ruff check --fix",
-        "protocol codegen",
-        "tighten slop baseline",
-    ]
-
-    assert dev.main(["fix", "--bogus"]) == 2
-    assert "Unknown fix argument(s): --bogus" in capsys.readouterr().err
+    for arg in ("--tighten", "--bogus"):
+        assert dev.main(["fix", arg]) == 2
+        assert f"Unknown fix argument(s): {arg}" in capsys.readouterr().err
+        assert not ran
 
 
 def test_dev_cli_starts_without_importing_torch() -> None:

@@ -6,14 +6,10 @@ from collections import deque
 
 import pytest
 
-from scripts.generate_state_chart import (
-    SESSION_TRANSITIONS,
-    TERMINAL_STATES,
-)
 from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
 from uerl.core.codec.json import canonical_json
 from uerl.core.codec.protocol_types import BridgeState
-from uerl.core.codec.session import SocketBridgeSession
+from uerl.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, SocketBridgeSession
 from uerl.core.codec.transport import Transport
 from uerl.errors import BridgeProtocolError, SessionError
 

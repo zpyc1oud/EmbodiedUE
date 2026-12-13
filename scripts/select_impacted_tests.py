@@ -91,10 +91,6 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
         is_doc = path.endswith(".md") or path.startswith(("docs/", ".agents/skills/"))
         if is_doc:
             run_docs_check = True
-            if path == "docs/feature-map.yaml":
-                pytest_targets.add("tests/tooling/test_feature_map.py")
-            if path == "docs/session-state-chart.md":
-                pytest_targets.add("tests/protocol/unit/test_session_state_machine.py")
         if path.startswith("scripts/") or path in {
             "pyproject.toml",
             ".github/workflows/static-checks.yml",

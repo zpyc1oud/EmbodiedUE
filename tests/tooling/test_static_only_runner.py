@@ -33,7 +33,6 @@ def test_static_only_commands_mirror_ci_gates() -> None:
         "scripts/check_arch_boundaries.py",
         "scripts/check_docs.py",
         "scripts/generate_protocol.py",
-        "scripts/check_slop.py",
         "ruff check",
         "ruff format",
         "mypy",

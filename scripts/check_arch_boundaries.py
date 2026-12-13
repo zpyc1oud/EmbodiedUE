@@ -1102,7 +1102,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = not report.ok or (args.strict and bool(report.violations))
 
     if args.json:
-        print(json.dumps(asdict(report), indent=2, ensure_ascii=False))
+        print(json.dumps({**asdict(report), "ok": not failed}, indent=2, ensure_ascii=False))
     else:
         for item in report.violations:
             loc = f"{item.path}:{item.line}" if item.line is not None else item.path
