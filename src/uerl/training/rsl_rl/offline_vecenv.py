@@ -44,7 +44,6 @@ class _ContractVecEnv(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is unt
 
 
 def load_actor_for_export(contract: ExportContract, config: ResolvedRunConfig, checkpoint: Path) -> OnPolicyRunner:
-    """Load actor weights and normalization only, not a training continuation."""
     device = resolve_runner_device(config.runner.device)
     runner = OnPolicyRunner(_ContractVecEnv(contract, config), build_rsl_rl_train_config(config), device=device)
     try:

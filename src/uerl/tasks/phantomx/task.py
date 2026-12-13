@@ -24,7 +24,7 @@ class _BatchResizableCommandSource(Protocol):
     """Command source that can rebuild itself for a new Slot batch size."""
 
     def with_batch_size(self, batch_size: int) -> CommandSource:
-        """Return a command source sized to ``batch_size``."""
+        pass
 
 
 class PhantomXTask(ManagerBasedTask):
@@ -42,8 +42,6 @@ class PhantomXTask(ManagerBasedTask):
     ) -> None:
         params = PhantomXTaskConfig.from_direct(PhantomXTaskConfig() if params is None else params)
         if control_dt is None:
-            # Fallback for direct callers that omit dt: the bootstrap contract
-            # starts observations at DtMin (spec section 3).
             training = load_phantomx_training_config()
             control_dt = training.worker.physics_dt * training.worker.decimation[0]
         if control_dt <= 0.0:
@@ -61,8 +59,6 @@ class PhantomXTask(ManagerBasedTask):
         )
 
     def align_batch(self, batch_size: int) -> None:
-        """Rebuild the command publisher when the Session Slot count differs."""
-
         super().align_batch(batch_size)
         source = self.command_source
         if not isinstance(source, _BatchResizableCommandSource):

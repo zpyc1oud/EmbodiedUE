@@ -26,8 +26,6 @@ ROBOT_ASSETS = MappingProxyType(
 
 
 def get_robot_asset(reference: str) -> RobotAssetCfg:
-    """Resolve one stable declaration key without touching the filesystem."""
-
     asset = ROBOT_ASSETS.get(reference)
     if asset is None:
         available = ", ".join(sorted(ROBOT_ASSETS))
@@ -40,8 +38,6 @@ def get_robot_asset(reference: str) -> RobotAssetCfg:
 
 
 def load_robot_asset(reference: str) -> RobotConfig:
-    """Resolve and materialise a built-in Robot declaration."""
-
     return get_robot_asset(reference).to_robot_config()
 
 

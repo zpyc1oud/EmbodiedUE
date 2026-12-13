@@ -48,19 +48,13 @@ class CurriculumTerm(ManagerTermBase):
     """
 
     def transform_state(self, values: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
-        """Return task-visible state for the term's current stage."""
-
         return values
 
     def update(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
-        """Consume one transition and return term-local logging values."""
-
         del step
         return {}
 
     def __call__(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
-        """Alias for ``update(step)`` satisfying ``ManagerTermBase``."""
-
         return self.update(step)
 
     def reset(
@@ -68,18 +62,12 @@ class CurriculumTerm(ManagerTermBase):
         reset_mask: torch.Tensor,
         post_reset_state: Mapping[str, torch.Tensor],
     ) -> None:
-        """Apply the current stage after selected episodes have reset."""
-
         del reset_mask, post_reset_state
 
     def state_dict(self) -> Mapping[str, object]:
-        """Return checkpoint-safe term state."""
-
         return {}
 
     def load_state_dict(self, state: Mapping[str, object]) -> None:
-        """Restore checkpoint-safe term state."""
-
         if state:
             raise ValueError(f"{type(self).__name__} does not define checkpoint state")
 
@@ -104,19 +92,13 @@ class CurriculumManager(ManagerBase):
 
     @property
     def active_terms(self) -> list[str]:
-        """Return registered curriculum term names in execution order."""
-
         return list(self._terms.keys())
 
     @property
     def terms(self) -> Mapping[str, CurriculumTerm]:
-        """Return the registered terms (read-only view)."""
-
         return MappingProxyType(self._terms)
 
     def get_term(self, name: str) -> CurriculumTerm:
-        """Return the curriculum term registered under ``name``."""
-
         term = self._terms.get(name)
         if term is None:
             raise ConfigError(
@@ -127,8 +109,6 @@ class CurriculumManager(ManagerBase):
         return term
 
     def terrain_levels(self) -> torch.Tensor | None:
-        """Return levels from a registered ``TerrainLevelTerm``, if any."""
-
         from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
 
         for term in self._terms.values():
@@ -137,16 +117,12 @@ class CurriculumManager(ManagerBase):
         return None
 
     def transform_state(self, values: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
-        """Apply term state transforms in registration order."""
-
         transformed = values
         for term in self._terms.values():
             transformed = term.transform_state(transformed)
         return transformed
 
     def update(self, step: CurriculumStep) -> dict[str, torch.Tensor | float]:
-        """Update every term and namespace its logging values."""
-
         metrics: dict[str, torch.Tensor | float] = {}
         for name, term in self._terms.items():
             for metric_name, value in term.update(step).items():
@@ -158,8 +134,6 @@ class CurriculumManager(ManagerBase):
         mask: torch.Tensor | None = None,
         post_reset_state: Mapping[str, torch.Tensor] | None = None,
     ) -> dict[str, Any]:
-        """Notify all terms after selected Slots enter post-reset state."""
-
         if mask is None:
             return {}
         state = {} if post_reset_state is None else post_reset_state
@@ -168,13 +142,9 @@ class CurriculumManager(ManagerBase):
         return {}
 
     def state_dict(self) -> dict[str, dict[str, object]]:
-        """Return all named term states for checkpointing."""
-
         return {name: dict(term.state_dict()) for name, term in self._terms.items()}
 
     def load_state_dict(self, state: Mapping[str, object]) -> None:
-        """Restore every registered term from a checkpoint mapping."""
-
         if set(state) != set(self._terms):
             raise ValueError("checkpoint curriculum terms do not match the registered terms")
         for name, term in self._terms.items():
@@ -206,8 +176,6 @@ class TerrainCurriculum:
     _rollover_rng: random.Random = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Validate curriculum dimensions and initialize every Slot at level zero."""
-
         if self.num_levels < 1:
             raise ValueError("num_levels must be positive")
         if self.num_envs < 1:
@@ -223,13 +191,9 @@ class TerrainCurriculum:
 
     @property
     def levels(self) -> tuple[int, ...]:
-        """Return the current terrain level for every stable Slot."""
-
         return tuple(self._levels)
 
     def load_levels(self, levels: Sequence[int]) -> None:
-        """Replace per-Slot levels from a checkpoint (validated)."""
-
         if len(levels) != self.num_envs:
             raise ValueError("terrain curriculum levels length does not match num_envs")
         loaded: list[int] = []
@@ -242,13 +206,9 @@ class TerrainCurriculum:
         self._levels = loaded
 
     def rollover_state(self) -> tuple[object, ...]:
-        """Return the independent highest-level sampling stream for checkpoints."""
-
         return self._rollover_rng.getstate()
 
     def load_rollover_state(self, state: tuple[object, ...]) -> None:
-        """Continue highest-level sampling from a checkpoint."""
-
         self._rollover_rng.setstate(state)
 
     def update(
@@ -257,14 +217,6 @@ class TerrainCurriculum:
         progress: Sequence[float],
         commanded_distances: Sequence[float],
     ) -> tuple[int, ...]:
-        """Apply per-Slot promotion/demotion before the next reset.
-
-        ``progress`` is the horizontal displacement each Slot walked along its
-        commanded direction; walking against the command makes it negative.
-        ``commanded_distances`` integrate command speed over completed
-        physical transition time for that Slot.
-        """
-
         if not len(slot_ids) == len(progress) == len(commanded_distances):
             raise ValueError("terrain curriculum inputs must have equal lengths")
         for slot_id, advanced, commanded_distance in zip(slot_ids, progress, commanded_distances, strict=True):

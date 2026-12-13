@@ -47,8 +47,6 @@ def _parser() -> argparse.ArgumentParser:
 
 @guard
 def main(argv: list[str] | None = None) -> int:
-    """Load a checkpoint and export a .uerlpol artifact offline via export_contract.yaml."""
-
     from uerl.application.run_config import find_run_directory_for_checkpoint, load_run_config_source
     from uerl.core.config.manifest import capture_git_identity
     from uerl.policy.artifact import ArtifactMetadata, ArtifactTiming, RobotRuntime

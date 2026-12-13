@@ -46,8 +46,6 @@ def _load_checkpoint_payload(checkpoint: Path | None) -> Mapping[str, Any]:
     try:
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     except Exception as exc:
-        # Scope the conversion to file reading/deserialization, not validation.
-        # Exception deliberately excludes KeyboardInterrupt and SystemExit.
         raise ConfigError(
             "cannot read checkpoint; restore a complete trusted checkpoint "
             "(fetch the actual Git LFS content if needed) and retry",
@@ -131,8 +129,6 @@ def inspect_resume_checkpoint(
     *,
     terrain_level: int | None = None,
 ) -> ResumeState:
-    """Validate saved continuation state before starting UE."""
-
     payload = _load_checkpoint_payload(config.runner.checkpoint)
     iteration = _validate_model_and_optimizer_state(payload)
     raw_infos = payload.get("infos")

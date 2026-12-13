@@ -19,10 +19,6 @@ TERRAIN_CURRICULUM_TERM = "terrain"
 def build_run_curriculum(
     registry: TaskRegistry, config: ResolvedRunConfig, *, terrain_level: int | None
 ) -> CurriculumManager | None:
-    """Assemble identical terms for training, evaluation and resume preflight.
-
-    Fixing the Worker terrain level disables its adaptive term, not Task terms.
-    """
     from ..core.mdp.lib.curriculum import TerrainLevelTerm
     from ..core.mdp.managers.curriculum import CurriculumManager
 

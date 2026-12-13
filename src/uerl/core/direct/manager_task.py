@@ -79,15 +79,11 @@ class ManagerBasedTask(DirectTask):
 
     @property
     def num_actions(self) -> int:
-        """Return the policy action width from the assembled ActionManager."""
-
         if self._actions is not None:
             return self._actions.policy_width
         return super().num_actions
 
     def use_command_source(self, source: CommandSource) -> None:
-        """Replace the command publisher before the observation plan is assembled."""
-
         if self._observations is not None:
             raise RuntimeError("command source is fixed once the task is assembled")
         super().use_command_source(source)
@@ -104,8 +100,6 @@ class ManagerBasedTask(DirectTask):
         robot_spec: RobotSpec,
         observation_shapes: ObservationShapeTable | None,
     ) -> None:
-        """Assemble managers in fixed order: action → observation → termination → reward."""
-
         if observation_shapes is None:
             raise ConfigError(
                 "ManagerBasedTask requires the UE observation shape table before binding RobotSpec",
@@ -200,15 +194,11 @@ class ManagerBasedTask(DirectTask):
         )
 
     def enable_observation_corruption(self, generator: torch.Generator) -> None:
-        """Enable training-only observation noise on the assembled ObservationManager."""
-
         self._noise_generator = generator
         if self._observations is not None:
             self._observations.enable_corruption(generator)
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
-        """Evaluate this Task's TerminationManager."""
-
         if self._terminations is None:
             raise RuntimeError("ManagerBasedTask must bind RobotSpec before termination evaluation")
         return self._terminations.compute(context)
@@ -218,26 +208,18 @@ class ManagerBasedTask(DirectTask):
         context: StepContext,
         terminations: TerminationResult,
     ) -> torch.Tensor:
-        """Evaluate this Task's RewardManager."""
-
         return self._require_rewards().compute(self.context_with_command(context), terminations)
 
     def capture_reward_terms(self, enabled: bool) -> None:
-        """Toggle per-term reward value capture for step diagnostics."""
-
         if self._rewards is not None:
             self._rewards.capture_step_values = bool(enabled)
 
     def debug_reward_terms(self) -> Mapping[str, torch.Tensor] | None:
-        """Return per-term reward values captured during the last compute_rewards call."""
-
         if self._rewards is None:
             return None
         return self._rewards.debug_step_values
 
     def episode_reward_log(self, reset_mask: torch.Tensor) -> dict[str, float]:
-        """Pop episode-summed reward metrics for rows reset in ``reset_mask``."""
-
         if self._rewards is None:
             return {}
         return dict(self._rewards.episode_log(reset_mask))
@@ -247,8 +229,6 @@ class ManagerBasedTask(DirectTask):
         reset_mask: torch.Tensor,
         post_reset_values: Mapping[str, torch.Tensor],
     ) -> dict[str, Any]:
-        """Notify task-owned managers after selected Slots enter post-reset state."""
-
         extras = dict(super().on_reset(reset_mask, post_reset_values) or {})
         if self._actions is not None:
             extras.update(self._actions.reset(reset_mask))
@@ -270,7 +250,6 @@ class ManagerBasedTask(DirectTask):
         )
 
     def _policy_overrides(self) -> tuple[str, ...]:
-        """Identify custom hooks that prevent proving equivalence to the compiled plans."""
         cls = type(self)
         return tuple(
             name
@@ -286,11 +265,6 @@ class ManagerBasedTask(DirectTask):
 
     @property
     def clean_export_declarations(self) -> tuple[ObservationPlan, ActionPlan, ControlInterface] | None:
-        """Collect the optional export contract inputs without enabling live export.
-
-        Recording these declarations does not certify the live, noisy policy.
-        Custom Python execution, plans or capability checks cannot be inferred.
-        """
         if not self._managers_ready or self._policy_overrides():
             return None
         if self._cfg is None or self._cfg.control_interface is None:
@@ -299,7 +273,6 @@ class ManagerBasedTask(DirectTask):
 
     @property
     def capabilities(self) -> TaskCapabilities:
-        """Report train/evaluate/export support for the live ManagerBasedTask."""
         if not self._managers_ready:
             return TaskCapabilities(
                 train=TaskCapability(
@@ -353,32 +326,22 @@ class ManagerBasedTask(DirectTask):
 
     @property
     def reward_manager(self) -> RewardManager | None:
-        """Return the assembled RewardManager, if any."""
-
         return self._rewards
 
     @property
     def termination_manager(self) -> TerminationManager | None:
-        """Return the assembled TerminationManager, if any."""
-
         return self._terminations
 
     @property
     def observation_plan(self) -> ObservationPlan:
-        """Return the assembled policy observation plan."""
-
         return self._require_observations().plan
 
     @property
     def action_plan(self) -> ActionPlan:
-        """Return the assembled physical action plan."""
-
         return self._require_actions().plan
 
     @property
     def control_interface(self) -> ControlInterface:
-        """Return the declarative game-facing control interface for export."""
-
         if self._cfg is not None and self._cfg.control_interface is not None:
             return self._cfg.control_interface
         raise ConfigError(

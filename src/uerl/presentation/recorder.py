@@ -19,8 +19,6 @@ def raw_ffmpeg_command(
     size: tuple[int, int],
     frame_count: int,
 ) -> list[str]:
-    """Build an encoder command for UE's post-simulation BGRA frame stream."""
-
     width, height = size
     return [
         executable,
@@ -76,8 +74,6 @@ class InternalViewportRecorder:
         return max(1, math.ceil(self.seconds * self.fps))
 
     def start(self) -> None:
-        """Create a private frame directory before the UE process is launched."""
-
         self.output.parent.mkdir(parents=True, exist_ok=True)
         self.frames_directory = Path(
             tempfile.mkdtemp(
@@ -87,8 +83,6 @@ class InternalViewportRecorder:
         )
 
     def worker_arguments(self) -> list[str]:
-        """Return the UE command-line contract for internal capture."""
-
         if self.frames_directory is None:
             raise RuntimeError("internal recorder must be started before building worker arguments")
         width, height = self.size
@@ -101,8 +95,6 @@ class InternalViewportRecorder:
         ]
 
     def stop(self, *, raise_on_error: bool = True) -> None:
-        """Wait for UE's completion marker, encode the frame sequence, and clean it up."""
-
         if self.frames_directory is None:
             return
         try:
@@ -139,8 +131,6 @@ class InternalViewportRecorder:
                 raise
 
     def abort(self) -> None:
-        """Release a prepared directory when UE was never launched."""
-
         if self.frames_directory is not None:
             shutil.rmtree(self.frames_directory)
             self.frames_directory = None

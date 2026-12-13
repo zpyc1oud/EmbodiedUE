@@ -175,7 +175,6 @@ def _run_environment(
     training_debug: TrainingDebugRecorder | None = None,
     trace_recorder: TaskPolicyTraceRecorder | None = None,
 ) -> Iterator[UERLVecEnvWrapper]:
-    """Bind a Task to one Session. Each successful layer takes over close()."""
     training = operation == "train"
     label = "training" if training else "evaluation"
     curriculum = build_run_curriculum(registry, config, terrain_level=terrain_level)
@@ -230,18 +229,6 @@ def run_training(
     debug_rollouts: int = 2,
     num_workers: int = 1,
 ) -> TrainingResult:
-    """Run the resolved Task and close all acquired resources on every exit path.
-
-    Args:
-        config: Resolved immutable Run configuration.
-        terrain_level: Optional zero-based terrain level fixed for every Slot.
-            When set, automatic terrain promotion/demotion is disabled.
-        freeze_observation_normalization: Keep checkpoint-loaded actor and
-            critic observation statistics fixed during continuation.
-        debug_trace_path: Stream bounded all-Slot control-step evidence to this new YAML file.
-        debug_rollouts: Number of initial full rollouts to capture. Training can continue after capture.
-    """
-
     import torch
 
     if config.runner.max_iterations < 1:
@@ -420,12 +407,6 @@ def run_evaluation(
     play_controller: str = "task",
     fixed_velocity: tuple[float, float, float] | None = None,
 ) -> object:
-    """Run a checkpoint deterministically and aggregate fixed-horizon metrics.
-
-    ``terrain_level`` fixes the procedural terrain tier for playback; leaving
-    it unset preserves the task's adaptive curriculum.
-    """
-
     import torch
 
     if steps < 1:
@@ -447,7 +428,6 @@ def run_evaluation(
         task = registry.create_task(config.task_id, config.task)
         task.capabilities.require("evaluate", allow_unknown=True)
         if trace_recorder is not None:
-            # Paired traces fingerprint the exported policy and its deployment plan.
             task.capabilities.require("export", allow_unknown=True)
         task.align_batch(config.worker.slot_count)
         player_controller = _attach_play_controller(
@@ -463,7 +443,6 @@ def run_evaluation(
         ) as vec_env:
             runner_device = resolve_runner_device(config.runner.device)
             runner = UERLOnPolicyRunner(vec_env, train_config, log_dir=None, device=runner_device)
-            # Playback at a fixed tier must not restore adaptive commands or terrain.
             runner.load(
                 str(checkpoint),
                 map_location=runner_device,
@@ -503,7 +482,6 @@ def run_evaluation(
 
 
 def _bound_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvWrapper) -> ExportContract | None:
-    """Capture real bound plans and widths, never a guess from Task defaults."""
     import torch
 
     task = vec_env.direct_env.task
@@ -547,8 +525,6 @@ def _export_policy_onnx_sha1(
     runner: UERLOnPolicyRunner,
     config: ResolvedRunConfig,
 ) -> str:
-    """Fingerprint the exact ONNX payload that the UE artifact must contain."""
-
     import hashlib
 
     from ..core.config.manifest import capture_git_identity

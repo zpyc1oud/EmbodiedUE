@@ -69,23 +69,15 @@ class TerrainLevelTerm(CurriculumTerm):
         self._progress = torch.zeros(num_envs, dtype=torch.float32, device=self._device)
 
     def levels(self) -> torch.Tensor:
-        """Return the current terrain level for every Slot as uint16."""
-
         return torch.tensor(self._curriculum.levels, dtype=torch.uint16, device=self._device)
 
     def elapsed(self) -> torch.Tensor:
-        """Return accumulated transition time for every Slot."""
-
         return self._elapsed.clone()
 
     def commanded_distances(self) -> torch.Tensor:
-        """Return accumulated ``sum(|command| × transition_dt)`` per Slot."""
-
         return self._commanded_distance.clone()
 
     def progress(self) -> torch.Tensor:
-        """Return accumulated displacement along the commanded direction per Slot."""
-
         return self._progress.clone()
 
     def update(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
@@ -126,8 +118,6 @@ class TerrainLevelTerm(CurriculumTerm):
             advanced = ((xy - self._previous_xy) * world_direction).sum(dim=1)
             self._progress[valid] += advanced[valid]
             self._previous_xy[valid] = xy[valid]
-        # The terrain term evaluates every completed episode, including a
-        # physical termination, as in Isaac Lab's velocity curriculum.
         eligible = completed & step.state_valid
         if bool(eligible.any()):
             reset_ids = torch.nonzero(eligible, as_tuple=False).flatten().tolist()

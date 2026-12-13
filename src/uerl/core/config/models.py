@@ -18,7 +18,6 @@ DECIMATION_INT32_MAX = 2**31 - 1
 
 
 def validate_decimation_int32_range(decimation: Sequence[int], *, path: str = "worker.decimation") -> None:
-    """Reject decimation endpoints outside the positive int32 closed interval."""
     if any(type(value) is not int or not DECIMATION_INT32_MIN <= value <= DECIMATION_INT32_MAX for value in decimation):
         raise ConfigError(
             "worker.decimation endpoints must fit int32",

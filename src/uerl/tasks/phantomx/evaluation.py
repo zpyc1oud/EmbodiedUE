@@ -181,8 +181,6 @@ class PhantomXEvaluator(TaskEvaluator):
 
 
 def format_phantomx_evaluation(result: object) -> str:
-    """Format the established PhantomX verification line."""
-
     report = cast(PhantomXEvaluationResult, result)
     return (
         f"[VERIFY] task={report.task_id} checkpoint={report.checkpoint} steps={report.steps} "
@@ -207,8 +205,6 @@ def format_phantomx_evaluation(result: object) -> str:
 
 
 def _task_metric(metrics: Mapping[str, object], name: str) -> torch.Tensor:
-    """Select one namespaced PhantomX metric by its stable leaf name."""
-
     value = next(value for key, value in metrics.items() if key.rsplit("/", 1)[-1] == name)
     return value if isinstance(value, torch.Tensor) else torch.as_tensor(value)
 
@@ -219,8 +215,6 @@ def _dominant_frequency_hz(
     sample_hz: float,
     sample_dts: Sequence[float] | None = None,
 ) -> float:
-    """Return the strongest non-drift frequency in a sampled body-height signal."""
-
     if len(values) < 4:
         return 0.0
     signal = torch.tensor(values, dtype=torch.float64)

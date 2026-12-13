@@ -86,8 +86,6 @@ class ResetTarget:
 
     @property
     def bounds(self) -> tuple[tuple[float, float], ...]:
-        """Return one lower/upper pair per scalar in the reset target."""
-
         if not self.lower_values:
             return ((self.lower, self.upper),)
         return tuple(zip(self.lower_values, self.upper_values, strict=True))
@@ -106,7 +104,6 @@ class ResetConfig:
         episode_index: int,
         slot_ids: Sequence[int],
     ) -> dict[str, tuple[float | tuple[float, ...], ...]]:
-        """Sample selected slots deterministically from each configured stream."""
         result: dict[str, tuple[float | tuple[float, ...], ...]] = {}
         for target in self.distributions:
             values: list[float | tuple[float, ...]] = []
@@ -124,7 +121,6 @@ class ResetConfig:
 
 
 def _stable_reset_seed(seed: int, episode_index: int, slot_id: int, stream_id: str) -> int:
-    """Derive a process-independent seed for one reset stream and Slot."""
     digest = hashlib.blake2b(digest_size=8)
     digest.update(str(seed).encode("utf-8"))
     digest.update(b"/")
@@ -146,7 +142,6 @@ class RobotConfig:
 
 
 def load_robot_config(path: Path) -> RobotConfig:
-    """Load and validate an explicit Robot semantics file."""
     config_path = path / ROBOT_CONFIG_FILENAME if path.is_dir() else path
     try:
         text = config_path.read_text(encoding="utf-8")
@@ -158,7 +153,6 @@ def load_robot_config(path: Path) -> RobotConfig:
 
 
 def parse_robot_config(text: str, *, source: str = "<string>") -> RobotConfig:
-    """Parse and validate explicit semantic YAML."""
     try:
         document = load_unique_yaml(text)
     except yaml.YAMLError as exc:
@@ -357,8 +351,6 @@ def _finite(value: object, *, path: str) -> float:
 
 
 def _reset_values(value: object, *, path: str, expected_width: int | None) -> tuple[float, ...]:
-    """Parse a scalar or explicitly sized reset vector."""
-
     if isinstance(value, list):
         if expected_width == 1 or not value:
             raise ConfigError("reset bound vector has the wrong width", code="INVALID_ROBOT_CONFIG", path=path)

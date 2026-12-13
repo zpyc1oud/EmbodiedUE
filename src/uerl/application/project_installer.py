@@ -96,12 +96,10 @@ class GameModulePlan:
 
 
 def default_repo_root() -> Path:
-    """Return the checkout root when running from a source tree."""
     return Path(__file__).resolve().parents[3]
 
 
 def resolve_project(project_dir: Path) -> tuple[Path, Path]:
-    """Return ``(project_root, uproject_path)``."""
     project_dir = project_dir.resolve()
     if project_dir.is_file() and project_dir.suffix.lower() == ".uproject":
         return project_dir.parent, project_dir
@@ -114,7 +112,6 @@ def resolve_project(project_dir: Path) -> tuple[Path, Path]:
 
 
 def has_precompiled_game_binaries(project_root: Path) -> Path | None:
-    """Return prebuilt UnrealGame UERLInterface binary path if present in project or plugin."""
     candidates = (
         project_root / "Binaries" / "Win64" / "UnrealGame-UERLInterface.dll",
         project_root / "Plugins" / PLUGIN_NAME / "Binaries" / "Win64" / "UnrealGame-UERLInterface.dll",
@@ -285,8 +282,6 @@ def plan_physics_ini_changes(
     *,
     timing: ArtifactTiming | None = None,
 ) -> PhysicsIniPlan:
-    """Compute a non-mutating diff plan for DefaultEngine.ini PhysicsSettings."""
-
     before_text = ini_path.read_text(encoding="utf-8") if ini_path.exists() else ""
     sections = _parse_sections(before_text)
     physics_lines: list[str] | None = None
@@ -371,8 +366,6 @@ def plan_physics_ini_changes(
 
 
 def upsert_physics_ini(ini_path: Path, *, timing: ArtifactTiming | None = None) -> str:
-    """Explicitly apply recommended Chaos substepping keys to DefaultEngine.ini."""
-
     plan = plan_physics_ini_changes(ini_path, timing=timing)
     if not plan.changed:
         return f"deploy physics keys already satisfied in {ini_path.as_posix()}"
@@ -400,8 +393,6 @@ def _write_if_absent(path: Path, contents: str) -> bool:
 
 
 def plan_game_module_scaffold(project_root: Path, uproject_path: Path) -> GameModulePlan:
-    """Compute a read-only plan for minimal C++ Game/Editor target scaffolding."""
-
     raw = json.loads(uproject_path.read_text(encoding="utf-8-sig"))
     if not isinstance(raw, dict):
         raise InstallError(f"project descriptor must be a JSON object: {uproject_path}")
@@ -738,8 +729,6 @@ def check_project(
     artifact: Path | None = None,
     strict_physics: bool = False,
 ) -> tuple[PreflightCheck, ...]:
-    """Check deployment prerequisites without modifying the target project."""
-
     project_root, uproject_path = resolve_project(project_dir)
     checks: list[PreflightCheck] = []
     artifact_check, timing = _check_artifact(artifact.resolve()) if artifact is not None else (None, None)
@@ -816,12 +805,9 @@ def install(
     from_package: Path | None = None,
     demo: str | None = None,
 ) -> list[str]:
-    """Install and enable UERLEngine (plus optional demo assets) without modifying ini or Source/."""
-
     if demo not in {None, "phantomx"}:
         raise InstallError(f"unknown demo: {demo}")
     project_root, uproject_path = resolve_project(project_dir)
-    # Reject known invalid inputs before replacing a working plugin or writing assets.
     try:
         project_data = json.loads(uproject_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:

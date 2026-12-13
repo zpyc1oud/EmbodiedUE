@@ -22,8 +22,6 @@ _LATEST = "latest"
 
 
 def _slug(value: str, *, fallback: str) -> str:
-    """Turn a task or run name into one stable filesystem segment."""
-
     result = _UNSAFE_NAME.sub("-", value).strip("-._")
     return result or fallback
 
@@ -35,13 +33,6 @@ def make_run_directory(
     run_name: str | None = None,
     now: datetime | None = None,
 ) -> Path:
-    """Create and return a unique task-scoped Run directory.
-
-    The directory is created here so two CLI callers in the same second do not
-    receive the same output path.  The caller remains responsible for writing
-    the resolved config and starting the actual Run.
-    """
-
     timestamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     task_segment = _slug(task_id, fallback="task")
     name_segment = _slug(run_name or "run", fallback="run")
@@ -68,15 +59,6 @@ class RunSummary:
 
 
 def list_runs(*, task_id: str | None = None, root: Path = Path("runs")) -> tuple[RunSummary, ...]:
-    """List Runs under ``root``, newest directory name first.
-
-    A directory is a Run when it holds command, config, manifest, or checkpoint
-    evidence. Task-scoped directories (``runs/<task>/<timestamp>-<name>/``) and
-    older Runs written directly under ``root`` are both included. ``task_id``
-    keeps a Run whose recorded Task ID matches, or whose parent directory is
-    that Task's slug.
-    """
-
     root = Path(root)
     if not root.is_dir():
         return ()
@@ -101,12 +83,6 @@ def resolve_run_directory(
     task_id: str | None = None,
     root: Path = Path("runs"),
 ) -> Path:
-    """Resolve ``latest`` or an existing Run directory.
-
-    ``latest`` is the newest Run under ``runs/<task>/``. It does not scan other
-    Tasks or arbitrary ``--run-dir`` locations.
-    """
-
     if str(reference) == _LATEST:
         return _latest_run(task_id, root=root)
     path = Path(reference)
@@ -123,12 +99,6 @@ def resolve_resume_checkpoint(
     task_id: str | None = None,
     root: Path = Path("runs"),
 ) -> Path:
-    """Resolve a checkpoint file, a Run directory, or ``latest``.
-
-    A Run prefers ``model_final.pt``. When training stopped before that file
-    was written, the highest ``rsl_rl/model_<iteration>.pt`` is used instead.
-    """
-
     path = Path(reference)
     if str(reference) != _LATEST and path.is_file():
         return path
@@ -137,8 +107,6 @@ def resolve_resume_checkpoint(
 
 
 def record_command(run_directory: Path, argv: list[str]) -> Path:
-    """Persist the exact CLI argv used to create a Run."""
-
     run_directory.mkdir(parents=True, exist_ok=True)
     command_path = run_directory / "command.txt"
     command_path.write_text(subprocess.list2cmdline(argv) + "\n", encoding="utf-8")
@@ -146,8 +114,6 @@ def record_command(run_directory: Path, argv: list[str]) -> Path:
 
 
 def best_checkpoint(run_directory: Path) -> Path | None:
-    """Return the final checkpoint, or the highest numbered intermediate one."""
-
     for candidate in (run_directory / _DEFAULT_CHECKPOINT, run_directory / "checkpoints" / _DEFAULT_CHECKPOINT):
         if candidate.is_file():
             return candidate

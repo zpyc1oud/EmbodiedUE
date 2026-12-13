@@ -19,8 +19,6 @@ _ENVELOPE_KEYS = frozenset({"schema_version", "resolved_config"})
 
 
 def resolved_config_to_yaml(config: ResolvedRunConfig) -> str:
-    """Serialize one typed configuration as safe, versioned YAML text."""
-
     envelope = {
         "schema_version": RESOLVED_CONFIG_SCHEMA_VERSION,
         "resolved_config": to_jsonable(config),
@@ -32,8 +30,6 @@ def resolved_config_to_yaml(config: ResolvedRunConfig) -> str:
 
 
 def resolved_config_from_yaml(text: str, *, path: str = "resolved_config.yaml") -> dict[str, Any]:
-    """Read a versioned YAML snapshot with duplicate-key and shape checks."""
-
     try:
         payload = load_unique_yaml(text)
     except (yaml.YAMLError, TypeError, ValueError) as exc:
@@ -71,8 +67,6 @@ def resolved_config_from_yaml(text: str, *, path: str = "resolved_config.yaml") 
 
 
 def _validate_data_value(value: object, *, path: str, ancestors: set[int]) -> None:
-    """Keep YAML snapshots within JSON-like data types after safe loading."""
-
     if value is None or isinstance(value, (str, bool, int)):
         return
     if isinstance(value, float):
@@ -119,8 +113,6 @@ def _validate_data_value(value: object, *, path: str, ancestors: set[int]) -> No
 
 
 def encode_worker_args(values: list[str] | tuple[str, ...]) -> str:
-    """Encode UE command arguments as a YAML flow sequence."""
-
     if any(not isinstance(value, str) for value in values):
         raise TypeError("worker arguments must be strings")
     serialized = yaml.safe_dump(list(values), allow_unicode=True, default_flow_style=True, sort_keys=False)
@@ -128,8 +120,6 @@ def encode_worker_args(values: list[str] | tuple[str, ...]) -> str:
 
 
 def decode_worker_args(text: str, *, path: str = "session.worker_args") -> list[str]:
-    """Read a strict string list, including historical JSON list spellings."""
-
     try:
         values = load_unique_yaml(text)
     except (yaml.YAMLError, TypeError, ValueError) as exc:

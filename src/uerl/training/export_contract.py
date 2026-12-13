@@ -112,8 +112,6 @@ class ExportContract:
 
 
 def export_contract_to_yaml(contract: ExportContract) -> str:
-    """Serialize one ``ExportContract`` as safe versioned YAML text."""
-
     payload = {
         "schema_version": contract.schema_version,
         "task_id": contract.task_id,
@@ -132,8 +130,6 @@ def export_contract_to_yaml(contract: ExportContract) -> str:
 
 
 def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME) -> ExportContract:
-    """Parse and validate a persisted export contract from YAML text."""
-
     try:
         payload = load_unique_yaml(text)
     except (yaml.YAMLError, TypeError, ValueError) as exc:
@@ -211,8 +207,6 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
 
 
 def write_export_contract(path: Path, contract: ExportContract) -> Path:
-    """Atomically write an ``export_contract.yaml`` file."""
-
     serialized = export_contract_to_yaml(contract)
     target = path
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -240,8 +234,6 @@ def write_export_contract(path: Path, contract: ExportContract) -> Path:
 
 
 def load_export_contract(path: Path) -> ExportContract:
-    """Read and validate a persisted ``export_contract.yaml`` file."""
-
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
@@ -250,7 +242,6 @@ def load_export_contract(path: Path) -> ExportContract:
 
 
 def record_training_contract(run_directory: Path, contract: ExportContract | None) -> None:
-    """Never pair an earlier Run's weights with different Task declarations, or vice versa."""
     path = run_directory / EXPORT_CONTRACT_FILENAME
     if path.exists():
         if contract is not None and load_export_contract(path) == contract:

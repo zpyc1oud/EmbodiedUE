@@ -27,8 +27,6 @@ def yaw_rate_from_heading_error(
     stiffness: float,
     max_yaw_rate: float,
 ) -> torch.Tensor:
-    """Clamp the heading controller to the requested yaw-rate range."""
-
     return torch.clamp(stiffness * heading_error, -max_yaw_rate, max_yaw_rate)
 
 
@@ -40,8 +38,6 @@ def velocity_command_from_latches(
     post_turn_linear: torch.Tensor,
     config: PhantomXTaskConfig,
 ) -> torch.Tensor:
-    """Body-frame planar velocity command (matches legacy ``PhantomXTask._velocity_command``)."""
-
     current_heading = _quat_heading(pose[:, 3:7])
     heading_flat = heading.reshape(pose.shape[0])
     heading_error = torch.atan2(
@@ -128,18 +124,12 @@ class PhantomXVelocityCommandSource(CommandTerm):
 
     @property
     def command(self) -> torch.Tensor:
-        """Return the current ``(batch_size, 3)`` body-frame velocity command."""
-
         return self._velocity
 
     def compute(self, dt: float) -> None:
-        """Queue control interval ``dt`` for the next pose-coupled command refresh."""
-
         self.note_control_dt(dt)
 
     def with_batch_size(self, batch_size: int) -> PhantomXVelocityCommandSource:
-        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
-
         if batch_size == self.batch_size:
             return self
         return PhantomXVelocityCommandSource(
@@ -150,13 +140,9 @@ class PhantomXVelocityCommandSource(CommandTerm):
         )
 
     def bind_curriculum(self, source: CommandSource) -> None:
-        """Accept latch tensors supplied by a caller that is not the curriculum term."""
-
         self._latch_source = source
 
     def bind_curriculum_manager(self, manager: object) -> None:
-        """Read turn stage and sampling ranges from the command curriculum term."""
-
         from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
 
         if not isinstance(manager, _CurriculumManagerLike):
@@ -176,8 +162,6 @@ class PhantomXVelocityCommandSource(CommandTerm):
         return {"velocity": 3}
 
     def note_control_dt(self, dt: float) -> None:
-        """Record the completed Control frame length that the next update consumes."""
-
         if not math.isfinite(dt) or dt < 0.0:
             raise ConfigError(
                 f"control frame dt must be finite and non-negative, got {dt}",
@@ -241,8 +225,6 @@ class PhantomXVelocityCommandSource(CommandTerm):
         mask: torch.Tensor | None = None,
         post_reset_state: Mapping[str, torch.Tensor] | None = None,
     ) -> None:
-        """Sample episode latches for selected Slots, then publish velocity."""
-
         reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
         if post_reset_state is None:
@@ -327,13 +309,10 @@ class PhantomXVelocityCommandSource(CommandTerm):
             if uniform_velocity:
                 self._initial_linear[slot_id, 1] = generator.uniform(ranges.lateral_speed_min, ranges.lateral_speed_max)
                 self._post_turn_linear[slot_id] = self._initial_linear[slot_id]
-                # This mode samples an absolute world heading, as UniformVelocityCommand does.
                 self._target_heading[slot_id, 0] = heading_delta
 
     def _velocity_from_own_samples(self, pose: torch.Tensor) -> torch.Tensor:
         if not self._ranges().heading_command:
-            # Direct yaw commands are available from the first episode and stay
-            # fixed for the sampled physical interval, independent of body pose.
             speed = torch.where(self._standing | self._turn_in_place, 0.0, self._initial_linear[:, 0])
             yaw = torch.where(self._standing, 0.0, self._sampled_yaw)
             lateral = torch.where(self._standing | self._turn_in_place, 0.0, self._initial_linear[:, 1])
@@ -360,8 +339,6 @@ class PhantomXVelocityCommandSource(CommandTerm):
         return torch.stack((speed, lateral, yaw), dim=1)
 
     def episode_latches(self) -> Mapping[str, torch.Tensor]:
-        """Return the published episode latches, including pose-relative heading."""
-
         return {
             PHANTOMX_COMMAND_FIELDS[0]: self._initial_linear,
             PHANTOMX_COMMAND_FIELDS[1]: self._published_heading,

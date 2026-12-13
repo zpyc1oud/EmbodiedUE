@@ -107,18 +107,12 @@ class UniformVelocityCommand(CommandTerm):
 
     @property
     def command(self) -> torch.Tensor:
-        """Return the current ``(batch_size, 3)`` velocity command tensor."""
-
         return self._velocity
 
     def compute(self, dt: float) -> None:
-        """Queue control interval ``dt`` for the next state-coupled update."""
-
         self.note_control_dt(dt)
 
     def with_batch_size(self, batch_size: int) -> UniformVelocityCommand:
-        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
-
         if batch_size == self.batch_size:
             return self
         return UniformVelocityCommand(
@@ -135,8 +129,6 @@ class UniformVelocityCommand(CommandTerm):
         return {self.cfg.channel_name: self._velocity}
 
     def note_control_dt(self, dt: float) -> None:
-        """Record the completed control interval consumed by the next ``update``."""
-
         if not math.isfinite(dt) or dt < 0.0:
             raise ConfigError(
                 f"control frame dt must be finite and non-negative, got {dt}",
@@ -150,8 +142,6 @@ class UniformVelocityCommand(CommandTerm):
         mask: torch.Tensor | None = None,
         post_reset_state: Mapping[str, torch.Tensor] | None = None,
     ) -> None:
-        """Resample commands for Slots selected by boolean ``mask``."""
-
         reset_mask = normalize_command_reset_mask(mask, self.batch_size, self.device)
         self._pending_dt = None
         if post_reset_state is None:
@@ -165,8 +155,6 @@ class UniformVelocityCommand(CommandTerm):
         self.update(post_reset_state)
 
     def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:
-        """Advance resample timers and recompute heading-derived yaw rates."""
-
         dt = self._pending_dt
         self._pending_dt = None
         if dt is not None and bool(self._sampled.any()):
@@ -275,18 +263,12 @@ class Pose2dCommand(CommandTerm):
 
     @property
     def command(self) -> torch.Tensor:
-        """Return the current ``(batch_size, 3)`` relative pose command tensor."""
-
         return self._command_body
 
     def compute(self, dt: float) -> None:
-        """Queue control interval ``dt`` for the next state-coupled update."""
-
         self.note_control_dt(dt)
 
     def with_batch_size(self, batch_size: int) -> Pose2dCommand:
-        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
-
         if batch_size == self.batch_size:
             return self
         return Pose2dCommand(

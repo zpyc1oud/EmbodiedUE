@@ -175,8 +175,6 @@ class PolicyArtifact:
         object.__setattr__(self, "input_requirements", parse_input_contract(input_contract(self.input_requirements)))
 
     def write(self, path: Path) -> None:
-        """Atomically write the binary artifact to ``path``."""
-
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = self._json_payload()
@@ -208,15 +206,11 @@ class PolicyArtifact:
 
     @classmethod
     def read(cls, path: Path) -> PolicyArtifact:
-        """Load an artifact from disk; reject corrupt containers and fake ONNX."""
-
         data = Path(path).read_bytes()
         return cls.from_bytes(data)
 
     @classmethod
     def from_bytes(cls, data: bytes) -> PolicyArtifact:
-        """Parse artifact bytes; do not return an instance on container failure."""
-
         if len(data) < _HEADER.size:
             raise ConfigError(
                 "artifact header is truncated",
@@ -349,8 +343,6 @@ class PolicyArtifact:
         )
 
     def validate(self) -> None:
-        """Check plan widths against ONNX input/output dims and command ops against control_interface."""
-
         model = _parse_onnx_model(self.onnx)
         input_width = _feature_dim(model.graph.input, path="onnx.input")
         output_width = _feature_dim(model.graph.output, path="onnx.output")

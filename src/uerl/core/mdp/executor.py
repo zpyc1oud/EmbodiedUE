@@ -113,15 +113,8 @@ class PlanExecutor:
         *,
         command_channels: Mapping[str, int] | None = None,
     ) -> None:
-        """Construct and compile.
-
-        ``command_channels`` is the ``channels()`` width map. When provided,
-        each ``command`` op is checked at construction (Compile) against it.
-        """
-
         plan.validate()
         self._plan = plan
-        # Resolve every op at construction — missing ops fail here, not on execute.
         self._specs = tuple(require_operator(op.op) for op in plan.ops)
         channels = None if command_channels is None else dict(command_channels)
         _check_widths(plan.ops, self._specs, command_channels=channels)
@@ -137,8 +130,6 @@ class PlanExecutor:
         )
 
     def execute(self, inputs: PlanInputs) -> Mapping[str, torch.Tensor]:
-        """Evaluate the plan and return group tensors in declared member order."""
-
         return self.execute_raw(
             inputs.raw_state,
             inputs.commands,
@@ -157,8 +148,6 @@ class PlanExecutor:
         control_frame_dt: torch.Tensor | None = None,
         episode_elapsed_s: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
-        """Evaluate the plan directly over read-only mappings without PlanInputs wrapping."""
-
         slots = _execute_compiled_ops(
             self._compiled,
             raw_state,
@@ -204,13 +193,6 @@ class ActionPlanExecutor:
         *,
         command_channels: Mapping[str, int] | None = None,
     ) -> None:
-        """Construct and compile.
-
-        ``command_channels`` is the physical-command width map keyed by
-        ``command_fields`` names. When provided, each command field's produced
-        width is checked at construction (Compile) against it.
-        """
-
         plan.validate()
         self._plan = plan
         self._specs = tuple(require_operator(op.op) for op in plan.ops)
@@ -247,8 +229,6 @@ class ActionPlanExecutor:
         self._command_batch_cls = PhysicalCommandBatch
 
     def execute(self, policy_actions: torch.Tensor) -> PhysicalCommandBatch:
-        """Evaluate the plan and return named physical command tensors."""
-
         if policy_actions.ndim != 2:
             raise ConfigError(
                 f"policy_actions must be rank-2 (batch, width), got shape {tuple(policy_actions.shape)}",
@@ -278,8 +258,6 @@ def _check_widths(
     *,
     command_channels: Mapping[str, int] | None,
 ) -> dict[str, int]:
-    """Validate arity, params, and derived widths at construction time."""
-
     produced: dict[str, int] = {}
     for index, (op, spec) in enumerate(zip(ops, specs, strict=True)):
         path = f"ops[{index}]"
@@ -287,7 +265,6 @@ def _check_widths(
         _check_operator_params(spec, op.params, path=path)
         if spec.is_source:
             if op.op == "select":
-                # select width is compile-time on PlanOp; not derived from params.
                 produced[op.output] = op.width
                 continue
             if op.op == "control_frame_dt":
@@ -345,8 +322,6 @@ def _compile_ops(
     ops: Sequence[PlanOp],
     specs: Sequence[OperatorSpec],
 ) -> tuple[_CompiledOp, ...]:
-    """Pre-resolve slot indices and source metadata once after plan validation."""
-
     name_to_idx: dict[str, int] = {}
     compiled: list[_CompiledOp] = []
     for index, (op, spec) in enumerate(zip(ops, specs, strict=True)):
@@ -396,8 +371,6 @@ def _execute_compiled_ops(
     control_frame_dt: torch.Tensor | None,
     episode_elapsed_s: torch.Tensor | None = None,
 ) -> list[torch.Tensor]:
-    """Evaluate pre-compiled ops with flat slot indexing."""
-
     slots: list[torch.Tensor] = []
     batch_size: int | None = None
     for item in compiled:

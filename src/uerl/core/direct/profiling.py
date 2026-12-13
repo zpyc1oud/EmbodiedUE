@@ -52,15 +52,6 @@ class StageProfiler:
     """Accumulate stage latencies and optionally persist one row per iteration."""
 
     def __init__(self, rollout_length: int, jsonl_path: Path | None = None) -> None:
-        """Create a profiler bound to one iteration window and JSONL sink.
-
-        Args:
-            rollout_length: Number of ``step`` calls per learning iteration. A
-                JSONL row is flushed every ``rollout_length`` steps.
-            jsonl_path: Optional destination for structured per-iteration latency
-                records. None keeps metrics in memory without file writes.
-        """
-
         if rollout_length < 1:
             raise ValueError("rollout_length must be positive")
         self._rollout_length = rollout_length
@@ -72,12 +63,6 @@ class StageProfiler:
 
     @contextmanager
     def stage(self, name: str) -> Iterator[None]:
-        """Time one stage and record its duration for the current step.
-
-        A stage that is skipped in a given step contributes zero seconds to that
-        step so the per-iteration mean reflects real amortized cost.
-        """
-
         start = perf_counter()
         try:
             yield
@@ -85,13 +70,6 @@ class StageProfiler:
             self._current[name] = self._current.get(name, 0.0) + (perf_counter() - start)
 
     def commit_step(self) -> dict[str, float]:
-        """Close the current step, accumulate the window, and flush per iteration.
-
-        Returns:
-            A mapping of ``Perf/stage_<name>`` to this step's stage seconds,
-            ready to be merged into ``episode_metrics`` for TensorBoard.
-        """
-
         all_step_seconds = {name: self._current.get(name, 0.0) for name in _ALL_STAGE_NAMES}
         for name, seconds in all_step_seconds.items():
             self._window_sum[name] += seconds
@@ -104,14 +82,10 @@ class StageProfiler:
         return {f"{_METRIC_PREFIX}{name}": seconds for name, seconds in all_step_seconds.items()}
 
     def record_step_details(self, timings: dict[str, float]) -> None:
-        """Add exclusive client roundtrip components to the current step."""
-
         for name, seconds in timings.items():
             self._current[name] = self._current.get(name, 0.0) + seconds
 
     def _flush_window(self) -> None:
-        """Write one JSONL record for the completed iteration window and reset it."""
-
         steps = self._window_steps
         record = {
             "iteration": self._iteration,

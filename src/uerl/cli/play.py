@@ -28,8 +28,6 @@ def _write_record_evidence(
     *,
     terrain_level: int | None,
 ) -> Path:
-    """Persist one evaluation and its UE-internal recording metadata beside the video."""
-
     evidence_path = recorder.output.with_suffix(".json")
     termination_events = result.termination_events if isinstance(result, _HasTerminationEvents) else ()
     payload = {
@@ -251,7 +249,6 @@ def main(argv: list[str] | None = None) -> int:
             checkpoint=checkpoint,
             steps=args.steps,
             terrain_level=args.terrain_level,
-            # Playback is one Slot; checkpoint curriculum state is per-Slot training state.
             restore_curriculum=False,
             play_controller=args.controller,
             fixed_velocity=fixed_velocity,

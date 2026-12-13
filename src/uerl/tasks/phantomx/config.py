@@ -198,16 +198,12 @@ PhantomXTrainingCfg = PhantomXTrainingConfig
 
 
 def load_phantomx_training_config(path: Path | None = None) -> PhantomXTrainingConfig:
-    """Load training YAML through configspec and assemble runtime partitions."""
-
     config_path = DEFAULT_PHANTOMX_TRAINING_CONFIG if path is None else path
     text = read_training_yaml_text(config_path, label="PhantomX training config")
     return parse_phantomx_training_config(text, source=str(config_path))
 
 
 def parse_phantomx_training_config(text: str, *, source: str = "<string>") -> PhantomXTrainingConfig:
-    """Parse PhantomX training YAML with ``from_mapping`` validation."""
-
     document = load_yaml_mapping(text, source=source, label="PhantomX training config")
     header, task = parse_training_document(
         document,
@@ -227,8 +223,6 @@ def _assemble_phantomx_training_config(
     header: TrainingDocumentHeaderCfg,
     task: PhantomXTaskConfig,
 ) -> PhantomXTrainingConfig:
-    """Apply PhantomX invariants and build runtime Worker/Task/runner objects."""
-
     _validate_phantomx_invariants(task)
     if header.robot.asset_path != PHANTOMX_ASSET_PATH:
         raise ConfigError(
@@ -263,8 +257,6 @@ def _assemble_phantomx_training_config(
 
 
 def _validate_phantomx_invariants(task: PhantomXTaskConfig) -> None:
-    """Enforce command/curriculum cross-field rules after configspec parse."""
-
     command = task.command
     if command.sampling is PhantomXCommandSampling.STAGED and command.initial_speed_min < 0.0:
         raise ConfigError(

@@ -85,25 +85,6 @@ class Layout:
         batch_size: int,
         protocol_version: tuple[int, int] = PROTOCOL,
     ) -> Layout:
-        """Parse and validate one external Layout descriptor.
-
-        Args:
-            descriptor: External JSON layout DTO containing encoding, ordered
-                segments, payload length, hash, and ID.
-            batch_size: Positive Worker Slot count used in layout identity
-                validation.
-            protocol_version: Selected protocol major/minor included in the
-                canonical layout hash.
-
-        Returns:
-            A frozen Layout with typed segments and the expected numeric layout
-            identity.
-
-        Raises:
-            BridgeProtocolError: If fields, names, dtypes, shapes, alignment,
-                padding, payload ranges, hash, or ID are invalid.
-        """
-
         try:
             if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
                 raise BridgeProtocolError("layout batch size must be positive", code="LAYOUT_BATCH_SIZE")
@@ -160,8 +141,6 @@ class Layout:
             if (segments_list and segments_list[0].offset != 0) or cursor != payload_length:
                 raise BridgeProtocolError("layout payload length does not match segments", code="LAYOUT_PAYLOAD_LENGTH")
             segments = tuple(segments_list)
-            # Hash the raw ordered descriptors so reordering fields or changing
-            # protocol/batch identity cannot silently reuse a binary layout.
             hash_input = {
                 "protocol_version": {"major": protocol_version[0], "minor": protocol_version[1]},
                 "layout_kind": descriptor["layout_kind"],
@@ -183,19 +162,6 @@ class Layout:
             raise BridgeProtocolError("layout descriptor is missing a required field", code="LAYOUT_FIELD") from exc
 
     def segment(self, name: str) -> Segment:
-        """Return a named segment from this validated layout.
-
-        Args:
-            name: Exact negotiated segment name.
-
-        Returns:
-            The matching immutable Segment descriptor.
-
-        Raises:
-            StopIteration: If ``name`` is not present. Callers at the protocol
-                boundary should validate required names before encoding/decoding.
-        """
-
         try:
             return self._segments_by_name[name]
         except KeyError as exc:
@@ -211,19 +177,10 @@ class BatchCodec:
 
     @staticmethod
     def map_trusted(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
-        """Map a payload after the Bridge boundary has validated it.
-
-        The raw Bridge session validates payloads before exposing them to the
-        typed Direct adapter. This method only creates negotiated segment views
-        and intentionally does not repeat wire validation in that trusted path.
-        """
-
         return _map_segments(layout, payload)
 
     @staticmethod
     def validate_only(layout: Layout, payload: bytes | bytearray) -> None:
-        """Check exact length, zero padding, and finite float32 fields without allocating segment views."""
-
         if len(payload) != layout.payload_length:
             raise BridgeProtocolError("batch payload length mismatch", code="PAYLOAD_LENGTH")
         view = memoryview(payload)
@@ -236,29 +193,10 @@ class BatchCodec:
 
     @staticmethod
     def validate_and_map(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
-        """Check exact length, zero padding, and finite float fields.
-
-        Args:
-            layout: Previously validated negotiated layout for this payload kind.
-            payload: Bytes or bytearray whose length and field encoding must
-                exactly match ``layout``.
-
-        Returns:
-            A mapping from segment name to memoryview slices of ``payload``.
-            The views alias the supplied buffer and are read-only only when the
-            supplied buffer is read-only.
-
-        Raises:
-            BridgeProtocolError: If the length, padding, or float finiteness
-                violates the negotiated batch contract.
-        """
-
         BatchCodec.validate_only(layout, payload)
         return _map_segments(layout, payload)
 
 
 def _map_segments(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
-    """Create segment views for a layout whose descriptor is already trusted."""
-
     view = memoryview(payload)
     return {segment.name: view[segment.offset : segment.offset + segment.byte_length] for segment in layout.segments}

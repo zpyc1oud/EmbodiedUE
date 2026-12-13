@@ -75,8 +75,6 @@ def validate_step_actions(
     num_actions: int,
     device: torch.device,
 ) -> torch.Tensor:
-    """Validate raw policy actions before sampling the control window or decoding targets."""
-
     if policy_actions.shape != (num_envs, num_actions):
         raise ValueError(
             f"policy_actions must have shape (num_envs, num_actions) = ({num_envs}, {num_actions}), "
@@ -95,8 +93,6 @@ def score_step_transition(
     ledger: DirectEnvLedger,
     step: StepTransition,
 ) -> ScoredStep:
-    """Compute terminations, rewards, and metrics while isolating faulted rows."""
-
     device = ledger.device
     num_envs = ledger.num_envs
     task_valid = step.transition.state_valid & step.transition.slot_fault_code.eq(0)
@@ -179,8 +175,6 @@ def capture_terminal_snapshots(
     last_observations: Mapping[str, torch.Tensor],
     next_action_interval_dt: torch.Tensor,
 ) -> TerminalSnapshot:
-    """Capture terminal raw state and observations with faulted-row backfill."""
-
     terminal_raw_state = clone_mapping(step.transition.values)
     terminal_observation = clone_observations(
         task.build_observations(
@@ -209,8 +203,6 @@ def build_step_info(
     terminal_episode_length: torch.Tensor,
     profiler: StageProfiler | None,
 ) -> tuple[Mapping[str, Any], dict[str, Any]]:
-    """Assemble termination reasons and Gymnasium step ``info`` dictionary."""
-
     reason: Mapping[str, Any] = {}
     if scored.valid_terminations is not None:
         reason = (
@@ -242,8 +234,6 @@ def build_step_info(
 
 
 def move_state_batch(state: _StateBatchT, *, device: torch.device, clone_local: bool) -> _StateBatchT:
-    """Move a typed state batch to the environment device."""
-
     def _move_tensor(tensor: torch.Tensor) -> torch.Tensor:
         if tensor.device != device:
             return tensor.to(device=device)

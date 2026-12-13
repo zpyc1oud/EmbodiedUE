@@ -30,14 +30,10 @@ class _RandomStateRestorer(Protocol):
 
 
 def _defines_method(obj: object, name: str) -> bool:
-    """Check class MRO so bare unittest.mock.Mock instances do not synthesize hooks."""
-
     return any(name in cls.__dict__ for cls in type(obj).__mro__)
 
 
 def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str, float]:
-    """Compute element-weighted per-key means across rollout steps without GPU torch.cat."""
-
     sums: dict[str, float] = {}
     counts: dict[str, int] = {}
     for ep_info in ep_extras:
@@ -80,8 +76,6 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
         self.logger.log = _fast_log
 
     def save(self, path: str, infos: dict[str, object] | None = None) -> None:
-        """Save policy state and the environment's named curriculum terms."""
-
         checkpoint_infos = dict(infos) if infos is not None else {}
         if self.resolved_config is not None:
             checkpoint_infos[CHECKPOINT_CONFIG_KEY] = resolved_config_to_yaml(self.resolved_config)
@@ -109,12 +103,6 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
         restore_curriculum: bool = True,
         skip_curriculum_terms: Collection[str] = (),
     ) -> dict[str, object]:
-        """Load policy state and optionally restore named curriculum terms.
-
-        ``skip_curriculum_terms`` names checkpoint terms that this Run
-        deliberately does not register; every other term must still match.
-        """
-
         infos = super().load(path, load_cfg=load_cfg, strict=strict, map_location=map_location)
         if restore_curriculum and isinstance(infos, Mapping) and _CURRICULUM_CHECKPOINT_KEY in infos:
             state = infos[_CURRICULUM_CHECKPOINT_KEY]
@@ -136,8 +124,6 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
         return dict(infos) if isinstance(infos, Mapping) else {}
 
     def freeze_observation_normalization(self) -> None:
-        """Keep loaded actor and critic statistics fixed during warm-start training."""
-
         self.alg.actor.obs_normalization = False
         self.alg.critic.obs_normalization = False
 

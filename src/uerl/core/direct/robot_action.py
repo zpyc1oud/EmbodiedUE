@@ -15,7 +15,6 @@ ROBOT_ACTUATOR_TARGET_FIELD = "robot.actuator.target"
 
 
 def robot_actuator_action_schema(spec: RobotSpec) -> tuple[Mapping[str, Any], ...]:
-    """Build the one-vector Action descriptor with column metadata."""
     units = {actuator.target_unit for actuator in spec.actuators}
     unit = next(iter(units)) if len(units) == 1 else "mixed"
     columns = tuple(
@@ -48,7 +47,6 @@ def robot_actuator_action_schema(spec: RobotSpec) -> tuple[Mapping[str, Any], ..
 
 
 def resolve_robot_actions(spec: RobotSpec, policy_actions: torch.Tensor) -> PhysicalCommandBatch:
-    """Resolve policy outputs into the indexed physical-unit target vector."""
     actuator_count = len(spec.actuators)
     if policy_actions.ndim != 2 or policy_actions.shape[1] != actuator_count:
         raise ValueError(f"Robot policy actions must have shape (num_rows, {actuator_count})")

@@ -47,7 +47,6 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
-    """Load a public type only when it is requested and cache its exact object."""
     module = _EXPORT_MODULES.get(name)
     if module is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

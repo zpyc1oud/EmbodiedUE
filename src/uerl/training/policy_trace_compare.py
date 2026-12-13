@@ -71,8 +71,6 @@ def _mapping_pair(
 
 
 def compare_policy_traces(task_path: Path, ue_path: Path) -> dict[str, object]:
-    """Compare phase-aligned Task and UE decision rows without a quality threshold."""
-
     task = _read_trace(task_path, expected_side="task")
     ue = _read_trace(ue_path, expected_side="ue")
     global_reasons = _identity_mismatches(task, ue) + _clock_mismatches(task, ue) + _layout_mismatches(task, ue)
@@ -484,8 +482,6 @@ def _successor_comparison(
     ue_rows: Mapping[tuple[int, int], Mapping[str, Any]],
     required_fields: Sequence[str],
 ) -> dict[str, object]:
-    """Compare pre-reset Task transition state to the next UE decision input."""
-
     transition = _as_mapping(task["transition"])
     if task.get("reset") is not None or transition.get("terminated") or transition.get("truncated"):
         return {"status": "reset_boundary", "reason": "terminal transition and reset are separate samples"}
@@ -679,8 +675,6 @@ def _same_number(left: object, right: object) -> bool:
 
 
 def _same_clock(left: object, right: object) -> bool:
-    """Accept solver precision, including a double sum of binary32 step durations."""
-
     if _same_number(left, right) or _same_float32(left, right):
         return True
     if not isinstance(left, (int, float, str)) or not isinstance(right, (int, float, str)):

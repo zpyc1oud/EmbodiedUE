@@ -23,8 +23,6 @@ __all__ = [
 
 
 def __getattr__(name: str) -> object:
-    """Lazy-load ReferencePolicyRunner so importing artifact does not need ort."""
-
     if name == "ReferencePolicyRunner":
         from .reference import ReferencePolicyRunner
 

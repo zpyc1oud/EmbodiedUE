@@ -72,14 +72,10 @@ class ArtifactTiming:
 
     @property
     def dt_min(self) -> float:
-        """Return the shortest possible control interval in seconds."""
-
         return self.physics_dt * self.decimation_min
 
     @property
     def dt_max(self) -> float:
-        """Return the longest possible control interval in seconds."""
-
         return self.physics_dt * self.decimation_max
 
     def to_json(self) -> dict[str, Any]:

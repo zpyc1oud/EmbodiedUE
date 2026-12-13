@@ -73,8 +73,6 @@ class Continuation:
         *,
         launch_overrides: Mapping[str, str] | None = None,
     ) -> ResolvedRunConfig:
-        # First check explicit input separately: raw Worker arguments must not
-        # bypass map/physics restrictions. The host builder owns generated args.
         explicit = self.source.resolve({**overrides, "runner.checkpoint": str(self.checkpoint)}).config
         for change in self.changes(explicit, overrides):
             if change.path not in _ALLOWED_CHANGES and change.path != "session.worker_args":

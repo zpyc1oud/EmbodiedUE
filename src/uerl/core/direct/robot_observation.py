@@ -36,13 +36,6 @@ class ObservationShapeTable:
         cls,
         descriptor: Mapping[str, Any] | list[Mapping[str, Any]],
     ) -> ObservationShapeTable:
-        """Build the table from an Initialize descriptor returned by UE.
-
-        ``descriptor`` may be the complete Initialize response or the raw
-        ``available_state_schema`` array. Non-Robot State fields are ignored;
-        every Robot semantic must agree wherever it is published.
-        """
-
         fields = _descriptor_fields(descriptor)
         shapes: dict[ObsType, tuple[int, ...]] = {}
         for index, field in enumerate(fields):
@@ -77,8 +70,6 @@ class ObservationShapeTable:
         return cls(shapes)
 
     def shape_for(self, observation_type: ObsType) -> tuple[int, ...]:
-        """Return one UE-published shape or fail before schema commit."""
-
         try:
             return self.shapes[observation_type]
         except KeyError as exc:
@@ -120,7 +111,6 @@ def robot_observation_schema(
     spec: RobotSpec,
     observation_shapes: ObservationShapeTable,
 ) -> tuple[Mapping[str, Any], ...]:
-    """Build ordered State descriptors from explicit indexed targets."""
     descriptors: list[Mapping[str, Any]] = []
     for index, observation in enumerate(spec.observations):
         if observation.type not in _OBSERVATION_SEMANTICS:
@@ -156,7 +146,6 @@ def robot_observation_schema(
         if observation.joint_index is not None:
             target_name = spec.topology.joints[observation.joint_index].name
         else:
-            # target_index is body_index once joint_index is absent (checked above).
             target_name = spec.body_names[target_index]
         if "." in target_name:
             raise ConfigError(
@@ -192,8 +181,6 @@ def validate_robot_observation_groups(
     observation_groups: Mapping[str, tuple[str, ...]],
     observation_shapes: ObservationShapeTable,
 ) -> None:
-    """Require Task groups to preserve the RobotConfig observation projection."""
-
     expected = _robot_observation_names(spec, observation_shapes)
     found_projection = False
     for group_name, fields in observation_groups.items():
@@ -221,8 +208,6 @@ def validate_robot_observation_schema(
     state_requirements: tuple[Mapping[str, Any], ...],
     observation_shapes: ObservationShapeTable,
 ) -> None:
-    """Require the committed Session columns to preserve RobotConfig order."""
-
     expected = _robot_observation_names(spec, observation_shapes)
     projection = tuple(
         name for descriptor in state_requirements if (name := _descriptor_name(descriptor)).startswith("robot.")
@@ -240,14 +225,6 @@ def validate_robot_shape_agreement(
     descriptor: Mapping[str, Any] | list[Mapping[str, Any]],
     observation_shapes: ObservationShapeTable | None = None,
 ) -> ObservationShapeTable:
-    """Validate the configured Robot projection against UE's available fields.
-
-    The check runs after Describe and before Initialize commit. It compares the
-    Python observation declaration's names, shapes, units, frames, semantics,
-    and reflected binding metadata with the UE descriptor, so a mismatch names
-    the concrete Robot field instead of surfacing later as a tensor error.
-    """
-
     table = observation_shapes or ObservationShapeTable.from_descriptor(descriptor)
     state_fields = _index_descriptor_fields(descriptor, "available_state_schema")
     expected_state = robot_observation_schema(spec, table)

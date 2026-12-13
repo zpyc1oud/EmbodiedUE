@@ -42,8 +42,6 @@ _DEFAULT_PARITY_RTOL = 1.0e-4
 
 
 def robot_runtime_from_config(config: ResolvedRunConfig) -> RobotRuntime:
-    """Derive the deployment actuator segment from resolved Robot semantics."""
-
     semantics = config.worker.robot_semantics
     if semantics is None:
         raise ConfigError(
@@ -84,15 +82,11 @@ class _InferencePolicyProvider(Protocol):
 
 
 def _deterministic_probes(obs_width: int) -> tuple[np.ndarray, ...]:
-    """Generate deterministic non-zero float32 probe observations without mutating global RNG."""
-
     rng = np.random.default_rng(_PARITY_PROBE_SEED)
     return tuple(rng.standard_normal((1, obs_width)).astype(np.float32) for _ in range(_PARITY_PROBE_COUNT))
 
 
 def _validate_single_io_graph(session: Any) -> tuple[str, str]:
-    """Reject multi-input or multi-output (e.g. recurrent) ONNX graphs and return IO names."""
-
     inputs = session.get_inputs()
     if len(inputs) != 1:
         names = [entry.name for entry in inputs]
@@ -115,8 +109,6 @@ def _validate_single_io_graph(session: Any) -> tuple[str, str]:
 
 
 def _policy_device(policy: object) -> Any:
-    """Return the torch.device of a Module policy without moving its parameters."""
-
     import torch
 
     if isinstance(policy, torch.nn.Module):
@@ -134,8 +126,6 @@ def _compare_pytorch_parity(
     atol: float,
     rtol: float,
 ) -> None:
-    """Verify ONNX Runtime outputs match the runner's deterministic PyTorch inference policy."""
-
     import torch
     from tensordict import TensorDict
 
@@ -165,8 +155,6 @@ def _verify_exported_onnx(
     atol: float = _DEFAULT_PARITY_ATOL,
     rtol: float = _DEFAULT_PARITY_RTOL,
 ) -> None:
-    """Run ONNX Runtime IO checks, forward-pass validation, and PyTorch numerical parity."""
-
     import onnxruntime as ort
 
     session = ort.InferenceSession(onnx_bytes, providers=["CPUExecutionProvider"])
@@ -199,27 +187,6 @@ def export_policy(
     input_requirements: tuple[ResolvedInput, ...] = (),
     control_interface: ControlInterface | None = None,
 ) -> PolicyArtifact:
-    """Bind plans from a DirectTask with RSL-RL ONNX bytes into a .uerlpol artifact.
-
-    Key invariant: ``observation_plan`` / ``action_plan`` are taken as the
-    **objects** held by ``task`` — not rebuilt from config. That object identity
-    is the root of train/deploy consistency.
-
-    Flow:
-      1. ``runner.export_policy_to_onnx(tmp_dir)`` → ``policy.onnx`` (caller loads the checkpoint)
-      2. read ONNX bytes and verify ONNX Runtime IO + PyTorch numerical parity
-      3. write ``PolicyArtifact`` to ``output`` unless only fingerprinting (``None``)
-      4. clean up the temporary directory (success and failure)
-
-    ArtifactMetadata has no timestamp fields — determinism is the default when
-    the caller passes fixed ``metadata`` (same checkpoint → identical artifact
-    bytes). No ``include_timestamps`` flag is needed.
-
-    Export path: RSL-RL ``export_policy_to_onnx`` (ONNX). TorchScript fallback is
-    not used; if ONNX export fails in-environment, document the failure and switch
-    the artifact segment — never hand-roll weight serialization.
-    """
-
     capabilities = task.capabilities
     print(f"[CAPABILITY] {capabilities.format()}")
     capabilities.require("export")
@@ -262,13 +229,6 @@ def _export_policy_artifact(
     control_interface: ControlInterface,
     input_requirements: tuple[ResolvedInput, ...] = (),
 ) -> PolicyArtifact:
-    """Package already-approved plans and runner output into an artifact.
-
-    The public export service checks Task capability before calling this helper.
-    Keeping packaging separate also lets focused tests exercise the artifact
-    format without pretending a test plan is a mathematically supported Task.
-    """
-
     with tempfile.TemporaryDirectory(prefix="uerl-export-") as temporary_dir:
         temporary_root = Path(temporary_dir)
         runner.export_policy_to_onnx(str(temporary_root), filename=_DEFAULT_ONNX_FILENAME)
@@ -277,8 +237,6 @@ def _export_policy_artifact(
             raise FileNotFoundError(
                 f"RSL-RL export_policy_to_onnx did not write {_DEFAULT_ONNX_FILENAME!r} under {temporary_root}"
             )
-        # RSL-RL may emit external weight files; the artifact stores one self-contained
-        # ONNX byte string, so inline any external tensors before packaging.
         import onnx
         from onnx.external_data_helper import convert_model_from_external_data
 
@@ -327,8 +285,6 @@ def export_policy_offline(
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
 ) -> PolicyArtifact:
-    """Export one checkpoint to ``.uerlpol`` using a persisted ``ExportContract`` without starting UE."""
-
     from .rsl_rl.offline_vecenv import load_actor_for_export
 
     runner = load_actor_for_export(contract, config, checkpoint)

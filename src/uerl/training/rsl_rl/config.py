@@ -19,8 +19,6 @@ _DEBUG_ALGORITHM_OVERRIDES: dict[str, str] = {
 
 
 def resolve_runner_device(device: str) -> str:
-    """Resolve ``auto`` to ``cuda:0`` when PyTorch CUDA is available, else ``cpu``."""
-
     if device == "auto":
         import torch
 
@@ -33,8 +31,6 @@ def _task_name(task_id: str) -> str:
 
 
 def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
-    """Translate typed Python runner settings into one fresh RSL-RL config."""
-
     parameters = cast(Mapping[str, Any], config.runner.parameters)
     raw_hidden_dims = parameters.get("hidden_dims", (32, 32))
     hidden_dims = tuple(cast(Sequence[int], raw_hidden_dims))
@@ -88,8 +84,6 @@ def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
 
 
 def apply_rsl_rl_runtime_overrides(train_config: dict[str, Any], *, debug_enabled: bool) -> dict[str, Any]:
-    """Apply debug or fast-path PPO class-name overrides to an RSL-RL train config."""
-
     if debug_enabled:
         algorithm_name = train_config["algorithm"]["class_name"]
         if algorithm_name not in _DEBUG_ALGORITHM_OVERRIDES:

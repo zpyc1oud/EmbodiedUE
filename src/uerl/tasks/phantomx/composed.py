@@ -37,8 +37,6 @@ def build_phantomx_observation_cfg(
     gait_frequency_hz: float = 2.0,
     observation_noise: PhantomXObservationNoiseConfig | None = None,
 ) -> ObservationCfg:
-    """Share the actor terms between training and deployment; reserve forces for the critic."""
-
     noise = PhantomXObservationNoiseConfig() if observation_noise is None else observation_noise
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
     defaults_by_joint.update({actuator.joint: actuator.default_pos for actuator in robot_spec.actuators})
@@ -157,8 +155,6 @@ def build_phantomx_walk_cfg(
     params: PhantomXTaskConfig,
     robot_spec: RobotSpec,
 ) -> DirectTaskCfg:
-    """Planar velocity tracking on a shared, authored floor."""
-
     base = RobotEntityCfg(body_names="base_link")
     tripod_a = RobotEntityCfg(body_names=("tibia_rf", "tibia_lm", "tibia_rr"))
     tripod_b = RobotEntityCfg(body_names=("tibia_lf", "tibia_rm", "tibia_lr"))

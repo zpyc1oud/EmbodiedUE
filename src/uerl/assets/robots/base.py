@@ -72,8 +72,6 @@ class RobotInitStateCfg:
         )
 
     def expand_joint_positions(self, joint_names: Sequence[str]) -> Mapping[str, float]:
-        """Expand ordered regex defaults to one value for every joint."""
-
         names = tuple(joint_names)
         values_by_name: dict[str, list[float]] = {name: [] for name in names}
         for pattern, value in self.joint_pos.items():
@@ -220,8 +218,6 @@ class ResetTargetCfg:
 
     @property
     def bounds(self) -> tuple[tuple[float, float], ...]:
-        """Return one scalar lower/upper pair per reset component."""
-
         lower = self.lower if isinstance(self.lower, tuple) else (self.lower,)
         upper = self.upper if isinstance(self.upper, tuple) else (self.upper,)
         return tuple(zip(lower, upper, strict=True))
@@ -266,8 +262,6 @@ class RobotAssetCfg:
             object.__setattr__(self, field_name, tuple(getattr(self, field_name)))
 
     def to_robot_config(self) -> RobotConfig:
-        """Expand selectors into the concrete immutable RobotConfig contract."""
-
         joint_names = self.joint_names
         body_names = self.body_names
         default_positions = self.init_state.expand_joint_positions(joint_names)
@@ -442,8 +436,6 @@ class RobotAssetCfg:
         return _SelectorKind.BODY, tuple(body_names[index] for index in selected)
 
     def replace_actuators(self, **overrides: Any) -> RobotAssetCfg:
-        """Return a new declaration with the same selectors and new group values."""
-
         return replace(
             self,
             actuators=tuple(replace(group, **overrides) for group in self.actuators),
@@ -451,8 +443,6 @@ class RobotAssetCfg:
 
 
 def replace_actuators(asset: RobotAssetCfg, **overrides: Any) -> RobotAssetCfg:
-    """Derive a Robot declaration without mutating the source asset."""
-
     return asset.replace_actuators(**overrides)
 
 

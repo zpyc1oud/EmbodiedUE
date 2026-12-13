@@ -22,8 +22,6 @@ class TerminationTerm:
 
 
 def combine_termination_terms(terms: Iterable[TerminationTerm], context: StepContext) -> TerminationResult:
-    """Evaluate named terms and split failures from timeouts."""
-
     declared = tuple(terms)
     names: set[str] = set()
     terminated = torch.zeros(context.episode_steps.shape, dtype=torch.bool, device=context.episode_steps.device)

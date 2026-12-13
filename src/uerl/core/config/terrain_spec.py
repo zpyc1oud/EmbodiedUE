@@ -81,16 +81,12 @@ class TerrainCfg:
 
 
 def parse_terrain_config(document: Mapping[str, object], *, path: str = "") -> dict[str, Any]:
-    """Parse a terrain mapping through configspec and return a JSON-ready dict."""
-
     cfg = from_mapping(TerrainCfg, dict(document), path=path)
     _validate_terrain_invariants(cfg, root_path=path)
     return to_dict(cfg)
 
 
 def _validate_terrain_invariants(cfg: TerrainCfg, *, root_path: str) -> None:
-    """Enforce cross-field terrain rules that configspec cannot express alone."""
-
     def _path(suffix: str) -> str:
         return f"{root_path}.{suffix}" if root_path else suffix
 

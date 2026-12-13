@@ -43,7 +43,6 @@ if TYPE_CHECKING:
 
 
 def __getattr__(name: str) -> Any:
-    """Load the learning runtime only for callers that request its entry points."""
     if name == "build_rsl_rl_train_config":
         from .rsl_rl.config import build_rsl_rl_train_config
 

@@ -39,69 +39,33 @@ class _RawSession(Protocol):
     config: ResolvedRunConfig
 
     @property
-    def described_robot_spec(self) -> RobotSpec | None:
-        """Return the RobotSpec produced by the required Describe phase."""
-
-        ...
+    def described_robot_spec(self) -> RobotSpec | None: ...
 
     @property
-    def last_step_timing(self) -> Mapping[str, float]:
-        """Return exclusive timings for the latest raw Step exchange."""
-
-        ...
+    def last_step_timing(self) -> Mapping[str, float]: ...
 
     @property
-    def last_reset_timing(self) -> Mapping[str, float]:
-        """Return exclusive timings for the latest raw Reset exchange."""
+    def last_reset_timing(self) -> Mapping[str, float]: ...
 
-        ...
+    def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult: ...
 
-    def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
-        """Run the Session Initialize transaction."""
-
-        ...
-
-    def describe(self, schema_request: Mapping[str, Any]) -> InitializeDescription:
-        """Run the required topology description phase."""
-
-        ...
+    def describe(self, schema_request: Mapping[str, Any]) -> InitializeDescription: ...
 
     @property
-    def descriptor(self) -> Mapping[str, Any]:
-        """Return the last UE Initialize description DTO."""
-
-        ...
+    def descriptor(self) -> Mapping[str, Any]: ...
 
     @property
-    def input_requirements(self) -> tuple[ResolvedInput, ...]:
-        """Return the effective input contract accepted by this initialized Worker."""
+    def input_requirements(self) -> tuple[ResolvedInput, ...]: ...
 
-        ...
+    def acknowledge_ready(self) -> Mapping[str, Any]: ...
 
-    def acknowledge_ready(self) -> Mapping[str, Any]:
-        """Pass the persisted Manifest hash to the Worker."""
+    def step(self, layout_id: int, payload: bytes) -> tuple[Any, bytes]: ...
 
-        ...
+    def reset(self, layout_id: int, payload: bytes) -> tuple[Any, bytes]: ...
 
-    def step(self, layout_id: int, payload: bytes) -> tuple[Any, bytes]:
-        """Exchange one raw Step frame."""
+    def event(self, request: Mapping[str, Any]) -> Mapping[str, Any]: ...
 
-        ...
-
-    def reset(self, layout_id: int, payload: bytes) -> tuple[Any, bytes]:
-        """Exchange one raw Reset frame."""
-
-        ...
-
-    def event(self, request: Mapping[str, Any]) -> Mapping[str, Any]:
-        """Exchange one raw event request while the Worker is Ready."""
-
-        ...
-
-    def close(self, reason: str = "session_close") -> None:
-        """Close the raw Session."""
-
-        ...
+    def close(self, reason: str = "session_close") -> None: ...
 
 
 @runtime_checkable
@@ -134,8 +98,6 @@ class UEWorkerSession:
         bridge_factory: BridgeFactory | None = None,
         recorder: RunRecorder | None = None,
     ) -> UEWorkerSession:
-        """Launch or attach one UE Worker and return a ready-to-initialize DirectSession."""
-
         raw_session = UERLSession.open(
             config,
             process_controller=process_controller or WorkerProcessController(),
@@ -145,8 +107,6 @@ class UEWorkerSession:
         return cls(raw_session, device=device)
 
     def __init__(self, session: _RawSession, *, device: str | torch.device = "cpu") -> None:
-        """Bind this Worker session to an underlying transport/process session and Torch device."""
-
         self._session = session
         self._device = torch.device(device)
         self.num_slots = session.config.worker.slot_count
@@ -177,48 +137,34 @@ class UEWorkerSession:
 
     @property
     def initial_state(self) -> InitialState:
-        """Return the decoded Worker state before DirectEnv performs its first reset."""
-
         if self._initial_state is None:
             raise SessionError("initial state is unavailable before Initialize")
         return self._initial_state
 
     @property
     def last_step_timing(self) -> Mapping[str, float]:
-        """Return exclusive client timings for the latest typed Step."""
-
         return self._last_step_timing
 
     @property
     def last_reset_timing(self) -> Mapping[str, float]:
-        """Return exclusive client timings for the latest typed Reset."""
-
         return self._last_reset_timing
 
     @property
     def descriptor(self) -> Mapping[str, Any]:
-        """Return the UE Initialize description used for shape negotiation."""
-
         return self._session.descriptor
 
     @property
     def last_initialize_result(self) -> InitializeResult | None:
-        """Return the raw InitializeResult captured during commit, if any."""
-
         return self._initialize_result
 
     @property
     def input_requirements(self) -> tuple[ResolvedInput, ...]:
-        """Return the effective input contract accepted by this initialized Worker."""
-
         return self._session.input_requirements
 
     def describe_topology(
         self,
         schema: SessionSchema,
     ) -> tuple[InitializeDescription, RobotSpec, ObservationShapeTable]:
-        """Describe UE topology and observation shapes before committing schemas."""
-
         description = self._session.describe(schema.as_request())
         robot_spec = self._session.described_robot_spec
         if robot_spec is None:
@@ -231,8 +177,6 @@ class UEWorkerSession:
         bound_schema: SessionSchema,
         robot_spec: RobotSpec | None = None,
     ) -> InitialState:
-        """Commit one bound Task schema and decode its initial batch."""
-
         self._robot_spec = robot_spec
         result = self._session.initialize(bound_schema.as_request())
         self._initialize_result = result
@@ -243,15 +187,11 @@ class UEWorkerSession:
         schema: SessionSchema,
         bind_robot_spec: Callable[[RobotSpec, ObservationShapeTable], SessionSchema],
     ) -> InitialState:
-        """Describe topology, bind Task semantics, then commit one schema."""
-
         _description, robot_spec, observation_shapes = self.describe_topology(schema)
         bound_schema = bind_robot_spec(robot_spec, observation_shapes)
         return self.commit_initialize(bound_schema, robot_spec)
 
     def _finish_initialize(self, schema: SessionSchema, result: InitializeResult) -> InitialState:
-        """Cache the committed layouts and decode its initial batch."""
-
         self._schema = schema
         response = result.response
         self._layouts = {descriptor["layout_kind"]: trusted_layout(descriptor) for descriptor in response["layouts"]}
@@ -276,43 +216,9 @@ class UEWorkerSession:
         return self._initial_state
 
     def acknowledge_ready(self) -> None:
-        """Enter the Worker Ready state after the Manifest is persisted.
-
-        Raises:
-            SessionError: If the raw Session is not initialized or the Ready
-                acknowledgement fails.
-
-        Side effects:
-            Forward the persisted Manifest identity through the raw Session.
-            Call exactly once between ``initialize`` and ``step``/``reset``.
-        """
-
         self._session.acknowledge_ready()
 
     def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
-        """Encode one named command batch and decode the Worker transition.
-
-        Args:
-            command: Full-batch named physical commands in the negotiated field
-                names and stable Slot order.
-            step_decimation: One positive int32 physics-frame count shared by
-                all Slots. A fixed ``[N, N]`` configuration may omit it; a
-                variable range must supply it explicitly.
-
-        Returns:
-            A TransitionState whose values, validity, and fault codes are copied
-            from the Worker response. The episode-index vector remains the last
-            known full-batch index until Reset returns updated indices.
-
-        Raises:
-            SessionError: If the command cannot satisfy the negotiated layout
-                or the raw Session rejects the Step exchange.
-
-        Side effects:
-            Advance the Worker exactly once and replace no rows locally; the
-            Direct environment decides whether and when to reset rows.
-        """
-
         layout = self._layouts["step_action"]
         decimation_range = self._decimation_range
         if decimation_range is None:
@@ -343,8 +249,6 @@ class UEWorkerSession:
         return TransitionState(values, state_valid, fault_code, self._episode_index.clone())
 
     def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
-        """Encode one typed event effect and forward it to the raw Session."""
-
         mask = effect.mask.detach().to(device="cpu", dtype=torch.bool).reshape(-1)
         if mask.numel() != self.num_slots:
             raise SessionError("event mask must contain one value per Slot")
@@ -374,27 +278,6 @@ class UEWorkerSession:
         terrain_levels: torch.Tensor | None = None,
         reset_values: torch.Tensor | None = None,
     ) -> PostResetState:
-        """Reset selected Slots and decode their Post-Reset State.
-
-        Args:
-            reset_mask: Boolean tensor with one element per Slot. The request is
-                encoded as the negotiated little-endian bitset.
-            terrain_levels: Optional full-batch terrain levels. Selected rows are
-                placed on the requested pre-generated tiers.
-
-        Returns:
-            A full-batch PostResetState. Selected rows contain the new episode;
-            unselected rows remain aligned with their existing episode.
-
-        Raises:
-            SessionError: If the response bitset contains unused bits or differs
-                from the request mask.
-
-        Side effects:
-            Reset exactly the requested Worker rows, update the local episode
-            indices, and close the raw Session on a reset-mask contract failure.
-        """
-
         if reset_mask.shape != (self.num_slots,):
             raise SessionError("reset mask must be a vector with one value per Slot")
         reset_start = time.perf_counter()
@@ -433,28 +316,12 @@ class UEWorkerSession:
         )
 
     def close(self, reason: str = "session_close") -> None:
-        """Close the underlying Session once.
-
-        Args:
-            reason: Audit text passed to raw Session cleanup.
-
-        Side effects:
-            Mark the adapter closed and release raw Session resources. Repeated
-            calls are no-ops; no retry or reconnect is attempted.
-        """
-
         if self._closed:
             return
         self._closed = True
         self._session.close(reason)
 
     def abort(self, reason: str = "aborted") -> None:
-        """Immediately abort the underlying Session without graceful shutdown.
-
-        Safe to call concurrently while another thread is blocked inside an
-        in-flight Step/Reset exchange. Repeated calls are no-ops.
-        """
-
         if self._closed:
             return
         self._closed = True
@@ -468,8 +335,6 @@ class UEWorkerSession:
         layout_kind: str,
         payload: bytes,
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Decode named state fields and protocol system vectors using a single payload copy."""
-
         values, state_valid, fault_code, episode_index, _wire = self._decode_state_from_plan(layout_kind, payload)
         return values, state_valid, fault_code, episode_index
 
@@ -477,8 +342,6 @@ class UEWorkerSession:
         self,
         payload: bytes,
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Decode ResetResult state and reset mask from a single wire buffer copy."""
-
         values, state_valid, fault_code, episode_index, wire = self._decode_state_from_plan("reset_result", payload)
         mask_plan = self._meta_decode_plans["reset_result"]["system.reset_mask"]
         raw = np.ndarray(mask_plan.shape, dtype=mask_plan.dtype, buffer=wire, offset=mask_plan.offset)
@@ -490,8 +353,6 @@ class UEWorkerSession:
         layout_kind: str,
         payload: bytes,
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray[Any, Any]]:
-        """Slice all state tensors and metadata from one owned uint8 wire buffer copy."""
-
         wire = np.frombuffer(payload, dtype=np.uint8).copy()
         device = self._device
         on_cpu = device.type == "cpu"
@@ -532,8 +393,6 @@ class UEWorkerSession:
         return values, state_valid, fault_code, episode_index, wire
 
     def _encode_commands(self, command: PhysicalCommandBatch, step_decimation: int) -> bytes:
-        """Encode each negotiated command segment in field-major layout order."""
-
         buf = self._step_encode_buffer
         buf_view = memoryview(buf)
         for plan in self._step_encode_plan:
@@ -558,8 +417,6 @@ class UEWorkerSession:
         terrain_levels: torch.Tensor,
         reset_values: torch.Tensor | None,
     ) -> bytes:
-        """Pack reset mask and the optional negotiated terrain-level segment."""
-
         payload = bytearray(encode_reset_mask(layout, reset_mask))
         terrain_segment = next((item for item in layout.segments if item.name == "terrain_level"), None)
         if terrain_segment is None:
@@ -595,8 +452,6 @@ class UEWorkerSession:
         return bytes(payload)
 
     def _sample_reset_values(self, reset_mask: torch.Tensor) -> torch.Tensor | None:
-        """Sample Python-owned Robot reset targets into the fixed wire vector."""
-
         if self._robot_spec is None or not self._robot_spec.reset:
             return None
         semantics = self._session.config.worker.robot_semantics

@@ -37,37 +37,25 @@ class ActionManager(ManagerBase):
 
     @property
     def active_terms(self) -> list[str]:
-        """Return ordered active action term names."""
-
         return list(self._term_names)
 
     @property
     def plan(self) -> ActionPlan:
-        """Return the compiled plan object that export must ship unchanged."""
-
         return self._plan
 
     @property
     def total_action_dim(self) -> int:
-        """Return total policy action width across all action terms."""
-
         return self._plan.policy_width
 
     @property
     def policy_width(self) -> int:
-        """Return total policy action width (alias for ``total_action_dim``)."""
-
         return self._plan.policy_width
 
     @property
     def action_term_dim(self) -> list[int]:
-        """Return per-term action widths in ``active_terms`` order."""
-
         return list(self._action_term_dim)
 
     def get_term_cfg(self, name: str) -> ActionTermCfg:
-        """Return the declarative ``ActionTermCfg`` for ``name``."""
-
         term = self._term_cfgs.get(name)
         if term is None:
             raise ConfigError(
@@ -78,14 +66,10 @@ class ActionManager(ManagerBase):
         return term
 
     def process(self, policy_actions: torch.Tensor) -> PhysicalCommandBatch:
-        """Control-step decode: run the plan once and cache the command batch."""
-
         self._commands = self._executor.execute(policy_actions)
         return self._commands
 
     def applied(self) -> PhysicalCommandBatch:
-        """Physics-frame re-apply: return the cached command without re-evaluation."""
-
         if self._commands is None:
             raise ConfigError(
                 "ActionManager.applied() called before process()",
@@ -95,8 +79,6 @@ class ActionManager(ManagerBase):
         return self._commands
 
     def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
-        """There is no per-episode history here; process() replaces the command batch."""
-
         if mask is not None and mask.dtype != torch.bool:
             raise ConfigError(
                 "reset mask must be a boolean tensor",

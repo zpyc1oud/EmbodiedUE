@@ -22,7 +22,6 @@ _STEP_STAGE_KINDS = frozenset(
 
 
 def decode(value: Any) -> Any:
-    """Restore shaped arrays without importing the training implementation."""
     if isinstance(value, dict):
         if set(value) == {"shape", "dtype", "data"}:
             return np.asarray(value["data"]).reshape(value["shape"])
@@ -45,7 +44,6 @@ def _same(label: str, actual: Any, expected: Any) -> None:
 
 
 def audit_policy(values: Mapping[str, Any]) -> None:
-    """Reconstruct normalized inputs and diagonal Gaussian action likelihoods."""
     _same("policy slot order", values["slot_ids"], np.arange(len(values["actions"])))
     for name in ("actor", "critic"):
         raw = np.concatenate([values["observations"][key] for key in values["observation_group_order"][name]], axis=-1)
@@ -60,7 +58,6 @@ def audit_policy(values: Mapping[str, Any]) -> None:
 
 
 def audit_actions(plan: Mapping[str, Any], actions: Any, commands: Mapping[str, Any]) -> None:
-    """Evaluate the compiled action arithmetic with NumPy, not the plan executor."""
     slots: dict[str, Any] = {}
     for operation in plan["ops"]:
         name, params = operation["op"], operation["params"]
@@ -83,7 +80,6 @@ def audit_actions(plan: Mapping[str, Any], actions: Any, commands: Mapping[str, 
 
 
 def audit_returns(values: Mapping[str, Any]) -> None:
-    """Recompute GAE without calling PPO or environment reward helpers."""
     rewards, estimates, dones = (values[key] for key in ("rewards", "values", "dones"))
     returns = np.empty_like(rewards, dtype=np.float64)
     advantage = np.zeros_like(values["last_values"], dtype=np.float64)
@@ -102,7 +98,6 @@ def audit_returns(values: Mapping[str, Any]) -> None:
 
 
 def audit_step(records: Mapping[str, Any], previous_output: Mapping[str, Any] | None) -> None:
-    """Check slot identity, policy/environment/storage mapping, and sparse resets."""
     decision, incoming, transition, outgoing, stored = (
         records[key]
         for key in (
@@ -303,7 +298,6 @@ class _TraceAuditState:
 
 
 def audit_training_trace(path: Path) -> dict[str, int]:
-    """Read one control window at a time and reject missing or inconsistent evidence."""
     state = _TraceAuditState()
     with path.open(encoding="utf-8") as stream:
         for raw in yaml.safe_load_all(stream):

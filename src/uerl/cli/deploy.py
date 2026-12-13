@@ -98,8 +98,6 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _resolve_artifact(reference: str, task_id: str | None) -> tuple[Path, Path | None]:
-    """Return ``(artifact, run_directory)``. A bare file has no Run directory."""
-
     path = Path(reference)
     if reference != "latest" and path.is_file():
         run_directory = path.parent.parent if path.parent.name == "exported" else None

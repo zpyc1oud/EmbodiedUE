@@ -111,8 +111,6 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Dispatch ``uerl diagnose <subcommand>``."""
-
     args = _parser().parse_args(argv)
     return _SUBCOMMANDS[args.subcommand](args)
 

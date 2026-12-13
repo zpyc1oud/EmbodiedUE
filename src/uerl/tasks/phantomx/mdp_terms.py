@@ -54,14 +54,7 @@ def collect_phantomx_metrics(
     config: PhantomXTaskConfig,
     robot_spec: RobotSpec,
 ) -> Mapping[str, torch.Tensor | float]:
-    """Assemble the pre-migration ``phantomx/*`` key set (AC_003).
-
-    Ownership is recorded in ``PHANTOMX_METRIC_OWNERSHIP``: lib helpers
-    and task-exclusive diagnostics.
-    """
-
     del terminations
-    # Targets, gains, and reset defaults use actuator order, not topology order.
     spec_assets = _resolve_phantomx_spec_assets(robot_spec)
     entity = spec_assets.base_entity
     feet = spec_assets.feet_entity

@@ -18,8 +18,6 @@ if TYPE_CHECKING:
 
 
 def _parser() -> argparse.ArgumentParser:
-    """Build the fixed portion of the generic training parser."""
-
     parser = argparse.ArgumentParser(
         description="Train one registered UE-RL Task with RSL-RL PPO.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -129,8 +127,6 @@ def _report_continuation_and_resume(
 
 @guard
 def main(argv: list[str] | None = None) -> int:
-    """Resolve one Run, execute generic PPO, and print durable evidence."""
-
     from ..application.continuation import Continuation
     from ..application.run_config import build_run_config
     from ..errors import ConfigError

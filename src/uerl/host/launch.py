@@ -24,14 +24,11 @@ WORKER_CHAOS_SCHEDULING_ARGS: tuple[str, ...] = (
 
 
 def _is_standalone_worker_executable(ue_executable: Path) -> bool:
-    """Return whether ``ue_executable`` is a cooked standalone binary (no ``.uproject`` / ``-game``)."""
-
     stem = ue_executable.stem.lower()
     if "editor" in stem:
         return False
     if stem == "uerlhost" or stem.startswith("uerlhost-"):
         return True
-    # Also recognize any real staged standalone UE Game package by sibling Engine + Paks layout.
     for root in (ue_executable.parent, ue_executable.parent.parent.parent):
         if (root / "Engine" / "Binaries").is_dir() and any(root.glob("*/Content/Paks")):
             return True
@@ -47,25 +44,6 @@ def build_launch_overrides(
     presentation: PresentationMode = PresentationMode.NONE,
     window_size: tuple[int, int] = (640, 360),
 ) -> dict[str, str]:
-    """Build generic Session launch values for one UE Worker Run.
-
-    Args:
-        ue_executable: Path to ``UnrealEditor-Cmd.exe``.
-        project: UE project containing the UERL plugin.
-        map_name: UE map argument passed to the Worker.
-        port: Bridge port; defaults to 0 so the UE Worker binds an OS ephemeral port.
-        presentation: Worker presentation mode. ``NONE`` launches a headless
-            Null-RHI Worker; ``VIEWPORT`` installs the UERL observer; ``GAMEPLAY``
-            preserves the map's PlayerController and Pawn in a visible window.
-        window_size: ``(width, height)`` used only in viewport mode.
-
-    Returns:
-        A mapping of Session config paths to their raw override values. The UE
-        command line derives entirely from ``session.worker_args``; the UE side
-        validates presentation from ``-uerlpresentation=`` and rejects
-        ``-nullrhi`` in viewport mode, so the two modes emit disjoint RHI flags.
-    """
-
     if map_name == "/Game/Stylized_Egypt/Maps/Stylized_Egypt_Demo":
         optional_map = project.parent / "Content/Stylized_Egypt/Maps/Stylized_Egypt_Demo.umap"
         present = optional_map.is_file() and optional_map.stat().st_size > 0
@@ -107,8 +85,6 @@ def _presentation_args(
     presentation: PresentationMode,
     window_size: tuple[int, int],
 ) -> list[str]:
-    """Return the RHI and windowing flags required by one presentation mode."""
-
     if presentation is PresentationMode.NONE:
         return [
             "-nullrhi",
@@ -131,6 +107,5 @@ def _presentation_args(
         f"-ResX={width}",
         f"-ResY={height}",
         "-nosound",
-        # Viewport training follows the first generic robot instead of using a fixed shot.
         "-uerlfollowrobot=1",
     ]

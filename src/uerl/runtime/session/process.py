@@ -41,30 +41,13 @@ class PopenFactory(Protocol):
     """Create a child process for launch mode."""
 
     def __call__(self, args: Sequence[str], **kwargs: Any) -> subprocess.Popen[Any]:
-        """Start one Worker child process.
-
-        Args:
-            args: Executable and arguments passed to the child process.
-            kwargs: Process-construction options owned by the controller.
-
-        Returns:
-            The exact process handle retained for later ownership cleanup.
-        """
+        pass
 
 
 class WorkerProcessController:
     """Launch or attach one Worker without scanning or killing process names."""
 
     def __init__(self, popen_factory: PopenFactory | None = None, close_timeout_s: float = 5.0) -> None:
-        """Create an empty ownership controller.
-
-        Args:
-            popen_factory: Optional process factory for launch tests or custom
-                process creation.
-            close_timeout_s: Maximum wait for graceful termination and, after
-                kill, the maximum wait for final process exit.
-        """
-
         self._popen_factory = popen_factory or subprocess.Popen
         self._close_timeout_s = close_timeout_s
         self._handle: ProcessHandle | None = None
@@ -73,18 +56,9 @@ class WorkerProcessController:
 
     @property
     def handle(self) -> ProcessHandle | None:
-        """Return the current ownership handle, if a Session is open.
-
-        Returns:
-            The exact launch/attach record, or ``None`` after close and before
-            the first ownership operation.
-        """
-
         return self._handle
 
     def prepare_port_file(self) -> Path:
-        """Allocate a unique, non-existent path for atomic UE port-file handoff."""
-
         self._ensure_empty()
         self._cleanup_port_file()
         port_dir = Path(tempfile.mkdtemp(prefix="uerl-port-"))
@@ -100,8 +74,6 @@ class WorkerProcessController:
         poll_interval_s: float = 0.01,
         log_path: Path | None = None,
     ) -> int:
-        """Poll until the launched Worker publishes its bound port or exits early."""
-
         handle = self._handle
         port_file = self._port_file
         if handle is None or handle.ownership is not WorkerOwnership.PROCESS or handle.process is None:
@@ -131,24 +103,6 @@ class WorkerProcessController:
             self._cleanup_port_file()
 
     def launch(self, config: SessionConfig, *, extra_args: Sequence[str] = ()) -> ProcessHandle:
-        """Launch a Worker and retain the exact Popen handle for cleanup.
-
-        Args:
-            config: A ``LaunchMode.LAUNCH`` SessionConfig with a Worker
-                executable and its argument tuple.
-
-        Returns:
-            A ``PROCESS`` handle containing the created child process.
-
-        Raises:
-            SessionError: If the mode, executable, controller state, or OS
-                launch operation is invalid.
-
-        Side effects:
-            Start one child process and make this controller non-empty. The
-            controller never discovers or terminates unrelated processes.
-        """
-
         try:
             if config.mode is not LaunchMode.LAUNCH:
                 raise SessionError("launch requires LaunchMode.LAUNCH")
@@ -167,24 +121,6 @@ class WorkerProcessController:
         return self._handle
 
     def attach(self, config: SessionConfig) -> ProcessHandle:
-        """Record an external host attachment without taking process ownership.
-
-        Args:
-            config: An ``ATTACH`` SessionConfig whose external Worker endpoint
-                is already expected to exist.
-
-        Returns:
-            An ``ATTACHED`` handle with no owned process object.
-
-        Raises:
-            SessionError: If the mode is not ATTACH or this controller already
-                owns a launch/attach record.
-
-        Side effects:
-            Record attachment state only. No process is started, scanned, or
-            stopped.
-        """
-
         if config.mode is not LaunchMode.ATTACH:
             raise SessionError("attach requires LaunchMode.ATTACH")
         self._ensure_empty()
@@ -192,17 +128,6 @@ class WorkerProcessController:
         return self._handle
 
     def close(self, reason: str = "session_close") -> None:
-        """Close the owned process only; an attached host remains running.
-
-        Args:
-            reason: Audit text accepted for Session symmetry; process termination
-                itself does not depend on this value.
-
-        Side effects:
-            Clear the ownership handle. A launched process is terminated and
-            killed only after the graceful wait expires; an attached process is
-            never touched. Repeated calls are no-ops.
-        """
         del reason
 
         self._cleanup_port_file()
@@ -223,17 +148,6 @@ class WorkerProcessController:
                 process.wait(timeout=self._close_timeout_s)
 
     def abort(self, reason: str = "session_abort") -> None:
-        """Immediately terminate an owned process without waiting ``close_timeout_s``.
-
-        Args:
-            reason: Audit text accepted for Session symmetry; process termination
-                itself does not depend on this value.
-
-        Side effects:
-            Clear the ownership handle and immediately terminate/kill a launched
-            process without blocking on graceful exit. Attached processes are
-            never touched. Repeated calls are no-ops.
-        """
         del reason
 
         self._cleanup_port_file()

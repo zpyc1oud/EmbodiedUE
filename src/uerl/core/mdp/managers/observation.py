@@ -49,8 +49,6 @@ class ObservationManager(ManagerBase):
             observation_shapes=observation_shapes,
             extra_field_widths=extra_field_widths,
         )
-        # Export plan strictly contains only the deployable ``policy`` group
-        # (never privileged groups such as ``critic``) and is always noise-free.
         if "policy" in cfg.groups and len(cfg.groups) > 1:
             policy_only_cfg = ObservationCfg(groups={"policy": cfg.groups["policy"]})
             self._plan = compile_observation_plan(
@@ -82,20 +80,14 @@ class ObservationManager(ManagerBase):
 
     @property
     def active_terms(self) -> dict[str, list[str]]:
-        """Return active observation term names grouped by group name (aligned with Isaac Lab)."""
-
         return {group_name: list(members) for group_name, members in self._active_terms.items()}
 
     @property
     def plan(self) -> ObservationPlan:
-        """Return the compiled policy-only, noise-free plan that export must ship unchanged."""
-
         return self._plan
 
     @property
     def runtime_plan(self) -> ObservationPlan:
-        """Return the full runtime plan (including privileged training groups such as ``critic``)."""
-
         return self._runtime_plan
 
     @property
@@ -104,31 +96,21 @@ class ObservationManager(ManagerBase):
 
     @property
     def group_obs_dim(self) -> dict[str, tuple[int, ...]]:
-        """Return computed observation shape for each group."""
-
         return dict(self._group_obs_dim)
 
     @property
     def group_obs_term_dim(self) -> dict[str, list[tuple[int, ...]]]:
-        """Return individual observation term shapes for each group in ``active_terms`` order."""
-
         return {group_name: list(dims) for group_name, dims in self._group_obs_term_dim.items()}
 
     @property
     def group_obs_concatenate(self) -> dict[str, bool]:
-        """Return whether each observation group concatenates its terms."""
-
         return dict(self._group_obs_concatenate)
 
     @property
     def corruption_enabled(self) -> bool:
-        """Return whether training-only observation noise is currently active."""
-
         return self._noise_generator is not None
 
     def enable_corruption(self, generator: torch.Generator | None) -> None:
-        """Enable (or disable when ``None``) training-only noise on corrupted groups."""
-
         self._noise_generator = generator
 
     def compute(self, inputs: PlanInputs) -> Mapping[str, torch.Tensor]:
@@ -136,8 +118,6 @@ class ObservationManager(ManagerBase):
         return self._apply_noise(groups)
 
     def compute_group(self, group_name: str, inputs: PlanInputs) -> torch.Tensor:
-        """Compute and return observations for a single declared group."""
-
         if group_name not in self._active_terms:
             raise ConfigError(
                 f"unknown observation group {group_name!r}",
@@ -155,8 +135,6 @@ class ObservationManager(ManagerBase):
         control_frame_dt: torch.Tensor | None = None,
         episode_elapsed_s: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
-        """Evaluate the plan directly without allocating an intermediate PlanInputs wrapper."""
-
         groups = self._executor.execute_raw(
             raw_state,
             commands,
@@ -167,8 +145,6 @@ class ObservationManager(ManagerBase):
         return self._apply_noise(groups)
 
     def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
-        """No-op: observation history was cancelled (ticket 10); kept for API stability."""
-
         del mask
         return {}
 

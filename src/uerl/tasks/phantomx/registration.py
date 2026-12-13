@@ -75,8 +75,6 @@ def create_phantomx_event_manager(
     device: str | torch.device,
     run_seed: int,
 ) -> EventManager:
-    """Apply friction at startup and root velocity pushes during training."""
-
     task = PhantomXTaskConfig.from_direct(config)
     events = task.events
     generator = torch.Generator(device="cpu")

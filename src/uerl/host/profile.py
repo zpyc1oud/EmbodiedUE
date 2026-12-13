@@ -11,8 +11,6 @@ from ..errors import ConfigError
 
 
 def _default_project_path(anchor: Path | None = None) -> Path:
-    """Locate ``engine/UERLHost.uproject`` from an anchor without assuming repo depth."""
-
     start = (anchor or Path(__file__)).resolve()
     for parent in start.parents:
         candidate = parent / "engine/UERLHost.uproject"
@@ -41,13 +39,6 @@ def resolve_host_profile(
     ue_executable: Path | None = None,
     project: Path | None = None,
 ) -> HostProfile:
-    """Resolve explicit paths > TOML fields > defaults, without launching UE.
-
-    Select the TOML via explicit path > UERL_HOST_PROFILE > ~/.uerl/host.toml.
-    Only an absent implicit default file is optional. Relative TOML values are
-    anchored to its directory; explicit values are relative to the working directory.
-    """
-
     env_path = os.environ.get("UERL_HOST_PROFILE") or None
     selected = (
         profile_path if profile_path is not None else Path(env_path) if env_path else Path.home() / ".uerl/host.toml"
