@@ -1,7 +1,6 @@
-"""PhantomX policy observation plan vs handwritten expected (ticket 11).
+"""Current flat-walk actor vs five independently recorded 109-wide vectors.
 
-The handwritten 116-wide vector lost its contact-force slice (columns 54:61).
-The stored ``expected`` is that 109-wide actor vector.
+The live 111-wide policy appends two gait-phase features to the recorded fields.
 """
 
 from __future__ import annotations
@@ -12,14 +11,20 @@ from pathlib import Path
 import pytest
 import torch
 
+from tests.python.builders import build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.core.mdp.executor import PlanExecutor, PlanInputs
 from uerl.core.mdp.plan import ObservationPlan
-from uerl.tasks.phantomx.observation_plan import build_phantomx_observation_plan
+from uerl.tasks.phantomx import PhantomXTask
 
 _CASES = Path(__file__).resolve().parent / "cases" / "phantomx_115"
 _HANDWRITTEN_TOL = 1.0e-6
-_SHAPES = generic_robot_observation_shapes()
+
+
+def _walk_plan() -> ObservationPlan:
+    return PhantomXTask(
+        robot_spec=build_phantomx_robot_spec(), observation_shapes=generic_robot_observation_shapes()
+    ).observation_plan
 
 
 def _case_files() -> list[Path]:
@@ -31,12 +36,12 @@ def test_phantomx_115_corpus_present() -> None:
     assert len(_case_files()) == 5
 
 
-def test_plan_has_root_relative_contract_and_width_109() -> None:
-    plan = build_phantomx_observation_plan(_SHAPES)
-    assert plan.group_widths["policy"] == 109
+def test_walk_plan_has_root_relative_contract_and_width_111() -> None:
+    plan = _walk_plan()
+    assert plan.group_widths == {"policy": 111}
     assert "contact_forces" not in plan.groups["policy"]
     assert not any("contact_force" in name for name in plan.state_requirements)
-    assert plan.groups["policy"][-1] == "control_frame_dt"
+    assert plan.groups["policy"][-2:] == ("control_frame_dt", "gait_phase")
     dt = next(op for op in plan.ops if op.op == "control_frame_dt")
     assert dt.width == 1
     assert dict(dt.params) == {"scale": 100.0}
@@ -71,8 +76,12 @@ def test_ac_parity_plan_python_matches_handwritten(case_path: Path, ac: str) -> 
     if case_path.name == "recorded_airborne_03.json":
         assert 0 < on < len(contacts), "AC_003 requires partial foot contact"
 
-    plan = ObservationPlan.from_json(payload["plan"])
-    assert plan == build_phantomx_observation_plan(_SHAPES)
+    recorded = ObservationPlan.from_json(payload["plan"])
+    plan = _walk_plan()
+    assert plan.state_requirements == recorded.state_requirements
+    assert plan.groups["policy"][:-1] == recorded.groups["policy"]
+    # Independent selects can be scheduled in a different order by the compiler.
+    assert {op.output: op for op in plan.ops if op.output != "gait_phase"} == {op.output: op for op in recorded.ops}
 
     raw_state: dict[str, torch.Tensor] = {}
     offset = 0
@@ -92,12 +101,14 @@ def test_ac_parity_plan_python_matches_handwritten(case_path: Path, ac: str) -> 
                 commands=commands,
                 control_frame_dt=torch.tensor([[payload["control_frame_dt"]]], dtype=torch.float32),
                 previous_action=previous,
+                episode_elapsed_s=torch.tensor([[0.125]], dtype=torch.float64),
             )
         )["policy"]
         .reshape(-1)
     )
-    expected = torch.tensor(payload["expected"], dtype=torch.float32)
-    assert actual.shape == expected.shape == (109,)
+    # The default 2 Hz gait is a quarter cycle into the episode at 0.125 s.
+    expected = torch.tensor([*payload["expected"], 1.0, 0.0], dtype=torch.float32)
+    assert actual.shape == expected.shape == (111,)
     differences = (actual - expected).abs()
     index = int(differences.argmax())
     group_field = "policy"

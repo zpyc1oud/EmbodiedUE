@@ -6,7 +6,7 @@
 
 - [Reuse a host profile](#ue-host-profile)
 - [Task configuration](#configuration)
-- [PhantomX terrain training and evaluation](#phantomx-robust-training)
+- [PhantomX flat-ground training and evaluation](#phantomx-robust-training)
 - [Recording video after training](#record-video)
 - [Multi-worker and cooked standalone workers](#multi-worker-and-cooked-standalone-workers)
 
@@ -174,12 +174,11 @@ Startup probes, process cleanup, and independent Windows first-use validation re
 
 Use `uerl config` to examine resolved configuration for a registered Task.
 Base YAML alone is insufficient.
-Terrain factories replace parts of the base PhantomX configuration.
 
 ```powershell
 uv run uerl tasks --filter PhantomX
-uv run uerl config --task UERL-PhantomX-ContinuousTerrain-v0
-uv run uerl check task UERL-PhantomX-ContinuousTerrain-v0
+uv run uerl config --task UERL-PhantomX-Walk-v0
+uv run uerl check task UERL-PhantomX-Walk-v0
 ```
 
 These commands do not start UE.
@@ -206,7 +205,6 @@ For a new physical robot, follow [add a robot](extending.md#add-a-robot).
 | `src/uerl/assets/robots/*.py` | Asset references, actuator semantics, gains, reference poses, observation selection, and reset distributions |
 | `src/uerl/configs/*/flat.yaml` | Base task, Worker, and runner settings |
 | `src/uerl/tasks/*/registration.py` | Task-specific factories and defaults |
-| `src/uerl/configs/phantomx/terrain_*.yaml` | Terrain tiers and generation parameters |
 | Run `resolved_config.yaml` and `manifest.yaml` | The configuration and identities recorded for an actual run |
 
 Robot declarations support derivation and regular-expression joint selection.
@@ -231,7 +229,7 @@ Use repeated dotted-path arguments for other configurable values.
 For example, examine a shorter training configuration:
 
 ```powershell
-uv run uerl config --task UERL-PhantomX-ContinuousTerrain-v0 --runner.max_iterations 100
+uv run uerl config --task UERL-PhantomX-Walk-v0 --runner.max_iterations 100
 ```
 
 Unknown or non-configurable paths cause rejection.
@@ -386,29 +384,28 @@ Each Step selects one value within that range.
 This changes action duration, not the physics solver timestep.
 
 Flat walking defaults to 256 Slots.
-Continuous and discrete terrain default to 64 Slots.
 A larger count can require different placement or terrain coverage.
 See [PhantomX training](training.md#phantomx-robust-training) for objective scaling and curriculum behavior.
 
 <a id="phantomx-robust-training"></a>
 
-<a id="phantomx-robust-training-phantomx-terrain-training-and-evaluation"></a>
-## PhantomX terrain training and evaluation
+## PhantomX flat-ground training and evaluation
 
-This guide describes the current objective for `UERL-PhantomX-ContinuousTerrain-v0`.
-Flat-ground and discrete-terrain Tasks use the same physical-time reward and episode rules.
-The terrain-level curriculum applies to Tasks with procedural terrain.
+The bundled PhantomX task is `UERL-PhantomX-Walk-v0`.
+Its [flat configuration](../src/uerl/configs/phantomx/flat.yaml) runs 256 Slots in a shared World on `/Game/Maps/NewMap`.
+The policy observes 111 features, including terrain heights, clearance, contacts and gait phase.
+The critic observes 118 features. The 18 policy actions drive joint position targets.
 
 <a id="phantomx-robust-training-before-you-train"></a>
 ### Before you train
 
 Complete [installation and the small smoke test](../README.md#getting-started).
 Save the UE paths in a [host profile](training.md#ue-host-profile).
-Choose the commands and terrain conditions that your game needs, then inspect the resolved Task configuration.
+Choose the velocity commands your game needs, then inspect the resolved Task configuration.
 
 Use [Start and resume a Run](training.md#phantomx-robust-training-start-and-resume-a-run) for the commands.
 Keep the printed Run directory for evaluation and export.
-Use [Per-level evaluation](training.md#phantomx-robust-training-per-level-evaluation) to measure behavior before deployment.
+Use [Evaluation](training.md#phantomx-robust-training-evaluation) to measure behavior before deployment.
 After evaluation, follow [in-game deployment](deployment.md#in-game-deployment-guide).
 
 ### Velocity command sampling
@@ -428,35 +425,6 @@ from `heading_delta_min/max`; the heading controller computes the yaw rate.
 Inspect the resolved configuration before training. Measure each required
 command separately after training. A supported sampling mode does not establish
 that a policy has learned the selected command range.
-
-<a id="phantomx-robust-training-terrain-configuration-and-parallel-slots"></a>
-### Terrain configuration and parallel Slots
-
-[terrain_continuous.yaml](../src/uerl/configs/phantomx/terrain_continuous.yaml) defines eight difficulty levels and their generation parameters.
-The Task factory expands patch dimensions for episode travel and scan reach.
-The file `resolved_config.yaml` records the terrain definition and `worker.slot_count`.
-A count of 64 Slots does not mean 64 independently maintained terrain configurations.
-
-Continuous terrain defaults to Slot-isolated geometry and an 8×8 placement grid for 64 Slots.
-Each Slot has terrain geometry, a level, and episode state.
-The option `--num-envs` changes parallelism.
-Before an increase, examine collision isolation, placement, and terrain coverage.
-Discrete terrain defaults to a shared terrain atlas.
-These defaults come from the Task factories, not from every PhantomX Task.
-
-The Session generates all difficulty regions during initialization.
-Each control step converts body-frame commands to the world frame.
-It then projects horizontal displacement onto the command direction.
-Geometry does not regenerate during an episode.
-
-At reset, promotion occurs when progress exceeds the smaller of 80% of commanded distance or half the terrain width.
-Progress below half the commanded distance causes demotion by one level.
-Turning paths count toward distance.
-Excessive speed gives no extra promotion credit.
-Promotion above the highest level causes random selection across all levels.
-Termination and timeout use the same rule.
-
-Checkpoints keep the per-Slot curriculum state and its random stream.
 
 <a id="phantomx-robust-training-physical-time-training-objective"></a>
 ### Physical-time training objective
@@ -480,7 +448,7 @@ It does not require a 20 ms control interval.
 | Evaluation vibration frequency | Use the actual sampling times of completed control windows |
 
 CartPole retains fixed-step PPO, reward, and timeout behavior.
-The design uses Isaac Lab's time-integrated reward and terrain resampling concepts without an Isaac Lab runtime dependency.
+The design uses Isaac Lab's time-integrated reward concept without an Isaac Lab runtime dependency.
 Equal objective timing does not establish equal Chaos and PhysX trajectories.
 
 <a id="phantomx-robust-training-start-and-resume-a-run"></a>
@@ -489,8 +457,8 @@ Equal objective timing does not establish equal Chaos and PhysX trajectories.
 Run:
 
 ```powershell
-uv run uerl config --task UERL-PhantomX-ContinuousTerrain-v0
-uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --run-name robust-time
+uv run uerl config --task UERL-PhantomX-Walk-v0
+uv run uerl train --task UERL-PhantomX-Walk-v0 --run-name flat
 ```
 
 Record the printed `[RUN] directory=...`.
@@ -498,8 +466,8 @@ Select that directory explicitly for evaluation.
 To resume the Run, execute:
 
 ```powershell
-$runDir = 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>'
-uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --resume $runDir
+$runDir = 'runs/UERL-PhantomX-Walk-v0/<run-directory>'
+uv run uerl train --task UERL-PhantomX-Walk-v0 --resume $runDir
 ```
 
 The command `uerl runs` lists Runs and resumable checkpoints.
@@ -509,30 +477,18 @@ The value `latest` selects by time, not objective compatibility.
 
 Earlier checkpoints without `phantomx_physical_time_v1` cannot resume under the physical-time objective.
 The rejection occurs before UE startup.
-Terrain checkpoints from before command-direction progress also lack the required adaptive terrain state.
-Some earlier terrain checkpoints lack the curriculum random stream.
-
-The command `uerl train --terrain-level N --resume ...` omits terrain-curriculum restoration and retains command-curriculum restoration.
-It does not bypass the objective compatibility requirement.
-
 Single-robot playback uses registered Task curriculum settings instead of per-Slot checkpoint state.
-Use `--terrain-level N` for a fixed procedural tier.
-Historical policy behavior does not establish the effectiveness of the current objective.
 
-<a id="phantomx-robust-training-per-level-evaluation"></a>
-### Per-level evaluation
+<a id="phantomx-robust-training-evaluation"></a>
+### Evaluation
 
-Continuous-terrain levels are **0–7**.
 The option `--steps` counts control steps.
 With variable decimation, equal step counts can represent different physical durations.
 Select the actual Run directory:
 
 ```powershell
-$runDir = 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>'
-0..7 | ForEach-Object {
-  uv run uerl play --task UERL-PhantomX-ContinuousTerrain-v0 `
-    --run $runDir --terrain-level $_ --steps 4000 --presentation none
-}
+$runDir = 'runs/UERL-PhantomX-Walk-v0/<run-directory>'
+uv run uerl play --task UERL-PhantomX-Walk-v0 --run $runDir --steps 4000 --presentation none
 ```
 
 Compare completed episodes, survival and fall rates, velocity RMSE, and body vibration.
@@ -540,9 +496,7 @@ The metric `survival_rate` counts completed timeout episodes without base contac
 It replaces the misleading `success_rate` output name.
 It does not establish command tracking.
 A stationary robot can have a high survival rate.
-The mean curriculum level or a video alone is also insufficient evidence.
-
-Start with the [flat-ground baseline](https://github.com/zpyc1oud/EmbodiedUE/issues/41) before terrain training.
+Compare metrics under the same commands and seed instead of relying on a video alone.
 
 See [recording](training.md#record-video) and [test boundaries](../tests/README.md#test-suites).
 
@@ -568,11 +522,10 @@ Replace the placeholder with the Run directory printed during training.
 Then run:
 
 ```powershell
-$runDir = 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>'
+$runDir = 'runs/UERL-PhantomX-Walk-v0/<run-directory>'
 uv run uerl play `
-  --task UERL-PhantomX-ContinuousTerrain-v0 `
+  --task UERL-PhantomX-Walk-v0 `
   --run $runDir `
-  --terrain-level 0 `
   --record artifacts/walk.mp4
 ```
 
@@ -584,11 +537,11 @@ uv run uerl play `
 | `--record-seconds` | Maximum duration. Default: 20 seconds. |
 | `--record-fps` | Encoded frame rate. Default: 30 fps. |
 | `--controller` | `task` for Task commands, or `player` for keyboard control. Default: `task`. |
-| `--terrain-level` | Fixed procedural terrain tier. Without this option, playback uses registered Task curriculum settings. |
+| `--terrain-level` | Only for tasks with procedural terrain, not flat walking. |
 
 For an objective comparison, select an explicit Run directory.
 The value `latest` selects by time, not by training objective.
-Use [per-level evaluation](training.md#phantomx-robust-training-per-level-evaluation) to measure performance.
+Use [evaluation](training.md#phantomx-robust-training-evaluation) to measure performance.
 The recorder also writes a JSON evidence file beside the video.
 
 <a id="record-video-keyboard-control"></a>
@@ -597,11 +550,10 @@ The recorder also writes a JSON evidence file beside the video.
 Run:
 
 ```powershell
-$runDir = 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>'
+$runDir = 'runs/UERL-PhantomX-Walk-v0/<run-directory>'
 uv run uerl play `
-  --task UERL-PhantomX-ContinuousTerrain-v0 `
+  --task UERL-PhantomX-Walk-v0 `
   --run $runDir `
-  --terrain-level 0 `
   --controller player `
   --presentation viewport `
   --steps 20000
@@ -617,12 +569,6 @@ Historical policies do not establish reverse motion, lateral motion, or turns wi
 Those behaviors require suitable training and evaluation.
 
 Without `--controller player`, the Task publishes its own commands.
-
-<a id="record-video-historical-examples"></a>
-### Historical examples
-
-- [Walking](https://github.com/user-attachments/assets/eb8b7149-0238-4596-8da4-c0415cfd1e0b): one robot on continuous terrain, 20 seconds.
-- [Terrain](https://github.com/user-attachments/assets/54cee6e4-43f3-4293-963f-9a206a7c94d3): discrete box terrain, 20 seconds.
 
 <a id="multi-worker-and-cooked-standalone-workers"></a>
 ## Multi-worker and cooked standalone workers

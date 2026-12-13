@@ -10,6 +10,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -28,7 +29,7 @@ class ImpactedTestPlan:
     run_boundary_check: bool
 
 
-def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
+def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = ()) -> ImpactedTestPlan:
     """Map repository-relative changed paths to a minimal verification routing plan."""
 
     normalized = tuple(sorted({p.replace("\\", "/").lstrip("./") for p in changed_files if p.strip()}))
@@ -89,6 +90,9 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
         elif path.startswith("tests/e2e/"):
             run_ue_automation = True
             run_e2e_smoke = True
+        elif path.startswith("tests/python/unit/") and path in deleted and path.endswith(".py"):
+            # Only an explicit Git deletion can substitute the suite for a missing unit test.
+            pytest_targets.add("tests/python/unit")
         elif path.startswith("tests/"):
             pytest_targets.add(path if path.endswith(".py") else "tests/tooling")
         elif path.startswith(
@@ -116,21 +120,23 @@ def plan_impacted_tests(changed_files: list[str]) -> ImpactedTestPlan:
     )
 
 
-def _git_changed_files(repo_root: Path, base: str) -> list[str]:
+def _git_changed_files(repo_root: Path, base: str) -> tuple[list[str], set[str]]:
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", f"{base}...HEAD"],
+            ["git", "diff", "--name-status", f"{base}...HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
             text=True,
         )
     except subprocess.CalledProcessError:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", base],
+            ["git", "diff", "--name-status", base, "HEAD"],
             cwd=repo_root,
             text=True,
         )
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    # A rename has both paths; route the destination, matching git diff --name-only.
+    rows = [line.split("\t") for line in out.splitlines() if line]
+    return [row[-1] for row in rows], {row[-1] for row in rows if row[0] == "D"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -141,8 +147,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--execute", action="store_true", help="Run the selected Python pytest targets immediately.")
     args = parser.parse_args(argv)
 
-    changed = list(args.files) if args.files is not None else _git_changed_files(REPO_ROOT, args.base)
-    plan = plan_impacted_tests(changed)
+    if args.files is None:
+        changed, deleted = _git_changed_files(REPO_ROOT, args.base)
+        plan = plan_impacted_tests(changed, deleted=deleted)
+    else:
+        plan = plan_impacted_tests(args.files)
 
     if args.json:
         print(json.dumps(asdict(plan), indent=2))

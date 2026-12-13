@@ -19,10 +19,6 @@ from uerl.tasks.phantomx.config import (
     PhantomXCommandSampling,
     PhantomXTaskConfig,
 )
-from uerl.tasks.phantomx.pursuit import (
-    PHANTOMX_PURSUIT_TARGET_FIELD,
-    PhantomXPursuitCommand,
-)
 
 
 def yaw_rate_from_heading_error(
@@ -31,7 +27,7 @@ def yaw_rate_from_heading_error(
     stiffness: float,
     max_yaw_rate: float,
 ) -> torch.Tensor:
-    """Body-frame yaw rate shared by walk and pursuit."""
+    """Clamp the heading controller to the requested yaw-rate range."""
 
     return torch.clamp(stiffness * heading_error, -max_yaw_rate, max_yaw_rate)
 
@@ -422,109 +418,6 @@ class PhantomXVelocityCommandSource(CommandTerm):
         return self.run_seed
 
 
-@dataclass(slots=True)
-class PhantomXPursuitCommandSource(CommandTerm):
-    """Steer the trained walk policy toward an environment pursuit target."""
-
-    config: PhantomXTaskConfig
-    pursuit: PhantomXPursuitCommand
-    batch_size: int
-    device: str | torch.device = "cpu"
-    _velocity: torch.Tensor = field(init=False, repr=False)
-
-    def __post_init__(self) -> None:
-        self._velocity = torch.zeros((self.batch_size, 3), dtype=torch.float32, device=self.device)
-
-    @property
-    def command(self) -> torch.Tensor:
-        """Return the current ``(batch_size, 3)`` pursuit velocity command."""
-
-        return self._velocity
-
-    def compute(self, dt: float) -> None:
-        """Pursuit commands derive directly from target pose without timers."""
-
-        del dt
-
-    def with_batch_size(self, batch_size: int) -> PhantomXPursuitCommandSource:
-        """Return a copy sized to ``batch_size`` (or ``self`` when unchanged)."""
-
-        if batch_size == self.batch_size:
-            return self
-        return PhantomXPursuitCommandSource(
-            config=self.config,
-            pursuit=self.pursuit,
-            batch_size=batch_size,
-            device=self.device,
-        )
-
-    def channels(self) -> Mapping[str, int]:
-        return {"velocity": 3}
-
-    def refresh(self, raw_state: Mapping[str, torch.Tensor]) -> None:
-        pose_names = [name for name in raw_state if name.endswith(".body_pose")]
-        if len(pose_names) != 1:
-            raise ConfigError(
-                f"expected exactly one body_pose field, found {len(pose_names)}",
-                code="CONFIG_MISSING_FIELD",
-                path="raw_state.body_pose",
-            )
-        if PHANTOMX_PURSUIT_TARGET_FIELD not in raw_state:
-            raise ConfigError(
-                f"missing pursuit target field {PHANTOMX_PURSUIT_TARGET_FIELD!r}",
-                code="CONFIG_MISSING_FIELD",
-                path=PHANTOMX_PURSUIT_TARGET_FIELD,
-            )
-        pose = raw_state[pose_names[0]]
-        batch = int(pose.shape[0])
-        pose = pose.reshape(batch, -1)
-        target = raw_state[PHANTOMX_PURSUIT_TARGET_FIELD].reshape(batch, 3)
-        delta = target[:, :2] - pose[:, :2]
-        distance = torch.linalg.vector_norm(delta, dim=1)
-        target_heading = torch.atan2(delta[:, 1], delta[:, 0])
-        current_heading = _quat_heading(pose[:, 3:7])
-        heading_error = torch.atan2(
-            torch.sin(target_heading - current_heading),
-            torch.cos(target_heading - current_heading),
-        )
-        pursuing = distance > self.pursuit.stopping_distance_m
-        forward_speed = torch.where(
-            pursuing,
-            torch.full_like(distance, self.pursuit.speed_mps),
-            torch.zeros_like(distance),
-        )
-        yaw_rate = torch.where(
-            pursuing,
-            yaw_rate_from_heading_error(
-                heading_error,
-                stiffness=self.config.heading_control_stiffness,
-                max_yaw_rate=self.config.max_yaw_rate,
-            ),
-            torch.zeros_like(distance),
-        )
-        self._velocity = torch.stack((forward_speed, torch.zeros_like(forward_speed), yaw_rate), dim=1)
-
-    def current(self) -> Mapping[str, torch.Tensor]:
-        return {"velocity": self._velocity}
-
-    def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:
-        self.refresh(raw_state)
-
-    def reset(
-        self,
-        mask: torch.Tensor | None = None,
-        post_reset_state: Mapping[str, torch.Tensor] | None = None,
-    ) -> None:
-        if post_reset_state is None:
-            if mask is None:
-                self._velocity.zero_()
-            else:
-                reset_mask = mask.to(device=self.device, dtype=torch.bool).reshape(-1)
-                self._velocity[reset_mask] = 0.0
-            return
-        self.update(post_reset_state)
-
-
 def _require_pose(raw_state: Mapping[str, torch.Tensor]) -> torch.Tensor:
     pose_names = [name for name in raw_state if name.endswith(".body_pose")]
     if len(pose_names) != 1:
@@ -543,7 +436,6 @@ def _quat_heading(rotation: torch.Tensor) -> torch.Tensor:
 
 
 __all__ = [
-    "PhantomXPursuitCommandSource",
     "PhantomXVelocityCommandSource",
     "velocity_command_from_latches",
     "yaw_rate_from_heading_error",

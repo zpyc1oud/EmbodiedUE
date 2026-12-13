@@ -46,13 +46,13 @@ uv run uerl deploy --project '<target-project-directory>' --check
 *Isaac Lab-style Python ergonomics running natively in UE 5.8 Chaos.*
 
 - **Zero Sim2Sim engine gap**: Policies train inside the exact Chaos physics backend your game runs — no PhysX/MuJoCo-to-Chaos retargeting drift.
-- **No UE C++ or Chaos solver code needed**: Author `Manager` / `DirectEnv` tasks, rewards, commands, and curricula in pure Python (`rsl-rl`), scaling up to **512 parallel Slots** in one UE world with **5 ms physics + 1–7x variable decimation**.
+- **No UE C++ or Chaos solver code needed**: Author `Manager` / `DirectEnv` tasks, rewards, commands, and curricula in pure Python (`rsl-rl`), with **256 parallel Slots** by default for flat walking with **5 ms physics + 1–7x variable decimation**.
 - **Train -> Evaluate -> Export in 3 commands**:
 
 ```powershell
-uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --run-name terrain
-uv run uerl play --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir --terrain-level 0 --record artifacts/walk.mp4
-uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
+uv run uerl train --task UERL-PhantomX-Walk-v0 --run-name flat
+uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/walk.mp4
+uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
 ```
 
 → Next: [Training & Video Guide](docs/training.md) · [Add a Robot or Task](docs/extending.md)
@@ -109,7 +109,7 @@ Verify Python declarations without starting UE, or run a 1-iteration UE smoke tr
 
 ```powershell
 uv run uerl tasks
-uv run uerl check task UERL-PhantomX-ContinuousTerrain-v0
+uv run uerl check task UERL-PhantomX-Walk-v0
 uv run uerl check host
 uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
 ```
@@ -119,9 +119,7 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 | Task ID | Purpose | Default Slots |
 |---|---|---:|
 | `UERL-CartPole-Direct-v0` | Balance reference & training smoke test | 64 |
-| `UERL-PhantomX-Walk-v0` | Flat-ground hexapod locomotion | 512 |
-| `UERL-PhantomX-ContinuousTerrain-v0` | Eight-level procedural continuous terrain | 64 |
-| `UERL-PhantomX-DiscreteTerrain-v0` | Six-level discrete obstacle terrain | 64 |
+| `UERL-PhantomX-Walk-v0` | Flat-ground hexapod locomotion | 256 |
 
 Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>` (robot configs live in [`src/uerl/assets/robots/`](src/uerl/assets/robots/)).
 

@@ -1,11 +1,10 @@
-"""Verify ticket35 scene-randomization terms stay on the Session path."""
+"""Verify scene randomization terms and their selected-slot Session payloads."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any, cast
 
-import pytest
 import torch
 
 from uerl import UEWorkerSession
@@ -19,12 +18,6 @@ from uerl.core.mdp.lib.events import (
 )
 from uerl.core.mdp.managers.event import EventManager
 from uerl.core.mdp.terms import EventCfg, EventTermCfg
-from uerl.errors import ConfigError
-from uerl.tasks.phantomx.generalization import (
-    GENERALIZATION_EVENT_NAMES,
-    create_generalization_event_manager,
-    select_generalization_event_names,
-)
 
 
 def _robot_spec() -> RobotSpec:
@@ -151,42 +144,3 @@ def test_event_effect_is_forwarded_as_selected_slot_session_request() -> None:
             "values": [[0.25, 0.5, 0.75], [1.0, 1.25, 1.5]],
         }
     ]
-
-
-def test_generalization_event_ablation_preserves_stable_term_order() -> None:
-    """The tool can isolate terms without changing their production order."""
-
-    enabled = select_generalization_event_names(("terrain_tier_params",))
-    assert enabled == ("ground_friction", "root_push")
-
-    manager = create_generalization_event_manager(
-        _robot_spec(),
-        batch_size=4,
-        device="cpu",
-        run_seed=17,
-        enabled_terms=enabled,
-    )
-    bridge = RecordingEventBridge()
-    manager.bind_bridge(bridge)
-    manager.apply("startup", mask=torch.ones(4, dtype=torch.bool))
-    startup = bridge.drain_effects()
-    assert [effect.kind for effect in startup] == ["ground_friction"]
-    manager.apply("interval", dt=2.0)
-    interval = bridge.drain_effects()
-    assert [effect.kind for effect in interval] == ["root_push"]
-
-
-def test_generalization_event_ablation_rejects_unknown_or_empty_selection() -> None:
-    """An ablation typo must fail before training instead of silently changing it."""
-
-    with pytest.raises(ConfigError, match="unknown generalization event terms"):
-        select_generalization_event_names(("not-an-event",))
-    assert select_generalization_event_names(GENERALIZATION_EVENT_NAMES) == ()
-    with pytest.raises(ConfigError, match="at least one generalization event term"):
-        create_generalization_event_manager(
-            _robot_spec(),
-            batch_size=4,
-            device="cpu",
-            run_seed=17,
-            enabled_terms=(),
-        )

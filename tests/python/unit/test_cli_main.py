@@ -136,14 +136,20 @@ def test_tasks_json_lists_stable_filtered_rows(capsys: pytest.CaptureFixture[str
     assert tasks_cli.main(["--filter", "phantomx", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert {row["task_id"] for row in rows} == {
-        "UERL-PhantomX-Walk-v0",
-        "UERL-PhantomX-ContinuousTerrain-v0",
-        "UERL-PhantomX-DiscreteTerrain-v0",
-    }
-    assert all("phantomx" in row["task_id"].casefold() for row in rows)
-    assert [row["task_id"] for row in rows] == sorted(row["task_id"] for row in rows)
+    assert [row["task_id"] for row in rows] == ["UERL-PhantomX-Walk-v0"]
     assert {"task_id", "robot_id", "environment_id", "slot_count", "map_path"} <= set(rows[0])
+
+
+@pytest.mark.parametrize("variant", ["ContinuousTerrain", "DiscreteTerrain", "Pursuit"])
+def test_removed_phantomx_tasks_do_not_redirect_to_walk(
+    variant: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(training, "run_training", lambda *a, **kw: pytest.fail("unexpected launch"))
+    task_id = f"UERL-PhantomX-{variant}-v0"
+    assert cli.main(["train", "--task", task_id, "--session.mode", "attach"]) == 1
+    output = capsys.readouterr().out
+    assert "unknown Task" in output and task_id in output
+    assert "UERL-PhantomX-Walk-v0" in output
 
 
 def test_tasks_table_identifies_the_robot_by_asset(capsys: pytest.CaptureFixture[str]) -> None:

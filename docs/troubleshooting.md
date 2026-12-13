@@ -235,7 +235,7 @@ Use a short debug Run to check the training data path before changing rewards or
 Set the Run length and capture length explicitly:
 
 ```powershell
-uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --num-envs 2 --max-iterations 2 --debug-trace runs/debug/steps.yaml --debug-rollouts 2
+uv run uerl train --task UERL-PhantomX-Walk-v0 --num-envs 2 --max-iterations 2 --debug-trace runs/debug/steps.yaml --debug-rollouts 2
 uv run uerl diagnose training-debug runs/debug/steps.yaml
 ```
 

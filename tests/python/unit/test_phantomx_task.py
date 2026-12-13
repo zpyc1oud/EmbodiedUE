@@ -31,8 +31,7 @@ from uerl.tasks.phantomx.config import (
     load_phantomx_training_config,
     parse_phantomx_training_config,
 )
-from uerl.tasks.phantomx.pursuit import PHANTOMX_PURSUIT_TARGET_FIELD
-from uerl.tasks.phantomx.task import PhantomXTask, create_phantomx_pursuit_direct_task
+from uerl.tasks.phantomx.task import PhantomXTask
 
 ROOT = Path(__file__).resolve().parents[3]
 TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "phantomx" / "flat.yaml"
@@ -64,7 +63,6 @@ def _state(
     initial_command: torch.Tensor | None = None,
     heading_command: torch.Tensor | None = None,
     post_turn_command: torch.Tensor | None = None,
-    pursuit_target: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     assert task.robot_spec is not None
     return build_phantomx_state(
@@ -83,7 +81,6 @@ def _state(
         initial_command=initial_command,
         heading_command=heading_command,
         post_turn_command=post_turn_command,
-        pursuit_target=pursuit_target,
     )
 
 
@@ -312,35 +309,6 @@ def test_phantomx_turn_waits_for_progress_then_uses_post_turn_speed() -> None:
     assert torch.allclose(command[0], torch.tensor([0.4, 0.0, 0.0]), atol=1e-6)
     assert torch.allclose(command[1], torch.tensor([0.4, 0.0, 0.5]), atol=1e-6)
     assert torch.allclose(command[2], torch.tensor([0.8, 0.0, 0.0]), atol=1e-6)
-
-
-def test_phantomx_pursuit_preserves_policy_width_and_steers_toward_player() -> None:
-    task = create_phantomx_pursuit_direct_task(
-        PhantomXTaskConfig(),
-        robot_spec=_robot_spec(),
-        observation_shapes=SHAPES,
-        control_dt=0.02,
-        batch_size=3,
-    )
-    state = _state(
-        task,
-        num_envs=3,
-        pursuit_target=torch.tensor(
-            [
-                [2.0, 0.0, 0.0],
-                [0.0, 2.0, 0.0],
-                [1.0, 0.0, 0.0],
-            ]
-        ),
-    )
-
-    policy = task.build_observations(state, torch.ones(3, dtype=torch.bool), torch.zeros(3, 18))["policy"]
-
-    assert policy.shape == (3, 111)
-    assert torch.allclose(policy[0, 9:12], torch.tensor([0.45, 0.0, 0.0]), atol=1e-6)
-    assert torch.allclose(policy[1, 9:12], torch.tensor([0.45, 0.0, torch.pi / 4]), atol=1e-6)
-    assert torch.allclose(policy[2, 9:12], torch.zeros(3), atol=1e-6)
-    assert task.schema.state_requirements[-1]["name"] == PHANTOMX_PURSUIT_TARGET_FIELD
 
 
 def test_phantomx_base_contact_force_terminates() -> None:

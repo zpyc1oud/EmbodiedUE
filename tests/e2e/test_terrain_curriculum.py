@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +11,10 @@ import pytest
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
 from tests.e2e.support.worker_runner import free_port as _free_port
-from uerl import ResolvedRunConfig, UERLSession
+from tests.terrain import isolated_terrain_run, terrain_config
+from uerl import UERLSession
 from uerl.core.codec import BridgeProtocolError, Layout, sha256_json
-from uerl.core.config.canonical import canonical_json, sha256_hex, to_jsonable
+from uerl.core.config.canonical import canonical_json, sha256_hex
 from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.core.direct import (
     ObservationShapeTable,
@@ -24,67 +24,11 @@ from uerl.core.direct import (
 )
 from uerl.core.direct.curriculum import TerrainCurriculum
 from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
-from uerl.training import build_launch_overrides, build_run_config
+from uerl.training import build_launch_overrides
 
 pytestmark = pytest.mark.heavy_memory
 
 TRAIN_MAP = "/Engine/Maps/Entry"
-
-
-def _resolved_config(
-    port: int,
-    run_directory: Path,
-    terrain_config: dict[str, object],
-) -> ResolvedRunConfig:
-    """Build a two-Slot formal Session Config for the terrain Worker."""
-
-    overrides = build_launch_overrides(
-        ue_executable=Path(UE_CMD),
-        project=Path(UPROJECT),
-        map_name=TRAIN_MAP,
-        port=port,
-    )
-    overrides.update({"worker.slot_count": "2", "logging.run_directory": str(run_directory)})
-    base = build_run_config(PHANTOMX_TERRAIN_TASK_ID, overrides=overrides)
-    config = replace(base, worker=replace(base.worker, terrain_config=terrain_config))
-    payload = to_jsonable(config)
-    payload.pop("normalized_hash")
-    return replace(config, normalized_hash=sha256_hex(canonical_json(payload)))
-
-
-def _terrain_config() -> dict[str, object]:
-    """Return one compact config containing every supported UE primitive."""
-
-    return {
-        "num_levels": 3,
-        "cell_size": [4.0, 4.0],
-        "border_width": 0.5,
-        "physics_collision": True,
-        "tiers": [
-            {"level": 0, "primitive": "plane", "seed": "11", "platform_width": 1.0, "params": {}},
-            {
-                "level": 1,
-                "primitive": "heightfield",
-                "seed": "22",
-                "platform_width": 1.0,
-                "params": {
-                    "noise_range": [0.01, 0.06],
-                    "noise_step": 0.01,
-                    "horizontal_scale": 0.5,
-                    "vertical_scale": 0.005,
-                    "downsampled_scale": None,
-                },
-            },
-            {
-                "level": 2,
-                "primitive": "boxes",
-                "seed": "33",
-                "platform_width": 1.0,
-                "params": {"grid_width": 0.5, "grid_height_range": [0.025, 0.1], "holes": False},
-            },
-        ],
-    }
 
 
 def _reset_payload(
@@ -119,8 +63,20 @@ def test_real_ue_negotiates_all_terrain_tiers_and_resets_each_slot(tmp_path: Pat
 
     assert Path(UE_CMD).exists()
     assert Path(UPROJECT).exists()
-    terrain = _terrain_config()
-    config = _resolved_config(_free_port(), tmp_path / "terrain-run", terrain)
+    terrain = terrain_config()
+    overrides = build_launch_overrides(
+        ue_executable=Path(UE_CMD),
+        project=Path(UPROJECT),
+        map_name=TRAIN_MAP,
+        port=_free_port(),
+    )
+    config = isolated_terrain_run(
+        {
+            **overrides,
+            "worker.slot_count": "2",
+            "logging.run_directory": str(tmp_path / "terrain-run"),
+        }
+    )
     session = UERLSession.open(config, process_controller=WorkerProcessController())
     try:
         session.describe(SessionSchema((), ()).as_request())

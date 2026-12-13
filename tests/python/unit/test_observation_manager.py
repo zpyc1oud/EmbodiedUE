@@ -26,11 +26,7 @@ from uerl.core.mdp.terms import (
     UniformNoiseCfg,
 )
 from uerl.errors import ConfigError
-from uerl.tasks.phantomx.config import PHANTOMX_FEET, PHANTOMX_JOINTS
-from uerl.tasks.phantomx.observation_plan import (
-    PHANTOMX_JOINT_DEFAULTS,
-    build_phantomx_observation_plan,
-)
+from uerl.tasks.phantomx.composed import build_phantomx_observation_cfg
 
 SCALAR_SHAPES = scalar_robot_observation_shapes()
 PHANTOMX_SHAPES = generic_robot_observation_shapes()
@@ -310,137 +306,24 @@ def test_ac_py_unit_obsmgr_006_compile_errors(
         compile_observation_plan(cfg_factory(), spec, policy_width=1, observation_shapes=SCALAR_SHAPES)
 
 
-def _phantomx_observation_cfg() -> ObservationCfg:
-    """Term declaration reverse-engineered from ticket 11's plan structure."""
-
-    terms: dict[str, ObsTermCfg] = {
-        "pose": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.body_pose"},
-        ),
-        "lin_vel_w": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.body_linear_velocity"},
-        ),
-        "ang_vel_w": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.body_angular_velocity"},
-        ),
-        "quat": ObsTermCfg(op="slice", inputs=("pose",), params={"start": 3, "width": 4}),
-        "lin_vel_b": ObsTermCfg(op="rotate_inverse", inputs=("quat", "lin_vel_w")),
-        "ang_vel_b": ObsTermCfg(op="rotate_inverse", inputs=("quat", "ang_vel_w")),
-        "gravity_b": ObsTermCfg(
-            op="projected_gravity",
-            inputs=("quat",),
-            params={"gravity": (0.0, 0.0, -1.0)},
-        ),
-        "velocity_cmd": ObsTermCfg(
-            op="command",
-            params={"channel": "velocity", "width": 3},
-        ),
-        "terrain": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.terrain_height"},
-        ),
-        "clearance": ObsTermCfg(
-            op="select",
-            params={"field": "robot.body.base_link.ground_clearance"},
-        ),
-    }
-    contact_slots: list[str] = []
-    for foot in PHANTOMX_FEET:
-        slot = f"contact_{foot}"
-        terms[slot] = ObsTermCfg(
-            op="select",
-            params={"field": f"robot.body.{foot}.contact"},
-        )
-        contact_slots.append(slot)
-    terms["contacts"] = ObsTermCfg(op="concat", inputs=tuple(contact_slots))
-
-    joint_pos_slots: list[str] = []
-    joint_vel_slots: list[str] = []
-    for joint in PHANTOMX_JOINTS:
-        pos = f"jp_{joint}"
-        vel = f"jv_{joint}"
-        terms[pos] = ObsTermCfg(
-            op="select",
-            params={"field": f"robot.joint.{joint}.joint_position"},
-        )
-        terms[vel] = ObsTermCfg(
-            op="select",
-            params={"field": f"robot.joint.{joint}.joint_velocity"},
-        )
-        joint_pos_slots.append(pos)
-        joint_vel_slots.append(vel)
-    terms["joint_pos"] = ObsTermCfg(op="concat", inputs=tuple(joint_pos_slots))
-    terms["joint_pos_rel"] = ObsTermCfg(
-        op="joint_pos_rel",
-        inputs=("joint_pos",),
-        params={"default": PHANTOMX_JOINT_DEFAULTS},
-    )
-    terms["joint_vel"] = ObsTermCfg(op="concat", inputs=tuple(joint_vel_slots))
-    terms["prev_action"] = ObsTermCfg(op="previous_action", params={"width": 18})
-    terms["control_frame_dt"] = ObsTermCfg(op="control_frame_dt", params={"scale": 100.0})
-
-    members = (
-        "lin_vel_b",
-        "ang_vel_b",
-        "gravity_b",
-        "velocity_cmd",
-        "terrain",
-        "clearance",
-        "contacts",
-        "joint_pos_rel",
-        "joint_vel",
-        "prev_action",
-        "control_frame_dt",
-    )
-    return ObservationCfg(
-        groups={"policy": ObsGroupCfg(terms=terms, members=members)},
-    )
-
-
-def test_ticket11_plan_structure_equivalence() -> None:
-    """Declaration layer compiles to the same op/width/member structure as ticket 11."""
-
-    expected = build_phantomx_observation_plan(PHANTOMX_SHAPES)
-    actual = compile_observation_plan(
-        _phantomx_observation_cfg(),
-        _phantomx_spec(),
-        policy_width=18,
-        observation_shapes=PHANTOMX_SHAPES,
-    )
-    assert [op.op for op in actual.ops] == [op.op for op in expected.ops]
-    assert [op.width for op in actual.ops] == [op.width for op in expected.ops]
-    assert actual.groups["policy"] == expected.groups["policy"]
-    assert actual.group_widths == expected.group_widths
-    # Slot names and params must also align for true structural equivalence.
-    for got, want in zip(actual.ops, expected.ops, strict=True):
-        assert got.op == want.op
-        assert got.inputs == want.inputs
-        assert got.output == want.output
-        assert got.width == want.width
-        assert dict(got.params) == dict(want.params)
-
-
 def test_observation_manager_isaac_lab_group_introspection_and_compute_group() -> None:
     """ObservationManager exposes grouped active_terms, group_obs_dim, group_obs_term_dim, and compute_group."""
 
     spec = _phantomx_spec()
     manager = ObservationManager(
-        _phantomx_observation_cfg(),
+        build_phantomx_observation_cfg(spec),
         spec,
         policy_width=18,
         observation_shapes=PHANTOMX_SHAPES,
         command_channels={"velocity": 3},
     )
-    assert list(manager.active_terms) == ["policy"]
+    assert list(manager.active_terms) == ["policy", "critic"]
     assert "prev_action" in manager.active_terms["policy"]
     assert manager.find_terms("joint_.*") == ["joint_pos_rel", "joint_vel"]
-    assert manager.group_obs_dim == {"policy": (manager.group_widths["policy"],)}
+    assert manager.group_obs_dim == {"policy": (111,), "critic": (118,)}
     assert len(manager.group_obs_term_dim["policy"]) == len(manager.active_terms["policy"])
     assert sum(dim[0] for dim in manager.group_obs_term_dim["policy"]) == manager.group_widths["policy"]
-    assert manager.group_obs_concatenate == {"policy": True}
+    assert manager.group_obs_concatenate == {"policy": True, "critic": True}
 
     with pytest.raises(ConfigError, match="unknown observation group"):
         manager.compute_group("missing", PlanInputs(raw_state={}))

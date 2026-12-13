@@ -40,8 +40,6 @@ All curated baselines and standardized evaluation cards live in [`policy_zoo/cat
 | Policy ID | Robot | Status | Control Rate | Bundled UE Asset |
 |---|---|---|---|---|
 | `phantomx-flat-walk-v0.1` | `phantomx` | `bundled` | 50 Hz | `/UERLEngine/Samples/PhantomX/DA_PhantomX_FlatWalk` |
-| `phantomx-terrain-walk-v0.1` | `phantomx` | `planned` | 50 Hz | *(reserved for RC checkpoint)* |
-| `phantomx-pursuit-v0.1` | `phantomx` | `planned` | 50 Hz | *(reserved for RC checkpoint)* |
 
 ### Validating Catalog Updates
 

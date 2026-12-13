@@ -1,4 +1,4 @@
-"""Declarative terrain profile configspec used by PhantomX terrain YAML loaders."""
+"""Declarative terrain profiles for the Worker environment."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class TerrainHeightfieldParamsCfg:
 
 @configspec
 class TerrainBoxesRandomGridParamsCfg:
-    """Boxes random-grid params used by discrete PhantomX terrain YAML."""
+    """Parameters for box tiers with an explicit random-grid generator."""
 
     grid_width: float = spec_field(default=MISSING, gt=0.0, finite=True)
     grid_height_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)

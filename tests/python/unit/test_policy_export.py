@@ -690,16 +690,12 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() -> None:
     """PhantomX composed configs declare planar_locomotion bounds in SI units."""
 
-    from tests.python.unit.test_phantomx_variants import CONTROL_DT, _robot_spec
-    from uerl.tasks.phantomx.composed import (
-        build_phantomx_continuous_terrain_cfg,
-        build_phantomx_discrete_terrain_cfg,
-        build_phantomx_walk_cfg,
-    )
+    from tests.python.builders import build_phantomx_robot_spec
+    from uerl.tasks.phantomx.composed import build_phantomx_walk_cfg
     from uerl.tasks.phantomx.config import PhantomXCommandConfig, PhantomXTaskConfig
 
-    spec = _robot_spec()
-    default_cfg = build_phantomx_walk_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT)
+    spec = build_phantomx_robot_spec()
+    default_cfg = build_phantomx_walk_cfg(PhantomXTaskConfig(), spec)
     expected_default = ControlInterface(
         kind="planar_locomotion",
         coordinate_frame="ue_left_handed_z_up",
@@ -721,15 +717,6 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
         ),
     )
     assert default_cfg.control_interface == expected_default
-    assert (
-        build_phantomx_continuous_terrain_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT).control_interface
-        == expected_default
-    )
-    assert (
-        build_phantomx_discrete_terrain_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT).control_interface
-        == expected_default
-    )
-
     custom_params = PhantomXTaskConfig(
         max_yaw_rate=1.0,
         command=PhantomXCommandConfig(
@@ -741,7 +728,7 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
             yaw_rate_max=0.5,
         ),
     )
-    custom_cfg = build_phantomx_walk_cfg(custom_params, spec, control_dt=CONTROL_DT)
+    custom_cfg = build_phantomx_walk_cfg(custom_params, spec)
     assert custom_cfg.control_interface is not None
     assert custom_cfg.control_interface.channels[0].recommended_min == (-0.8, -0.3, -1.5)
     assert custom_cfg.control_interface.channels[0].recommended_max == (0.8, 0.3, 1.5)

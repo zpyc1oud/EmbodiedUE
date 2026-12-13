@@ -86,7 +86,7 @@ def build_launch_overrides(
                 f"Optional Stylized Egypt map is missing or only an LFS pointer: {optional_map}. "
                 "Acquire/install your own copy from "
                 "https://www.fab.com/listings/c935ca3e-dbb1-4b7d-a080-65de129c60bd "
-                "and follow docs/how-to/optional-egypt-demo.md. No replacement map was selected."
+                "before launching this map. No replacement map was selected."
             )
 
     bridge_port = 0 if port is None else port

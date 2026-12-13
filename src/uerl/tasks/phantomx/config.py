@@ -17,7 +17,6 @@ from ...core.config.training_spec import (
     TaskTrainingConfig,
     TrainingDocumentHeaderCfg,
     build_worker_and_runner,
-    load_terrain_yaml,
     load_yaml_mapping,
     parse_task_with_reward_section,
     parse_training_document,
@@ -26,21 +25,10 @@ from ...core.config.training_spec import (
 from ...errors import ConfigError
 
 PHANTOMX_TASK_ID = "UERL-PhantomX-Walk-v0"
-PHANTOMX_TERRAIN_TASK_ID = "UERL-PhantomX-ContinuousTerrain-v0"
-PHANTOMX_DISCRETE_TERRAIN_TASK_ID = "UERL-PhantomX-DiscreteTerrain-v0"
-PHANTOMX_PURSUIT_TASK_ID = "UERL-PhantomX-Pursuit-v0"
 PHANTOMX_TASK_VERSION = "2.0.0"
 PHANTOMX_ENVIRONMENT_ID = "uerl.environment.shared_world"
-PHANTOMX_SLOT_ISOLATED_ENVIRONMENT_ID = "uerl.environment.slot_isolated"
-PHANTOMX_TERRAIN_ENVIRONMENT_ID = PHANTOMX_SLOT_ISOLATED_ENVIRONMENT_ID
-PHANTOMX_DISCRETE_TERRAIN_ENVIRONMENT_ID = PHANTOMX_ENVIRONMENT_ID
-PHANTOMX_PURSUIT_ENVIRONMENT_ID = "uerl.environment.authored_pursuit"
 PHANTOMX_ROBOT_ID = "uerl.robot.skeletal_mesh"
-PHANTOMX_TERRAIN_CONFIG_PATH = "phantomx/terrain_continuous.yaml"
-PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH = "phantomx/terrain_discrete.yaml"
-# The policy receives the completed control interval in milliseconds. Keeping
-# the scale beside the task contract makes the training declaration and the
-# exported deployment plan use the same unit conversion.
+# Scale seconds identically in the training and exported observation plans.
 PHANTOMX_CONTROL_FRAME_DT_SCALE = 100.0
 
 PHANTOMX_COMMAND_FIELDS = (
@@ -50,8 +38,6 @@ PHANTOMX_COMMAND_FIELDS = (
 )
 
 DEFAULT_PHANTOMX_TRAINING_CONFIG = repository_config_root() / "phantomx" / "flat.yaml"
-DEFAULT_PHANTOMX_TERRAIN_CONFIG = repository_config_root() / "phantomx" / "terrain_continuous.yaml"
-DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG = repository_config_root() / "phantomx" / "terrain_discrete.yaml"
 
 _PHANTOMX_REWARD_FIELD_MAP: Mapping[str, str] = {
     "track_lin_vel_xy": "track_lin_vel_xy_weight",
@@ -219,24 +205,6 @@ def load_phantomx_training_config(path: Path | None = None) -> PhantomXTrainingC
     return parse_phantomx_training_config(text, source=str(config_path))
 
 
-def load_phantomx_terrain_config(path: Path | None = None) -> Mapping[str, object]:
-    """Load the continuous heightfield profile owned by its terrain Task."""
-
-    return load_terrain_yaml(
-        DEFAULT_PHANTOMX_TERRAIN_CONFIG if path is None else path,
-        label="PhantomX terrain config",
-    )
-
-
-def load_phantomx_discrete_terrain_config(path: Path | None = None) -> Mapping[str, object]:
-    """Load the discrete curriculum profile owned by its terrain Task."""
-
-    return load_terrain_yaml(
-        DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG if path is None else path,
-        label="PhantomX terrain config",
-    )
-
-
 def parse_phantomx_training_config(text: str, *, source: str = "<string>") -> PhantomXTrainingConfig:
     """Parse PhantomX training YAML with ``from_mapping`` validation."""
 
@@ -346,22 +314,15 @@ def _validate_phantomx_invariants(task: PhantomXTaskConfig) -> None:
 
 
 __all__ = [
-    "DEFAULT_PHANTOMX_DISCRETE_TERRAIN_CONFIG",
-    "DEFAULT_PHANTOMX_TERRAIN_CONFIG",
     "DEFAULT_PHANTOMX_TRAINING_CONFIG",
     "PHANTOMX_ASSET_PATH",
     "PHANTOMX_COMMAND_FIELDS",
-    "PHANTOMX_DISCRETE_TERRAIN_ENVIRONMENT_ID",
-    "PHANTOMX_DISCRETE_TERRAIN_TASK_ID",
     "PHANTOMX_ENVIRONMENT_ID",
     "PHANTOMX_FEET",
     "PHANTOMX_JOINTS",
     "PHANTOMX_ROBOT_ID",
-    "PHANTOMX_SLOT_ISOLATED_ENVIRONMENT_ID",
     "PHANTOMX_TASK_ID",
     "PHANTOMX_TASK_VERSION",
-    "PHANTOMX_TERRAIN_ENVIRONMENT_ID",
-    "PHANTOMX_TERRAIN_TASK_ID",
     "PhantomXCommandConfig",
     "PhantomXCommandSampling",
     "PhantomXCurriculumConfig",
@@ -370,8 +331,6 @@ __all__ = [
     "PhantomXTrainingCfg",
     "PhantomXTrainingConfig",
     "PhantomXTrainingEventConfig",
-    "load_phantomx_discrete_terrain_config",
-    "load_phantomx_terrain_config",
     "load_phantomx_training_config",
     "parse_phantomx_training_config",
 ]

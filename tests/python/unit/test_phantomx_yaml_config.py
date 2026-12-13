@@ -8,10 +8,9 @@ import pytest
 
 from uerl import ConfigError
 from uerl.core.config.terrain_spec import parse_terrain_config
+from uerl.core.config.training_spec import load_terrain_yaml
 from uerl.tasks.phantomx.config import (
     DEFAULT_PHANTOMX_TRAINING_CONFIG,
-    load_phantomx_discrete_terrain_config,
-    load_phantomx_terrain_config,
     load_phantomx_training_config,
     parse_phantomx_training_config,
 )
@@ -136,7 +135,7 @@ def test_phantomx_yaml_rejects_root_extra_and_missing_file(tmp_path: Path) -> No
     assert missing_raised.value.code == "CONFIG_NOT_FOUND"
 
 
-def test_phantomx_terrain_rejects_inverted_noise_range(tmp_path: Path) -> None:
+def test_terrain_rejects_inverted_noise_range(tmp_path: Path) -> None:
     path = tmp_path / "bad_terrain.yaml"
     path.write_text(
         "num_levels: 1\n"
@@ -156,12 +155,12 @@ def test_phantomx_terrain_rejects_inverted_noise_range(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     with pytest.raises(ConfigError) as raised:
-        load_phantomx_terrain_config(path)
+        load_terrain_yaml(path, label="test terrain")
     assert raised.value.code == "CONFIG_OUT_OF_RANGE"
     assert raised.value.path == "tiers[0].params.noise_range"
 
 
-def test_phantomx_discrete_terrain_rejects_inverted_grid_height_range(tmp_path: Path) -> None:
+def test_terrain_rejects_inverted_grid_height_range(tmp_path: Path) -> None:
     path = tmp_path / "bad_boxes.yaml"
     path.write_text(
         "num_levels: 1\n"
@@ -181,7 +180,7 @@ def test_phantomx_discrete_terrain_rejects_inverted_grid_height_range(tmp_path: 
         encoding="utf-8",
     )
     with pytest.raises(ConfigError) as raised:
-        load_phantomx_discrete_terrain_config(path)
+        load_terrain_yaml(path, label="test terrain")
     assert raised.value.code == "CONFIG_OUT_OF_RANGE"
     assert raised.value.path == "tiers[0].params.grid_height_range"
 

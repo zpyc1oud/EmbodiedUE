@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import runpy
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
@@ -149,7 +148,6 @@ def test_e2e_session_launch_uses_selected_host(
         elif case == "test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values":
             callback(
                 tmp_path,
-                task_id=settings["PHANTOMX_TERRAIN_TASK_ID"],
                 map_name="/Engine/Maps/Entry",
             )
         else:
@@ -159,14 +157,23 @@ def test_e2e_session_launch_uses_selected_host(
         _invoke()
 
 
-def test_e2e_training_child_uses_selected_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("module", "case"),
+    [
+        ("test_phantomx_worker", "test_generic_phantomx_training_retains_position_targets"),
+        ("test_phantomx_walk_export", "test_phantomx_walk_export_produces_valid_uerlpol"),
+    ],
+)
+def test_e2e_training_child_uses_selected_host(
+    module: str, case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from tests.e2e.support import worker_runner
 
     executable = tmp_path / "selected-engine.exe"
     project = tmp_path / "selected-host.uproject"
     monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
     monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
-    settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / "test_phantomx_worker.py"))
+    settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / (module + ".py")))
 
     def capture(command: list[str], **kwargs: object) -> NoReturn:
         assert command[command.index("--ue-executable") + 1] == str(executable)
@@ -177,38 +184,4 @@ def test_e2e_training_child_uses_selected_host(tmp_path: Path, monkeypatch: pyte
         if callable(callback) and getattr(callback, "__module__", None) == "<run_path>":
             monkeypatch.setitem(callback.__globals__, "run_owned_command", capture)
     with pytest.raises(_LaunchBoundaryReached):
-        cast(Callable[..., None], settings["test_generic_phantomx_training_retains_position_targets"])(tmp_path)
-
-
-@pytest.mark.parametrize("stage", ["variant_train", "walk_train"])
-def test_e2e_variant_children_use_selected_host(
-    stage: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from tests.e2e.support import worker_runner
-
-    executable = tmp_path / "selected-engine.exe"
-    project = tmp_path / "selected-host.uproject"
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
-    settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / "test_phantomx_variants_composed.py"))
-
-    def capture(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert command[command.index("--ue-executable") + 1] == str(executable)
-        assert command[command.index("--project") + 1] == str(project)
-        raise _LaunchBoundaryReached
-
-    for callback in settings.values():
-        if callable(callback) and getattr(callback, "__module__", None) == "<run_path>":
-            monkeypatch.setitem(callback.__globals__, "run_owned_command", capture)
-
-    def _invoke_stage() -> None:
-        if stage == "variant_train":
-            callback = cast(Callable[..., None], settings["test_phantomx_composed_variant_trains_one_iteration"])
-            callback(settings["PHANTOMX_TASK_ID"], tmp_path)
-        else:
-            cast(Callable[..., None], settings["test_phantomx_walk_export_produces_valid_uerlpol"])(tmp_path)
-
-    with pytest.raises(_LaunchBoundaryReached):
-        _invoke_stage()
+        cast(Callable[..., None], settings[case])(tmp_path)

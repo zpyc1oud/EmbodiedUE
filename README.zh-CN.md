@@ -46,13 +46,13 @@ uv run uerl deploy --project '<target-project-directory>' --check
 *类 Isaac Lab 的 Python 训练体验，原生跑在 UE 5.8 Chaos 里。*
 
 - **零 Sim2Sim 引擎迁移差距**：训练阶段直接运行目标游戏的 Chaos 物理后端，告别 PhysX / MuJoCo 迁入 UE 的动力学漂移。
-- **无需编写 UE C++ 或 Chaos 求解器代码**：用纯 Python（`Manager` / `DirectEnv` / `RobotConfig` + `rsl-rl`）专注定义任务、奖励与课程，单世界最高支持 **512 个并发 Slot**，支持 **5 ms 固定物理步 + 1–7 步变帧率 `decimation`**。
+- **无需编写 UE C++ 或 Chaos 求解器代码**：用纯 Python（`Manager` / `DirectEnv` / `RobotConfig` + `rsl-rl`）专注定义任务、奖励与课程，平地行走默认使用 **256 个并发 Slot**，支持 **5 ms 固定物理步 + 1–7 步变帧率 `decimation`**。
 - **3 条命令完成 训练 → 录屏评估 → 离线导出**：
 
 ```powershell
-uv run uerl train --task UERL-PhantomX-ContinuousTerrain-v0 --run-name terrain
-uv run uerl play --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir --terrain-level 0 --record artifacts/walk.mp4
-uv run uerl export --task UERL-PhantomX-ContinuousTerrain-v0 --run $runDir
+uv run uerl train --task UERL-PhantomX-Walk-v0 --run-name flat
+uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/walk.mp4
+uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
 ```
 
 → 下一步：[训练与录制指南](docs/training.md) · [扩展机器人与任务](docs/extending.md)
@@ -106,7 +106,7 @@ $project = (Resolve-Path 'engine/UERLHost.uproject').Path
 
 ```powershell
 uv run uerl tasks
-uv run uerl check task UERL-PhantomX-ContinuousTerrain-v0
+uv run uerl check task UERL-PhantomX-Walk-v0
 uv run uerl check host
 uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
 ```
@@ -116,9 +116,7 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 | Task ID | 用途 | 默认 Slot 数 |
 |---|---|---:|
 | `UERL-CartPole-Direct-v0` | 倒立摆平衡与训练流程烟测 | 64 |
-| `UERL-PhantomX-Walk-v0` | 六足平地运动控制 | 512 |
-| `UERL-PhantomX-ContinuousTerrain-v0` | 八级连续地形 | 64 |
-| `UERL-PhantomX-DiscreteTerrain-v0` | 六级离散障碍地形 | 64 |
+| `UERL-PhantomX-Walk-v0` | 六足平地运动控制 | 256 |
 
 随时用 `uv run uerl config --task <TaskID>` 查看解析后的默认配置（机器人声明位于 [`src/uerl/assets/robots/`](src/uerl/assets/robots/)）。
 

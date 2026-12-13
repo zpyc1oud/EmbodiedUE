@@ -214,9 +214,7 @@ Body poses and velocities use these frames instead of absolute UE positions.
 This removes absolute placement from those observations.
 It does not guarantee equal observation distributions on different terrain.
 
-Flat walking defaults to 512 Slots, and CartPole defaults to 64.
-Continuous terrain uses 64 Slots with independent geometry and an 8×8 layout.
-Discrete terrain uses 64 Slots on a shared atlas.
+Flat walking defaults to 256 Slots, and CartPole defaults to 64.
 Each terrain definition is maintained once, independently of the generated geometry count.
 Before an increase in parallelism, examine isolation and terrain coverage.
 
@@ -429,7 +427,7 @@ See [tests](../tests/README.md#test-suites) and [Write tests](../tests/README.md
 |---|---|---|
 | Actuators | 1 | 18 |
 | Base | Track-constrained | Floating |
-| Slots | 64 | 512 |
+| Slots | 64 | 256 |
 | Physics timestep | 1/120 s | 0.005 s |
 | Decimation | `[2,2]` | `[1,7]` |
 | Control interval | 1/60 s | 5–35 ms |
@@ -439,9 +437,6 @@ See [tests](../tests/README.md#test-suites) and [Write tests](../tests/README.md
 | PPO MLP | 2×32, ELU, learning rate 1e-3, no observation normalization | 3×128, ELU, learning rate 3e-4, observation normalization |
 
 These values come from base Task YAML, not every registered Task.
-Continuous terrain has eight levels with noise ranges from ±0.015 to ±0.12 m.
-Discrete terrain has six levels.
-Terrain Tasks default to 64 Slots.
 Deployment parity cases use `atol=rtol=2e-5`.
 That numerical limit is not a physical trajectory guarantee.
 

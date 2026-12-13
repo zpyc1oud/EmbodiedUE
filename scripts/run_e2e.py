@@ -27,7 +27,7 @@ PYTEST_TARGETS = {
 # Coarse runtime hints so greedy sharding balances makespan; heavy-memory serialization
 # is driven declaratively by @pytest.mark.heavy_memory / pytestmark in each test module.
 _E2E_WEIGHT_HINTS: dict[str, int] = {
-    "test_phantomx_variants_composed.py": 300,
+    "test_phantomx_walk_export.py": 300,
     "test_cartpole_worker.py": 250,
     "test_phantomx_worker.py": 180,
     "test_phantomx_physical_response.py": 180,

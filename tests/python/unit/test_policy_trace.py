@@ -14,7 +14,7 @@ from tests.python.unit.test_phantomx_task import SHAPES, TRAINING_PATH, _robot_s
 from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from uerl.tasks.phantomx.config import load_phantomx_training_config
-from uerl.tasks.phantomx.task import create_phantomx_continuous_terrain_direct_task
+from uerl.tasks.phantomx.task import PhantomXTask
 from uerl.training.policy_trace import TaskPolicyTraceRecorder, compare_policy_traces
 
 
@@ -214,7 +214,7 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     tmp_path: Path,
 ) -> None:
     training = load_phantomx_training_config(TRAINING_PATH)
-    bound_task = create_phantomx_continuous_terrain_direct_task(
+    bound_task = PhantomXTask(
         training.task,
         robot_spec=_robot_spec(),
         control_dt=0.035,
@@ -222,6 +222,8 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
         device="cpu",
         observation_shapes=SHAPES,
     )
+    width = bound_task.observation_plan.group_widths["policy"]
+    assert width == 111
     schema_fields = tuple(bound_task.schema.state_requirements)
     deployment_fields = tuple(bound_task.observation_plan.state_requirements)
     field_shapes = {str(field["name"]): prod(field["shape"]) for field in schema_fields}
@@ -242,7 +244,7 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     for name in task_only_fields:
         task_state[name] = [float("nan")] * field_shapes[name]
     task_input["raw_state"] = task_state
-    task_input["observation_groups"] = {"policy": [0.0] * 109}
+    task_input["observation_groups"] = {"policy": [0.0] * width}
     task_input["previous_action"] = [0.0] * 18
     task_row["action"] = {
         "policy_action": [0.0] * 18,
@@ -276,7 +278,7 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     ue_layout.update(
         {
             "raw_state_fields": [{"name": name, "width": field_shapes[name]} for name in deployment_fields],
-            "observation_width": 109,
+            "observation_width": width,
             "previous_action_width": 18,
             "action_width": 18,
             "actuator_target_width": 18,
@@ -288,7 +290,7 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
         {
             "raw_state_fields": [{"name": name, "width": field_shapes[name]} for name in deployment_fields],
             "raw_state": [value for name in deployment_fields for value in task_state[name]],
-            "observation": [0.0] * 109,
+            "observation": [0.0] * width,
             "previous_action": [0.0] * 18,
         }
     )

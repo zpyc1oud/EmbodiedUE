@@ -19,7 +19,6 @@ from uerl.tasks.phantomx.config import (
     PHANTOMX_JOINTS,
     load_phantomx_training_config,
 )
-from uerl.tasks.phantomx.pursuit import PHANTOMX_PURSUIT_TARGET_FIELD
 
 _IDENTITY_FRAME: dict[str, list[float]] = {
     "position_metres": [0.0, 0.0, 0.0],
@@ -374,7 +373,6 @@ def build_phantomx_state(
     initial_command: torch.Tensor | None = None,
     heading_command: torch.Tensor | None = None,
     post_turn_command: torch.Tensor | None = None,
-    pursuit_target: torch.Tensor | None = None,
     keep_scalar_dims: bool = False,
 ) -> dict[str, torch.Tensor]:
     """Build a valid PhantomX raw_state dict matching ``robot_observation_schema``."""
@@ -432,6 +430,4 @@ def build_phantomx_state(
     values[PHANTOMX_COMMAND_FIELDS[2]] = (
         values[PHANTOMX_COMMAND_FIELDS[0]].clone() if post_turn_command is None else post_turn_command
     )
-    if pursuit_target is not None:
-        values[PHANTOMX_PURSUIT_TARGET_FIELD] = pursuit_target
     return values

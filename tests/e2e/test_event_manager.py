@@ -11,6 +11,7 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
+from tests.terrain import isolated_terrain_run
 from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.codec import Layout
 from uerl.core.config import PresentationMode
@@ -19,9 +20,8 @@ from uerl.core.mdp.lib.events import randomize_initial_terrain_levels
 from uerl.core.mdp.managers.event import EventManager
 from uerl.core.mdp.terms import EventCfg, EventTermCfg
 from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.tasks.registry import create_default_registry
-from uerl.training import build_launch_overrides, build_run_config
+from uerl.training import build_launch_overrides
 from uerl.training.configuration import ENVIRONMENT_DEVICE
 
 pytestmark = pytest.mark.heavy_memory
@@ -50,9 +50,8 @@ def test_startup_terrain_level_event_reaches_session(tmp_path: Path) -> None:
     """AC: at least one protocol-backed startup event runs end-to-end."""
 
     run_directory = tmp_path / "event-startup-terrain"
-    config = build_run_config(
-        PHANTOMX_TERRAIN_TASK_ID,
-        overrides={
+    config = isolated_terrain_run(
+        {
             **build_launch_overrides(
                 ue_executable=Path(UE_CMD),
                 project=Path(UPROJECT),

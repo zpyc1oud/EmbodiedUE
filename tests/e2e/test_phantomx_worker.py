@@ -12,11 +12,12 @@ import pytest
 import torch
 
 from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
+from tests.terrain import isolated_terrain_run
 from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.config import PresentationMode
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
+from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 from uerl.tasks.registry import create_default_registry
 from uerl.training import build_launch_overrides, build_run_config
 from uerl.training.configuration import ENVIRONMENT_DEVICE
@@ -71,34 +72,32 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    ("task_id", "map_name"),
-    [
-        pytest.param(PHANTOMX_TERRAIN_TASK_ID, "/Engine/Maps/Entry", id="procedural"),
-        pytest.param("UERL-PhantomX-Walk-v0", "/Game/Maps/NewMap", id="authored"),
-    ],
+    "map_name",
+    [pytest.param("/Engine/Maps/Entry", id="procedural"), pytest.param("/Game/Maps/NewMap", id="authored")],
 )
 def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
     tmp_path: Path,
-    task_id: str,
     map_name: str,
 ) -> None:
     """Both procedural and authored floors produce a measured foot force."""
     run_directory = tmp_path / "phantomx-contact-force"
-    config = build_run_config(
-        task_id,
-        overrides={
-            **build_launch_overrides(
-                ue_executable=Path(UE_CMD),
-                project=Path(UPROJECT),
-                map_name=map_name,
-                presentation=PresentationMode.NONE,
-            ),
-            "worker.slot_count": "64",
-            "worker.run_seed": "0",
-            "worker.decimation": "[4,4]",
-            "task.max_episode_duration_s": "0.16",
-            "logging.run_directory": str(run_directory),
-        },
+    overrides = {
+        **build_launch_overrides(
+            ue_executable=Path(UE_CMD),
+            project=Path(UPROJECT),
+            map_name=map_name,
+            presentation=PresentationMode.NONE,
+        ),
+        "worker.slot_count": "64",
+        "worker.run_seed": "0",
+        "worker.decimation": "[4,4]",
+        "task.max_episode_duration_s": "0.16",
+        "logging.run_directory": str(run_directory),
+    }
+    config = (
+        isolated_terrain_run(overrides)
+        if map_name == "/Engine/Maps/Entry"
+        else build_run_config(PHANTOMX_TASK_ID, overrides=overrides)
     )
     registry = create_default_registry()
     task = registry.create_task(config.task_id, config.task)
@@ -133,7 +132,7 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
         assert torch.isfinite(values).all()
         assert (values >= 0.0).all()
         assert bool((values[:, 1:] > 0.0).any()), (
-            f"{task_id} on {map_name}: every measured foot force is zero after landing"
+            f"{config.task_id} on {map_name}: every measured foot force is zero after landing"
         )
         print(
             f"[VERIFY] contact_force base_max={values[:, 0].max().item():.6f} foot_max={values[:, 1:].max().item():.6f}"
@@ -145,14 +144,13 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
             raw_session.close("test_complete")
 
 
-@pytest.mark.parametrize("terrain_level", [0, 4, 7])
+@pytest.mark.parametrize("terrain_level", [0, 1, 2])
 def test_phantomx_default_pose_settles_without_spurious_reset(tmp_path: Path, terrain_level: int) -> None:
     """The real 64-Slot default pose must settle without a startup grace period."""
 
     run_directory = tmp_path / f"phantomx-settle-level-{terrain_level}"
-    config = build_run_config(
-        PHANTOMX_TERRAIN_TASK_ID,
-        overrides={
+    config = isolated_terrain_run(
+        {
             **build_launch_overrides(
                 ue_executable=Path(UE_CMD),
                 project=Path(UPROJECT),

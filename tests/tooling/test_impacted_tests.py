@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+
+import pytest
+
 from scripts.select_impacted_tests import main, plan_impacted_tests
 
 
@@ -53,3 +58,22 @@ def test_e2e_script_and_test_edits_route_e2e_smoke() -> None:
     assert plan_impacted_tests(["scripts/run_e2e.py"]).run_e2e_smoke is True
     assert plan_impacted_tests(["scripts/test_runner_support.py"]).run_e2e_smoke is True
     assert plan_impacted_tests(["tests/e2e/test_session_lifecycle.py"]).run_e2e_smoke is True
+
+
+def test_deleted_unit_test_selects_its_suite_only_for_git_deletions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    removed = "tests/python/unit/test_removed.py"
+    existing = "tests/tooling/test_impacted_tests.py"
+
+    def diff(command: list[str], **kwargs: object) -> str:
+        assert "--name-status" in command
+        return f"D\t{removed}\nM\t{existing}\n"
+
+    monkeypatch.setattr(subprocess, "check_output", diff)
+    assert main(["--base", "main", "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["changed_files"] == [removed, existing]
+    assert plan["pytest_targets"] == ["tests/python/unit", existing]
+    assert main(["--files", removed, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["pytest_targets"] == [removed]

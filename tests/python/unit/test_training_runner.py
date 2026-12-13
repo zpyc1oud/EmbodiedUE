@@ -455,7 +455,7 @@ def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
     """Include the same terms in train/play, but never restore playback over a selected tier."""
     import uerl.training.runner as module
     from tests.python.unit.test_phantomx_task import SHAPES, _robot_spec
-    from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
+    from tests.terrain import isolated_terrain_run
 
     def bind_task(session: object, task: DirectTask, **kwargs: object) -> Mock:
         task.align_batch(config.worker.slot_count)
@@ -464,9 +464,8 @@ def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
 
     checkpoint = tmp_path / "model.pt"
     checkpoint.touch()
-    config = build_run_config(
-        PHANTOMX_TERRAIN_TASK_ID,
-        overrides={"worker.slot_count": "3", "runner.device": "cpu", "logging.run_directory": str(tmp_path)},
+    config = isolated_terrain_run(
+        {"worker.slot_count": "3", "runner.device": "cpu", "logging.run_directory": str(tmp_path)},
     )
     env = Mock(side_effect=bind_task)
     vec_env = Mock()

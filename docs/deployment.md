@@ -26,7 +26,7 @@ Core runtime types in `UERLEngine`:
 ### Before you deploy
 
 Prepare a trained Run, matching robot assets, and a target UE 5.8 project.
-First [evaluate the policy](training.md#phantomx-robust-training-per-level-evaluation) against the commands and conditions you intend to use.
+First [evaluate the policy](training.md#phantomx-robust-training-evaluation) against the commands and conditions you intend to use.
 Keep a version-controlled backup of the target project before running `uerl deploy`.
 
 Follow this sequence:
@@ -59,7 +59,7 @@ Diagnose project readiness and preview any recommended INI diff read-only withou
 ```powershell
 uv run uerl deploy --project '<target-project-directory>' --check
 uv run uerl deploy --project '<target-project-directory>' --check --strict-physics
-uv run uerl deploy --project '<target-project-directory>' --check --task UERL-PhantomX-ContinuousTerrain-v0 --artifact latest
+uv run uerl deploy --project '<target-project-directory>' --check --task UERL-PhantomX-Walk-v0 --artifact latest
 ```
 
 By default `--check` treats UE Async/default physics timing mismatches as warnings so existing games keep working; pass `--strict-physics` to fail when Chaos settings differ from the policy's trained `physics_dt`.
@@ -82,8 +82,8 @@ Drag and drop any `.uerlpol` file into the Content Browser to create a `UUERLPol
 You can also import headlessly via `uerl deploy --import`:
 
 ```powershell
-uv run uerl deploy --project '<target-project-directory>' --task UERL-PhantomX-ContinuousTerrain-v0 --artifact latest
-uv run uerl deploy --project '<target-project-directory>' --task UERL-PhantomX-ContinuousTerrain-v0 --artifact latest --import
+uv run uerl deploy --project '<target-project-directory>' --task UERL-PhantomX-Walk-v0 --artifact latest
+uv run uerl deploy --project '<target-project-directory>' --task UERL-PhantomX-Walk-v0 --artifact latest --import
 ```
 
 For a custom engine installation, supply `--host-profile '<path-to-host.toml>'` or `--ue-executable '<UE-root>\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'`.
@@ -277,7 +277,7 @@ $ueRoot = $env:UE_ROOT
 if (-not $ueRoot) { throw 'Set UE_ROOT to the UE 5.8 installation root.' }
 $ueCmd = "$ueRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $project = (Resolve-Path 'engine/UERLHost.uproject').Path
-$runDir = (Resolve-Path 'runs/UERL-PhantomX-ContinuousTerrain-v0/<run-directory>').Path
+$runDir = (Resolve-Path 'runs/UERL-PhantomX-Walk-v0/<run-directory>').Path
 $map = '/UERLEngine/Maps/L_UERLQuickStart'
 & "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
 ```
@@ -286,7 +286,7 @@ Run read-only deployment preflight:
 
 ```powershell
 uv run uerl deploy --project $project --check `
-  --task UERL-PhantomX-ContinuousTerrain-v0 --artifact $runDir
+  --task UERL-PhantomX-Walk-v0 --artifact $runDir
 ```
 
 <a id="policy-deployment-validation-phase-1-compare-computation-with-fixed-inputs"></a>
@@ -332,7 +332,7 @@ For closed-loop trace comparison against Task-side playback, record the Task tra
 ```powershell
 $seed = 0
 $taskTrace = Join-Path $runDir 'traces/task.yaml'
-uv run uerl play --project $project --ue-executable $ueCmd --run $runDir --map $map --seed $seed --steps 4000 --terrain-level 0 --presentation none --trace $taskTrace --controller fixed --fixed-velocity '0.45,0,0'
+uv run uerl play --project $project --ue-executable $ueCmd --run $runDir --map $map --seed $seed --steps 4000 --presentation none --trace $taskTrace --controller fixed --fixed-velocity '0.45,0,0'
 ```
 
 On the C++ deployment side, diagnostic/automation harnesses attach a non-reflected callback via `GetPolicyController().SetTraceStepCallback(...)` (available under `#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING`) without exposing trace recorder APIs on gameplay Blueprint surfaces. Compare recorded traces with:

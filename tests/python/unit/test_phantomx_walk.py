@@ -1,4 +1,4 @@
-"""PhantomX DirectTask variant derivation and migration parity (ticket 28)."""
+"""Flat PhantomX walk: frozen policy vector, rewards, physical targets and runtime metrics."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import torch
 
 from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
+from uerl.core.config.robot import RobotSpec, merge_robot_spec
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
 from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
 from uerl.tasks.phantomx.config import (
@@ -22,25 +22,14 @@ from uerl.tasks.phantomx.config import (
     load_phantomx_training_config,
 )
 from uerl.tasks.phantomx.mdp_terms import PHANTOMX_METRIC_OWNERSHIP, collect_phantomx_metrics
-from uerl.tasks.phantomx.task import (
-    PhantomXTask,
-    create_phantomx_direct_task,
-    create_phantomx_pursuit_direct_task,
-)
+from uerl.tasks.phantomx.registration import create_phantomx_task
+from uerl.tasks.phantomx.task import PhantomXTask
 
 ROOT = Path(__file__).resolve().parents[3]
 TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "phantomx" / "flat.yaml"
 PARITY_DIR = ROOT / "tests" / "parity" / "cases" / "phantomx_variants"
 CONTROL_DT = 0.005 * 4
 SHAPES = generic_robot_observation_shapes()
-TERRAIN_SHAPE = SHAPES.shape_for(ObsType.TERRAIN_HEIGHT)
-
-_VARIANT_CASES = (
-    "walk_flat",
-    "pursuit_flat",
-    "continuous_terrain",
-    "discrete_terrain",
-)
 
 
 def _robot_spec() -> RobotSpec:
@@ -91,117 +80,24 @@ def _context(task: PhantomXTask, state: dict[str, torch.Tensor]) -> StepContext:
     )
 
 
-def _load_variant_case(stem: str) -> dict[str, object]:
-    path = PARITY_DIR / f"{stem}.expected.json"
-    return cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
-
-
 def _state_from_case(case: Mapping[str, object]) -> dict[str, torch.Tensor]:
     raw = cast(Mapping[str, list[float]], case["raw_state"])
     return {name: torch.tensor([values], dtype=torch.float32) for name, values in raw.items()}
 
 
-def _direct_for_variant(stem: str, *, params: PhantomXTaskConfig, spec: RobotSpec) -> PhantomXTask:
-    if stem == "pursuit_flat":
-        return create_phantomx_pursuit_direct_task(
-            params,
-            robot_spec=spec,
-            observation_shapes=SHAPES,
-            control_dt=CONTROL_DT,
-            batch_size=1,
-            device="cpu",
-        )
-    return create_phantomx_direct_task(
-        params,
-        robot_spec=spec,
-        observation_shapes=SHAPES,
-        control_dt=CONTROL_DT,
-        batch_size=1,
-        device="cpu",
-    )
-
-
-def _is_pursuit_case(stem: str) -> bool:
-    return stem == "pursuit_flat"
-
-
-def test_ac_py_unit_phantomx_002_pursuit_differs_only_by_command_source() -> None:
-    """AC_PY_UNIT_PHANTOMX_002: pursuit equals walk except command source."""
-
-    from uerl.tasks.phantomx.commands import PhantomXPursuitCommandSource
-
-    params = PhantomXTaskConfig()
-    spec = _robot_spec()
-    walk = create_phantomx_direct_task(
-        params,
-        robot_spec=spec,
-        observation_shapes=SHAPES,
-        control_dt=CONTROL_DT,
-        batch_size=1,
-        device="cpu",
-    )
-    pursuit = create_phantomx_pursuit_direct_task(
-        params,
-        robot_spec=spec,
-        observation_shapes=SHAPES,
-        control_dt=CONTROL_DT,
-        batch_size=1,
-        device="cpu",
-    )
-    assert type(walk) is type(pursuit) is PhantomXTask
-    assert walk._cfg == pursuit._cfg
-    assert isinstance(walk.command_source, PhantomXVelocityCommandSource)
-    assert isinstance(pursuit.command_source, PhantomXPursuitCommandSource)
-
-
-def test_ac_py_unit_phantomx_002_terrain_variants_use_replace() -> None:
-    """AC_PY_UNIT_PHANTOMX_002: continuous/discrete are walk via replace()."""
-
-    from uerl.tasks.phantomx.composed import (
-        build_phantomx_continuous_terrain_cfg,
-        build_phantomx_discrete_terrain_cfg,
-        build_phantomx_walk_cfg,
-    )
-    from uerl.tasks.phantomx.config import (
-        PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH,
-        PHANTOMX_TERRAIN_CONFIG_PATH,
-    )
-
-    params = PhantomXTaskConfig()
-    spec = _robot_spec()
-    walk = build_phantomx_walk_cfg(params, spec, control_dt=CONTROL_DT)
-    continuous = build_phantomx_continuous_terrain_cfg(params, spec, control_dt=CONTROL_DT)
-    discrete = build_phantomx_discrete_terrain_cfg(params, spec, control_dt=CONTROL_DT)
-
-    assert continuous.actions == walk.actions
-    assert continuous.observations == walk.observations
-    assert continuous.terminations == walk.terminations
-    assert continuous.rewards == walk.rewards
-    assert continuous.task == walk.task
-    assert walk.terrain_config_path is None
-    assert walk.curriculum is not None and set(walk.curriculum.terms) == {"command"}
-    assert continuous.terrain_config_path == PHANTOMX_TERRAIN_CONFIG_PATH
-    assert continuous.curriculum is not None
-    assert set(continuous.curriculum.terms) == {"command", "terrain"}
-    assert discrete == replace(continuous, terrain_config_path=PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH)
-
-
-@pytest.mark.parametrize("case_stem", _VARIANT_CASES)
-def test_ac_py_unit_phantomx_001_obs_reward_termination_parity(case_stem: str) -> None:
-    """AC_PY_UNIT_PHANTOMX_001: each variant matches frozen corpus (tol 1e-6)."""
+def test_ac_py_unit_phantomx_001_obs_reward_termination_parity() -> None:
+    """Flat walking must match the frozen corpus (tol 1e-6)."""
 
     from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 
-    case = _load_variant_case(case_stem)
+    case = json.loads((PARITY_DIR / "walk_flat.expected.json").read_text(encoding="utf-8"))
     tol = float(cast(float, case["tolerance"]))
     expected = cast(Mapping[str, object], case["expected"])
     params = PhantomXTaskConfig()
     spec = _robot_spec()
-    composed = _direct_for_variant(case_stem, params=params, spec=spec)
+    composed = PhantomXTask(params, robot_spec=spec, observation_shapes=SHAPES, control_dt=CONTROL_DT)
     state = _state_from_case(case)
-    is_pursuit = _is_pursuit_case(case_stem)
-    if not is_pursuit:
-        composed.bind_curriculum_commands(_LatchSource(state))
+    composed.bind_curriculum_commands(_LatchSource(state))
 
     prev = torch.tensor([cast(list[float], case["previous_policy_actions"])], dtype=torch.float32)
     valid = torch.ones(1, dtype=torch.bool)
@@ -241,13 +137,6 @@ def test_ac_py_unit_phantomx_001_obs_reward_termination_parity(case_stem: str) -
         )
 
     assert set(cast(list[str], expected["metric_keys"])) == set(PHANTOMX_METRIC_OWNERSHIP)
-
-
-def test_ac_py_unit_phantomx_001_corpus_covers_four_variants() -> None:
-    """AC_PY_UNIT_PHANTOMX_001: corpus directory has one case per variant."""
-
-    present = {path.name.removesuffix(".expected.json") for path in PARITY_DIR.glob("*.expected.json")}
-    assert present == set(_VARIANT_CASES)
 
 
 def test_ac_py_unit_phantomx_003_metric_keys_match_task() -> None:
@@ -321,66 +210,22 @@ def test_phantomx_effort_and_reset_metrics_use_actuator_joint_order(
     assert float(metrics["phantomx/reset_joint_error_max"]) == pytest.approx(0.0, abs=1e-6)
 
 
-def test_registry_factories_return_direct_tasks() -> None:
-    from uerl.tasks.phantomx.config import (
-        PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH,
-        PHANTOMX_TERRAIN_CONFIG_PATH,
-    )
-    from uerl.tasks.phantomx.registration import (
-        create_phantomx_continuous_terrain_task,
-        create_phantomx_discrete_terrain_task,
-        create_phantomx_pursuit_task,
-        create_phantomx_task,
-    )
-
+def test_registered_walk_declares_only_the_command_curriculum() -> None:
     walk = create_phantomx_task(PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES)
-    pursuit = create_phantomx_pursuit_task(PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES)
-    continuous = create_phantomx_continuous_terrain_task(
-        PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES
-    )
-    discrete = create_phantomx_discrete_terrain_task(
-        PhantomXTaskConfig(), robot_spec=_robot_spec(), observation_shapes=SHAPES
-    )
     assert isinstance(walk, PhantomXTask)
-    assert isinstance(pursuit, PhantomXTask)
-    assert isinstance(continuous, PhantomXTask)
-    assert isinstance(discrete, PhantomXTask)
-    assert isinstance(walk._velocity_source, PhantomXVelocityCommandSource)
-    assert type(walk) is type(pursuit) is type(continuous) is type(discrete)
     assert walk._cfg is not None and walk._cfg.terrain_config_path is None
-    assert continuous._cfg is not None
-    assert continuous._cfg.terrain_config_path == PHANTOMX_TERRAIN_CONFIG_PATH
-    assert discrete._cfg is not None
-    assert discrete._cfg.terrain_config_path == PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH
-    assert continuous._cfg.actions == walk._cfg.actions
-    assert continuous._cfg.observations == walk._cfg.observations
+    assert walk._cfg.curriculum is not None and set(walk._cfg.curriculum.terms) == {"command"}
 
 
-def test_phantomx_command_sources_inherit_command_term_and_resize() -> None:
-    """PhantomX velocity and pursuit command sources implement CommandTerm and batch resizing."""
-
+def test_walk_command_source_resizes_to_the_session() -> None:
     from uerl.core.mdp.managers.command import CommandTerm
-    from uerl.tasks.phantomx.commands import PhantomXPursuitCommandSource
-    from uerl.tasks.phantomx.registration import create_phantomx_pursuit_task, create_phantomx_task
 
     walk = create_phantomx_task(PhantomXTaskConfig())
-    pursuit = create_phantomx_pursuit_task(PhantomXTaskConfig())
-
     assert isinstance(walk.command_source, CommandTerm)
-    assert isinstance(pursuit.command_source, CommandTerm)
     assert isinstance(walk.command_source, PhantomXVelocityCommandSource)
-    assert isinstance(pursuit.command_source, PhantomXPursuitCommandSource)
     assert walk.command_source.command.shape == (256, 3)
-    assert pursuit.command_source.command.shape == (1, 3)
-
     walk.command_source.compute(0.02)
-    pursuit.command_source.compute(0.02)
     walk.command_source.reset()
-    pursuit.command_source.reset()
-
     walk.align_batch(4)
-    pursuit.align_batch(3)
     assert isinstance(walk.command_source, PhantomXVelocityCommandSource)
-    assert isinstance(pursuit.command_source, PhantomXPursuitCommandSource)
     assert walk.command_source.command.shape == (4, 3)
-    assert pursuit.command_source.command.shape == (3, 3)

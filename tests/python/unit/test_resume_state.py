@@ -8,11 +8,11 @@ from typing import Any
 import pytest
 import torch
 
+from tests.terrain import isolated_terrain_run
 from uerl.core.config import ResolvedRunConfig
 from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
 from uerl.errors import ConfigError
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.tasks.registry import create_default_registry
 from uerl.training import build_run_config
 from uerl.training.checkpoint import TrainingOptions, inspect_resume_checkpoint
@@ -21,14 +21,12 @@ from uerl.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 
 def _checkpoint(tmp_path: Path, *, phantomx: bool = True) -> tuple[ResolvedRunConfig, dict[str, Any]]:
-    config = build_run_config(
-        PHANTOMX_TERRAIN_TASK_ID if phantomx else CARTPOLE_TASK_ID,
-        overrides={
-            "worker.slot_count": "2",
-            "runner.device": "cpu",
-            "runner.checkpoint": str(tmp_path / "model.pt"),
-        },
-    )
+    overrides = {
+        "worker.slot_count": "2",
+        "runner.device": "cpu",
+        "runner.checkpoint": str(tmp_path / "model.pt"),
+    }
+    config = isolated_terrain_run(overrides) if phantomx else build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
     manager = create_default_registry().create_curriculum(
         config.task_id,
         config.task,
@@ -37,7 +35,7 @@ def _checkpoint(tmp_path: Path, *, phantomx: bool = True) -> tuple[ResolvedRunCo
         run_seed=config.worker.run_seed,
     )
     curriculum = {} if manager is None else manager.state_dict()
-    terrain = TerrainLevelTerm(num_levels=8 if phantomx else 1, num_envs=2, terrain_size_x=30.0)
+    terrain = TerrainLevelTerm(num_levels=3 if phantomx else 1, num_envs=2, terrain_size_x=4.0)
     curriculum["terrain"] = dict(terrain.state_dict())
     payload: dict[str, Any] = {
         "actor_state_dict": {"weight": torch.zeros(1)},

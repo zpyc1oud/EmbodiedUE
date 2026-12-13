@@ -15,9 +15,7 @@ from uerl.core.config.robot import RobotSpec, RobotTopology
 from uerl.core.mdp.lib.events import RecordingEventBridge
 from uerl.tasks.cartpole.config import CARTPOLE_TASK_ID
 from uerl.tasks.phantomx.config import (
-    PHANTOMX_DISCRETE_TERRAIN_TASK_ID,
     PHANTOMX_TASK_ID,
-    PHANTOMX_TERRAIN_TASK_ID,
     load_phantomx_training_config,
 )
 from uerl.tasks.phantomx.registration import create_phantomx_event_manager
@@ -74,12 +72,7 @@ def test_only_phantomx_tasks_register_training_events() -> None:
     registry = create_default_registry()
 
     assert registry.resolve(CARTPOLE_TASK_ID).event_manager_factory is None
-    for task_id in (
-        PHANTOMX_TASK_ID,
-        PHANTOMX_TERRAIN_TASK_ID,
-        PHANTOMX_DISCRETE_TERRAIN_TASK_ID,
-    ):
-        assert registry.resolve(task_id).event_manager_factory is create_phantomx_event_manager
+    assert registry.resolve(PHANTOMX_TASK_ID).event_manager_factory is create_phantomx_event_manager
 
 
 def test_run_training_enables_noise_and_passes_the_registered_event_factory(

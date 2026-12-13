@@ -20,7 +20,6 @@ from uerl.core.config.snapshot import (
     resolved_config_to_yaml,
 )
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
 from uerl.training import build_run_config
 
 # ---------------------------------------------------------------------------
@@ -124,11 +123,11 @@ def test_config_identity_is_independent_of_cwd(tmp_path: Path, monkeypatch: pyte
 
 
 def test_terrain_source_identity_is_logical() -> None:
-    config = build_run_config(PHANTOMX_TERRAIN_TASK_ID)
+    config = build_run_config(CARTPOLE_TASK_ID)
 
     terrain_config_path = config.worker.terrain_config_path
     assert terrain_config_path is not None
-    assert terrain_config_path == Path("phantomx/terrain_continuous.yaml")
+    assert terrain_config_path == Path("cartpole/terrain_flat.yaml")
     assert not terrain_config_path.is_absolute()
 
 
