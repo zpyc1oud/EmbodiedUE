@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -51,12 +52,14 @@ def _task_report(
     from ..policy.artifact import ArtifactTiming, PolicyArtifact
     from ..tasks.registry import create_default_registry
     from ..training import robot_runtime_from_config
+    from ..training.configuration import resolve_training_algorithm
 
     registry = create_default_registry()
     registration = registry.resolve(task_id)
     if run is not None and overrides:
         raise ConfigError("saved Run checks do not accept overrides", path="run", code="PREFLIGHT_OVERRIDE")
     config = resolve_run_config(task_id, run, overrides or {}, strict=run is not None).config
+    algorithm = resolve_training_algorithm(config)
     task = registry.create_task(task_id, config.task)
     capabilities = task.capabilities
     runtime = robot_runtime_from_config(config)
@@ -92,6 +95,7 @@ def _task_report(
         "map_path": config.session.map_path,
         "slot_count": config.worker.slot_count,
         "device": config.runner.device,
+        "algorithm": asdict(algorithm),
         "max_iterations": config.runner.max_iterations,
         "physics_dt_s": config.worker.physics_dt,
         "decimation": list(config.worker.decimation),
@@ -149,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
             f"config_hash={report['config_hash']}"
         )
         print(f"physics_dt_s={report['physics_dt_s']} control_interval_s={report['control_interval_s']}")
+        print(f"algorithm={report['algorithm']}")
         print(f"pending_host_checks={report['pending_host_checks']}")
         if report["artifact"] is not None:
             print(f"artifact={report['artifact']}")

@@ -26,7 +26,7 @@ from .checkpoint import TrainingOptions
 from .configuration import ENVIRONMENT_DEVICE, TERRAIN_CURRICULUM_TERM, build_run_curriculum
 from .export_contract import ExportContract, record_training_contract
 from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
-from .rsl_rl.config import apply_rsl_rl_runtime_overrides, build_rsl_rl_train_config, resolve_runner_device
+from .rsl_rl.config import build_rsl_rl_train_config, resolve_runner_device
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 if TYPE_CHECKING:
@@ -235,10 +235,9 @@ def run_training(
         raise ValueError("config.runner.max_iterations must be positive")
     if debug_rollouts < 1:
         raise ValueError("debug_rollouts must be positive")
-    train_config = build_rsl_rl_train_config(config)
     if debug_trace_path is not None and debug_trace_path.exists():
         raise FileExistsError(debug_trace_path)
-    apply_rsl_rl_runtime_overrides(train_config, debug_enabled=debug_trace_path is not None)
+    train_config = build_rsl_rl_train_config(config, mode="debug" if debug_trace_path is not None else "train")
     resume_checkpoint, checkpoint_path = _validate_resume_and_workers(
         config,
         freeze_observation_normalization=freeze_observation_normalization,

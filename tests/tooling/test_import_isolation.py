@@ -110,6 +110,36 @@ for name in uerl.__all__:
 """,
     ),
     (
+        "check_task_without_algorithm_imports",
+        """
+import contextlib
+import importlib.abc
+import io
+import json
+import sys
+
+class RejectAlgorithm(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".")[0] in {"rsl_rl", "external_example"}:
+            raise AssertionError(f"task preflight imported {fullname}")
+
+sys.meta_path.insert(0, RejectAlgorithm())
+from uerl.cli.main import main
+
+option = "--runner.parameters.algorithm_class_name"
+for task, override, objective in (
+    ("UERL-CartPole-Direct-v0", [], "per_step"),
+    ("UERL-PhantomX-Walk-v0", [], "phantomx_physical_time_v1"),
+    ("UERL-CartPole-Direct-v0", [option, "external_example:PPO"], "external_unverified"),
+):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert main(["check", "task", task, "--json", *override]) == 0
+    assert json.loads(out.getvalue())["algorithm"]["objective"] == objective
+assert main(["check", "task", "UERL-PhantomX-Walk-v0", option, "rsl_rl.algorithms.ppo:PPO"]) == 1
+assert "uerl.training.rsl_rl" not in sys.modules
+""",
+    ),
+    (
         "runtime_config_without_policy_learning",
         """
 import sys

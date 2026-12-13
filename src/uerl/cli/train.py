@@ -127,8 +127,11 @@ def _report_continuation_and_resume(
 
 @guard
 def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
+    args, remaining = parser.parse_known_args(argv)
+
     from ..application.continuation import Continuation
-    from ..application.run_config import build_run_config
+    from ..application.run_config import load_run_config_source
     from ..errors import ConfigError
     from ..training import (
         make_run_directory,
@@ -137,11 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         run_training,
     )
     from ..training.checkpoint import inspect_resume_checkpoint
+    from ..training.configuration import resolve_training_algorithm
     from ..training.export_contract import EXPORT_CONTRACT_FILENAME
     from ..training.runs import best_checkpoint
 
-    parser = _parser()
-    args, remaining = parser.parse_known_args(argv)
     if args.debug_rollouts < 1:
         parser.error("--debug-rollouts must be positive")
     if args.num_workers < 1:
@@ -159,11 +161,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.map_name:
         direct_overrides["session.map_path"] = args.map_name
+    source = continuation.source if continuation is not None else load_run_config_source(args.task, None)
     base_config = (
-        continuation.resolve(direct_overrides)
-        if continuation is not None
-        else build_run_config(args.task, overrides=direct_overrides)
+        continuation.resolve(direct_overrides) if continuation is not None else source.resolve(direct_overrides).config
     )
+    algorithm = resolve_training_algorithm(base_config, debug_enabled=args.debug_trace is not None)
     resume_state = (
         None if continuation is None else inspect_resume_checkpoint(base_config, terrain_level=args.terrain_level)
     )
@@ -181,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     config = (
         continuation.resolve(direct_overrides, launch_overrides=launch_overrides)
         if continuation is not None
-        else build_run_config(args.task, overrides=overrides)
+        else source.resolve(overrides).config
     )
     _report_continuation_and_resume(
         continuation,
@@ -203,6 +205,10 @@ def main(argv: list[str] | None = None) -> int:
     record_command(directory, list(sys.argv[1:] if argv is None else argv))
     resume_text = f" resume={config.runner.checkpoint}" if config.runner.checkpoint is not None else " resume=none"
     print(f"[RUN] directory={config.logging.run_directory}{resume_text}")
+    print(
+        f"[ALGORITHM] configured={algorithm.configured} effective={algorithm.effective} "
+        f"objective={algorithm.objective} reference_dt_s={algorithm.reference_dt_s}"
+    )
     debug_options = (
         {}
         if args.debug_trace is None

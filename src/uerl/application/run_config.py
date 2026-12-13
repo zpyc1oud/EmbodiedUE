@@ -125,7 +125,17 @@ def load_run_config_source(
                 "Task identity is unavailable; provide --task or a Run/checkpoint with saved config",
                 code="MISSING_RUN_CONFIG",
             )
-        return RunConfigSource(registry.resolve(task_id), source_path="task defaults")
+        registration = registry.resolve(task_id)
+        worker = registration.worker_config_factory()
+        task = registration.task_config_factory()
+        runner = registration.runner_config_factory()
+        captured = replace(
+            registration,
+            worker_config_factory=lambda: worker,
+            task_config_factory=lambda: task,
+            runner_config_factory=lambda: runner,
+        )
+        return RunConfigSource(captured, source_path="task defaults")
 
     embedded_source = None
     if checkpoint_payload is not None:

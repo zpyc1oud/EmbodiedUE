@@ -8,9 +8,8 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from ..configuration import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 from .fast_ppo import FastPPO
-
-PHANTOMX_PHYSICAL_TIME_OBJECTIVE = "phantomx_physical_time_v1"
 
 
 class TimeAwarePPO(FastPPO):

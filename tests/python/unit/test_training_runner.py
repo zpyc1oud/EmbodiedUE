@@ -823,7 +823,13 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
     config = replace(config, runner=replace(config.runner, parameters=options))
     opened = Mock()
     monkeypatch.setattr(UEWorkerSession, "open", opened)
-    with pytest.raises((ValueError, FileExistsError)):
+    expected = {
+        "existing_file": FileExistsError,
+        "custom_actor": ConfigError,
+        "custom_algorithm": ConfigError,
+        "zero_rollouts": ValueError,
+    }
+    with pytest.raises(expected[failure]):
         run_training(config, debug_trace_path=path, debug_rollouts=0 if failure == "zero_rollouts" else 1)
     opened.assert_not_called()
     if failure == "existing_file":

@@ -3,19 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from ...core.config import ResolvedRunConfig
+from ..configuration import DEFAULT_MLP_CLASS, resolve_training_algorithm
 
-_DEFAULT_ACTOR_CLASS = "rsl_rl.models.mlp_model:MLPModel"
-_DEFAULT_CRITIC_CLASS = "rsl_rl.models.mlp_model:MLPModel"
 _DEFAULT_DISTRIBUTION_CLASS = "rsl_rl.modules.distribution:GaussianDistribution"
-_DEFAULT_PPO_CLASS = "rsl_rl.algorithms.ppo:PPO"
-
-_DEBUG_ALGORITHM_OVERRIDES: dict[str, str] = {
-    _DEFAULT_PPO_CLASS: "uerl.training.rsl_rl.debug_ppo:DebugPPO",
-    "uerl.training.rsl_rl.time_aware_ppo:TimeAwarePPO": "uerl.training.rsl_rl.debug_ppo:DebugTimeAwarePPO",
-}
 
 
 def resolve_runner_device(device: str) -> str:
@@ -30,7 +23,10 @@ def _task_name(task_id: str) -> str:
     return task_id.lower().replace("-", "_").replace(":", "_")
 
 
-def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
+def build_rsl_rl_train_config(
+    config: ResolvedRunConfig, *, mode: Literal["configured", "train", "debug"] = "configured"
+) -> dict[str, Any]:
+    algorithm = resolve_training_algorithm(config, debug_enabled=mode == "debug")
     parameters = cast(Mapping[str, Any], config.runner.parameters)
     raw_hidden_dims = parameters.get("hidden_dims", (32, 32))
     hidden_dims = tuple(cast(Sequence[int], raw_hidden_dims))
@@ -48,7 +44,7 @@ def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
         "run_name": str(parameters.get("run_name", task_name)),
         "obs_groups": obs_groups,
         "actor": {
-            "class_name": str(parameters.get("actor_class_name", _DEFAULT_ACTOR_CLASS)),
+            "class_name": str(parameters.get("actor_class_name", DEFAULT_MLP_CLASS)),
             "hidden_dims": hidden_dims,
             "activation": str(parameters.get("activation", "elu")),
             "obs_normalization": bool(parameters.get("obs_normalization", False)),
@@ -58,13 +54,13 @@ def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
             },
         },
         "critic": {
-            "class_name": str(parameters.get("critic_class_name", _DEFAULT_CRITIC_CLASS)),
+            "class_name": str(parameters.get("critic_class_name", DEFAULT_MLP_CLASS)),
             "hidden_dims": hidden_dims,
             "activation": str(parameters.get("activation", "elu")),
             "obs_normalization": bool(parameters.get("obs_normalization", False)),
         },
         "algorithm": {
-            "class_name": str(parameters.get("algorithm_class_name", _DEFAULT_PPO_CLASS)),
+            "class_name": algorithm.configured if mode == "configured" else algorithm.effective,
             "num_learning_epochs": int(parameters.get("num_learning_epochs", 5)),
             "num_mini_batches": int(parameters.get("num_mini_batches", 4)),
             "clip_param": float(parameters.get("clip_param", 0.2)),
@@ -78,20 +74,6 @@ def build_rsl_rl_train_config(config: ResolvedRunConfig) -> dict[str, Any]:
         },
         "check_for_nan": bool(parameters.get("check_for_nan", True)),
     }
-    if config.task.reference_dt_s is not None:
-        train_config["algorithm"]["reference_dt_s"] = config.task.reference_dt_s
-    return train_config
-
-
-def apply_rsl_rl_runtime_overrides(train_config: dict[str, Any], *, debug_enabled: bool) -> dict[str, Any]:
-    if debug_enabled:
-        algorithm_name = train_config["algorithm"]["class_name"]
-        if algorithm_name not in _DEBUG_ALGORITHM_OVERRIDES:
-            raise ValueError("training debug supports the pinned PPO and TimeAwarePPO algorithms")
-        for model_name in ("actor", "critic"):
-            if train_config[model_name]["class_name"] != _DEFAULT_ACTOR_CLASS:
-                raise ValueError("training debug requires the pinned MLPModel actor and critic")
-        train_config["algorithm"]["class_name"] = _DEBUG_ALGORITHM_OVERRIDES[algorithm_name]
-    elif train_config["algorithm"]["class_name"] == _DEFAULT_PPO_CLASS:
-        train_config["algorithm"]["class_name"] = "uerl.training.rsl_rl.fast_ppo:FastPPO"
+    if algorithm.reference_dt_s is not None:
+        train_config["algorithm"]["reference_dt_s"] = algorithm.reference_dt_s
     return train_config

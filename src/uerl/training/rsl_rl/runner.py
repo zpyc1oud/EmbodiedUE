@@ -60,6 +60,9 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        if self.logger.log_dir is not None:
+            algorithm = type(self.alg)
+            print(f"[ALGORITHM] actual={algorithm.__module__}:{algorithm.__qualname__}")
         orig_log: Callable[..., None] = self.logger.log
 
         def _fast_log(*log_args: Any, **log_kwargs: Any) -> None:
