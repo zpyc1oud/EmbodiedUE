@@ -17,6 +17,7 @@ from typing import Any, Protocol, runtime_checkable
 import numpy as np
 
 from uerl.core.config.models import ResolvedRunConfig
+from uerl.core.config.robot import ActuatorConfig, ActuatorSpec
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import ResolvedInput
@@ -31,7 +32,7 @@ from uerl.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
-from uerl.training.export_contract import ExportContract
+from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract
 
 # Default ONNX filename written by RSL-RL ``export_policy_to_onnx``.
 _DEFAULT_ONNX_FILENAME = "policy.onnx"
@@ -49,6 +50,10 @@ def robot_runtime_from_config(config: ResolvedRunConfig) -> RobotRuntime:
             code="MISSING_ROBOT_SEMANTICS",
             path="worker.robot_semantics",
         )
+    return robot_runtime_from_actuators(semantics.actuators)
+
+
+def robot_runtime_from_actuators(actuators: tuple[ActuatorConfig | ActuatorSpec, ...]) -> RobotRuntime:
     return RobotRuntime(
         actuators=tuple(
             RobotRuntimeActuator(
@@ -58,7 +63,7 @@ def robot_runtime_from_config(config: ResolvedRunConfig) -> RobotRuntime:
                 effort_limit=actuator.effort_limit,
                 default_position=actuator.default_pos,
             )
-            for actuator in semantics.actuators
+            for actuator in actuators
         )
     )
 
@@ -287,6 +292,18 @@ def export_policy_offline(
 ) -> PolicyArtifact:
     from .rsl_rl.offline_vecenv import load_actor_for_export
 
+    if (
+        config.task_id != contract.task_id
+        or config.worker.robot_id != contract.robot_id
+        or robot_runtime != contract.robot_runtime
+        or timing != contract.timing
+        or timing != ArtifactTiming(config.worker.physics_dt, *config.worker.decimation)
+    ):
+        raise ConfigError(
+            "task, robot runtime or timing differs from the training export binding",
+            code="EXPORT_CONTRACT_MISMATCH",
+            path=EXPORT_CONTRACT_FILENAME,
+        )
     runner = load_actor_for_export(contract, config, checkpoint)
     return _export_policy_artifact(
         observation_plan=contract.observation_plan,

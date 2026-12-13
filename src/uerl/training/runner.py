@@ -24,7 +24,7 @@ from ..tasks.evaluation import EvaluationSummary, TaskEvaluator
 from ..tasks.registry import TaskRegistry, create_default_registry
 from .checkpoint import TrainingOptions
 from .configuration import ENVIRONMENT_DEVICE, TERRAIN_CURRICULUM_TERM, build_run_curriculum
-from .export_contract import ExportContract, record_training_contract
+from .export_contract import ActorRecipe, ExportContract, record_training_contract
 from .rsl_rl import UERLOnPolicyRunner, UERLVecEnvWrapper
 from .rsl_rl.config import build_rsl_rl_train_config, resolve_runner_device
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
@@ -263,13 +263,15 @@ def run_training(
             event_manager_factory=event_manager_factory,
             training_debug=debug_recorder,
         ) as vec_env:
-            record_training_contract(config.logging.run_directory, _bound_export_contract(config, vec_env))
+            contract = _bound_export_contract(config, vec_env, train_config)
+            record_training_contract(config.logging.run_directory, contract)
             runner_device = resolve_runner_device(config.runner.device)
             runner = UERLOnPolicyRunner(vec_env, train_config, log_dir=str(metrics_directory), device=runner_device)
             runner.resolved_config = config
             if debug_recorder is not None:
                 _record_debug_task_plans(debug_recorder, runner, task)
             runner.training_options = TrainingOptions(terrain_level, freeze_observation_normalization).to_dict()
+            runner.export_binding_sha256 = contract.binding_sha256 if contract is not None else None
             if resume_checkpoint is not None:
                 runner.load(
                     str(resume_checkpoint),
@@ -480,8 +482,13 @@ def run_evaluation(
     return evaluator.finish(summary) if evaluator is not None else summary
 
 
-def _bound_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvWrapper) -> ExportContract | None:
+def _bound_export_contract(
+    config: ResolvedRunConfig, vec_env: UERLVecEnvWrapper, train_config: Mapping[str, Any]
+) -> ExportContract | None:
     import torch
+
+    from ..policy.artifact import ArtifactTiming
+    from .export import robot_runtime_from_actuators
 
     task = vec_env.direct_env.task
     if not isinstance(task, ManagerBasedTask) or task.robot_spec is None:
@@ -515,6 +522,9 @@ def _bound_export_contract(config: ResolvedRunConfig, vec_env: UERLVecEnvWrapper
         observation_group_widths=group_widths,
         num_actions=action_plan.policy_width,
         control_interface=control_interface,
+        actor=ActorRecipe.from_train_config(train_config),
+        robot_runtime=robot_runtime_from_actuators(task.robot_spec.actuators),
+        timing=ArtifactTiming(config.worker.physics_dt, *config.worker.decimation),
     )
 
 

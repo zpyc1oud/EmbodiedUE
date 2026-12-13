@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from tensordict import TensorDict
 from ...core.config import ResolvedRunConfig
 from ...errors import ConfigError
 from ..configuration import ENVIRONMENT_DEVICE
-from ..export_contract import ExportContract
+from ..export_contract import EXPORT_BINDING_KEY, ActorRecipe, ExportContract
 from .config import build_rsl_rl_train_config, resolve_runner_device
 
 
@@ -44,12 +45,29 @@ class _ContractVecEnv(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is unt
 
 
 def load_actor_for_export(contract: ExportContract, config: ResolvedRunConfig, checkpoint: Path) -> OnPolicyRunner:
+    train_config = build_rsl_rl_train_config(config)
+    if ActorRecipe.from_train_config(train_config) != contract.actor:
+        raise ConfigError(
+            "actor settings differ from the training export binding; restore the original Run config",
+            code="EXPORT_CONTRACT_MISMATCH",
+            path="actor",
+        )
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if not isinstance(payload, Mapping):
+        raise ConfigError("expected a checkpoint mapping", code="INVALID_CHECKPOINT", path=str(checkpoint))
+    for key in ("actor_state_dict", "infos"):
+        if key not in payload:
+            raise ConfigError("missing export checkpoint field", code="INVALID_CHECKPOINT", path=key)
+    infos = payload["infos"]
+    binding = infos.get(EXPORT_BINDING_KEY) if isinstance(infos, Mapping) else None
+    if not isinstance(binding, str) or binding != contract.binding_sha256:
+        raise ConfigError(
+            "checkpoint export binding is missing or differs from export_contract.yaml; "
+            "restore the matching pair from the original Run",
+            code="EXPORT_CONTRACT_MISMATCH",
+            path=f"infos.{EXPORT_BINDING_KEY}",
+        )
     device = resolve_runner_device(config.runner.device)
-    runner = OnPolicyRunner(_ContractVecEnv(contract, config), build_rsl_rl_train_config(config), device=device)
-    try:
-        runner.load(str(checkpoint), map_location=device, load_cfg={"actor": True})
-    except KeyError as exc:
-        if exc.args not in (("actor_state_dict",), ("infos",)):
-            raise
-        raise ConfigError("missing export checkpoint field", code="INVALID_CHECKPOINT", path=exc.args[0]) from exc
+    runner = OnPolicyRunner(_ContractVecEnv(contract, config), train_config, device=device)
+    runner.alg.load(payload, {"actor": True}, strict=True)
     return runner

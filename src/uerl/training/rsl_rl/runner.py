@@ -10,6 +10,7 @@ from rsl_rl.runners import OnPolicyRunner
 
 from ...core.config import ResolvedRunConfig
 from ...core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+from ..export_contract import EXPORT_BINDING_KEY
 from .time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE, TimeAwarePPO
 from .vecenv import UERLVecEnvWrapper
 
@@ -57,6 +58,7 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
     env: UERLVecEnvWrapper
     training_options: Mapping[str, object] | None = None
     resolved_config: ResolvedRunConfig | None = None
+    export_binding_sha256: str | None = None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -80,6 +82,10 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
 
     def save(self, path: str, infos: dict[str, object] | None = None) -> None:
         checkpoint_infos = dict(infos) if infos is not None else {}
+        if self.export_binding_sha256 is None:
+            checkpoint_infos.pop(EXPORT_BINDING_KEY, None)
+        else:
+            checkpoint_infos[EXPORT_BINDING_KEY] = self.export_binding_sha256
         if self.resolved_config is not None:
             checkpoint_infos[CHECKPOINT_CONFIG_KEY] = resolved_config_to_yaml(self.resolved_config)
         if self.training_options is not None:

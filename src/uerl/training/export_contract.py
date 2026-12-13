@@ -8,20 +8,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import Any, Final
 
 import yaml
 
+from ..core.codec import sha256_json
+from ..core.config.configspec import configspec, from_mapping, spec_field, to_dict
 from ..core.config.yaml_loader import load_unique_yaml
 from ..core.inputs import ResolvedInput
 from ..core.inputs.serialization import input_contract, parse_input_contract
 from ..core.mdp.plan import ActionPlan, ObservationPlan
-from ..errors import ConfigError
-from ..policy.artifact import ControlInterface
+from ..errors import BridgeProtocolError, ConfigError
+from ..policy.artifact import ArtifactTiming, ControlInterface, RobotRuntime
 from .runs import best_checkpoint
 
 EXPORT_CONTRACT_FILENAME: Final[str] = "export_contract.yaml"
-EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 2
+EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 3
+EXPORT_BINDING_KEY: Final[str] = "uerl_export_binding_sha256"
 _CONTRACT_KEYS: Final[frozenset[str]] = frozenset(
     {
         "schema_version",
@@ -33,6 +36,10 @@ _CONTRACT_KEYS: Final[frozenset[str]] = frozenset(
         "observation_group_widths",
         "num_actions",
         "control_interface",
+        "robot_runtime",
+        "timing",
+        "actor",
+        "binding_sha256",
     }
 )
 
@@ -53,6 +60,26 @@ def _require_positive_int(value: object, *, path: str) -> int:
     return value
 
 
+@configspec
+class ActorRecipe:
+    class_name: str = spec_field(min_length=1)
+    hidden_dims: tuple[int, ...] = spec_field(min_length=1, item_gt=0)
+    activation: str = spec_field(min_length=1)
+    obs_normalization: bool = spec_field()
+    obs_groups: tuple[str, ...] = spec_field(min_length=1)
+
+    @classmethod
+    def from_train_config(cls, train_config: Mapping[str, Any]) -> ActorRecipe:
+        actor = train_config["actor"]
+        return cls(
+            class_name=actor["class_name"],
+            hidden_dims=tuple(actor["hidden_dims"]),
+            activation=actor["activation"],
+            obs_normalization=actor["obs_normalization"],
+            obs_groups=tuple(train_config["obs_groups"]["actor"]),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class ExportContract:
     """Resolved plans, input contract, and tensor widths needed for offline export."""
@@ -65,6 +92,9 @@ class ExportContract:
     observation_group_widths: Mapping[str, int]
     num_actions: int
     control_interface: ControlInterface
+    robot_runtime: RobotRuntime
+    timing: ArtifactTiming
+    actor: ActorRecipe
     schema_version: int = EXPORT_CONTRACT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -110,9 +140,16 @@ class ExportContract:
                 path="control_interface",
             )
 
+    @property
+    def binding_sha256(self) -> str:
+        try:
+            return sha256_json(_contract_payload(self))
+        except BridgeProtocolError as exc:
+            raise _contract_error(f"invalid export binding: {exc}", path="binding_sha256") from exc
 
-def export_contract_to_yaml(contract: ExportContract) -> str:
-    payload = {
+
+def _contract_payload(contract: ExportContract) -> dict[str, object]:
+    return {
         "schema_version": contract.schema_version,
         "task_id": contract.task_id,
         "robot_id": contract.robot_id,
@@ -122,7 +159,15 @@ def export_contract_to_yaml(contract: ExportContract) -> str:
         "observation_group_widths": dict(contract.observation_group_widths),
         "num_actions": contract.num_actions,
         "control_interface": contract.control_interface.to_json(),
+        "robot_runtime": contract.robot_runtime.to_json(),
+        "timing": contract.timing.to_json(),
+        "actor": to_dict(contract.actor),
     }
+
+
+def export_contract_to_yaml(contract: ExportContract) -> str:
+    payload = _contract_payload(contract)
+    payload["binding_sha256"] = contract.binding_sha256
     try:
         return yaml.safe_dump(payload, allow_unicode=True, default_flow_style=False, sort_keys=False)
     except yaml.YAMLError as exc:
@@ -146,7 +191,9 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
         raise _contract_error("schema_version must be an integer", path=f"{path}.schema_version")
     if schema_version != EXPORT_CONTRACT_SCHEMA_VERSION:
         raise _contract_error(
-            f"unsupported export contract schema version {schema_version}",
+            f"unsupported export contract schema version {schema_version}; cannot verify the export binding. "
+            "Use the original matching version or resume a compatible checkpoint with the original "
+            "settings into a new Run, then export its new checkpoint",
             code="UNSUPPORTED_EXPORT_CONTRACT_SCHEMA",
             path=f"{path}.schema_version",
         )
@@ -193,7 +240,7 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
     if not isinstance(ci_raw, Mapping):
         raise _contract_error("control_interface must be a mapping", path=f"{path}.control_interface")
     control_interface = ControlInterface.from_json(ci_raw, path=f"{path}.control_interface")
-    return ExportContract(
+    contract = ExportContract(
         task_id=task_id,
         robot_id=robot_id,
         observation_plan=observation_plan,
@@ -202,8 +249,18 @@ def export_contract_from_yaml(text: str, *, path: str = EXPORT_CONTRACT_FILENAME
         observation_group_widths=observation_group_widths,
         num_actions=num_actions,
         control_interface=control_interface,
+        robot_runtime=RobotRuntime.from_json(payload["robot_runtime"]),
+        timing=ArtifactTiming.from_json(payload["timing"]),
+        actor=from_mapping(ActorRecipe, payload["actor"], path=f"{path}.actor"),
         schema_version=schema_version,
     )
+    if payload["binding_sha256"] != contract.binding_sha256:
+        raise _contract_error(
+            "export binding does not match the recorded policy; restore the original export_contract.yaml",
+            code="EXPORT_CONTRACT_MISMATCH",
+            path=f"{path}.binding_sha256",
+        )
+    return contract
 
 
 def write_export_contract(path: Path, contract: ExportContract) -> Path:
@@ -244,7 +301,7 @@ def load_export_contract(path: Path) -> ExportContract:
 def record_training_contract(run_directory: Path, contract: ExportContract | None) -> None:
     path = run_directory / EXPORT_CONTRACT_FILENAME
     if path.exists():
-        if contract is not None and load_export_contract(path) == contract:
+        if contract is not None and load_export_contract(path).binding_sha256 == contract.binding_sha256:
             return
     elif contract is None:
         return
@@ -259,8 +316,10 @@ def record_training_contract(run_directory: Path, contract: ExportContract | Non
 
 
 __all__ = [
+    "EXPORT_BINDING_KEY",
     "EXPORT_CONTRACT_FILENAME",
     "EXPORT_CONTRACT_SCHEMA_VERSION",
+    "ActorRecipe",
     "ExportContract",
     "export_contract_from_yaml",
     "export_contract_to_yaml",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
@@ -546,6 +546,10 @@ def test_manager_training_does_not_require_a_game_control_interface(
     assert len(session.step_commands) == 1
     assert session.close_calls == 1
     assert not (tmp_path / EXPORT_CONTRACT_FILENAME).exists()
+    assert (
+        "uerl_export_binding_sha256"
+        not in torch.load(result.checkpoint, map_location="cpu", weights_only=True)["infos"]
+    )
 
 
 @pytest.mark.parametrize("case", ["same", "missing", "different", "checkpoint_only"])
@@ -592,3 +596,159 @@ def test_programmatic_training_never_pairs_a_stale_contract_with_a_checkpoint(
     assert (path.read_bytes() if path.exists() else None) == before
     assert checkpoint.read_bytes() == b"prior checkpoint"
     assert second.close_calls == 1
+
+
+@pytest.fixture
+def export_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    from unittest.mock import Mock
+
+    from uerl.core.config.snapshot import resolved_config_to_yaml
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training import build_run_config, run_training
+
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={
+            "worker.slot_count": str(_SLOT_COUNT),
+            "runner.device": "cpu",
+            "runner.rollout_length": "1",
+            "runner.max_iterations": "1",
+            "logging.run_directory": str(tmp_path),
+        },
+    )
+    session = _ScriptedCartPoleSession(expected_decimation=config.worker.decimation[0])
+    monkeypatch.setattr(session, "input_requirements", (), raising=False)
+    opened = Mock(return_value=session)
+    monkeypatch.setattr(UEWorkerSession, "open", opened)
+    (tmp_path / "resolved_config.yaml").write_text(resolved_config_to_yaml(config), encoding="utf-8")
+    yield run_training(config).checkpoint
+    opened.assert_called_once()
+
+
+def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], export_checkpoint: Path
+) -> None:
+    import yaml
+
+    from uerl.cli import export as cli
+    from uerl.core.codec import sha256_json
+    from uerl.policy.artifact import PolicyArtifact
+
+    checkpoint = export_checkpoint
+    output = tmp_path / "bound.uerlpol"
+    sidecar = tmp_path / "export_contract.yaml"
+    original = sidecar.read_text(encoding="utf-8")
+    args = ["--checkpoint", str(checkpoint), "--device", "cpu", "--output", str(output)]
+    assert cli.main(args) == 0
+    PolicyArtifact.read(output).validate()
+    before = output.read_bytes()
+    capsys.readouterr()
+
+    def unexpected_export(**kwargs: object) -> None:
+        pytest.fail("an unbound checkpoint must never reach ONNX generation")
+
+    monkeypatch.setattr("uerl.training.export._export_policy_artifact", unexpected_export)
+    for modification in ("scale", "nonfinite", "rehashed_scale", "rehashed_order"):
+        payload = yaml.safe_load(original)
+        if modification == "rehashed_order":
+            payload["observation_plan"]["groups"]["policy"].reverse()
+        else:
+            scales = [op["params"] for op in payload["action_plan"]["ops"] if op["op"] == "scale"]
+            assert scales[0]["factor"] == 100.0
+            scales[0]["factor"] = float("nan") if modification == "nonfinite" else 50.0
+        if modification.startswith("rehashed"):
+            del payload["binding_sha256"]
+            payload["binding_sha256"] = sha256_json(payload)
+        sidecar.write_text(yaml.safe_dump(payload), encoding="utf-8")
+        assert cli.main(args) == 1
+        message = capsys.readouterr().out
+        assert "binding" in message
+        assert ("infos.uerl_export_binding_sha256" in message) == modification.startswith("rehashed")
+        assert output.read_bytes() == before
+
+    sidecar.write_text(original, encoding="utf-8")
+    runtime = yaml.safe_load(original)["robot_runtime"]
+    runtime["actuators"][0]["damping"] += 1.0
+    override = tmp_path / "runtime.yaml"
+    override.write_text(yaml.safe_dump(runtime), encoding="utf-8")
+    assert cli.main([*args, "--robot-runtime", str(override)]) == 1
+    assert "robot runtime" in capsys.readouterr().out
+    assert output.read_bytes() == before
+
+    binding = yaml.safe_load(original)["binding_sha256"]
+    for saved in (checkpoint, tmp_path / "rsl_rl" / "model_0.pt"):
+        infos = torch.load(saved, map_location="cpu", weights_only=True)["infos"]
+        assert infos["uerl_export_binding_sha256"] == binding
+    unsigned = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    del unsigned["infos"]["uerl_export_binding_sha256"]
+    torch.save(unsigned, checkpoint)
+    assert cli.main(args) == 1
+    assert "binding" in capsys.readouterr().out
+    assert output.read_bytes() == before
+
+
+def test_slim_checkpoint_checks_actor_before_construction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], export_checkpoint: Path
+) -> None:
+    from unittest.mock import Mock
+
+    from uerl.application.run_config import resolve_run_config
+    from uerl.cli import export as cli
+    from uerl.core.config.snapshot import resolved_config_to_yaml
+    from uerl.errors import ConfigError
+    from uerl.policy.artifact import PolicyArtifact
+    from uerl.training import export_policy_offline
+    from uerl.training.export_contract import EXPORT_BINDING_KEY, load_export_contract, write_export_contract
+
+    sidecar = tmp_path / "export_contract.yaml"
+    contract = load_export_contract(sidecar)
+    config = resolve_run_config(None, tmp_path, {"worker.slot_count": "1"}, strict=True).config
+    full = torch.load(export_checkpoint, map_location="cpu", weights_only=True)
+    slim = {
+        "actor_state_dict": full["actor_state_dict"],
+        "infos": {EXPORT_BINDING_KEY: full["infos"][EXPORT_BINDING_KEY]},
+    }
+    torch.save(slim, export_checkpoint)
+    output = tmp_path / "bound.uerlpol"
+    args = ["--device", "cpu", "--output", str(output)]
+    assert cli.main(["--run", str(tmp_path), *args]) == 0
+    before = output.read_bytes()
+    artifact = PolicyArtifact.read(output)
+    capsys.readouterr()
+
+    constructor = Mock(side_effect=AssertionError("mismatched weights must not construct the actor"))
+    monkeypatch.setattr("uerl.training.rsl_rl.offline_vecenv.OnPolicyRunner", constructor)
+    for key, value in (
+        ("activation", "relu"),
+        ("actor_class_name", "no.such:Model"),
+        ("obs_normalization", True),
+        ("hidden_dims", (16, 16)),
+    ):
+        changed = replace(config, runner=replace(config.runner, parameters={**config.runner.parameters, key: value}))
+        with pytest.raises(ConfigError) as mismatch:
+            export_policy_offline(
+                contract=contract,
+                checkpoint=export_checkpoint,
+                config=changed,
+                output=output,
+                metadata=artifact.metadata,
+                robot_runtime=contract.robot_runtime,
+                timing=contract.timing,
+            )
+        assert mismatch.value.code == "EXPORT_CONTRACT_MISMATCH"
+        assert mismatch.value.path == "actor"
+        assert output.read_bytes() == before
+    changed = replace(
+        config, runner=replace(config.runner, parameters={**config.runner.parameters, "activation": "relu"})
+    )
+    (tmp_path / "resolved_config.yaml").write_text(resolved_config_to_yaml(changed), encoding="utf-8")
+    for source in (["--run", str(tmp_path)], ["--checkpoint", str(export_checkpoint)]):
+        assert cli.main([*source, *args]) == 1
+        assert "actor settings differ" in capsys.readouterr().out
+        assert output.read_bytes() == before
+
+    write_export_contract(sidecar, replace(contract, actor=replace(contract.actor, activation="relu")))
+    assert cli.main(["--run", str(tmp_path), *args]) == 1
+    assert f"infos.{EXPORT_BINDING_KEY}" in capsys.readouterr().out
+    assert output.read_bytes() == before
+    constructor.assert_not_called()

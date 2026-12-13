@@ -10,6 +10,7 @@ import numpy as np
 import onnxruntime as ort
 import pytest
 import torch
+import yaml
 from rsl_rl.models.mlp_model import MLPModel
 from tensordict import TensorDict
 
@@ -46,6 +47,7 @@ from uerl.policy.artifact import (
 from uerl.training.export import _export_policy_artifact, export_policy, export_policy_offline
 from uerl.training.export_contract import (
     EXPORT_CONTRACT_SCHEMA_VERSION,
+    ActorRecipe,
     ExportContract,
     export_contract_from_yaml,
     load_export_contract,
@@ -516,6 +518,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     contract = ExportContract(
         task_id="UERL-CartPole-Direct-v0",
         robot_id="uerl.robot.cartpole",
+        actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("left", "right")),
         observation_plan=obs_plan,
         action_plan=action_plan,
         input_requirements=(
@@ -533,8 +536,10 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
                 ),
             ),
         ),
-        observation_group_widths={"policy": 4},
+        observation_group_widths={"policy": 4, "left": 2, "right": 2},
         num_actions=2,
+        robot_runtime=_robot_runtime(),
+        timing=_timing(),
         control_interface=ControlInterface(kind="custom", channels=()),
     )
     path = tmp_path / "export_contract.yaml"
@@ -542,6 +547,30 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     loaded = load_export_contract(path)
 
     assert loaded == contract
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert export_contract_from_yaml(yaml.safe_dump(payload, sort_keys=True)) == contract
+    for section, key in (("robot_runtime", "actuators"), ("input_contract", "requirements"), ("timing", "physics_dt")):
+        changed = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if section == "timing":
+            changed[section][key] *= 2
+        elif section == "input_contract":
+            changed[section][key][0]["fields"][0]["unit"] = "cm"
+        else:
+            changed[section][key].reverse()
+        with pytest.raises(ConfigError, match="binding"):
+            export_contract_from_yaml(yaml.safe_dump(changed))
+
+    payload["actor"]["obs_groups"].reverse()
+    with pytest.raises(ConfigError, match="binding"):
+        export_contract_from_yaml(yaml.safe_dump(payload))
+    del payload["binding_sha256"]
+    with pytest.raises(ConfigError, match="binding_sha256"):
+        export_contract_from_yaml(yaml.safe_dump(payload))
+    del payload["timing"], payload["robot_runtime"]
+    payload["schema_version"] = 2
+    with pytest.raises(ConfigError, match="original matching version") as old:
+        export_contract_from_yaml(yaml.safe_dump(payload))
+    assert old.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
     tampered = path.read_text(encoding="utf-8").replace(
         "observation_group_widths:\n  policy: 4",
@@ -551,7 +580,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
         export_contract_from_yaml(tampered, path=str(path))
     assert raised.value.code == "EXPORT_CONTRACT_INVALID"
 
-    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 2", "schema_version: 99")
+    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 3", "schema_version: 99")
     with pytest.raises(ConfigError) as schema_err:
         export_contract_from_yaml(bad_schema, path=str(path))
     assert schema_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
@@ -610,9 +639,11 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     params["hidden_dims"] = (8, 8)
     params["obs_normalization"] = True
     train_cfg = replace(base_cfg, runner=replace(base_cfg.runner, parameters=params))
+    train_config = build_rsl_rl_train_config(train_cfg)
+    recipe = ActorRecipe.from_train_config(train_config)
     runner = UERLOnPolicyRunner(
         _TrainVecEnvStub(),
-        build_rsl_rl_train_config(train_cfg),
+        train_config,
         log_dir=None,
         device="cpu",
     )
@@ -622,22 +653,26 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     )
     runner.alg.actor.update_normalization(sample_obs)
     checkpoint = tmp_path / "model_final.pt"
+    contract = ExportContract(
+        task_id=train_cfg.task_id,
+        robot_id=train_cfg.worker.robot_id,
+        actor=recipe,
+        observation_plan=_observation_plan(4),
+        action_plan=_action_plan(2),
+        input_requirements=(),
+        observation_group_widths={"policy": 4},
+        num_actions=2,
+        robot_runtime=_robot_runtime(),
+        timing=ArtifactTiming(train_cfg.worker.physics_dt, *train_cfg.worker.decimation),
+        control_interface=ControlInterface(kind="custom", channels=()),
+    )
+    runner.export_binding_sha256 = contract.binding_sha256
     runner.save(str(checkpoint), infos={"uerl_direct_env_random": {"seed": 7}})
     if keep_keys is not None:
         # No optimizer, critic, iteration or curriculum is consumed by the exported actor.
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
         torch.save({name: payload[name] for name in keep_keys}, checkpoint)
 
-    contract = ExportContract(
-        task_id=train_cfg.task_id,
-        robot_id=train_cfg.worker.robot_id,
-        observation_plan=_observation_plan(4),
-        action_plan=_action_plan(2),
-        input_requirements=(),
-        observation_group_widths={"policy": 4},
-        num_actions=2,
-        control_interface=ControlInterface(kind="custom", channels=()),
-    )
     output = tmp_path / "offline.uerlpol"
     export_cfg = build_run_config(
         "UERL-CartPole-Direct-v0",
@@ -650,6 +685,8 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     export_params = dict(export_cfg.runner.parameters)
     export_params["hidden_dims"] = (8, 8)
     export_params["obs_normalization"] = True
+    export_params["learning_rate"] = 0.00123
+    export_params["init_std"] = 0.9
     export_cfg = replace(export_cfg, runner=replace(export_cfg.runner, parameters=export_params))
 
     def export() -> PolicyArtifact:
@@ -659,8 +696,8 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
             config=export_cfg,
             output=output,
             metadata=_metadata(),
-            robot_runtime=_robot_runtime(actuator_count=2),
-            timing=_timing(),
+            robot_runtime=contract.robot_runtime,
+            timing=contract.timing,
         )
 
     if missing is not None:
@@ -744,10 +781,10 @@ def test_cartpole_composed_cfg_declares_custom_empty_control_interface() -> None
     assert cfg.control_interface == ControlInterface(kind="custom", channels=())
 
 
-def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> None:
-    """ExportContract schema v2 round-trips control_interface and rejects schema v1."""
+def test_export_contract_round_trips_control_interface_v3(tmp_path: Path) -> None:
+    """ExportContract schema v3 round-trips control_interface and rejects schema v1."""
 
-    assert EXPORT_CONTRACT_SCHEMA_VERSION == 2
+    assert EXPORT_CONTRACT_SCHEMA_VERSION == 3
     control_interface = ControlInterface(
         kind="planar_locomotion",
         channels=(
@@ -770,11 +807,14 @@ def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> Non
     contract = ExportContract(
         task_id="UERL-PhantomX-Walk-v0",
         robot_id="uerl.robot.skeletal_mesh",
+        actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("policy",)),
         observation_plan=_observation_plan(4),
         action_plan=_action_plan(2),
         input_requirements=(),
         observation_group_widths={"policy": 4},
         num_actions=2,
+        robot_runtime=_robot_runtime(),
+        timing=_timing(),
         control_interface=control_interface,
     )
     path = tmp_path / "export_contract.yaml"
@@ -783,7 +823,7 @@ def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> Non
     assert loaded == contract
     assert loaded.control_interface == control_interface
 
-    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 2", "schema_version: 1", 1)
+    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 3", "schema_version: 1", 1)
     with pytest.raises(ConfigError) as v1_err:
         export_contract_from_yaml(v1_yaml, path=str(path))
     assert v1_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"

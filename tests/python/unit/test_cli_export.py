@@ -26,8 +26,14 @@ def _prepare_saved_run_with_contract(
     write_contract: bool = True,
 ) -> tuple[Path, Path, Path]:
     from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-    from uerl.policy.artifact import ControlInterface
-    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract, write_export_contract
+    from uerl.policy.artifact import ArtifactTiming, ControlInterface
+    from uerl.training import build_rsl_rl_train_config, robot_runtime_from_config
+    from uerl.training.export_contract import (
+        EXPORT_CONTRACT_FILENAME,
+        ActorRecipe,
+        ExportContract,
+        write_export_contract,
+    )
 
     run_dir = tmp_path / "run"
     run_dir.mkdir(parents=True)
@@ -44,6 +50,7 @@ def _prepare_saved_run_with_contract(
     if write_contract:
         contract = ExportContract(
             task_id=contract_task_id or CARTPOLE_TASK_ID,
+            actor=ActorRecipe.from_train_config(build_rsl_rl_train_config(config)),
             robot_id=config.worker.robot_id,
             observation_plan=ObservationPlan(
                 state_requirements=("robot.joint.cart.joint_position",),
@@ -72,6 +79,8 @@ def _prepare_saved_run_with_contract(
             input_requirements=(),
             observation_group_widths={"policy": 4},
             num_actions=1,
+            robot_runtime=robot_runtime_from_config(config),
+            timing=ArtifactTiming(config.worker.physics_dt, *config.worker.decimation),
             control_interface=ControlInterface(kind="custom", channels=()),
         )
         write_export_contract(run_dir / EXPORT_CONTRACT_FILENAME, contract)
