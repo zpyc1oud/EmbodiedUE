@@ -85,7 +85,7 @@ def test_bad_cli_examples_are_rejected(arguments: list[str]) -> None:
         ["play", "--run", "$runDir", "--terrain-level", "$_"],
         ["config", "--task", "<TaskID>", "--runner.max_iterations", "100"],
         ["check", "host", "--project", "E:/host/host.uproject"],
-        ["new", "external-cartpole", "example", "--output-dir", "../example"],
+        ["check", "task", "UERL-DirectCartPole-v0", "--json"],
     ],
 )
 def test_supported_cli_examples_are_parsed(arguments: list[str]) -> None:

@@ -9,7 +9,6 @@ product_cli:
   - deploy
   - diagnose
   - export
-  - new
   - play
   - runs
   - tasks

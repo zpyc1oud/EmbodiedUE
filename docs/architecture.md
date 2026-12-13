@@ -95,7 +95,7 @@ The controller dependency graph alone is insufficient.
 
 | Path under `src/uerl/` | Responsibility |
 |---|---|
-| `cli/` | Task inspection, training, playback, recording, export, deployment, and scaffolding |
+| `cli/` | Task inspection, training, playback, recording, export, and deployment |
 | `application/` | Shared registered-default and saved-Run configuration resolution |
 | `core/config/` | Typed configuration, overrides, topology/semantics merge, identities, manifests |
 | `core/codec/` | Headers, strict JSON, binary layouts, transport, protocol state |

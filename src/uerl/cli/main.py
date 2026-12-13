@@ -15,7 +15,6 @@ _COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     (
         "Core workflow",
         (
-            ("new", "Scaffold a new Task, Robot, or external package from templates."),
             ("train", "Train a registered Task with RSL-RL PPO."),
             ("play", "Evaluate or record a trained checkpoint in UE."),
             ("export", "Export a trained checkpoint to a standalone UE Policy artifact."),
@@ -40,7 +39,6 @@ _COMMAND_NAMES: tuple[str, ...] = (
     "deploy",
     "diagnose",
     "export",
-    "new",
     "play",
     "runs",
     "tasks",

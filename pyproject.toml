@@ -99,7 +99,7 @@ target-version = "py311"
 force-exclude = true
 
 [tool.ruff.format]
-# Byte-identical golden output verified against `uerl new` in test_cli_new.py.
+# Preserve the formatting of the standalone Direct CartPole package.
 exclude = ["examples/external-direct-cartpole/**", "*.md"]
 
 [tool.ruff.lint]

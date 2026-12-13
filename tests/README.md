@@ -603,8 +603,8 @@ Do not increase a tolerance to hide a failed assertion.
 Deployment inference fixtures use their specified tolerances, including `atol=rtol=2e-5`.
 Do not apply that limit to an entire physical rollout without a separate basis.
 
-<a id="write-tests-write-package-and-generator-tests"></a>
-### Write package and generator tests
+<a id="write-tests-write-package-tests"></a>
+### Write package tests
 
 Read [test_external_task_package.py](tooling/test_external_task_package.py).
 Build the actual package.
@@ -616,8 +616,6 @@ Make sure that resources remain accessible after removal of staged source files.
 Make sure that Task construction and CLI configuration meet the contract.
 Assert that package import does not change built-in defaults.
 
-For generator changes, use [test_cli_new.py](python/unit/test_cli_new.py).
-Include the generated result in the relevant package test.
 A source-text assertion cannot replace an installation test.
 
 <a id="write-tests-write-ue-automation-cases"></a>

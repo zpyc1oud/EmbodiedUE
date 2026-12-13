@@ -35,60 +35,17 @@ def test_unified_tasks_command_forwards_arguments(capsys: pytest.CaptureFixture[
 @pytest.mark.parametrize("argv", [[], ["--help"]])
 def test_unified_command_help_outputs_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(argv) == 0
-    assert "uerl" in capsys.readouterr().out
+    help_text = capsys.readouterr().out
+    assert "uerl" in help_text
+    assert "\n  new " not in help_text
 
 
-def test_unified_new_command_forwards_arguments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert (
-        cli.main(
-            [
-                "new",
-                "robot",
-                "arm2",
-                "--asset",
-                "/Game/Robots/Arm2/SK_Arm2",
-                "--output-dir",
-                str(tmp_path),
-            ]
-        )
-        == 0
-    )
-    assert (tmp_path / "src" / "uerl" / "assets" / "robots" / "arm2.py").exists()
-    capsys.readouterr()
-
-
-def test_unified_new_command_generates_external_cartpole_package(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert (
-        cli.main(
-            [
-                "new",
-                "external-cartpole",
-                "balance-demo",
-                "--output-dir",
-                str(tmp_path / "balance-demo"),
-            ]
-        )
-        == 0
-    )
-
-    assert (tmp_path / "balance-demo" / "pyproject.toml").exists()
-    assert "generated external-cartpole" in capsys.readouterr().out
-
-
-def test_external_cartpole_help_matches_the_documented_command(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("command", ["unknown", "new"])
+def test_unified_command_rejects_unknown_subcommand(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
-        cli.main(["new", "external-cartpole", "--help"])
-
-    assert exc.value.code == 0
-    assert "usage: uerl new external-cartpole" in capsys.readouterr().out
-
-
-def test_unified_command_rejects_unknown_subcommand() -> None:
-    with pytest.raises(SystemExit):
-        cli.main(["unknown"])
+        cli.main([command])
+    assert exc.value.code == 2
+    assert f"unknown command '{command}'" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------

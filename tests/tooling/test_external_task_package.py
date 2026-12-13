@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from uerl.cli import new
 from uerl.core.config.manifest import GitIdentityError, capture_git_identity
 
 REPO = Path(__file__).resolve().parents[2]
@@ -41,30 +40,6 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
         direct_example,
         ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"),
     )
-    generated = tmp_path / "balance-demo"
-    assert new.main(["external-cartpole", "balance-demo", "--output-dir", str(generated)]) == 0
-    generated_test_env = os.environ.copy()
-    generated_test_env["PYTEST_ADDOPTS"] = "-p no:cacheprovider"
-    generated_test_env["PYTHONPATH"] = os.pathsep.join(
-        (str(generated / "src"), str(REPO / "src"), generated_test_env.get("PYTHONPATH", ""))
-    )
-    _run(
-        [sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "generated-pytest"), "-q", "tests"],
-        generated,
-        env=generated_test_env,
-    )
-    generated_direct = tmp_path / "direct-balance-demo"
-    assert new.main(["direct-cartpole", "direct-balance-demo", "--output-dir", str(generated_direct)]) == 0
-    generated_direct_test_env = os.environ.copy()
-    generated_direct_test_env["PYTEST_ADDOPTS"] = "-p no:cacheprovider"
-    generated_direct_test_env["PYTHONPATH"] = os.pathsep.join(
-        (str(generated_direct / "src"), str(REPO / "src"), generated_direct_test_env.get("PYTHONPATH", ""))
-    )
-    _run(
-        [sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "generated-direct-pytest"), "-q", "tests"],
-        generated_direct,
-        env=generated_direct_test_env,
-    )
     wheels = tmp_path / "wheels"
     wheels.mkdir()
     # Build from an sdist too, so both release formats must carry the YAML resources.
@@ -73,7 +48,7 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     unpacked = tmp_path / "unpacked"
     shutil.unpack_archive(source, unpacked)
     source_root = next(unpacked.iterdir())
-    for root in (source_root, example, generated, direct_example, generated_direct):
+    for root in (source_root, example, direct_example):
         _run(
             [sys.executable, "-c", f"from setuptools.build_meta import build_wheel; build_wheel({str(wheels)!r})"], root
         )
@@ -97,10 +72,14 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     )
     shutil.rmtree(project)
     shutil.rmtree(example)
-    shutil.rmtree(generated)
+    shutil.move(direct_example / "tests", tmp_path / "registration")
     shutil.rmtree(direct_example)
-    shutil.rmtree(generated_direct)
     shutil.rmtree(unpacked)
+    _run(
+        [sys.executable, "-m", "pytest", "-q", "registration"],
+        tmp_path,
+        env={**os.environ, "PYTHONPATH": str(installed), "PYTEST_ADDOPTS": "-p no:cacheprovider"},
+    )
     probe = tmp_path / "probe.py"
     probe.write_text(
         """
@@ -132,32 +111,23 @@ bundled = {'UERL-CartPole-Direct-v0', 'UERL-PhantomX-Walk-v0'}
 assert {entry.task_id for entry in registry.list()} == bundled
 for entry in registry.list():
     build_run_config(entry.task_id)
-os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,balance-demo,example-direct-cartpole,direct-balance-demo'
+os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-direct-cartpole'
 registry = create_default_registry()
 assert {entry.task_id for entry in registry.list()} == bundled | {
-    'Example-CartPole-v0', 'UERL-BalanceDemo-v0', 'UERL-DirectCartPole-v0', 'UERL-DirectBalanceDemo-v0'
+    'Example-CartPole-v0', 'UERL-DirectCartPole-v0'
 }
 example_config = registry.create_task_config('Example-CartPole-v0')
-generated_config = registry.create_task_config('UERL-BalanceDemo-v0')
 direct_config = registry.create_task_config('UERL-DirectCartPole-v0')
-generated_direct_config = registry.create_task_config('UERL-DirectBalanceDemo-v0')
 assert example_config.rew_scale_pole_pos == -2.0
-assert generated_config.rew_scale_pole_pos == -2.0
 assert direct_config.rew_scale_pole_pos == -2.0
-assert generated_direct_config.rew_scale_pole_pos == -2.0
 assert registry.create_task_config('UERL-CartPole-Direct-v0').rew_scale_pole_pos == -1.0
 assert isinstance(registry.create_task('Example-CartPole-v0', example_config), DirectTask)
-assert isinstance(registry.create_task('UERL-BalanceDemo-v0', generated_config), DirectTask)
 direct_task = registry.create_task('UERL-DirectCartPole-v0', direct_config)
-generated_direct_task = registry.create_task('UERL-DirectBalanceDemo-v0', generated_direct_config)
 assert isinstance(direct_task, DirectTask)
-assert isinstance(generated_direct_task, DirectTask)
-for task in (direct_task, generated_direct_task):
-    assert task.capabilities.train.status is CapabilityStatus.SUPPORTED
-    assert task.capabilities.evaluate.status is CapabilityStatus.SUPPORTED
-    assert task.capabilities.export.status is CapabilityStatus.UNSUPPORTED
+assert direct_task.capabilities.train.status is CapabilityStatus.SUPPORTED
+assert direct_task.capabilities.evaluate.status is CapabilityStatus.SUPPORTED
+assert direct_task.capabilities.export.status is CapabilityStatus.UNSUPPORTED
 assert main(['check', 'task', 'Example-CartPole-v0']) == 0
-assert main(['check', 'task', 'UERL-BalanceDemo-v0']) == 0
 direct_report = io.StringIO()
 with contextlib.redirect_stdout(direct_report):
     assert main(['check', 'task', 'UERL-DirectCartPole-v0', '--json']) == 0
@@ -171,26 +141,16 @@ with contextlib.redirect_stdout(manager_report):
     assert main(['check', 'task', 'Example-CartPole-v0', '--json']) == 0
 assert json.loads(manager_report.getvalue())['capabilities']['export']['status'] == 'unknown'
 assert main(['config', '--task', 'Example-CartPole-v0', '--json']) == 0
-assert main(['config', '--task', 'UERL-BalanceDemo-v0', '--json']) == 0
 assert main(['config', '--task', 'UERL-DirectCartPole-v0', '--json']) == 0
-assert main(['config', '--task', 'UERL-DirectBalanceDemo-v0', '--json']) == 0
 assert main(['tasks', '--filter', 'Example-CartPole-v0']) == 0
-assert main(['tasks', '--filter', 'UERL-BalanceDemo-v0']) == 0
 assert main(['tasks', '--filter', 'UERL-DirectCartPole-v0']) == 0
-assert main(['tasks', '--filter', 'UERL-DirectBalanceDemo-v0']) == 0
 # Package-owned resource changes feed the next fresh config without affecting built-ins.
 example_resource = Path(sys.argv[1]) / 'example_cartpole' / 'reward.yaml'
 example_resource.write_text('pole_position_weight: -3.0\\n', encoding='utf-8')
 assert registry.create_task_config('Example-CartPole-v0').rew_scale_pole_pos == -3.0
-generated_resource = Path(sys.argv[1]) / 'balance_demo' / 'reward.yaml'
-generated_resource.write_text('pole_position_weight: -4.0\\n', encoding='utf-8')
-assert registry.create_task_config('UERL-BalanceDemo-v0').rew_scale_pole_pos == -4.0
 direct_resource = Path(sys.argv[1]) / 'example_direct_cartpole' / 'reward.yaml'
 direct_resource.write_text('pole_position_weight: -5.0\\n', encoding='utf-8')
 assert registry.create_task_config('UERL-DirectCartPole-v0').rew_scale_pole_pos == -5.0
-generated_direct_resource = Path(sys.argv[1]) / 'direct_balance_demo' / 'reward.yaml'
-generated_direct_resource.write_text('pole_position_weight: -6.0\\n', encoding='utf-8')
-assert registry.create_task_config('UERL-DirectBalanceDemo-v0').rew_scale_pole_pos == -6.0
 assert registry.create_task_config('UERL-CartPole-Direct-v0').rew_scale_pole_pos == -1.0
 os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-cartpole'
 assert main(['check', 'task', 'Example-CartPole-v0']) == 1
@@ -212,7 +172,7 @@ assert main(['check', 'task', 'Example-CartPole-v0']) == 1
         timeout=180,
     )
     assert direct_task_result.returncode == 0, direct_task_result.stdout + direct_task_result.stderr
-    assert "installed Direct Tasks stepped through DirectEnv" in direct_task_result.stdout
+    assert "installed Direct Task stepped through DirectEnv" in direct_task_result.stdout
     completed = subprocess.run(
         [sys.executable, "-I", str(probe), str(installed)],
         cwd=tmp_path,

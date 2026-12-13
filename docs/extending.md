@@ -30,22 +30,8 @@ For a game-deployable Task, choose an exportable observation and action path bef
 See [external Tasks](#external-tasks) if you want to keep your Task in a separate package.
 
 The result of this guide is a registered integration ready for training and physical validation.
-Generating files alone does not validate the robot's dynamics.
-
-<a id="add-a-robot-create-starter-files"></a>
-### Create starter files
-
-To create starter files, run:
-
-```powershell
-uv run uerl new robot phantomx2 --asset /Game/Robots/PhantomX2/SK_PhantomX2
-uv run uerl new task walk2 --robot phantomx2 --template phantomx-walk
-```
-
-The generator rejects existing output files.
-It does not change the explicit registry.
-Complete the generated `TODO` topology and Task mathematics before registration.
-The value `max_episode_steps: 1000` is a placeholder.
+Write the robot declaration and Task in Python using the examples below.
+Registration alone does not validate the robot's dynamics.
 
 For variable-decimation locomotion, use physical time for rewards, discounts, and episode duration.
 See the [PhantomX guide](training.md#phantomx-robust-training).
@@ -74,7 +60,7 @@ Use [cartpole.py](../src/uerl/assets/robots/cartpole.py) and [phantomx.py](../sr
 ### 3. Python Task
 
 1. Add the Task configuration and builder under `src/uerl/tasks/`.
-2. Register the Task in `src/uerl/tasks/registry/defaults.py`.
+2. Add the registration to `create_default_registry()` in [tasks.py](../src/uerl/tasks/registry/tasks.py).
 3. Run `uerl tasks`.
 4. Run `uerl check task <TaskID>`.
 5. Do a real UE smoke test.
@@ -127,24 +113,6 @@ For editable development, use `uv pip install -e <directory> --no-deps`.
 To change `pole_position_weight`, edit `src/example_cartpole/reward.yaml`.
 For a non-editable installation, reinstall after a source change.
 
-Alternatively, create a package with the CLI:
-
-```powershell
-uv run uerl new external-cartpole balance-demo --output-dir ..\balance-demo
-Set-Location ..\balance-demo
-uv pip install -e . --no-deps
-$env:UERL_TASK_PLUGINS = 'balance-demo'
-uerl tasks --filter UERL-BalanceDemo-v0
-uerl check task UERL-BalanceDemo-v0
-uerl config --task UERL-BalanceDemo-v0 --json
-```
-
-The generated project contains entry-point metadata, a reward resource, registration tests, and usage instructions.
-It uses the framework CartPole Task.
-Its only Task change is `pole_position_weight` in `src/balance_demo/reward.yaml`.
-Run its tests with `python -m pytest`.
-After a non-editable source change, reinstall the package.
-
 On a configured Windows/UE host, use the same registration for training:
 
 ```powershell
@@ -162,15 +130,13 @@ action, observation, reward, and termination functions in a `DirectTask` subclas
 It still uses the framework's `DirectEnv`, Session, reset, and valid-Slot path.
 Its package-owned reward override is YAML, as are Task and Run configurations.
 
-To generate another package from the CLI:
+Install the example from the repository root and enable its entry point:
 
 ```powershell
-uv run uerl new direct-cartpole direct-balance-demo --output-dir ..\direct-balance-demo
-Set-Location ..\direct-balance-demo
-uv pip install -e . --no-deps
-$env:UERL_TASK_PLUGINS = 'direct-balance-demo'
-uerl tasks --filter UERL-DirectBalanceDemo-v0
-uerl check task UERL-DirectBalanceDemo-v0 --json
+uv pip install ./examples/external-direct-cartpole --no-deps
+$env:UERL_TASK_PLUGINS = 'example-direct-cartpole'
+uerl tasks --filter UERL-DirectCartPole-v0
+uerl check task UERL-DirectCartPole-v0 --json
 ```
 
 `check task --json` writes a machine-readable preflight report to stdout; it is
@@ -265,11 +231,11 @@ Path-based loaders do not support direct import from a zipped wheel.
 <a id="external-tasks-validation-boundary"></a>
 ### Validation boundary
 
-The packaging test builds and installs the framework, checked-in examples, and
-generated Manager and Direct package wheels into an isolated target. It checks
+The packaging test builds and installs wheels for the framework and both
+checked-in CartPole packages into an isolated target. It checks
 entry-point discovery, YAML resource loading, Task construction, and CLI
 capability reports outside the checkout, then executes one scripted DirectEnv
-step for each installed Direct package outside the checkout. The Direct/Manager
+step with the installed Direct package. The Direct/Manager
 behavior test uses the checked-in Direct Task implementation, a Manager
 registration, a scripted Session, and independent numeric expectations for
 actions, observations, rewards, termination, reset masks, and invalid Slots.
@@ -277,7 +243,7 @@ These are Python checks; they do not validate UE execution, Chaos behavior,
 training quality, or game deployment. Those remain separate Issue #6 acceptance
 gates.
 
-See [Write tests](../tests/README.md#write-tests-write-package-and-generator-tests) for the test procedure.
+See [Write tests](../tests/README.md#write-tests-write-package-tests) for the test procedure.
 [Issue #6](https://github.com/zpyc1oud/EmbodiedUE/issues/6) tracks the remaining external Task acceptance.
 
 ## Extend numeric input declarations
