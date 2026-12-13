@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal, cast
@@ -47,22 +49,43 @@ def _format_float_cell(value: object) -> str:
     return "-"
 
 
-def _render_behavior_metrics(behavior_metrics: object) -> list[str]:
-    if behavior_metrics is None:
-        return []
+def _step_count_error(item: Mapping[str, object], key: str) -> str:
+    steps = item.get(key)
+    if key in item and (type(steps) is not int or steps <= 0):
+        return f"passed requires positive integer {key}; got {steps!r}"
+    return ""
+
+
+def _behavior_error(item: Mapping[str, object], steps_key: str) -> str:
+    if "passed" not in item and "status" not in item and not item.get("fault_error"):
+        return "missing passed/status"
+    status = str(item.get("status", "passed")).strip().lower()
+    if item.get("passed", True) is True and status in {"passed", "verified (pass)"} and not item.get("fault_error"):
+        return _step_count_error(item, steps_key)
+    return ", ".join(f"{key}={item[key]}" for key in ("passed", "status", "fault_error") if key in item)
+
+
+def _render_behavior_metrics(behavior_metrics: object, source: str) -> tuple[list[str], list[EvidenceStatus]]:
+    lines = ["", f"### Behavior Verification (`{source}`)"]
+    statuses: list[EvidenceStatus] = []
     phases: object = behavior_metrics
-    policy_label: str | None = None
+    inferred_pass_error = ""
     if isinstance(behavior_metrics, Mapping):
         raw_policy = behavior_metrics.get("policy") or behavior_metrics.get("asset")
         if raw_policy is not None:
-            policy_label = str(raw_policy)
+            lines.extend(["", f"- **Policy Asset**: `{raw_policy}`"])
+        if "passed" in behavior_metrics or "status" in behavior_metrics or behavior_metrics.get("fault_error"):
+            error = _behavior_error(behavior_metrics, "total_control_steps")
+            if error:
+                statuses.append("Failed")
+                lines.append(f"- **Report**: **Failed** ({error})")
+        else:
+            inferred_pass_error = _step_count_error(behavior_metrics, "total_control_steps")
         phases = behavior_metrics.get("phases")
-    if not isinstance(phases, list) or not phases:
-        return []
-
-    lines = ["", "### Behavior Verification"]
-    if policy_label:
-        lines.extend(["", f"- **Policy Asset**: `{policy_label}`"])
+    if not isinstance(phases, list) or (not phases and not statuses):
+        raise ValueError(f"{source} requires a non-empty list of phases")
+    if not phases:
+        return lines, statuses
     lines.extend(
         [
             "",
@@ -70,23 +93,24 @@ def _render_behavior_metrics(behavior_metrics: object) -> list[str]:
             "|---|---|---:|---:|---:|---|",
         ]
     )
-    for item in phases:
-        if not isinstance(item, Mapping):
-            continue
+    for index, phase in enumerate(phases):
+        item = _as_mapping(phase, f"{source}.phases[{index}]")
         phase_name = str(item.get("phase_name") or item.get("name") or "<unnamed>")
-        if "passed" in item and isinstance(item["passed"], bool):
-            status = "Passed" if item["passed"] else "Failed"
-        else:
-            status = map_stage_status(str(item.get("status") or "not_run"))
+        error = _behavior_error(item, "control_steps")
+        status: EvidenceStatus = "Failed" if error else "Passed"
+        statuses.append(status)
         steps = item.get("control_steps")
         steps_text = str(steps) if isinstance(steps, int) and not isinstance(steps, bool) else "-"
         fwd_text = _format_float_cell(item.get("target_forward_cm_per_sec"))
         yaw_text = _format_float_cell(item.get("target_yaw_rate_deg_per_sec"))
-        summary_text = _escape_cell(str(item.get("summary") or ""))
+        summary_text = _escape_cell("; ".join(filter(None, (error, str(item.get("summary") or "")))))
         lines.append(
             f"| {_escape_cell(phase_name)} | **{status}** | {steps_text} | {fwd_text} | {yaw_text} | {summary_text} |"
         )
-    return lines
+    if inferred_pass_error and "Failed" not in statuses:
+        statuses.append("Failed")
+        lines.extend(["", f"- **Report**: **Failed** ({inferred_pass_error})"])
+    return lines, statuses
 
 
 def _render_artifacts(artifacts: object) -> list[str]:
@@ -127,47 +151,110 @@ def render_pr_evidence_markdown(
 ) -> str:
     """Render one deterministic PR validation Markdown block from a summary payload."""
 
+    return _render_evidence(
+        summary,
+        title=title,
+        include_commands=include_commands,
+        behavior_metrics=behavior_metrics,
+        artifacts=artifacts,
+        strict=False,
+        allow_blocked=False,
+    )[0]
+
+
+def _render_evidence(
+    summary: Mapping[str, object],
+    *,
+    title: str,
+    include_commands: bool,
+    behavior_metrics: object,
+    artifacts: Sequence[Mapping[str, str]] | None,
+    strict: bool,
+    allow_blocked: bool,
+) -> tuple[str, int]:
     stages = _as_stages(summary.get("stages"))
     raw_git = summary.get("git")
     git_info: Mapping[str, object] = _as_mapping(raw_git, "git") if raw_git is not None else {}
-
-    commit = str(git_info.get("commit") or "unavailable")
+    commit = git_info.get("commit")
     branch = str(git_info.get("branch") or "unavailable")
-    dirty_raw = git_info.get("dirty")
-    dirty_label = "Unknown" if dirty_raw is None else ("Dirty" if bool(dirty_raw) else "Clean")
-    dirty_files = git_info.get("dirty_files")
+    dirty = git_info.get("dirty")
+    dirty_files = git_info.get("dirty_files", [])
+    issues: list[str] = []
+    if (
+        not isinstance(commit, str)
+        or not re.fullmatch(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?", commit)
+        or not commit.strip("0")
+    ):
+        issues.append("git.commit must be a full, nonzero SHA")
+    if dirty is not False:
+        issues.append("git.dirty must be false")
+    elif dirty_files != []:
+        issues.append("git.dirty_files conflicts with git.dirty=false")
+    dirty_label = "Dirty" if dirty is True else ("Unknown" if issues else "Clean")
 
-    mapped_rows: list[tuple[str, EvidenceStatus, str, str, str, list[str] | None]] = []
-    counts: dict[EvidenceStatus, int] = {"Passed": 0, "Failed": 0, "Blocked": 0}
+    if not stages:
+        issues.append("No stages recorded")
+    stage_lines: list[str] = []
+    commands: list[str] = []
+    statuses: list[EvidenceStatus] = []
     for stage in stages:
         name = str(stage.get("name") or "<unnamed>")
         raw_status = str(stage.get("status") or "not_run")
-        evidence_status = map_stage_status(raw_status)
-        counts[evidence_status] += 1
+        status = map_stage_status(raw_status)
+        rc = stage.get("returncode")
+        detail = str(stage.get("detail") or "")
+        if status == "Passed" and (type(rc) is not int or rc != 0):
+            status = "Failed"
+            detail = f"passed requires integer returncode 0; got {rc!r}"
+        elif status == "Blocked":
+            if rc is not None:
+                status = "Failed"
+                detail = f"{raw_status} conflicts with returncode {rc!r}"
+            elif raw_status.strip().lower() != "blocked":
+                issues.append(f"{name}: status={raw_status} is not an explicit blocker")
+        statuses.append(status)
         duration = stage.get("duration_s")
         duration_text = f"{float(duration):.1f}s" if isinstance(duration, (int, float)) else "-"
-        rc = stage.get("returncode")
         rc_text = str(rc) if rc is not None else "-"
-        detail = str(stage.get("detail") or (raw_status if evidence_status != "Passed" else ""))
-        cmd_raw = stage.get("command")
-        cmd = [str(part) for part in cmd_raw] if isinstance(cmd_raw, list) else None
-        mapped_rows.append((name, evidence_status, duration_text, rc_text, detail, cmd))
+        if status != "Passed" and not detail:
+            detail = raw_status
+        stage_lines.append(
+            f"| {_escape_cell(name)} | **{status}** | {duration_text} | {rc_text} | {_escape_cell(detail)} |"
+        )
+        cmd = stage.get("command")
+        if include_commands and isinstance(cmd, list) and cmd:
+            commands.append(f"[{name}] {' '.join(str(part) for part in cmd)}")
 
+    allow_partial = allow_blocked and "Passed" in statuses and not issues
+    reports: dict[str, object] = {}
+    if "behavior_metrics" in summary:
+        reports["behavior_metrics"] = summary["behavior_metrics"]
+    if behavior_metrics is not None:
+        reports["--behavior-report"] = behavior_metrics
+    behavior_lines: list[str] = []
+    for source, report in reports.items():
+        section, results = _render_behavior_metrics(report, source)
+        behavior_lines.extend(section)
+        statuses.extend(results)
+
+    counts = Counter(statuses)
     overall: EvidenceStatus
-    if counts["Failed"] > 0:
+    if counts["Failed"]:
         overall = "Failed"
-    elif counts["Blocked"] > 0 or not mapped_rows:
+    elif issues or counts["Blocked"]:
         overall = "Blocked"
     else:
         overall = "Passed"
+    exit_code = int(overall == "Failed" or (strict and overall == "Blocked" and not allow_partial))
 
     lines = [
         f"## {title}",
         "",
         f"- **Overall**: **{overall}** "
         f"(Passed: {counts['Passed']}, Failed: {counts['Failed']}, Blocked: {counts['Blocked']})",
-        f"- **Git Commit**: `{commit}` (`{branch}`, Working Tree: **{dirty_label}**)",
+        f"- **Git Commit**: `{commit or 'unavailable'}` (`{branch}`, Working Tree: **{dirty_label}**)",
     ]
+    lines.extend(f"- **Evidence gap**: {issue}" for issue in issues)
     if isinstance(dirty_files, list) and dirty_files:
         preview = ", ".join(f"`{item}`" for item in dirty_files[:10])
         suffix = f" (+{len(dirty_files) - 10} more)" if len(dirty_files) > 10 else ""
@@ -187,11 +274,8 @@ def render_pr_evidence_markdown(
             "|---|---|---:|---:|---|",
         ]
     )
-    for name, status, duration_text, rc_text, detail, _ in mapped_rows:
-        lines.append(f"| {name} | **{status}** | {duration_text} | {rc_text} | {_escape_cell(detail)} |")
-
-    effective_behavior = behavior_metrics if behavior_metrics is not None else summary.get("behavior_metrics")
-    lines.extend(_render_behavior_metrics(effective_behavior))
+    lines.extend(stage_lines)
+    lines.extend(behavior_lines)
 
     merged_artifacts: list[object] = []
     raw_summary_artifacts = summary.get("artifacts")
@@ -201,34 +285,12 @@ def render_pr_evidence_markdown(
         merged_artifacts.extend(artifacts)
     lines.extend(_render_artifacts(merged_artifacts))
 
-    if include_commands:
-        command_rows = [(name, cmd) for name, _, _, _, _, cmd in mapped_rows if cmd]
-        if command_rows:
-            lines.extend(["", "<details>", "<summary>Executed commands</summary>", "", "```text"])
-            for name, cmd in command_rows:
-                lines.append(f"[{name}] {' '.join(cmd)}")
-            lines.extend(["```", "</details>"])
+    if commands:
+        lines.extend(
+            ["", "<details>", "<summary>Executed commands</summary>", "", "```text", *commands, "```", "</details>"]
+        )
 
-    return "\n".join(lines) + "\n"
-
-
-def _evaluate_exit_code(
-    summary: Mapping[str, object],
-    *,
-    strict: bool,
-    allow_blocked: bool,
-) -> int:
-    stages = _as_stages(summary.get("stages"))
-    statuses = [map_stage_status(str(stage.get("status") or "not_run")) for stage in stages]
-    if "Failed" in statuses:
-        return 1
-    if strict:
-        raw_git = summary.get("git")
-        if isinstance(raw_git, Mapping) and bool(raw_git.get("dirty")):
-            return 1
-        if not allow_blocked and ("Blocked" in statuses or not statuses):
-            return 1
-    return 0
+    return "\n".join(lines) + "\n", exit_code
 
 
 def _parse_artifact_specs(raw_specs: Sequence[str] | None) -> list[dict[str, str]]:
@@ -266,25 +328,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Return non-zero if tree is dirty or any stage is Failed/Blocked.",
+        help="Require a clean revision and passing stages and behavior reports.",
     )
     parser.add_argument(
         "--allow-blocked",
         action="store_true",
-        help="With --strict, permit Blocked stages (e.g., UE checks on Linux CI) while still failing on Failed/Dirty.",
+        help="With --strict, permit explicit blockers alongside passed stages on a verified clean revision.",
     )
     args = parser.parse_args(argv)
 
     try:
-        loaded = yaml.safe_load(args.summary.read_text(encoding="utf-8"))
-        summary = _as_mapping(loaded, "root")
-        behavior_metrics = (
-            yaml.safe_load(args.behavior_report.read_text(encoding="utf-8"))
-            if args.behavior_report is not None
-            else None
-        )
-        markdown = render_pr_evidence_markdown(
+        with args.summary.open(encoding="utf-8") as stream:
+            summary = _as_mapping(yaml.safe_load(stream), "root")
+        behavior_metrics = None
+        if args.behavior_report is not None:
+            with args.behavior_report.open(encoding="utf-8") as stream:
+                behavior_metrics = yaml.safe_load(stream)
+            if behavior_metrics is None:
+                raise ValueError("--behavior-report is empty")
+        markdown, exit_code = _render_evidence(
             summary,
+            strict=args.strict,
+            allow_blocked=args.allow_blocked,
             title=args.title,
             include_commands=not args.no_commands,
             behavior_metrics=behavior_metrics,
@@ -299,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         args.output.write_text(markdown, encoding="utf-8")
     else:
         print(markdown, end="")
-    return _evaluate_exit_code(summary, strict=args.strict, allow_blocked=args.allow_blocked)
+    return exit_code
 
 
 if __name__ == "__main__":

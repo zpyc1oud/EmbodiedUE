@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import argparse
 import runpy
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
 
 import pytest
+import yaml
 
 from scripts.test_runner_support import TestRun, add_runner_flags
 from tests.e2e.support.host import host_environment, resolve_test_host, worker_log_path
@@ -81,6 +84,65 @@ def test_root_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("UE_ROOT", str(tmp_path / "first"))
     monkeypatch.setenv("UE_58_ROOT", str(tmp_path / "second"))
     assert resolve_test_host().ue_executable == tmp_path / "first/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+
+
+@pytest.mark.parametrize("case", ["no_commit", "status_unavailable", "detached", "dirty"])
+def test_saved_run_preserves_git_uncertainty_and_detached_head(
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        monkeypatch.delenv(key, raising=False)
+    repo = tmp_path / "git"
+    repo.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+    git("init", "-q")
+    commit = "unavailable"
+    if case != "no_commit":
+        git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        )
+        git("switch", "--detach", "-q")
+        commit = git("rev-parse", "HEAD")
+    if case == "dirty":
+        (repo / "change.txt").write_text("change", encoding="utf-8")
+        git("add", "-f", "change.txt")
+    # In the Git directory HEAD resolves, but status needs a working tree.
+    root = repo / ".git" if case == "status_unavailable" else repo
+    monkeypatch.setattr("scripts.test_runner_support.REPO_ROOT", root)
+    run = TestRun(tmp_path / "reports", ["Probe"], 15, show_progress=False)
+    assert run.run(0, [sys.executable, "-c", "print('ok')"]) == 0
+    path = run.directory / "summary.yaml"
+    provenance = yaml.safe_load(path.read_text(encoding="utf-8"))["git"]
+    assert provenance["commit"] == commit
+    assert provenance["dirty"] is {"detached": False, "dirty": True}.get(case)
+    assert provenance["dirty_files"] == (["change.txt"] if case == "dirty" else [])
+    if case == "detached":
+        assert provenance["branch"] == "HEAD"
+    proc = subprocess.run(
+        [sys.executable, "scripts/dev.py", "evidence", "render", "--summary", str(path), "--strict"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == (0 if case == "detached" else 1), proc.stderr
+    assert ("**Overall**: **Passed**" in proc.stdout) == (case == "detached")
+    if case in {"no_commit", "status_unavailable"}:
+        assert "Working Tree: **Unknown**" in proc.stdout
 
 
 def test_missing_host_is_blocked_without_running_stage(tmp_path: Path) -> None:

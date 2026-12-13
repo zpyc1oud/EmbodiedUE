@@ -94,7 +94,7 @@ class GitProvenance:
 
     commit: str
     branch: str
-    dirty: bool
+    dirty: bool | None
     dirty_files: list[str]
 
 
@@ -118,15 +118,17 @@ def capture_git_provenance(repo_root: Path = REPO_ROOT) -> GitProvenance:
 
     commit_rc, commit_out = _run_git("rev-parse", "HEAD")
     if commit_rc != 0 or not commit_out.strip():
-        return GitProvenance(commit="unavailable", branch="unavailable", dirty=False, dirty_files=[])
+        return GitProvenance(commit="unavailable", branch="unavailable", dirty=None, dirty_files=[])
     branch_rc, branch_out = _run_git("branch", "--show-current")
-    branch = branch_out.strip() if branch_rc == 0 and branch_out.strip() else "HEAD"
+    branch = (branch_out.strip() or "HEAD") if branch_rc == 0 else "unavailable"
     status_rc, status_out = _run_git("status", "--porcelain=v1")
-    dirty_files = [line[3:].strip() for line in status_out.splitlines() if status_rc == 0 and len(line) >= 4]
+    if status_rc != 0:
+        return GitProvenance(commit=commit_out.strip(), branch=branch, dirty=None, dirty_files=[])
+    dirty_files = [line[3:].strip() for line in status_out.splitlines() if len(line) >= 4]
     return GitProvenance(
         commit=commit_out.strip(),
         branch=branch,
-        dirty=bool(dirty_files),
+        dirty=bool(status_out),
         dirty_files=dirty_files,
     )
 
