@@ -138,7 +138,6 @@ files = [
     "scripts/generate_state_chart.py",
     "scripts/package_plugin.py",
     "scripts/select_impacted_tests.py",
-    "scripts/validate_policy_zoo.py",
 ]
 
 [tool.pyright]

@@ -60,10 +60,11 @@ def test_e2e_script_and_test_edits_route_e2e_smoke() -> None:
     assert plan_impacted_tests(["tests/e2e/test_session_lifecycle.py"]).run_e2e_smoke is True
 
 
-def test_deleted_unit_test_selects_its_suite_only_for_git_deletions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("suite", ["tests/python/unit", "tests/tooling"])
+def test_deleted_test_selects_its_suite_only_for_git_deletions(
+    suite: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    removed = "tests/python/unit/test_removed.py"
+    removed = f"{suite}/test_deleted.py"
     existing = "tests/tooling/test_impacted_tests.py"
 
     def diff(command: list[str], **kwargs: object) -> str:
@@ -74,6 +75,6 @@ def test_deleted_unit_test_selects_its_suite_only_for_git_deletions(
     assert main(["--base", "main", "--json"]) == 0
     plan = json.loads(capsys.readouterr().out)
     assert plan["changed_files"] == [removed, existing]
-    assert plan["pytest_targets"] == ["tests/python/unit", existing]
+    assert plan["pytest_targets"] == [suite, existing]
     assert main(["--files", removed, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["pytest_targets"] == [removed]

@@ -50,9 +50,6 @@ jobs:
       - name: Run documentation checks
         run: uv run --no-sync python scripts/check_docs.py
 
-      - name: Validate Policy Zoo catalog
-        run: uv run --no-sync python scripts/validate_policy_zoo.py
-
       - name: Fetch plugin content for boundary checks
         run: git lfs pull --include='engine/Plugins/UERLEngine/Content/**' --exclude='' origin
 

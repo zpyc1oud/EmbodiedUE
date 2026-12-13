@@ -133,7 +133,6 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
     return [
         ("Arch Boundaries", [python_executable, "scripts/check_arch_boundaries.py", "--strict"]),
         ("Docs", [python_executable, "scripts/check_docs.py"]),
-        ("Policy Zoo", [python_executable, "scripts/validate_policy_zoo.py"]),
         ("Protocol Codegen", [python_executable, "scripts/generate_protocol.py", "--check"]),
         ("Session State Chart", [python_executable, "scripts/generate_state_chart.py", "--check"]),
         ("Anti-Slop", [python_executable, "scripts/check_slop.py"]),

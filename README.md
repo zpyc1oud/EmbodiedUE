@@ -129,9 +129,8 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 
 **Where we are going next** *(live tracking in **[Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**)*:
 
-1. **Plug-and-Play Pretrained Policy Zoo ([#81](https://github.com/zpyc1oud/EmbodiedUE/issues/81))** — Curated, benchmarked `.uerlpol` policies plus clean self-contained `UERLEngine` plugin distribution so game developers can test and drop in physical robots in minutes.
-2. **User-Facing Agent Training Skill ([#82](https://github.com/zpyc1oud/EmbodiedUE/issues/82))** — An external `embodied-train-policy` skill guiding AI coding agents to scaffold tasks, run smoke checks, inspect rollouts/videos, iterate rewards, and export `.uerlpol` assets — lowering the RL barrier for pure game developers.
-3. **`v0.1.0` Release Candidate & Packaging Gates ([#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53))** — Clean-host Win64 packaged verification and zero-Python plugin drop-in acceptance.
+1. **User-Facing Agent Training Skill ([#82](https://github.com/zpyc1oud/EmbodiedUE/issues/82))** — An external `embodied-train-policy` skill guiding AI coding agents to scaffold tasks, run smoke checks, inspect rollouts/videos, iterate rewards, and export `.uerlpol` assets — lowering the RL barrier for pure game developers.
+2. **`v0.1.0` Release Candidate & Packaging Gates ([#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53))** — Clean-host Win64 packaged verification and zero-Python plugin drop-in acceptance.
 
 ## Documentation & Contributing
 
@@ -140,7 +139,6 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 | Host profiles, training recipes, video recording | [Training Guide](docs/training.md) |
 | AI coding agent training workflow (`uerl` CLI) | [embodied-train-policy Skill](skills/embodied-train-policy/SKILL.md) |
 | Importing `.uerlpol`, Blueprint/AI integration, packaging | [Deployment Guide](docs/deployment.md) |
-| Pretrained Policy Zoo & 5-minute zero-Python UE 5.8 quickstart | [Policy Zoo Quickstart](docs/policy-zoo.md) |
 | UE 5.8 native component & Details architecture | [UE 5.8 Native Architecture](docs/ue58-native-architecture.md) |
 | Adding robots, external tasks, or numeric inputs | [Extending EmbodiedUE](docs/extending.md) |
 | Operators, units, timing, and architecture contracts | [Architecture Reference](docs/architecture.md) |

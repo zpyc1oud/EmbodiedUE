@@ -126,9 +126,8 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 
 **后续演进方向** *（动态进度与验收门禁统一追踪在 **[开发路线图 (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**）*：
 
-1. **开箱即用预训练策略库与极简插件分发（[#81](https://github.com/zpyc1oud/EmbodiedUE/issues/81)）** — 沉淀带标准化评测卡的多机器人 `.uerlpol` 基线策略与独立 `UERLEngine` 插件包，让游戏开发者几分钟即可拖入试玩。
-2. **面向游戏开发者的 Agent 训练 Skill（[#82](https://github.com/zpyc1oud/EmbodiedUE/issues/82)）** — 提供外部用户侧 `embodied-train-policy` Skill，指导 AI Coding Agent 帮纯游戏开发者搭任务、跑烟测、诊断视频/指标、调奖励并导出 `.uerlpol`，大幅降低 RL 门槛。
-3. **`v0.1.0` 候选发布与独立打包验收（[#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53)）** — 完成干净宿主环境下的 Win64 打包实测与零 Python 插件导入闭环。
+1. **面向游戏开发者的 Agent 训练 Skill（[#82](https://github.com/zpyc1oud/EmbodiedUE/issues/82)）** — 提供外部用户侧 `embodied-train-policy` Skill，指导 AI Coding Agent 帮纯游戏开发者搭任务、跑烟测、诊断视频/指标、调奖励并导出 `.uerlpol`，大幅降低 RL 门槛。
+2. **`v0.1.0` 候选发布与独立打包验收（[#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53)）** — 完成干净宿主环境下的 Win64 打包实测与零 Python 插件导入闭环。
 
 ## 文档索引与贡献
 

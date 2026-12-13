@@ -90,9 +90,9 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
         elif path.startswith("tests/e2e/"):
             run_ue_automation = True
             run_e2e_smoke = True
-        elif path.startswith("tests/python/unit/") and path in deleted and path.endswith(".py"):
-            # Only an explicit Git deletion can substitute the suite for a missing unit test.
-            pytest_targets.add("tests/python/unit")
+        elif path in deleted and path.endswith(".py") and path.startswith(("tests/python/unit/", "tests/tooling/")):
+            # Only an explicit Git deletion can substitute the suite for a missing test.
+            pytest_targets.add("tests/tooling" if path.startswith("tests/tooling/") else "tests/python/unit")
         elif path.startswith("tests/"):
             pytest_targets.add(path if path.endswith(".py") else "tests/tooling")
         elif path.startswith(

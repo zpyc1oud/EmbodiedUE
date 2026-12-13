@@ -19,7 +19,6 @@ def test_static_only_commands_mirror_ci_gates() -> None:
     assert names == [
         "Arch Boundaries",
         "Docs",
-        "Policy Zoo",
         "Protocol Codegen",
         "Session State Chart",
         "Anti-Slop",
@@ -30,10 +29,9 @@ def test_static_only_commands_mirror_ci_gates() -> None:
     ]
     assert stages[0][1] == ["python", "scripts/check_arch_boundaries.py", "--strict"]
     assert stages[1][1] == ["python", "scripts/check_docs.py"]
-    assert stages[2][1] == ["python", "scripts/validate_policy_zoo.py"]
-    assert stages[3][1] == ["python", "scripts/generate_protocol.py", "--check"]
-    assert stages[4][1] == ["python", "scripts/generate_state_chart.py", "--check"]
-    assert stages[5][1] == ["python", "scripts/check_slop.py"]
+    assert stages[2][1] == ["python", "scripts/generate_protocol.py", "--check"]
+    assert stages[3][1] == ["python", "scripts/generate_state_chart.py", "--check"]
+    assert stages[4][1] == ["python", "scripts/check_slop.py"]
 
 
 def test_static_only_covers_every_gate_in_static_checks_workflow() -> None:

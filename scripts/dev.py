@@ -24,7 +24,6 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "slop": ("scripts.check_slop", "Run ratcheted Python/C++ anti-slop quality gates."),
         "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
         "protocol": ("scripts.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
-        "policy-zoo": ("scripts.validate_policy_zoo", "Validate the Policy Zoo catalog."),
         "static": ("scripts.run_all_tests", "Run the full CI-equivalent static gate suite (--static-only)."),
         "feature-map": ("scripts.generate_feature_map", "Verify docs/feature-map.yaml matches the codebase."),
         "state-chart": ("scripts.generate_state_chart", "Verify docs/session-state-chart.md matches session code."),

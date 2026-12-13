@@ -22,7 +22,6 @@ dev_cli:
     - slop
     - docs
     - protocol
-    - policy-zoo
     - static
     - feature-map
     - state-chart
@@ -69,6 +68,7 @@ boundary_rules:
 - UE_BLUEPRINT_ABI_HYGIENE
 - CPP_NNE_CONFINEMENT
 - CPP_POLICY_CORE_CONFINEMENT
+- CPP_TEST_LAYOUT_PARITY
 ue_plugins:
   UERLEngine:
     descriptor: engine/Plugins/UERLEngine/UERLEngine.uplugin

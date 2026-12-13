@@ -50,7 +50,6 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(dev, "_dispatch", fake_dispatch)
     assert dev.main(["check", "boundaries", "--strict", "--json"]) == 0
     assert dev.main(["check", "protocol"]) == 0
-    assert dev.main(["check", "policy-zoo"]) == 0
     assert dev.main(["gen", "protocol"]) == 0
     assert dev.main(["test", "e2e", "--suite", "worker"]) == 0
     assert dev.main(["check", "static", "--no-progress"]) == 0
@@ -59,7 +58,6 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     assert captured == [
         ("scripts.check_arch_boundaries", ["--strict", "--json"]),
         ("scripts.generate_protocol", ["--check"]),
-        ("scripts.validate_policy_zoo", []),
         ("scripts.generate_protocol", []),
         ("scripts.run_e2e", ["--suite", "worker"]),
         ("scripts.run_all_tests", ["--static-only", "--no-progress"]),

@@ -4,8 +4,17 @@
 
 ## Contents
 
+- [Try the bundled PhantomX](#try-the-bundled-phantomx)
 - [In-game policy deployment](#in-game-deployment-guide)
 - [Validate a static-ground policy deployment](#policy-deployment-validation)
+
+## Try the bundled PhantomX
+
+The UE 5.8 sample runs without Python or the `UERLTraining` plugin.
+
+1. Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/`. The archive includes the `UERLEngine/` directory, so the descriptor should be at `Plugins/UERLEngine/UERLEngine.uplugin`.
+2. Enable `UERLEngine`. In [game physics settings](#in-game-deployment-guide-game-physics-settings), set the async fixed timestep to `0.005 s` or enable substepping with `MaxSubstepDeltaTime = 0.005` and `MaxSubsteps >= 7`.
+3. In the Content Browser, enable **Show Plugin Content**, open `/UERLEngine/Maps/L_UERLQuickStart`, and press **Play** to run `DA_PhantomX_FlatWalk`.
 
 <a id="in-game-deployment-guide"></a>
 
