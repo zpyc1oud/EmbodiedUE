@@ -88,6 +88,13 @@ void UUERLStepPipeline::DeactivateForWorker()
 	bReady = false;
 	bGatePassed = false;
 	GateFailure.Reset();
+	PhysicsFrameCount = 0;
+	StepStartPhysicsFrame = 0;
+	StepStartSolverFrame = 0;
+	StepStartSolverTime = 0.0;
+	LastAckSolverFrame = 0;
+	LastAckSolverTime = 0.0;
+	CompletedSteps = 0;
 	PendingBatchFrames = 0;
 }
 

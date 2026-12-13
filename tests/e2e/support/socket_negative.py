@@ -7,15 +7,38 @@ import subprocess
 import time
 from collections.abc import Callable
 from copy import deepcopy
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from tests.e2e.support.host import worker_log_path
-from tests.e2e.support.worker_runner import SEED, N, _free_port, _launch, _stop_process
+from tests.e2e.support.worker_runner import SEED, TRAIN_MAP, N, _free_port, _launch, _stop_process
 from tests.protocol.support import protocol
 from tests.protocol.support.socket_client import SocketBridgeClient, SocketBridgeError
 
+if TYPE_CHECKING:
+    from tests.e2e.support.shared_host import SharedWorkerPool
 
-def _run_error_case(name: str, action: Callable[[SocketBridgeClient], dict[str, object]]) -> str:
+
+def _run_error_case(
+    name: str,
+    action: Callable[[SocketBridgeClient], dict[str, object]],
+    *,
+    shared_host: SharedWorkerPool | None = None,
+) -> str:
+    if shared_host is not None:
+        with shared_host.session(TRAIN_MAP) as port:
+            client = SocketBridgeClient("127.0.0.1", port, N, SEED)
+            try:
+                client.connect(timeout_s=30.0)
+                error = action(client)
+                code = str(error["code"])
+                print(f"[VERIFY] destructive case {name}: {code}")
+                return code
+            finally:
+                if client.sock is not None:
+                    client.sock.close()
+                    client.sock = None
+
     port = _free_port()
     log_path = worker_log_path(f"_ue_worker_{name}")
     with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
@@ -36,7 +59,7 @@ def _run_error_case(name: str, action: Callable[[SocketBridgeClient], dict[str, 
                 _stop_process(proc)
 
 
-def run_envelope_error_matrix() -> dict[str, str]:
+def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) -> dict[str, str]:
     """Run malformed envelope cases and compare each stable protocol error code."""
 
     def unknown_field(client: SocketBridgeClient) -> dict[str, object]:
@@ -113,7 +136,9 @@ def run_envelope_error_matrix() -> dict[str, str]:
         "legacy_worker_config": (legacy_worker_config, "CONFIG_REJECTED"),
         "wrong_layout": (wrong_layout, "PAYLOAD_INVALID"),
     }
-    results = {name: _run_error_case(name, action) for name, (action, _expected) in cases.items()}
+    results = {
+        name: _run_error_case(name, action, shared_host=shared_host) for name, (action, _expected) in cases.items()
+    }
     for name, (_action, expected) in cases.items():
         if results[name] != expected:
             raise AssertionError(f"{name}: expected {expected}, got {results[name]}")

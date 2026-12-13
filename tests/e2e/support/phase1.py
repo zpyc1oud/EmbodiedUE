@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from tests.e2e.support.host import worker_log_path
 from tests.e2e.support.worker_runner import SEED, N, _free_port, _launch, _stop_process, run_session
 from tests.protocol.support.socket_client import SocketBridgeClient, SocketBridgeError
+
+if TYPE_CHECKING:
+    from tests.e2e.support.shared_host import SharedWorkerPool
 
 
 def run_negative_gate() -> bool:
@@ -42,19 +45,25 @@ def run_negative_gate() -> bool:
     return rejected
 
 
-def run_repeat(runs: int = 3, steps: int = 120) -> bool:
+def run_repeat(
+    runs: int = 3,
+    steps: int = 120,
+    *,
+    shared_host: SharedWorkerPool | None = None,
+) -> bool:
     """Compare bounded same-machine runs against the documented spread tolerance.
 
     Args:
         runs: Number of independent Worker runs.
         steps: Steps executed by each run.
+        shared_host: Optional persistent host pool for reusing one UE process.
 
     Returns:
         ``True`` when every run completes and maximum-cart-position spread is
         within the repeatability tolerance.
     """
 
-    results = [run_session(num_steps=steps) for _ in range(runs)]
+    results = [run_session(num_steps=steps, shared_host=shared_host) for _ in range(runs)]
     positions = [float(cast(float, result["max_cart_pos"])) for result in results]
     spread = max(positions) - min(positions)
     relative = spread / max(abs(max(positions)), 1e-9)
@@ -62,18 +71,23 @@ def run_repeat(runs: int = 3, steps: int = 120) -> bool:
     return all(result["steps"] == steps for result in results) and relative <= 1e-2
 
 
-def run_stability(steps: int = 1000) -> bool:
+def run_stability(
+    steps: int = 1000,
+    *,
+    shared_host: SharedWorkerPool | None = None,
+) -> bool:
     """Run a bounded Worker trajectory and require progress plus physical motion.
 
     Args:
         steps: Number of external steps to execute.
+        shared_host: Optional persistent host pool for reusing one UE process.
 
     Returns:
         ``True`` when the Worker completes all steps and observes non-zero cart
         motion.
     """
 
-    result = run_session(num_steps=steps)
+    result = run_session(num_steps=steps, shared_host=shared_host)
     return cast(int, result["steps"]) == steps and float(cast(float, result["max_cart_pos"])) > 0.01
 
 

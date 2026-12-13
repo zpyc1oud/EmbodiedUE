@@ -7,6 +7,7 @@ from typing import cast
 import numpy as np
 
 from tests.e2e.support.phase1 import run_negative_gate, run_repeat, run_stability
+from tests.e2e.support.shared_host import SharedWorkerPool
 from tests.e2e.support.socket_negative import (
     run_active_step_timeout,
     run_envelope_error_matrix,
@@ -31,9 +32,9 @@ def test_initialize_releases_one_physics_frame_without_starting_an_episode() -> 
     print("[VERIFY] Initialize stabilization owns one physics frame and no Task episode")
 
 
-def test_ac_ue001_normal_worker_step_reset_chain() -> None:
+def test_ac_ue001_normal_worker_step_reset_chain(shared_ue_host: SharedWorkerPool) -> None:
     """Prove real physics, VecEnv shapes, and sparse reset behavior over 200 steps."""
-    stats = run_session(num_steps=200)
+    stats = run_session(num_steps=200, shared_host=shared_ue_host)
 
     assert stats["steps"] == 200
     assert cast(int, stats["resets"]) > 0
@@ -47,22 +48,22 @@ def test_ac_ue002_invalid_physics_gate_is_rejected() -> None:
     print("[VERIFY] AC-UE-002: invalid physics gate is rejected")
 
 
-def test_ac_ue003_same_input_is_repeatable() -> None:
+def test_ac_ue003_same_input_is_repeatable(shared_ue_host: SharedWorkerPool) -> None:
     """Verify three same-machine runs stay within the documented tolerance."""
-    assert run_repeat(runs=3, steps=120) is True
+    assert run_repeat(runs=3, steps=120, shared_host=shared_ue_host) is True
     print("[VERIFY] AC-UE-003: repeated runs are deterministic within tolerance")
 
 
-def test_ac_ue004_long_running_worker_remains_stable() -> None:
+def test_ac_ue004_long_running_worker_remains_stable(shared_ue_host: SharedWorkerPool) -> None:
     """Verify a bounded long run stays alive and observes physical motion."""
-    assert run_stability(steps=600) is True
+    assert run_stability(steps=600, shared_host=shared_ue_host) is True
     print("[VERIFY] AC-UE-004: bounded long-run stability holds")
 
 
-def test_ac_u4_005_destructive_envelope_errors_are_stable() -> None:
+def test_ac_u4_005_destructive_envelope_errors_are_stable(shared_ue_host: SharedWorkerPool) -> None:
     """Verify malformed envelope, config, and state requests return stable errors."""
 
-    run_envelope_error_matrix()
+    run_envelope_error_matrix(shared_host=shared_ue_host)
     print("[VERIFY] AC-U4-005: state, sequence, session, config, key, and layout errors are stable")
 
 

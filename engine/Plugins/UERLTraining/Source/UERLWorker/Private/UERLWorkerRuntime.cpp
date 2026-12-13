@@ -425,6 +425,10 @@ void FUERLWorkerRuntime::NotifyBridgeDisconnected()
 {
 	bBridgeDisconnected.Store(true);
 	WakeRequestWaiter();
+	if (Phase.Load() == EUERLWorkerPhase::Failed)
+	{
+		NotifySessionEnded(EUERLSessionEndReason::WorkerFatal);
+	}
 }
 
 void FUERLWorkerRuntime::WakeRequestWaiter()

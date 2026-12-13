@@ -206,14 +206,15 @@ def test_e2e_session_launch_uses_selected_host(
 
     def _invoke() -> None:
         if case == "test_phantomx_default_pose_settles_without_spurious_reset":
-            callback(tmp_path, terrain_level=0)
+            callback(tmp_path, terrain_level=0, shared_ue_host=None)
         elif case == "test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values":
             callback(
                 tmp_path,
                 map_name="/Engine/Maps/Entry",
+                shared_ue_host=None,
             )
         else:
-            callback(tmp_path)
+            callback(tmp_path, shared_ue_host=None)
 
     with pytest.raises(_LaunchBoundaryReached):
         _invoke()

@@ -3,10 +3,10 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UERLPhysicsBackend.h"
 #include "UERLViewportObserver.h"
 #include "UERLStepPipeline.generated.h"
 
-class IUERLPhysicsBackend;
 class UUERLStepPipeline;
 
 struct FUERLPrePhysicsTickFunction final : public FTickFunction

@@ -51,7 +51,13 @@ def isolated_terrain_run(overrides: Mapping[str, str]) -> ResolvedRunConfig:
     worker = replace(
         source.registration.worker_config_factory(),
         environment_id="uerl.environment.slot_isolated",
-        environment_config={"environment.spacing_x_m": 16.0, "environment.spacing_y_m": 6.0},
+        environment_config={
+            "environment.spacing_x_m": 16.0,
+            "environment.spacing_y_m": 6.0,
+            "environment.columns": 8.0,
+            "environment.origin_x_m": 10.0,
+            "environment.origin_y_m": 10.0,
+        },
         terrain_config=terrain_config(),
     )
     registration = replace(

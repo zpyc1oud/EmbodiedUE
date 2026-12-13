@@ -65,6 +65,12 @@ EUERLCommandLineParseResult UUERLSessionSubsystem::ParseCommandLine(
 	OutConfig.Ownership = FParse::Param(CommandLine, TEXT("uerlattach"))
 		? EUERLSessionOwnership::Attached
 		: EUERLSessionOwnership::Process;
+	OutConfig.bAutoReattach = FParse::Param(CommandLine, TEXT("uerlreattach"));
+	if (OutConfig.bAutoReattach && OutConfig.Ownership != EUERLSessionOwnership::Attached)
+	{
+		OutError = TEXT("-uerlreattach requires -uerlattach");
+		return EUERLCommandLineParseResult::Invalid;
+	}
 
 	FString Presentation;
 	if (!FParse::Value(CommandLine, TEXT("uerlpresentation="), Presentation))
@@ -129,7 +135,7 @@ bool UUERLSessionSubsystem::StartFromCommandLine()
 	if (Result == EUERLCommandLineParseResult::Invalid)
 	{
 		UE_LOG(LogUERLWorker, Error, TEXT("[VERIFY] rejected Worker command line: %s"), *Error);
-		if (Config.Ownership == EUERLSessionOwnership::Process)
+		if (Config.Ownership == EUERLSessionOwnership::Process || Config.bAutoReattach)
 		{
 			FPlatformMisc::RequestExitWithStatus(
 				true, UERLProcessExitCode::StartupFailure, TEXT("UUERLSessionSubsystem::StartFromCommandLine"));
@@ -142,7 +148,7 @@ bool UUERLSessionSubsystem::StartFromCommandLine()
 	if (!bStarted)
 	{
 		UE_LOG(LogUERLWorker, Error, TEXT("[VERIFY] Worker session startup failed: %s"), *Error);
-		if (Config.Ownership == EUERLSessionOwnership::Process)
+		if (Config.Ownership == EUERLSessionOwnership::Process || Config.bAutoReattach)
 		{
 			FPlatformMisc::RequestExitWithStatus(
 				true, UERLProcessExitCode::StartupFailure, TEXT("UUERLSessionSubsystem::StartFromCommandLine"));
@@ -194,7 +200,7 @@ bool UUERLSessionSubsystem::StartSession(const FUERLWorkerLaunchConfig& Config, 
 		return false;
 	}
 
-	FrameGate = NewObject<UUERLFrameGate>(this, TEXT("UERLFrameGate"));
+	FrameGate = NewObject<UUERLFrameGate>(this);
 	if (!GEngine || !FrameGate || !FUERLWorkerRuntime::Get().BindFrameGate(FrameGate))
 	{
 		UE_LOG(LogUERLWorker, Error, TEXT("[VERIFY] cannot install Frame Gate"));
@@ -235,10 +241,10 @@ void UUERLSessionSubsystem::HandleSessionEnded(EUERLSessionEndReason Reason)
 	{
 		return;
 	}
-	const EUERLSessionOwnership Ownership = ActiveConfig.Ownership;
+	const FUERLWorkerLaunchConfig EndedConfig = ActiveConfig;
 	const bool bGraceful = Reason == EUERLSessionEndReason::GracefulShutdown;
 	ShutdownSession();
-	if (Ownership == EUERLSessionOwnership::Process)
+	if (EndedConfig.Ownership == EUERLSessionOwnership::Process)
 	{
 		const uint8 ExitCode = bGraceful
 			? UERLProcessExitCode::Success
@@ -249,6 +255,19 @@ void UUERLSessionSubsystem::HandleSessionEnded(EUERLSessionEndReason Reason)
 		// Exit immediately so unrelated Editor async work cannot delay the ownership boundary.
 		FPlatformMisc::RequestExitWithStatus(
 			true, ExitCode, TEXT("UUERLSessionSubsystem::HandleSessionEnded"));
+	}
+	else if (EndedConfig.bAutoReattach && !bDeinitializing && !IsEngineExitRequested())
+	{
+		UE_LOG(LogUERLWorker, Display,
+			TEXT("[FLOW] attached Worker session closed (reason=%d); restarting listener for reattach"),
+			static_cast<int32>(Reason));
+		FString Error;
+		if (!StartAttached(EndedConfig, Error))
+		{
+			UE_LOG(LogUERLWorker, Error, TEXT("[VERIFY] Worker auto-reattach failed: %s"), *Error);
+			FPlatformMisc::RequestExitWithStatus(
+				true, UERLProcessExitCode::StartupFailure, TEXT("UUERLSessionSubsystem::HandleSessionEnded"));
+		}
 	}
 	else
 	{
@@ -292,6 +311,7 @@ void UUERLSessionSubsystem::ShutdownSession()
 
 void UUERLSessionSubsystem::Deinitialize()
 {
+	bDeinitializing = true;
 	Shutdown();
 	Super::Deinitialize();
 }

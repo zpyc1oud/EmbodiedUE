@@ -11,8 +11,9 @@ import sys
 import tempfile
 import time
 from collections.abc import Sequence
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from typing import Any, TextIO, cast
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 import torch
 
@@ -22,6 +23,9 @@ from uerl.core.config import PresentationMode
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
 from uerl.training import WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
+
+if TYPE_CHECKING:
+    from tests.e2e.support.shared_host import SharedWorkerPool
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 HOST_PROFILE = resolve_test_host()
@@ -190,15 +194,18 @@ def run_session(
     *,
     presentation: str = "none",
     attached: bool = False,
+    shared_host: SharedWorkerPool | None = None,
 ) -> dict[str, object]:
     """Run the real Worker through the product Session and DirectEnv seams."""
 
     assert os.path.exists(UE_CMD), f"UnrealEditor-Cmd not found: {UE_CMD}"
     assert os.path.exists(UPROJECT), f"uproject not found: {UPROJECT}"
+    if shared_host is not None and (presentation != "none" or attached):
+        raise ValueError("shared_host only supports standard headless non-attached sessions")
 
-    port = _free_port()
+    use_shared = shared_host is not None
     ownership = "attached" if attached else "process"
-    log_path = worker_log_path(f"_ue_worker_{presentation}_{ownership}")
+    log_path = "" if use_shared else worker_log_path(f"_ue_worker_{presentation}_{ownership}")
     presentation_mode = PresentationMode(presentation)
     stats: dict[str, object] = {
         "resets": 0,
@@ -210,7 +217,10 @@ def run_session(
         "host_survived_shutdown": False,
     }
     trajectory: list[bytes] = []
-    with tempfile.TemporaryDirectory(prefix="uerl-worker-run-") as run_directory:
+    with (
+        tempfile.TemporaryDirectory(prefix="uerl-worker-run-") as run_directory,
+        shared_host.session(TRAIN_MAP) if shared_host is not None else nullcontext(_free_port()) as port,
+    ):
         overrides = build_launch_overrides(
             ue_executable=Path(UE_CMD),
             project=Path(UPROJECT),
@@ -225,7 +235,7 @@ def run_session(
                 "logging.run_directory": run_directory,
             }
         )
-        overrides["session.mode"] = "attach" if attached else "launch"
+        overrides["session.mode"] = "attach" if (attached or use_shared) else "launch"
         config = build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
         proc: subprocess.Popen[str] | None = None
         raw_session: UERLSession | None = None
@@ -237,8 +247,12 @@ def run_session(
         max_cart_vel = 0.0
         step_count = 0
         controller = WorkerProcessController()
-        with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
-            if not attached:
+        with ExitStack() as log_stack:
+            log_file: TextIO | None = (
+                None if use_shared else log_stack.enter_context(open(log_path, "w", encoding="utf-8", errors="replace"))
+            )
+            if not attached and not use_shared:
+                assert log_file is not None
 
                 def start_worker(args: Sequence[str], **kwargs: Any) -> subprocess.Popen[str]:
                     return subprocess.Popen(
@@ -254,13 +268,14 @@ def run_session(
             try:
                 if attached:
                     assert config.session.worker_executable is not None
+                    assert log_file is not None
                     proc = _launch_resolved(
                         config.session.worker_executable,
                         config.session.worker_args,
                         log_file,
                     )
                 raw_session = UERLSession.open(config, process_controller=controller)
-                if not attached:
+                if not attached and not use_shared:
                     assert controller.handle is not None
                     assert controller.handle.process is not None
                     proc = controller.handle.process
@@ -338,10 +353,14 @@ def run_session(
                     terminate_host=attached,
                 )
 
-    if not attached and return_code != 0:
+    if not attached and not use_shared and return_code != 0:
         raise RuntimeError(f"UE Worker exited abnormally with code {return_code}; see {log_path}")
     stats["trajectory"] = tuple(trajectory)
     stats["return_code"] = return_code
+    if use_shared:
+        stats["rhi"] = "Null"
+        stats["viewport_window"] = False
+        return stats
     with open(log_path, encoding="utf-8", errors="replace") as log_file:
         log_text = log_file.read()
     stats["fixed_step_log_count"] = len(re.findall(r"\[VERIFY\] fixed step=", log_text))

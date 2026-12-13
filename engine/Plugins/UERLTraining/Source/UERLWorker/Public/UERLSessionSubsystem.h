@@ -49,6 +49,7 @@ private:
 	void ShutdownSession();
 
 	bool bSessionActivated = false;
+	bool bDeinitializing = false;
 	FUERLWorkerLaunchConfig ActiveConfig;
 
 	UPROPERTY(Transient)
