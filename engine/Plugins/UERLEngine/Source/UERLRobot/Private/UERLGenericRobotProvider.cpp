@@ -468,11 +468,7 @@ namespace
 				Ref.Owner = Slot.Owner.Get();
 				Ref.Component = Slot.Component.Get();
 				Ref.ConstraintIndices = &Slot.ConstraintIndices;
-				Ref.Origin = &Slot.Origin;
-				Ref.GroundRotation = &Slot.GroundRotation;
 				Ref.CanonicalBodies = &Slot.CanonicalBodies;
-				Ref.Targets = &Slot.Targets;
-				Ref.bTerrainBoundary = &Slot.bTerrainBoundary;
 				Ref.bPreserveOwnerTransform = Slot.bPreserveOwnerTransform;
 			}
 			FUERLSlotResetBatch BackendBatch;

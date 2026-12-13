@@ -50,6 +50,8 @@ public:
 		TConstArrayView<int32> ResetSlotIndices,
 		TConstArrayView<FUERLChaosSlotCache> Slots);
 
+	void InvalidateSlots(TConstArrayView<int32> InvalidatedSlotIndices);
+
 	bool ReadCompletedClock(FUERLSolverClockSnapshot& OutClock) const;
 
 	void ReadLatestJointTorques(

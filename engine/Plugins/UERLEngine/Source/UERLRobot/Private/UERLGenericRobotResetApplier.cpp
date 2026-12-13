@@ -310,7 +310,7 @@ namespace
 }
 
 bool BuildGenericRobotResetBatch(
-	TArrayView<FUERLRobotResetSlotRef> Slots,
+	TConstArrayView<FUERLRobotResetSlotRef> Slots,
 	const FUERLRobotTopology& Topology,
 	TConstArrayView<int32> ParentBodyIndices,
 	TConstArrayView<FUERLActuatorConfig> Actuators,
@@ -328,9 +328,8 @@ bool BuildGenericRobotResetBatch(
 
 	for (const FUERLResetRow& Row : Reset.Rows)
 	{
-		FUERLRobotResetSlotRef* Slot = Slots.IsValidIndex(Row.SlotId) ? &Slots[Row.SlotId] : nullptr;
-		if (!Slot || !Slot->Owner || !Slot->Component || !Slot->Origin || !Slot->GroundRotation
-			|| !Slot->CanonicalBodies || !Slot->Targets || !Slot->bTerrainBoundary)
+		const FUERLRobotResetSlotRef* Slot = Slots.IsValidIndex(Row.SlotId) ? &Slots[Row.SlotId] : nullptr;
+		if (!Slot || !Slot->Owner || !Slot->Component || !Slot->CanonicalBodies)
 		{
 			OutError = FString::Printf(TEXT("missing generic Robot body for reset Slot %d"), Row.SlotId);
 			return false;
@@ -349,7 +348,6 @@ bool BuildGenericRobotResetBatch(
 		}
 	}
 
-	// Stage provider-side metadata so caller commits only after PhysicsBackend->ResetSlots() succeeds.
 	for (FComputedSlotReset& Plan : Computed)
 	{
 		FUERLStagedSlotResetCommit& Commit = OutStagedCommits.AddDefaulted_GetRef();

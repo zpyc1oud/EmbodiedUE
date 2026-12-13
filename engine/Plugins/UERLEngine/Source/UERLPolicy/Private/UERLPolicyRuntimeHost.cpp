@@ -399,18 +399,6 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		UE_LOG(LogUERLPolicy, Warning, TEXT("[UERLPolicyRuntimeHost] SwitchBehavior %s"), *Gate.ToString());
 	}
 
-	// Ensure any newly introduced channels have their asset/declared defaults latched before swapping.
-	for (const FUERLControlChannelSpec& Spec : NewParsed.ControlInterface().Channels)
-	{
-		ChannelSIUnits.Add(Spec.Name, Spec.Units);
-		const TArray<float>* Existing = LatchedCommandsSI.Find(Spec.Name);
-		if (!Existing || Existing->Num() != Spec.Width)
-		{
-			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
-			CommandTimeouts.TouchChannel(Spec.Name);
-		}
-	}
-
 	FUERLPolicyControllerConfig NewConfig;
 	NewConfig.AssetPath = NewAsset.TargetMesh->GetPathName();
 	NewConfig.GroundOrigin = bHasMeasuredGroundOrigin ? MeasuredGroundOrigin : Owner.GetActorLocation();
@@ -432,8 +420,26 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		OutError,
 		NewAsset.CookedModelData.Get()))
 	{
-		LastError = OutError;
+		if (!Controller.IsInitialized())
+		{
+			Fault(OutError);
+		}
+		else
+		{
+			LastError = OutError;
+		}
 		return false;
+	}
+
+	for (const FUERLControlChannelSpec& Spec : NewParsed.ControlInterface().Channels)
+	{
+		ChannelSIUnits.Add(Spec.Name, Spec.Units);
+		const TArray<float>* Existing = LatchedCommandsSI.Find(Spec.Name);
+		if (!Existing || Existing->Num() != Spec.Width)
+		{
+			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
+			CommandTimeouts.TouchChannel(Spec.Name);
+		}
 	}
 
 	if (bCompletedImmediately)

@@ -27,8 +27,9 @@ public class UERLPolicy : ModuleRules
 
 		if (Target.bBuildEditor || Target.bBuildDeveloperTools)
 		{
-			// AIController / PathFollowingComponent are only used by Private/Tests/.
+			// AIController / PathFollowingComponent and FUERLInputRegistry are only used by Private/Tests/.
 			PrivateDependencyModuleNames.Add("AIModule");
+			PrivateDependencyModuleNames.Add("UERLProvider");
 		}
 
 		SetupGameplayDebuggerSupport(Target);

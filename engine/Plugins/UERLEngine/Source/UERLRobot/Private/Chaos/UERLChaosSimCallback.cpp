@@ -86,6 +86,7 @@ namespace
 		TArray<FVector> BodyTorquesNm;
 		TArray<float> SlotTorqueScales;
 		TArray<int32> ResetSlotIndices;
+		TArray<int32> InvalidatedSlotIndices;
 
 		bool bTopologyUpdated = false;
 		bool bSlotGroundUpsUpdated = false;
@@ -116,6 +117,7 @@ namespace
 			BodyTorquesNm.Reset();
 			SlotTorqueScales.Reset();
 			ResetSlotIndices.Reset();
+			InvalidatedSlotIndices.Reset();
 			bTopologyUpdated = false;
 			bSlotGroundUpsUpdated = false;
 			bTargetsUpdated = false;
@@ -552,7 +554,9 @@ namespace
 		: public Chaos::TSimCallbackObject<
 			FSimInput,
 			FSimOutput,
-			Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostSolve>
+			Chaos::ESimCallbackOptions::Presimulate
+				| Chaos::ESimCallbackOptions::PostSolve
+				| Chaos::ESimCallbackOptions::ParticleUnregister>
 	{
 	public:
 		virtual FName GetFNameForStatId() const override
@@ -562,6 +566,56 @@ namespace
 		}
 
 	private:
+		void InvalidateSlotPT(int32 SlotIdx)
+		{
+			if (SlotIdx < 0 || SlotIdx >= NumSlots)
+			{
+				return;
+			}
+			if (!SlotInvalidatedPT.IsValidIndex(SlotIdx))
+			{
+				SlotInvalidatedPT.SetNumZeroed(NumSlots);
+			}
+			if (SlotInvalidatedPT[SlotIdx] != 0)
+			{
+				return;
+			}
+			SlotInvalidatedPT[SlotIdx] = 1;
+			const int32 BodyBase = SlotIdx * BodiesPerSlot;
+			for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
+			{
+				const int32 FlatBody = BodyBase + BodyIdx;
+				if (BodyProxies.IsValidIndex(FlatBody)) { BodyProxies[FlatBody] = nullptr; }
+				if (BodyForcesN.IsValidIndex(FlatBody)) { BodyForcesN[FlatBody] = FVector::ZeroVector; }
+				if (BodyTorquesNm.IsValidIndex(FlatBody)) { BodyTorquesNm[FlatBody] = FVector::ZeroVector; }
+			}
+			for (FSimDriveActuator& Drive : DriveActuators)
+			{
+				if (Drive.SlotIdx == SlotIdx)
+				{
+					Drive.JointProxy = nullptr;
+					Drive.Child = nullptr;
+					Drive.Parent = nullptr;
+				}
+			}
+			for (FSimEffortActuator& Effort : EffortActuators)
+			{
+				if (Effort.SlotIdx == SlotIdx)
+				{
+					Effort.Child = nullptr;
+					Effort.Parent = nullptr;
+				}
+			}
+			const int32 JointBase = SlotIdx * JointsPerSlot;
+			for (int32 JointIdx = 0; JointIdx < JointsPerSlot; ++JointIdx)
+			{
+				if (LatestJointTorques.IsValidIndex(JointBase + JointIdx))
+				{
+					LatestJointTorques[JointBase + JointIdx] = 0.0f;
+				}
+			}
+		}
+
 		void ConsumeInputPT(const FSimInput& Input)
 		{
 			if (Input.bTopologyUpdated)
@@ -571,6 +625,7 @@ namespace
 				JointsPerSlot = Input.JointsPerSlot;
 				TargetsPerSlot = Input.TargetsPerSlot;
 				LatestJointTorques.SetNumZeroed(FMath::Max(0, NumSlots * JointsPerSlot));
+				SlotInvalidatedPT.SetNumZeroed(FMath::Max(0, NumSlots));
 				if (!bClockInitialized)
 				{
 					BaseSolverFrame = Input.BaseSolverFrame;
@@ -591,6 +646,13 @@ namespace
 			if (Input.bSlotGroundUpsUpdated && !Input.bTopologyUpdated)
 			{
 				SlotGroundUps = Input.SlotGroundUps;
+			}
+			if (!Input.InvalidatedSlotIndices.IsEmpty())
+			{
+				for (const int32 SlotIdx : Input.InvalidatedSlotIndices)
+				{
+					InvalidateSlotPT(SlotIdx);
+				}
 			}
 			if (Input.bTorqueScalesUpdated || Input.bTopologyUpdated)
 			{
@@ -647,6 +709,10 @@ namespace
 			for (int32 DriveIdx = 0; DriveIdx < DriveActuators.Num(); ++DriveIdx)
 			{
 				const FSimDriveActuator& Drive = DriveActuators[DriveIdx];
+				if (SlotInvalidatedPT.IsValidIndex(Drive.SlotIdx) && SlotInvalidatedPT[Drive.SlotIdx] != 0)
+				{
+					continue;
+				}
 				Chaos::FPBDJointConstraintHandle* HandlePT = Drive.JointProxy ? Drive.JointProxy->GetHandle() : nullptr;
 				if (!HandlePT)
 				{
@@ -706,6 +772,10 @@ namespace
 			ApplyDrivesPT();
 			for (const FSimEffortActuator& Actuator : EffortActuators)
 			{
+				if (SlotInvalidatedPT.IsValidIndex(Actuator.SlotIdx) && SlotInvalidatedPT[Actuator.SlotIdx] != 0)
+				{
+					continue;
+				}
 				const float TorqueScale = SlotTorqueScales.IsValidIndex(Actuator.SlotIdx)
 					? SlotTorqueScales[Actuator.SlotIdx] : 1.0f;
 				if (TorqueScale > 0.0f && Targets.IsValidIndex(Actuator.FlatTargetIndex))
@@ -723,6 +793,42 @@ namespace
 				}
 			}
 			ApplyExternalBodyWrenchesPT(BodyProxies, BodyForcesN, BodyTorquesNm);
+		}
+
+		virtual void OnParticleUnregistered_Internal(
+			TArray<TTuple<Chaos::FUniqueIdx, Chaos::FSingleParticlePhysicsProxy*>>& UnregisteredProxies) override
+		{
+			if (UnregisteredProxies.IsEmpty() || BodyProxies.IsEmpty() || BodiesPerSlot <= 0 || NumSlots <= 0)
+			{
+				return;
+			}
+			TSet<Chaos::FSingleParticlePhysicsProxy*> UnregSet;
+			UnregSet.Reserve(UnregisteredProxies.Num());
+			for (const auto& Entry : UnregisteredProxies)
+			{
+				if (Chaos::FSingleParticlePhysicsProxy* Proxy = Entry.Get<1>())
+				{
+					UnregSet.Add(Proxy);
+				}
+			}
+			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+			{
+				if (SlotInvalidatedPT.IsValidIndex(SlotIdx) && SlotInvalidatedPT[SlotIdx] != 0)
+				{
+					continue;
+				}
+				const int32 SlotBase = SlotIdx * BodiesPerSlot;
+				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
+				{
+					if (BodyProxies.IsValidIndex(SlotBase + BodyIdx)
+						&& BodyProxies[SlotBase + BodyIdx]
+						&& UnregSet.Contains(BodyProxies[SlotBase + BodyIdx]))
+					{
+						InvalidateSlotPT(SlotIdx);
+						break;
+					}
+				}
+			}
 		}
 
 		virtual void OnPostSolve_Internal() override
@@ -768,6 +874,10 @@ namespace
 			TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>> SlotParticles;
 			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 			{
+				if (SlotInvalidatedPT.IsValidIndex(SlotIdx) && SlotInvalidatedPT[SlotIdx] != 0)
+				{
+					continue;
+				}
 				const int32 SlotBase = SlotIdx * BodiesPerSlot;
 				const EUERLCollisionIsolationMode Mode = SlotIsolationModes.IsValidIndex(SlotIdx)
 					? SlotIsolationModes[SlotIdx]
@@ -857,6 +967,7 @@ namespace
 		TArray<FVector> BodyTorquesNm;
 		TArray<float> SlotTorqueScales;
 		TArray<float> LatestJointTorques;
+		TArray<uint8> SlotInvalidatedPT;
 		bool bDriveParamsDirty = false;
 		bool bTargetsDirty = false;
 	};
@@ -1107,7 +1218,7 @@ public:
 				Input.BodyProxies[SlotIdx * Model.BodiesPerSlot + BodyIdx] =
 					Body ? Body->GetPhysicsActorHandle() : nullptr;
 			}
-			for (const TWeakObjectPtr<UPrimitiveComponent>& WeakGround : Slot.PermittedGroundComponents)
+			for (const TWeakObjectPtr<UPrimitiveComponent>& WeakGround : Slot.PermittedContactGroundComponents)
 			{
 				UPrimitiveComponent* GroundComp = WeakGround.Get();
 				FBodyInstance* GroundBody = GroundComp ? GroundComp->GetBodyInstance() : nullptr;
@@ -1405,6 +1516,22 @@ void FUERLChaosSimCallbackHost::MarkSlotsReset(
 			Input->SlotGroundUps[SlotIdx] = ResolveSlotGroundUp(Slots[SlotIdx]);
 		}
 		Input->bSlotGroundUpsUpdated = true;
+	}
+}
+
+void FUERLChaosSimCallbackHost::InvalidateSlots(TConstArrayView<int32> InvalidatedSlotIndices)
+{
+	if (!IsRegistered() || InvalidatedSlotIndices.IsEmpty())
+	{
+		return;
+	}
+	FSimInput* Input = Impl->Callback->GetProducerInputData_External();
+	for (const int32 SlotIdx : InvalidatedSlotIndices)
+	{
+		if (SlotIdx >= 0 && SlotIdx < Impl->NumSlots)
+		{
+			Input->InvalidatedSlotIndices.AddUnique(SlotIdx);
+		}
 	}
 }
 

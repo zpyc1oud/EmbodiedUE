@@ -71,48 +71,15 @@ namespace
 		return true;
 	}
 
-	bool ValidateSlotBodyHandles(
-		const FUERLChaosSlotCache& Slot,
-		int32 SlotIdx,
-		int32 BodiesPerSlot,
-		const TCHAR* Context,
-		FString& OutError)
-	{
-		if (!Slot.Component.IsValid() || !Slot.Component->IsPhysicsStateCreated())
-		{
-			OutError = FString::Printf(
-				TEXT("Chaos backend %s Slot %d has no active physics state"), Context, SlotIdx);
-			return false;
-		}
-		if (Slot.BodyInstances.Num() != BodiesPerSlot)
-		{
-			OutError = FString::Printf(
-				TEXT("Chaos backend %s Slot %d body count mismatch (%d vs %d)"),
-				Context, SlotIdx, Slot.BodyInstances.Num(), BodiesPerSlot);
-			return false;
-		}
-		for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
-		{
-			FBodyInstance* Body = Slot.BodyInstances[BodyIdx];
-			if (!Body || !Body->GetPhysicsActorHandle())
-			{
-				OutError = FString::Printf(
-					TEXT("Chaos backend %s Slot %d body %d has no valid physics handle"),
-					Context, SlotIdx, BodyIdx);
-				return false;
-			}
-		}
-		return true;
-	}
-
 	bool ValidateResetEntry(
 		const FUERLSlotResetEntry& Entry,
-		const TArray<FUERLChaosSlotCache>& Slots,
+		const FUERLChaosSlotRegistry& Registry,
 		int32 BodiesPerSlot,
 		int32 ActuatorsPerSlot,
 		TBitArray<TInlineAllocator<16>>& SeenSlots,
 		FString& OutError)
 	{
+		const TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
 		if (!Slots.IsValidIndex(Entry.SlotIndex))
 		{
 			OutError = FString::Printf(TEXT("Chaos backend ResetSlots invalid SlotIndex %d"), Entry.SlotIndex);
@@ -124,11 +91,11 @@ namespace
 			return false;
 		}
 		SeenSlots[Entry.SlotIndex] = true;
-		const FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
-		if (!ValidateSlotBodyHandles(Slot, Entry.SlotIndex, BodiesPerSlot, TEXT("ResetSlots"), OutError))
+		if (!Registry.ValidateSlotBinding(Entry.SlotIndex, TEXT("ResetSlots"), OutError))
 		{
 			return false;
 		}
+		const FUERLChaosSlotCache& Slot = Slots[Entry.SlotIndex];
 		if (Entry.bUpdateSlotFrame
 			&& (Entry.SlotFrame.OriginCm.ContainsNaN() || Entry.SlotFrame.GroundRotation.ContainsNaN()))
 		{
@@ -256,7 +223,7 @@ namespace
 		}
 		for (const int32 SlotIdx : SlotIndices)
 		{
-			if (!ValidateSlotBodyHandles(Slots[SlotIdx], SlotIdx, Model.BodiesPerSlot, TEXT("ReadBatchState"), OutError))
+			if (!Registry.ValidateSlotBinding(SlotIdx, TEXT("ReadBatchState"), OutError))
 			{
 				return false;
 			}
@@ -378,11 +345,11 @@ namespace
 		const FUERLPhysicsModel& Model = Registry.Model();
 		TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
 
-		// Phase 1: Validate every entry and live physics handle before mutating any state.
+		// Phase 1: Validate every entry and live physics binding before mutating any state.
 		TBitArray<TInlineAllocator<16>> SeenSlots(false, Slots.Num());
 		for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 		{
-			if (!ValidateResetEntry(Entry, Slots, Model.BodiesPerSlot, Model.Actuators.Num(), SeenSlots, OutError))
+			if (!ValidateResetEntry(Entry, Registry, Model.BodiesPerSlot, Model.Actuators.Num(), SeenSlots, OutError))
 			{
 				return false;
 			}
@@ -653,9 +620,8 @@ namespace
 			TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
 			for (const int32 SlotIdx : SlotIndices)
 			{
-				if (!Slots.IsValidIndex(SlotIdx) || !Slots[SlotIdx].Component.IsValid())
+				if (!Registry.ValidateSlotBinding(SlotIdx, TEXT("ApplyRootImpulses"), OutError))
 				{
-					OutError = FString::Printf(TEXT("Chaos backend ApplyRootImpulses invalid SlotIndex %d"), SlotIdx);
 					return false;
 				}
 			}
@@ -693,6 +659,13 @@ namespace
 				|| !ValidateFrictionValues(StaticFrictions, DynamicFrictions, Restitutions, OutError))
 			{
 				return false;
+			}
+			for (const int32 SlotIdx : SlotIndices)
+			{
+				if (!Registry.ValidateSlotBinding(SlotIdx, TEXT("SetSlotFriction"), OutError))
+				{
+					return false;
+				}
 			}
 			const FUERLPhysicsModel& Model = Registry.Model();
 			for (int32 Row = 0; Row < SlotIndices.Num(); ++Row)
@@ -759,6 +732,10 @@ namespace
 			{
 				OutError = TEXT("Chaos physics backend has no active solver for StepSubsteps");
 				return false;
+			}
+			if (Registry.IsBound())
+			{
+				Registry.InvalidateStaleSlots();
 			}
 			// Cast through float to match FChaosScene::SetUpForFrame(float InDeltaSeconds) bit-for-bit.
 			const Chaos::FReal StepDt = static_cast<Chaos::FReal>(static_cast<float>(DtSeconds));

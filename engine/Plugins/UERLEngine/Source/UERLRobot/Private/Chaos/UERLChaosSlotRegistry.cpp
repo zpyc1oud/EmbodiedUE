@@ -1,8 +1,10 @@
 #include "Chaos/UERLChaosSlotRegistry.h"
 
 #include "Chaos/KinematicTargets.h"
+#include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/RigidParticles.h"
 #include "Chaos/UERLGroundQuery.h"
+#include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -13,6 +15,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "ReferenceSkeleton.h"
 #include "UERLGenericRobotAssetLoader.h"
@@ -96,6 +99,17 @@ namespace
 			Result = Result * RefBonePose[Current];
 		}
 		return Result;
+	}
+
+	const void* ResolveJointProxyIdentity(const FConstraintInstance& Constraint)
+	{
+		const FPhysicsConstraintHandle& HandleRef = Constraint.ConstraintHandle;
+		if (!HandleRef.IsValid() || !HandleRef.Constraint->IsType(Chaos::EConstraintType::JointConstraintType))
+		{
+			return nullptr;
+		}
+		Chaos::FJointConstraint* JointConstraint = static_cast<Chaos::FJointConstraint*>(HandleRef.Constraint);
+		return JointConstraint ? static_cast<const void*>(JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>()) : nullptr;
 	}
 
 	FUERLCollisionIsolation ResolveSlotCollisionIsolation(
@@ -324,6 +338,8 @@ bool FUERLChaosSlotRegistry::Bind(
 		Cache.CollisionIsolation = ResolveSlotCollisionIsolation(CachedModel, SlotIdx, Binding);
 
 		Cache.BodyInstances.SetNumZeroed(CachedModel.BodiesPerSlot);
+		Cache.BoundBodyHandles.SetNumZeroed(CachedModel.BodiesPerSlot);
+		Cache.BoundBodyUniqueIds.Init(INDEX_NONE, CachedModel.BodiesPerSlot);
 		Cache.InitialMassScales.Init(1.0f, CachedModel.BodiesPerSlot);
 		Cache.InitialComNudgesCm.Init(FVector::ZeroVector, CachedModel.BodiesPerSlot);
 		for (int32 BodyIdx = 0; BodyIdx < CachedModel.BodiesPerSlot; ++BodyIdx)
@@ -332,11 +348,17 @@ bool FUERLChaosSlotRegistry::Bind(
 			Cache.BodyInstances[BodyIdx] = Body;
 			if (Body)
 			{
+				if (FPhysicsActorHandle Handle = Body->GetPhysicsActorHandle())
+				{
+					Cache.BoundBodyHandles[BodyIdx] = static_cast<const void*>(Handle);
+					Cache.BoundBodyUniqueIds[BodyIdx] = Handle->GetGameThreadAPI().UniqueIdx().Idx;
+				}
 				Cache.InitialMassScales[BodyIdx] = Body->MassScale;
 				Cache.InitialComNudgesCm[BodyIdx] = Body->COMNudge;
 			}
 		}
 		Cache.Constraints.SetNumZeroed(CachedModel.JointsPerSlot);
+		Cache.BoundJointProxies.SetNumZeroed(CachedModel.JointsPerSlot);
 		for (int32 JointIdx = 0; JointIdx < CachedModel.JointsPerSlot; ++JointIdx)
 		{
 			const int32 ConstraintIdx = Cache.ConstraintIndices.IsValidIndex(JointIdx)
@@ -345,6 +367,10 @@ bool FUERLChaosSlotRegistry::Bind(
 				? Binding.Component->GetConstraintInstanceByIndex(ConstraintIdx)
 				: nullptr;
 			Cache.Constraints[JointIdx] = Constraint;
+			if (Constraint)
+			{
+				Cache.BoundJointProxies[JointIdx] = ResolveJointProxyIdentity(*Constraint);
+			}
 			if (SlotIdx == 0 && Constraint)
 			{
 				CachedModel.JointChildRefFrame[JointIdx] = Constraint->GetRefFrame(EConstraintFrame::Frame1);
@@ -371,12 +397,59 @@ bool FUERLChaosSlotRegistry::Bind(
 	}
 
 	bBound = true;
+	BoundWorld = &World;
+	DestroyPhysicsDelegateHandle = UActorComponent::GlobalDestroyPhysicsDelegate.AddLambda(
+		[this](UActorComponent* DestroyedComp)
+		{
+			if (!bBound || !DestroyedComp)
+			{
+				return;
+			}
+			TArray<int32, TInlineAllocator<8>> StaleSlots;
+			for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+			{
+				if (SlotCaches[SlotIdx].Component.Get() == DestroyedComp && !SlotCaches[SlotIdx].bBindingInvalidated)
+				{
+					SlotCaches[SlotIdx].bBindingInvalidated = true;
+					StaleSlots.Add(SlotIdx);
+				}
+			}
+			if (!StaleSlots.IsEmpty())
+			{
+				SimCallbackHost.InvalidateSlots(StaleSlots);
+			}
+		});
+	if (FPhysScene* Scene = World.GetPhysicsScene())
+	{
+		PhysScenePreTickHandle = Scene->OnPhysScenePreTick.AddLambda(
+			[this](FPhysScene_Chaos*, float)
+			{
+				InvalidateStaleSlots();
+			});
+	}
 	OutError.Reset();
 	return true;
 }
 
 void FUERLChaosSlotRegistry::Unbind()
 {
+	if (DestroyPhysicsDelegateHandle.IsValid())
+	{
+		UActorComponent::GlobalDestroyPhysicsDelegate.Remove(DestroyPhysicsDelegateHandle);
+		DestroyPhysicsDelegateHandle.Reset();
+	}
+	if (PhysScenePreTickHandle.IsValid())
+	{
+		if (UWorld* World = BoundWorld.Get())
+		{
+			if (FPhysScene* Scene = World->GetPhysicsScene())
+			{
+				Scene->OnPhysScenePreTick.Remove(PhysScenePreTickHandle);
+			}
+		}
+		PhysScenePreTickHandle.Reset();
+	}
+	BoundWorld.Reset();
 	SimCallbackHost.Unregister();
 	for (FUERLChaosSlotCache& Cache : SlotCaches)
 	{
@@ -386,6 +459,106 @@ void FUERLChaosSlotRegistry::Unbind()
 	SlotCaches.Reset();
 	CachedModel = FUERLPhysicsModel();
 	bBound = false;
+}
+
+bool FUERLChaosSlotRegistry::ValidateSlotBinding(
+	int32 SlotIdx,
+	const TCHAR* Context,
+	FString& OutError) const
+{
+	if (!SlotCaches.IsValidIndex(SlotIdx))
+	{
+		OutError = FString::Printf(TEXT("Chaos backend %s invalid SlotIndex %d"), Context, SlotIdx);
+		return false;
+	}
+	const FUERLChaosSlotCache& Slot = SlotCaches[SlotIdx];
+	USkeletalMeshComponent* Comp = Slot.Component.Get();
+	if (Slot.bBindingInvalidated || !Comp || !Comp->IsPhysicsStateCreated())
+	{
+		OutError = FString::Printf(
+			TEXT("Chaos backend %s Slot %d physics binding is stale or inactive; rebind required"),
+			Context, SlotIdx);
+		return false;
+	}
+	if (Slot.BodyInstances.Num() != CachedModel.BodiesPerSlot
+		|| Slot.BoundBodyHandles.Num() != CachedModel.BodiesPerSlot
+		|| Slot.BoundBodyUniqueIds.Num() != CachedModel.BodiesPerSlot
+		|| Slot.Constraints.Num() != CachedModel.JointsPerSlot
+		|| Slot.BoundJointProxies.Num() != CachedModel.JointsPerSlot)
+	{
+		OutError = FString::Printf(
+			TEXT("Chaos backend %s Slot %d cached binding layout mismatch"), Context, SlotIdx);
+		return false;
+	}
+	for (int32 BodyIdx = 0; BodyIdx < CachedModel.BodiesPerSlot; ++BodyIdx)
+	{
+		FBodyInstance* LiveBody = Comp->GetBodyInstance(CachedModel.BodyNames[BodyIdx]);
+		if (!LiveBody || LiveBody != Slot.BodyInstances[BodyIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d body %d binding is stale (physics state rebuilt or destroyed); rebind required"),
+				Context, SlotIdx, BodyIdx);
+			return false;
+		}
+		FPhysicsActorHandle LiveHandle = LiveBody->GetPhysicsActorHandle();
+		if (!LiveHandle
+			|| static_cast<const void*>(LiveHandle) != Slot.BoundBodyHandles[BodyIdx]
+			|| LiveHandle->GetGameThreadAPI().UniqueIdx().Idx != Slot.BoundBodyUniqueIds[BodyIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d body %d physics handle is stale; rebind required"),
+				Context, SlotIdx, BodyIdx);
+			return false;
+		}
+	}
+	for (int32 JointIdx = 0; JointIdx < CachedModel.JointsPerSlot; ++JointIdx)
+	{
+		const int32 ConstraintIdx = Slot.ConstraintIndices.IsValidIndex(JointIdx)
+			? Slot.ConstraintIndices[JointIdx] : INDEX_NONE;
+		FConstraintInstance* LiveConstraint = (ConstraintIdx != INDEX_NONE)
+			? Comp->GetConstraintInstanceByIndex(ConstraintIdx) : nullptr;
+		if (LiveConstraint != Slot.Constraints[JointIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d joint %d constraint binding is stale; rebind required"),
+				Context, SlotIdx, JointIdx);
+			return false;
+		}
+		if (LiveConstraint && ResolveJointProxyIdentity(*LiveConstraint) != Slot.BoundJointProxies[JointIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d joint %d proxy binding is stale; rebind required"),
+				Context, SlotIdx, JointIdx);
+			return false;
+		}
+	}
+	return true;
+}
+
+void FUERLChaosSlotRegistry::InvalidateStaleSlots()
+{
+	if (!bBound)
+	{
+		return;
+	}
+	TArray<int32, TInlineAllocator<16>> NewlyInvalidated;
+	FString IgnoredError;
+	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+	{
+		if (SlotCaches[SlotIdx].bBindingInvalidated)
+		{
+			continue;
+		}
+		if (!ValidateSlotBinding(SlotIdx, TEXT("PreTick"), IgnoredError))
+		{
+			SlotCaches[SlotIdx].bBindingInvalidated = true;
+			NewlyInvalidated.Add(SlotIdx);
+		}
+	}
+	if (!NewlyInvalidated.IsEmpty())
+	{
+		SimCallbackHost.InvalidateSlots(NewlyInvalidated);
+	}
 }
 
 namespace
@@ -420,6 +593,15 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 	{
 		OutError = TEXT("Chaos backend NotifyModelChanged called before BindSlots");
 		return false;
+	}
+	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+	{
+		if (!ValidateSlotBinding(SlotIdx, TEXT("NotifyModelChanged"), OutError))
+		{
+			SlotCaches[SlotIdx].bBindingInvalidated = true;
+			SimCallbackHost.InvalidateSlots({ SlotIdx });
+			return false;
+		}
 	}
 	FUERLPhysicsModel StagedModel = CachedModel;
 	bool bCallbackTopologyDirty = false;
@@ -573,6 +755,7 @@ bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model,
 void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const
 {
 	Slot.PermittedGroundComponents.Reset();
+	Slot.PermittedContactGroundComponents.Reset();
 	FUERLGroundQueryContext Query;
 	Query.IgnoredActor = Slot.Owner.Get();
 	Query.CollisionProfile = Slot.CollisionProfile;
@@ -584,6 +767,44 @@ void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCach
 	for (UPrimitiveComponent* Comp : Components)
 	{
 		Slot.PermittedGroundComponents.Add(Comp);
+	}
+
+	// SharedMap floors may block PhysicsBody + Visibility while ignoring ECC_WorldStatic.
+	const bool bUseContactWhitelist =
+		Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::ExplicitBinding
+		|| (Slot.CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
+			&& Slot.TerrainQueryPurpose != EUERLTerrainQueryPurpose::DeploymentWorldStatic);
+	if (bUseContactWhitelist)
+	{
+		const AActor* IgnoredActor = Slot.Owner.Get();
+		const ECollisionChannel RobotChannel =
+			(Slot.CollisionIsolation.Mode == EUERLCollisionIsolationMode::SlotIsolatedChannel)
+				? Slot.CollisionIsolation.Channel
+				: (Slot.Component.IsValid() ? Slot.Component->GetCollisionObjectType() : ECC_PhysicsBody);
+		for (const TWeakObjectPtr<AActor>& WeakActor : Slot.TerrainQueryActors)
+		{
+			AActor* Actor = WeakActor.Get();
+			if (!Actor || Actor == IgnoredActor || !IsValid(Actor))
+			{
+				continue;
+			}
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Component);
+				if (!PrimComp
+					|| !PrimComp->IsRegistered()
+					|| !PrimComp->IsPhysicsCollisionEnabled()
+					|| PrimComp->GetCollisionResponseToChannel(RobotChannel) != ECR_Block)
+				{
+					continue;
+				}
+				FBodyInstance* BI = PrimComp->GetBodyInstance();
+				if (BI && BI->GetPhysicsActorHandle() != nullptr)
+				{
+					Slot.PermittedContactGroundComponents.AddUnique(PrimComp);
+				}
+			}
+		}
 	}
 }
 

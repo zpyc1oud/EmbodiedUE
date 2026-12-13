@@ -2,11 +2,17 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/Actor.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "NNEModelData.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
+#include "UERLInputProvider.h"
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyRuntimeHost.h"
@@ -322,6 +328,156 @@ bool FUERLPhysicalControlCartPoleTest::RunTest(const FString& Parameters)
 	}
 
 	AddInfo(TEXT("[VERIFY] UUERLPhysicalControlComponent fixed-base non-Pawn control, UE->SI channels, ResetPose, SwitchBehavior, fault state, and CommandTimeout verified"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPhysicalControlSwitchBehaviorFaultPropagationTest,
+	"UERL.Integration.Policy.PhysicalControl.SwitchBehaviorRejectionVsRollbackShutdownFault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPhysicalControlSwitchBehaviorFaultPropagationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLPhysicalControlTestsPrivate;
+	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
+	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
+
+	// Load CartPole artifact with declared uerl.input.ray_ground v1 + CartPole no-command artifact with bad NNE model.
+	const FString InputArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.uerlpol")));
+	TArray<uint8> InputBytes;
+	if (!TestTrue(TEXT("Loaded controller_inputs.uerlpol"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath)))
+	{
+		return false;
+	}
+	UUERLPolicyAsset* ActiveAsset = NewObject<UUERLPolicyAsset>(GetTransientPackage());
+	FString AssetErr;
+	if (!TestTrue(TEXT("Import ActiveAsset"), ActiveAsset->SetImportedBytes(InputBytes, AssetErr)))
+	{
+		AddError(AssetErr);
+		return false;
+	}
+	ActiveAsset->TargetMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
+	UUERLPolicyAsset* BadOnnxAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.uerlpol"));
+	if (!ActiveAsset->TargetMesh || !BadOnnxAsset)
+	{
+		return false;
+	}
+	BadOnnxAsset->CookedModelData = NewObject<UNNEModelData>(GetTransientPackage());
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+
+	AStaticMeshActor* Ground = World->SpawnActor<AStaticMeshActor>(
+		AStaticMeshActor::StaticClass(), FVector(0.0, 0.0, -75.0), FRotator::ZeroRotator);
+	UStaticMeshComponent* GroundMesh = Ground ? Ground->GetStaticMeshComponent() : nullptr;
+	if (GroundMesh)
+	{
+		GroundMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		GroundMesh->SetMobility(EComponentMobility::Static);
+		GroundMesh->SetWorldScale3D(FVector(10.0, 10.0, 1.0));
+		GroundMesh->SetCollisionObjectType(ECC_WorldStatic);
+		GroundMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+
+	AActor* RigActor = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(0.0, 0.0, 0.0), FRotator::ZeroRotator);
+	USkeletalMeshComponent* CartMesh = NewObject<USkeletalMeshComponent>(RigActor, TEXT("CartPoleMesh"));
+	RigActor->SetRootComponent(CartMesh);
+	CartMesh->SetSkeletalMesh(ActiveAsset->TargetMesh);
+	CartMesh->RegisterComponent();
+
+	UUERLPhysicalControlComponent* Control = NewObject<UUERLPhysicalControlComponent>(RigActor, TEXT("PhysicalControl"));
+	RigActor->AddInstanceComponent(Control);
+	Control->PolicyAsset = ActiveAsset;
+	Control->TargetMesh = CartMesh;
+	Control->RegisterComponent();
+	Control->Activate(false);
+	if (!TestTrue(TEXT("PhysicalControl activates with input-backed policy"), Control->IsActive()))
+	{
+		return false;
+	}
+	TickWorld(World, 0.010f);
+	TickWorld(World, 0.010f);
+
+	// Subcase 1: Candidate compile fails, rollback succeeds -> component stays Active and continues ticking cleanly.
+	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("rollback also failed; controller shut down"), EAutomationExpectedErrorFlags::Contains, 0);
+	TestFalse(TEXT("SwitchBehavior rejects candidate with invalid CookedModelData"),
+		Control->SwitchBehavior(BadOnnxAsset, 0.0f));
+	TestEqual(TEXT("Normal SwitchBehavior rejection keeps state Active"),
+		Control->GetRobotState(), EUERLRobotState::Active);
+	TestTrue(TEXT("Normal SwitchBehavior rejection keeps component active"), Control->IsActive());
+	TickWorld(World, 0.010f);
+	TickWorld(World, 0.010f);
+	TestEqual(TEXT("Old policy still ticks cleanly after normal rejection"),
+		Control->GetRobotState(), EUERLRobotState::Active);
+
+	// Subcase 2: Candidate compile fails AND rollback fails -> controller calls Shutdown(), so component must Fault.
+	FString ResolveErr;
+	TSharedPtr<IUERLInputFactory> SavedFactory = FUERLInputRegistry::Get().Resolve(TEXT("uerl.ray_ground"), 1, ResolveErr);
+	if (!TestTrue(TEXT("Resolved uerl.ray_ground v1"), SavedFactory.IsValid()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (SavedFactory.IsValid())
+		{
+			FString RestoreErr;
+			FUERLInputRegistry::Get().RegisterFactory(SavedFactory.ToSharedRef(), RestoreErr);
+		}
+	};
+	FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
+
+	TestFalse(TEXT("SwitchBehavior fails when both candidate compile and rollback fail"),
+		Control->SwitchBehavior(BadOnnxAsset, 0.0f));
+	TestEqual(TEXT("Rollback-shutdown failure moves PhysicalControl to Faulted"),
+		Control->GetRobotState(), EUERLRobotState::Faulted);
+	TestFalse(TEXT("Rollback-shutdown failure deactivates PhysicalControl"), Control->IsActive());
+	TestFalse(TEXT("Rollback-shutdown failure populates LastError"), Control->GetLastError().IsEmpty());
+
+	// Also verify FUERLPolicyRuntimeHost directly fires OnFault callback exactly once on rollback shutdown (and 0 on normal reject).
+	{
+		FString ReRegErr;
+		FUERLInputRegistry::Get().RegisterFactory(SavedFactory.ToSharedRef(), ReRegErr);
+
+		AActor* HostActor = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(200.0, 0.0, 0.0), FRotator::ZeroRotator);
+		USkeletalMeshComponent* HostMesh = NewObject<USkeletalMeshComponent>(HostActor, TEXT("HostCartMesh"));
+		HostActor->SetRootComponent(HostMesh);
+		HostMesh->SetSkeletalMesh(ActiveAsset->TargetMesh);
+		HostMesh->RegisterComponent();
+
+		int32 FaultCount = 0;
+		FString FaultMsg;
+		FUERLPolicyRuntimeCallbacks Callbacks;
+		Callbacks.OnFault = [&](const FString& Err) { ++FaultCount; FaultMsg = Err; };
+		FUERLPolicyRuntimeHost Host;
+		FUERLPolicyRuntimeSettings Settings;
+		FString StartErr;
+		if (!TestTrue(TEXT("RuntimeHost starts for OnFault check"),
+			Host.Start(*World, *HostActor, *HostMesh, *ActiveAsset, Settings, Callbacks, StartErr)))
+		{
+			return false;
+		}
+		FString SwErr;
+		TestFalse(TEXT("Host normal rejection returns false"), Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, 0.0f, Settings, SwErr));
+		TestEqual(TEXT("Host normal rejection does not fire OnFault"), FaultCount, 0);
+		TestTrue(TEXT("Host normal rejection stays running"), Host.IsRunning());
+
+		FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
+		SwErr.Reset();
+		TestFalse(TEXT("Host rollback-shutdown failure returns false"), Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, 0.0f, Settings, SwErr));
+		TestEqual(TEXT("Host rollback-shutdown failure fires OnFault exactly once"), FaultCount, 1);
+		TestFalse(TEXT("Host rollback-shutdown failure stops running"), Host.IsRunning());
+		TestTrue(TEXT("Host rollback-shutdown failure sets IsFaulted"), Host.IsFaulted());
+		TestFalse(TEXT("Host OnFault delivers non-empty error"), FaultMsg.IsEmpty());
+	}
 	return true;
 }
 

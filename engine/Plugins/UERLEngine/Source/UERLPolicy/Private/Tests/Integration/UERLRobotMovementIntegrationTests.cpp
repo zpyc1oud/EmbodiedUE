@@ -10,9 +10,12 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "NNEModelData.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
+#include "UERLInputProvider.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyRuntimeHost.h"
 #include "UERLRobotMovementComponent.h"
@@ -647,5 +650,109 @@ bool FUERLGameplayDebuggerCategoryTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchBehaviorFaultPropagationTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchBehaviorRejectionVsRollbackShutdownFault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchBehaviorFaultPropagationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLRobotMovementTestsPrivate;
+	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
+	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
+
+	const FString InputArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.uerlpol")));
+	const FString NoCmdArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"), TEXT("cartpole_no_commands.uerlpol")));
+	TArray<uint8> InputBytes;
+	TArray<uint8> NoCmdBytes;
+	if (!TestTrue(TEXT("Loaded controller_inputs.uerlpol"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath))
+		|| !TestTrue(TEXT("Loaded cartpole_no_commands.uerlpol"), FFileHelper::LoadFileToArray(NoCmdBytes, *NoCmdArtifactPath)))
+	{
+		return false;
+	}
+	USkeletalMesh* CartPoleMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
+	if (!TestNotNull(TEXT("CartPole mesh loaded"), CartPoleMesh)) { return false; }
+
+	UUERLPolicyAsset* ActiveAsset = NewObject<UUERLPolicyAsset>(GetTransientPackage());
+	UUERLPolicyAsset* BadOnnxAsset = NewObject<UUERLPolicyAsset>(GetTransientPackage());
+	FString AssetErr;
+	if (!TestTrue(TEXT("Import ActiveAsset"), ActiveAsset->SetImportedBytes(InputBytes, AssetErr))
+		|| !TestTrue(TEXT("Import BadOnnxAsset"), BadOnnxAsset->SetImportedBytes(NoCmdBytes, AssetErr)))
+	{
+		AddError(AssetErr);
+		return false;
+	}
+	ActiveAsset->TargetMesh = CartPoleMesh;
+	BadOnnxAsset->TargetMesh = CartPoleMesh;
+	BadOnnxAsset->CookedModelData = NewObject<UNNEModelData>(GetTransientPackage());
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+	SpawnGroundBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
+
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 0.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn)) { return false; }
+	Pawn->RobotMesh->SetSkeletalMesh(CartPoleMesh);
+	Pawn->RobotMovement->InputMode = EUERLRobotInputMode::Manual;
+	Pawn->RobotMovement->DefaultBehavior = ActiveAsset;
+	Pawn->RobotMovement->Activate(false);
+	if (!TestTrue(TEXT("RobotMovement activates with input-backed policy"), Pawn->RobotMovement->IsActive()))
+	{
+		return false;
+	}
+	TickWorld(World, 0.010f);
+	TickWorld(World, 0.010f);
+
+	// Subcase 1: Normal SwitchBehavior rejection leaves old policy Active and ticking cleanly.
+	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("rollback also failed; controller shut down"), EAutomationExpectedErrorFlags::Contains, 0);
+	TestFalse(TEXT("Pawn SwitchBehavior rejects bad candidate"),
+		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset, 0.0f));
+	TestEqual(TEXT("Normal Pawn SwitchBehavior rejection keeps state Active"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+	TestTrue(TEXT("Normal Pawn SwitchBehavior rejection keeps component active"),
+		Pawn->RobotMovement->IsActive());
+	TickWorld(World, 0.010f);
+	TickWorld(World, 0.010f);
+	TestEqual(TEXT("Old policy continues ticking cleanly on Pawn after normal rejection"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+
+	// Subcase 2: Rollback fails -> Controller shuts down -> Pawn RobotMovement must Fault and deactivate.
+	FString ResolveErr;
+	TSharedPtr<IUERLInputFactory> SavedFactory = FUERLInputRegistry::Get().Resolve(TEXT("uerl.ray_ground"), 1, ResolveErr);
+	if (!TestTrue(TEXT("Resolved uerl.ray_ground v1"), SavedFactory.IsValid()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (SavedFactory.IsValid())
+		{
+			FString RestoreErr;
+			FUERLInputRegistry::Get().RegisterFactory(SavedFactory.ToSharedRef(), RestoreErr);
+		}
+	};
+	FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
+
+	TestFalse(TEXT("Pawn SwitchBehavior fails when rollback also fails"),
+		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset, 0.0f));
+	TestEqual(TEXT("Rollback-shutdown failure moves Pawn RobotMovement to Faulted"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	TestFalse(TEXT("Rollback-shutdown failure deactivates Pawn RobotMovement"),
+		Pawn->RobotMovement->IsActive());
+	TestFalse(TEXT("Rollback-shutdown failure populates Pawn LastError"),
+		Pawn->RobotMovement->GetLastError().IsEmpty());
+	return true;
+}
 
 #endif

@@ -66,9 +66,12 @@ struct FUERLChaosSlotCache
 	TWeakObjectPtr<AActor> Owner;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
 	TArray<FBodyInstance*> BodyInstances;
+	TArray<const void*> BoundBodyHandles;
+	TArray<int32> BoundBodyUniqueIds;
 	TArray<float> InitialMassScales;
 	TArray<FVector> InitialComNudgesCm;
 	TArray<FConstraintInstance*> Constraints;
+	TArray<const void*> BoundJointProxies;
 	TArray<int32> ConstraintIndices;
 	TArray<float> CachedTargets;
 	TArray<float> CachedVelocityTargets;
@@ -80,6 +83,7 @@ struct FUERLChaosSlotCache
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedGroundComponents;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedContactGroundComponents;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	FUERLSlotCollisionProfile CollisionProfile;
@@ -87,6 +91,7 @@ struct FUERLChaosSlotCache
 	float TorqueScale = 1.0f;
 	TStrongObjectPtr<UPhysicalMaterial> FrictionMaterial;
 	FUERLChaosSlotLease Lease;
+	bool bBindingInvalidated = false;
 };
 
 /**
@@ -111,6 +116,9 @@ public:
 		const FUERLPhysicsModel& NewModel,
 		FString& OutError);
 
+	bool ValidateSlotBinding(int32 SlotIdx, const TCHAR* Context, FString& OutError) const;
+	void InvalidateStaleSlots();
+
 	bool IsBound() const { return bBound; }
 	const FUERLPhysicsModel& Model() const { return CachedModel; }
 	TArray<FUERLChaosSlotCache>& Slots() { return SlotCaches; }
@@ -124,6 +132,9 @@ private:
 	void RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const;
 
 	bool bBound = false;
+	TWeakObjectPtr<UWorld> BoundWorld;
+	FDelegateHandle DestroyPhysicsDelegateHandle;
+	FDelegateHandle PhysScenePreTickHandle;
 	FUERLPhysicsModel CachedModel;
 	TArray<FUERLChaosSlotCache> SlotCaches;
 	FUERLChaosSimCallbackHost SimCallbackHost;

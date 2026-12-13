@@ -1576,4 +1576,195 @@ bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FS
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendSharedMapFloorWorldStaticResponseTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.SharedMapAuthorizedFloorSupportIgnoresWorldStaticChannelResponse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendSharedMapFloorWorldStaticResponseTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto RunFloorScenario = [this](
+		const TCHAR* Label,
+		ECollisionResponse FloorWorldStaticResponse,
+		bool bAuthorizeFloor,
+		bool bExpectSupported) -> bool
+	{
+		TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+		UWorld* World = Scene->GetWorld();
+		FCartPoleFixture Fix;
+		FString Error;
+		if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+		FUERLSlotCollisionPlan Plan;
+		FUERLPhysicsModel Model;
+		TArray<FUERLSlotRuntimeBinding> Bindings;
+		if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+			|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+		{
+			Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+		}
+		const FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+		const double RootBottomZ = RootBody ? RootBody->GetBodyBounds().Min.Z : 200.0;
+		AActor* Floor = SpawnWorldStaticFloor(*World, RootBottomZ);
+		if (UBoxComponent* FloorBox = Floor ? Floor->FindComponentByClass<UBoxComponent>() : nullptr)
+		{
+			// Toggle ONLY Floor's response to ECC_WorldStatic while preserving PhysicsBody + Visibility blocking.
+			FloorBox->SetCollisionResponseToChannel(ECC_WorldStatic, FloorWorldStaticResponse);
+			FloorBox->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+			FloorBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		}
+		if (bAuthorizeFloor)
+		{
+			Bindings[0].TerrainQueryActors.Add(Floor);
+		}
+		else
+		{
+			// Provide a distant authorized actor so the ground whitelist stays active while Floor is unauthorized.
+			AActor* DistantGround = SpawnWorldStaticFloor(*World, -5000.0);
+			Bindings[0].TerrainQueryActors.Add(DistantGround);
+		}
+
+		TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+		if (!Backend->BindSlots(Model, Bindings, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("%s: StepSubsteps succeeds"), Label), Backend->StepSubsteps(2, 0.005, Error));
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+
+		FUERLPhysicsContacts Contacts;
+		const int32 RootOff = Model.RootBodyIndex;
+		TestTrue(FString::Printf(TEXT("%s: ReadBatchContacts succeeds"), Label),
+			Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
+		TestTrue(FString::Printf(TEXT("%s: floor carries positive upward load"), Label),
+			Contacts.NormalForceNewtons[RootOff] > 0.0f);
+		TestEqual(FString::Printf(TEXT("%s: bGroundSupported matches authorization"), Label),
+			static_cast<int32>(Contacts.bGroundSupported[RootOff]), bExpectSupported ? 1 : 0);
+		return true;
+	};
+
+	if (!RunFloorScenario(TEXT("AuthorizedWorldStaticBlock"), ECR_Block, true, true)) { return false; }
+	if (!RunFloorScenario(TEXT("AuthorizedWorldStaticIgnore"), ECR_Ignore, true, true)) { return false; }
+	if (!RunFloorScenario(TEXT("UnauthorizedWorldStaticIgnore"), ECR_Ignore, false, false)) { return false; }
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.SamePhysicsAssetForceReinitRejectsStaleReadResetAndStepsSafely",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FString Error;
+	TArray<FCartPoleFixture> Fixes;
+	Fixes.SetNum(2);
+	for (int32 S = 0; S < 2; ++S)
+	{
+		if (!World || !SpawnCartPoleFixture(*World, FVector(S * 400.0, 0.0, 200.0), Fixes[S], Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		Fixes[S].Mesh->SetAllBodiesSimulatePhysics(true);
+	}
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings(Fixes, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+	{
+		Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+	}
+	const FBodyInstance* Root0 = Fixes[0].Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+	const double FloorZ = Root0 ? Root0->GetBodyBounds().Min.Z : 200.0;
+	AActor* Floor = SpawnWorldStaticFloor(*World, FloorZ);
+	for (int32 S = 0; S < 2; ++S) { Bindings[S].TerrainQueryActors.Add(Floor); }
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestTrue(TEXT("Initial StepSubsteps succeeds"), Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
+
+	// Force-reinitialize the SAME PhysicsAsset on slot 1: component and IsPhysicsStateCreated() remain true,
+	// while every cached FBodyInstance*, FConstraintInstance*, and Chaos proxy is replaced.
+	const FTransform Slot0OwnerBefore = Fixes[0].Owner->GetActorTransform();
+	Fixes[1].Mesh->SetPhysicsAsset(Fixes[1].Mesh->GetPhysicsAsset(), true);
+	TestTrue(TEXT("Slot 1 still reports IsPhysicsStateCreated() after SetPhysicsAsset(same, true)"),
+		Fixes[1].Mesh->IsPhysicsStateCreated());
+
+	FUERLPhysicsState StaleState;
+	FString ReadErr;
+	TestFalse(TEXT("ReadBatchState rejects slot 1 with stale binding after forced PhysicsAsset reinit"),
+		Backend->ReadBatchState({ 1 }, StaleState, ReadErr));
+	TestFalse(TEXT("ReadBatchState stale-binding error is non-empty"), ReadErr.IsEmpty());
+
+	// Metadata-only ResetSlots (no body overrides) must also detect stale binding atomically without mutating slot 0.
+	FUERLSlotResetBatch MetaResetBatch;
+	FUERLSlotResetEntry Entry0;
+	Entry0.SlotIndex = 0;
+	Entry0.bResetOwnerTransform = true;
+	Entry0.TargetOwnerWorld = FTransform(FVector(777.0, 666.0, 555.0));
+	FUERLSlotResetEntry Entry1;
+	Entry1.SlotIndex = 1;
+	Entry1.bUpdateSlotFrame = true;
+	Entry1.SlotFrame.OriginCm = FVector(400.0, 0.0, 200.0);
+	Entry1.SlotFrame.GroundRotation = FQuat::Identity;
+	MetaResetBatch.Entries = { Entry0, Entry1 };
+	FString MetaResetErr;
+	TestFalse(TEXT("Metadata-only ResetSlots rejects stale slot 1 after forced PhysicsAsset reinit"),
+		Backend->ResetSlots(MetaResetBatch, MetaResetErr));
+	TestFalse(TEXT("Metadata-only ResetSlots populates stale-binding error"), MetaResetErr.IsEmpty());
+	TestTrue(TEXT("Slot 0 Owner transform unchanged when metadata ResetSlots fails on stale slot 1"),
+		Fixes[0].Owner->GetActorTransform().Equals(Slot0OwnerBefore, 1.0e-4));
+
+	// Body-override ResetSlots must also fail cleanly without dereferencing freed handles.
+	FUERLSlotResetBatch BodyResetBatch;
+	Entry1.BodyWorldTransforms.Init(FTransform(FVector(400.0, 0.0, 300.0)), Model.BodiesPerSlot);
+	Entry1.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Entry1.BodyAngVelRad.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	BodyResetBatch.Entries = { Entry0, Entry1 };
+	FString BodyResetErr;
+	TestFalse(TEXT("Body-override ResetSlots rejects stale slot 1 after forced PhysicsAsset reinit"),
+		Backend->ResetSlots(BodyResetBatch, BodyResetErr));
+	TestFalse(TEXT("Body-override ResetSlots populates stale-binding error"), BodyResetErr.IsEmpty());
+
+	// Advancing Chaos + World->Tick after slot 1's proxy replacement must exit safely on PT and keep slot 0 healthy.
+	TestTrue(TEXT("StepSubsteps after slot 1 forced reinit exits safely without UAF"),
+		Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+	++GFrameCounter;
+
+	FUERLPhysicsState Slot0State;
+	TestTrue(TEXT("Untouched slot 0 ReadBatchState still succeeds"),
+		Backend->ReadBatchState({ 0 }, Slot0State, Error));
+	return true;
+}
+
 #endif
