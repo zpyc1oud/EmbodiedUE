@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import re
+import shlex
+from collections import Counter
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import run_all_tests
 from scripts.test_runner_support import TestRun
@@ -14,37 +16,48 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def test_static_only_commands_mirror_ci_gates() -> None:
-    stages = run_all_tests.static_only_commands("python")
-    names = [name for name, _ in stages]
-    assert names == [
-        "Arch Boundaries",
-        "Docs",
-        "Protocol Codegen",
-        "Anti-Slop",
-        "Ruff",
-        "Ruff format",
-        "Mypy",
-        "Python",
-    ]
-    assert stages[0][1] == ["python", "scripts/check_arch_boundaries.py", "--strict"]
-    assert stages[1][1] == ["python", "scripts/check_docs.py"]
-    assert stages[2][1] == ["python", "scripts/generate_protocol.py", "--check"]
-    assert stages[3][1] == ["python", "scripts/check_slop.py"]
+    gates: dict[str, list[str]] = {}
+    for _, (python, *args) in run_all_tests.static_only_commands("python"):
+        assert python == "python"
+        if args[0] == "-m":
+            args = args[1:]
+        else:
+            assert args[0].endswith(".py")
+        tool = args.pop(0)
+        if tool == "ruff":
+            tool = f"ruff {args.pop(0)}"
+        assert tool not in gates, f"duplicate gate: {tool}"
+        gates[tool] = args
+
+    assert gates.keys() == {
+        "scripts/check_arch_boundaries.py",
+        "scripts/check_docs.py",
+        "scripts/generate_protocol.py",
+        "scripts/check_slop.py",
+        "ruff check",
+        "ruff format",
+        "mypy",
+        "pytest",
+    }
+    assert "--strict" in gates["scripts/check_arch_boundaries.py"]
+    assert "--check" in gates["scripts/generate_protocol.py"]
+    assert "--check" in gates["ruff format"]
+    assert gates["pytest"] == ["-q", "--strict-markers", "--strict-config", "-o", "addopts="]
 
 
 def test_static_only_covers_every_gate_in_static_checks_workflow() -> None:
-    workflow = (REPO / ".github/workflows/static-checks.yml").read_text(encoding="utf-8")
-    ci_commands = re.findall(r"uv run --no-sync (.+)", workflow)
-    assert ci_commands, "Expected static-checks.yml to run uv gates"
+    workflow = yaml.safe_load((REPO / ".github/workflows/static-checks.yml").read_text(encoding="utf-8"))
+    ci_commands = []
+    for step in workflow["jobs"]["static-checks"]["steps"]:
+        tokens = shlex.split(step.get("run", ""), comments=True)
+        if tokens[:3] == ["uv", "run", "--no-sync"]:
+            command = tokens[3:]
+            if command[0] != "python":
+                command = ["python", "-m", *command]
+            ci_commands.append(tuple(command))
 
-    normalized_stages = {
-        tuple(arg for arg in cmd[1:] if arg != "-m") for _, cmd in run_all_tests.static_only_commands("python")
-    }
-    for raw_cmd in ci_commands:
-        tokens = tuple(raw_cmd.strip().split())
-        if tokens[0] == "python":
-            tokens = tokens[1:]
-        assert tokens in normalized_stages, f"CI gate missing from static_only_commands(): {raw_cmd}"
+    local_commands = [tuple(cmd) for _, cmd in run_all_tests.static_only_commands("python")]
+    assert Counter(ci_commands) == Counter(local_commands)
 
 
 def test_static_only_executes_stages_and_stops_on_first_failure(

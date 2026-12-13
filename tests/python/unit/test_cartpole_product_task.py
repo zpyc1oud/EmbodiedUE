@@ -3,7 +3,6 @@
 Assertion对照 (ticket 26 — same numeric expectations as pre-migration):
 - action 0.5 → target 50.0; clip ±1 then ×100 → ±100 / 25
 - action_clip=0.5 with input 2.0 → target 50.0
-- policy obs order pole_pos, pole_vel, cart_pos, cart_vel; values [[1,3,0,0],[2,4,0,0]]
 - bounds: cart==3 / pole==π/2 not terminated; +eps is; no truncated
 - timeout at episode_steps == max_episode_steps-1 only
 - rewards alive [1.0, -0.04]; terminal [-2.0, -0.04]
@@ -158,13 +157,13 @@ def test_cartpole_robot_observation_values_follow_declared_order() -> None:
     raw_state = {
         "robot.joint.pole.joint_position": torch.tensor([[1.0], [2.0]]),
         "robot.joint.pole.joint_velocity": torch.tensor([[3.0], [4.0]]),
-        "robot.joint.cart.joint_position": torch.zeros(2, 1),
-        "robot.joint.cart.joint_velocity": torch.zeros(2, 1),
+        "robot.joint.cart.joint_position": torch.tensor([[5.0], [6.0]]),
+        "robot.joint.cart.joint_velocity": torch.tensor([[7.0], [8.0]]),
     }
 
     observations = task.build_observations(raw_state, torch.ones(2, dtype=torch.bool), torch.zeros(2, 1))
 
-    torch.testing.assert_close(observations["policy"], torch.tensor([[1.0, 3.0, 0.0, 0.0], [2.0, 4.0, 0.0, 0.0]]))
+    torch.testing.assert_close(observations["policy"], torch.tensor([[1.0, 3.0, 5.0, 7.0], [2.0, 4.0, 6.0, 8.0]]))
 
 
 def test_ac_py_unit_generic_002_cartpole_schema_and_robot_action_scale_are_stable() -> None:
