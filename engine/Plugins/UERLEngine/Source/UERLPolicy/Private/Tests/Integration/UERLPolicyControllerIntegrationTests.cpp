@@ -1,8 +1,10 @@
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "PreviewScene.h"
 
@@ -361,5 +363,101 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyControllerHotSwapFailureAtomicityTest,
+	"UERL.Integration.Policy.Controller.HotSwapFailureDoesNotCorruptOrReportCleanRecovery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLPolicyControllerTestsPrivate;
+
+	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
+	TArray<uint8> ValidBytes;
+	if (!TestTrue(TEXT("Loaded PhantomX artifact bytes"), FFileHelper::LoadFileToArray(ValidBytes, *ArtifactPath)))
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true)
+			.SetTransactional(false)
+			.SetEditor(false));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("ground created"), Ground)) { return false; }
+
+	// Claim an explicit SkeletalMeshComponent so we can deterministically fault final ReconfigureInPlace.
+	USkeletalMesh* PhantomXMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"));
+	if (!TestNotNull(TEXT("Loaded PhantomX mesh"), PhantomXMesh)) { return false; }
+	AActor* RobotActor = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(0.0, 0.0, 20.0), FRotator::ZeroRotator);
+	USkeletalMeshComponent* MeshComp = NewObject<USkeletalMeshComponent>(RobotActor);
+	RobotActor->SetRootComponent(MeshComp);
+	MeshComp->SetSkeletalMeshAsset(PhantomXMesh);
+	MeshComp->SetPhysicsAsset(PhantomXMesh->GetPhysicsAsset(), true);
+	MeshComp->SetMobility(EComponentMobility::Movable);
+	MeshComp->SetWorldLocation(FVector(0.0, 0.0, 20.0));
+	MeshComp->RegisterComponent();
+
+	FUERLPolicyControllerConfig Config;
+	Config.ArtifactPath = ArtifactPath;
+	Config.AssetPath = TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX");
+	Config.GroundOrigin = FVector(0.0, 0.0, 0.0);
+	Config.GroundNormal = FVector::UpVector;
+	Config.TerrainQueryActors.Add(Ground);
+	Config.InitialRootHeightMeters = 0.18;
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = MeshComp;
+
+	FString Error;
+	FUERLPolicyController Controller;
+	if (!TestTrue(TEXT("Initialize succeeds"), Controller.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLPolicyCommands Commands;
+	const float Vel[] = { 0.2f, 0.0f, 0.0f };
+	Commands.Set(TEXT("velocity"), Vel);
+	if (!TestTrue(TEXT("Bootstrap succeeds"), Controller.Step(Commands, { 0.02, 0.0 }, Error, true, true)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	// Start a 20ms crossfade. On the completing step, invalidate MeshComp inside the trace hook
+	// (right after ApplyActuatorTargets, right before CommitActionHistory / final ReconfigureInPlace).
+	// A failed final commit must NOT leave Controller half-committed (IsCrossfading=true, IsInitialized=true).
+	bool bImmediate = false;
+	if (!TestTrue(TEXT("Crossfade BeginHotSwap starts"),
+		Controller.BeginHotSwap(*World, ValidBytes, Config, 0.02f, bImmediate, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestFalse(TEXT("Crossfade is not immediate"), bImmediate);
+	TestTrue(TEXT("Controller reports crossfading"), Controller.IsCrossfading());
+
+	Controller.SetTraceStepCallback([RobotActor](const FUERLPolicyStepTrace&)
+	{
+		if (IsValid(RobotActor))
+		{
+			RobotActor->Destroy();
+		}
+	});
+	FString StepErr;
+	const bool bStepOk = Controller.Step(Commands, { 0.02, 0.005 }, StepErr, true, false);
+	TestFalse(TEXT("Step fails when final crossfade ReconfigureInPlace fails"), bStepOk);
+	TestFalse(TEXT("Failed crossfade commit clears crossfading state"), Controller.IsCrossfading());
+	TestFalse(TEXT("Failed crossfade commit marks controller uninitialized/faulted instead of claiming recovery"),
+		Controller.IsInitialized());
+	return true;
+}
 
 #endif

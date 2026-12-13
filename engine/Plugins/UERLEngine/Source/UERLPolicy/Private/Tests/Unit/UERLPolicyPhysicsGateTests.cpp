@@ -63,12 +63,17 @@ bool FUERLPolicyPhysicsGateBaselineTest::RunTest(const FString& Parameters)
 	AsyncSnapshot.bTickPhysicsAsync = true;
 	AsyncSnapshot.AsyncFixedTimeStepSize = 0.005;
 	AsyncSnapshot.bSubstepping = false;
-	const FUERLPhysicsGateReport AsyncReport = CheckDeployPhysicsRequirements(AsyncSnapshot, GoodTiming(), true);
-	TestTrue(TEXT("async deployment with matching fixed dt passes even in strict mode"), AsyncReport.bPassed);
-	TestEqual(TEXT("async deployment tier is Ready"), AsyncReport.Tier, EUERLPhysicsCompatibilityTier::Ready);
-	TestTrue(TEXT("async baseline has no warnings"), AsyncReport.Warnings.IsEmpty());
-	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-001: synchronous and async Chaos deployment baselines both pass as Ready"));
-	return SyncReport.bPassed && AsyncReport.bPassed;
+	const FUERLPhysicsGateReport AsyncNonStrict = CheckDeployPhysicsRequirements(AsyncSnapshot, GoodTiming(), false);
+	TestFalse(TEXT("async deployment is rejected even in non-strict mode"), AsyncNonStrict.bPassed);
+	TestEqual(TEXT("async deployment tier is Unsupported"), AsyncNonStrict.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
+	TestNotNull(TEXT("async deployment failure names bTickPhysicsAsync"), AsyncNonStrict.FindFailure(TEXT("bTickPhysicsAsync")));
+
+	const FUERLPhysicsGateReport AsyncStrict = CheckDeployPhysicsRequirements(AsyncSnapshot, GoodTiming(), true);
+	TestFalse(TEXT("async deployment is rejected in strict mode"), AsyncStrict.bPassed);
+	TestEqual(TEXT("strict async deployment tier is Unsupported"), AsyncStrict.Tier, EUERLPhysicsCompatibilityTier::Unsupported);
+	TestNotNull(TEXT("strict async deployment failure names bTickPhysicsAsync"), AsyncStrict.FindFailure(TEXT("bTickPhysicsAsync")));
+	AddInfo(TEXT("[VERIFY] AC-UE-UNIT-BASELINE-001: synchronous deployment passes Ready and async physics is rejected as Unsupported"));
+	return SyncReport.bPassed && !AsyncNonStrict.bPassed && !AsyncStrict.bPassed;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -80,10 +85,11 @@ bool FUERLPolicyPhysicsGateTieredWarningAndRiskTest::RunTest(const FString& Para
 {
 	using namespace UERLPolicyPhysicsGateTestsPrivate;
 
-	// 1. TimingWarning: solver_step_dt = 0.008 (1.6x of 0.005, <= DtMax=0.035).
+	// 1. TimingWarning: synchronous substep solver_step_dt = 0.008 (1.6x of 0.005, <= DtMax=0.035).
 	FUERLPhysicsSnapshot WarnSnapshot = GoodSnapshot();
-	WarnSnapshot.bTickPhysicsAsync = true;
-	WarnSnapshot.AsyncFixedTimeStepSize = 0.008;
+	WarnSnapshot.bTickPhysicsAsync = false;
+	WarnSnapshot.bSubstepping = true;
+	WarnSnapshot.MaxSubstepDeltaTime = 0.008;
 	const FUERLPhysicsGateReport WarnNonStrict = CheckDeployPhysicsRequirements(WarnSnapshot, GoodTiming(), false);
 	TestTrue(TEXT("TimingWarning passes in non-strict mode"), WarnNonStrict.bPassed);
 	TestEqual(TEXT("tier is TimingWarning"), WarnNonStrict.Tier, EUERLPhysicsCompatibilityTier::TimingWarning);
@@ -94,10 +100,11 @@ bool FUERLPolicyPhysicsGateTieredWarningAndRiskTest::RunTest(const FString& Para
 	TestFalse(TEXT("TimingWarning fails in strict mode"), WarnStrict.bPassed);
 	TestNotNull(TEXT("solver_step_dt promoted to failure in strict mode"), WarnStrict.FindFailure(TEXT("solver_step_dt")));
 
-	// 2. InstabilityRisk: UE 5.8 default Async 1/30s (33.33ms vs 5ms -> 6.67x > 2x).
+	// 2. InstabilityRisk: synchronous substep 1/30s (33.33ms vs 5ms -> 6.67x > 2x).
 	FUERLPhysicsSnapshot RiskSnapshot = GoodSnapshot();
-	RiskSnapshot.bTickPhysicsAsync = true;
-	RiskSnapshot.AsyncFixedTimeStepSize = 1.0 / 30.0;
+	RiskSnapshot.bTickPhysicsAsync = false;
+	RiskSnapshot.bSubstepping = true;
+	RiskSnapshot.MaxSubstepDeltaTime = 1.0 / 30.0;
 	const FUERLPhysicsGateReport RiskNonStrict = CheckDeployPhysicsRequirements(RiskSnapshot, GoodTiming(), false);
 	TestTrue(TEXT("InstabilityRisk still passes in non-strict mode"), RiskNonStrict.bPassed);
 	TestEqual(TEXT("tier is InstabilityRisk"), RiskNonStrict.Tier, EUERLPhysicsCompatibilityTier::InstabilityRisk);

@@ -10,6 +10,7 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PreviewScene.h"
 #include "UERLGenericRobotProvider.h"
+#include "UERLInputProvider.h"
 #include "UERLPhysicsBackend.h"
 #include "UERLSlotCollisionPlan.h"
 
@@ -1248,6 +1249,330 @@ bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FStrin
 	TestTrue(TEXT("ReadBatchContacts on unpermitted obstacle succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
 	TestEqual(TEXT("Obstacle contact still sets bInContact=1"), static_cast<int32>(Contacts.bInContact[RootOff]), 1);
 	TestEqual(TEXT("Unpermitted obstacle sets bGroundContact=0"), static_cast<int32>(Contacts.bGroundContact[RootOff]), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendLastStepContactAndPerPairSupportTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.LastStepContactAndPerPairGroundSupport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// Part A: contact on substep 1 followed by airborne substeps 2..4 must report 0 on the final completed step.
+	{
+		TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+		UWorld* World = Scene->GetWorld();
+		FCartPoleFixture Fix;
+		FString Error;
+		if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+		FUERLSlotCollisionPlan Plan;
+		FUERLPhysicsModel Model;
+		TArray<FUERLSlotRuntimeBinding> Bindings;
+		if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+			|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+		{
+			Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+		}
+		const FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+		const double RootBottomZ = RootBody ? RootBody->GetBodyBounds().Min.Z : 200.0;
+		AActor* Floor = SpawnWorldStaticFloor(*World, RootBottomZ);
+		Bindings[0].TerrainQueryActors.Add(Floor);
+
+		TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+		if (!Backend->BindSlots(Model, Bindings, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		// Step 1 on the ground so PT produces a real floor impulse on substep 1.
+		TestTrue(TEXT("Step 1 on ground succeeds"), Backend->StepSubsteps(1, 0.005, Error));
+		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+		++GFrameCounter;
+
+		// Teleport high into the air WITHOUT calling ResetSlots or ReadBatchContacts, then step 3 airborne substeps.
+		Fix.Mesh->SetWorldLocation(FVector(0.0, 0.0, 1200.0), false, nullptr, ETeleportType::TeleportPhysics);
+		TestTrue(TEXT("Airborne substeps succeed"), Backend->StepSubsteps(2, 0.005, Error));
+		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+		++GFrameCounter;
+
+		FUERLPhysicsContacts Contacts;
+		const int32 RootOff = Model.RootBodyIndex;
+		TestTrue(TEXT("ReadBatchContacts after airborne final step succeeds"),
+			Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
+		TestEqual(TEXT("Final airborne step clears bInContact (no cross-step OR)"),
+			static_cast<int32>(Contacts.bInContact[RootOff]), 0);
+		TestEqual(TEXT("Final airborne step clears bGroundSupported"),
+			static_cast<int32>(Contacts.bGroundSupported[RootOff]), 0);
+		TestTrue(TEXT("Final airborne step has zero NetForceNewtons (no cross-step sum)"),
+			Contacts.NetForceNewtons[RootOff].IsNearlyZero(1.0e-3));
+	}
+
+	// Part B: sideways contact against a permitted vertical ground wall + upward support from an
+	// unpermitted obstacle floor must NOT combine into bGroundSupported=1.
+	{
+		TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+		UWorld* World = Scene->GetWorld();
+		FCartPoleFixture Fix;
+		FString Error;
+		if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+		FUERLSlotCollisionPlan Plan;
+		FUERLPhysicsModel Model;
+		TArray<FUERLSlotRuntimeBinding> Bindings;
+		if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+			|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+		{
+			Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+		}
+		FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+		const FBox RootBounds = RootBody ? RootBody->GetBodyBounds() : FBox(FVector(-10, -10, 190), FVector(10, 10, 210));
+
+		// Unpermitted static floor underneath (NOT in TerrainQueryActors): gives upward +Z impulse.
+		AActor* ObstacleFloor = SpawnWorldStaticFloor(*World, RootBounds.Min.Z);
+		(void)ObstacleFloor;
+
+		// Permitted vertical ground wall touching +X side (IN TerrainQueryActors): gives horizontal -X impulse only.
+		AActor* GroundWall = World->SpawnActor<AActor>();
+		UBoxComponent* WallBox = NewObject<UBoxComponent>(GroundWall);
+		GroundWall->SetRootComponent(WallBox);
+		WallBox->SetBoxExtent(FVector(50.0, 500.0, 500.0));
+		WallBox->SetWorldLocation(FVector(RootBounds.Max.X + 49.5, 0.0, 200.0));
+		WallBox->SetCollisionObjectType(ECC_WorldStatic);
+		WallBox->SetCollisionResponseToAllChannels(ECR_Block);
+		WallBox->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		WallBox->RegisterComponent();
+		Bindings[0].TerrainQueryActors.Add(GroundWall);
+
+		TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+		if (!Backend->BindSlots(Model, Bindings, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+
+		// Push root into +X ground wall while resting on unpermitted obstacle floor.
+		TestTrue(TEXT("Apply +X velocity into ground wall"),
+			Backend->ApplyRootImpulses({ 0 }, { FVector(2.0, 0.0, 0.0) }, Error));
+		TestTrue(TEXT("Step physics against wall + obstacle floor"), Backend->StepSubsteps(2, 0.005, Error));
+		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+		++GFrameCounter;
+
+		FUERLPhysicsContacts Contacts;
+		const int32 RootOff = Model.RootBodyIndex;
+		TestTrue(TEXT("ReadBatchContacts for wall + obstacle floor succeeds"),
+			Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
+		TestEqual(TEXT("Total contact registers bInContact=1"), static_cast<int32>(Contacts.bInContact[RootOff]), 1);
+		TestEqual(TEXT("Wall hit registers bGroundContact=1"), static_cast<int32>(Contacts.bGroundContact[RootOff]), 1);
+		TestTrue(TEXT("Obstacle floor supplies upward NetForce Z > 0"), Contacts.NetForceNewtons[RootOff].Z > 0.1);
+		TestEqual(TEXT("Wall + non-ground upward lift must NOT report bGroundSupported=1"),
+			static_cast<int32>(Contacts.bGroundSupported[RootOff]), 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLGenericRobotBypassTransformReadFailureTest,
+	"UERL.Integration.Robot.GenericRobot.BypassTransformReadPropagatesFailure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLGenericRobotBypassTransformReadFailureTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+
+	TSharedRef<IUERLRobotFactory> Factory = UERLGenericRobot::MakeFactory();
+	FUERLProviderConfig Input;
+	Input.AssetPath = CartPoleMeshAsset;
+	FUERLProviderConfig Effective;
+	FString Error;
+	if (!TestTrue(TEXT("ValidateConfig"), Factory->ValidateConfig(Input, Effective, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TUniquePtr<IUERLRobot> Robot = Factory->Create(Effective);
+	FUERLSlotCollisionPlan Plan;
+	if (!TestTrue(TEXT("Compile collision plan"), Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotContext Slot;
+	Slot.SlotId = 0;
+	Slot.Origin = FVector(0.0, 0.0, 200.0);
+	Slot.GroundHeight = 0.0;
+	Slot.GroundNormal = FVector::UpVector;
+	Slot.CollisionProfile = Plan.Profile(0);
+	if (!TestTrue(TEXT("SpawnIntoSlots"), Robot->SpawnIntoSlots(*World, { Slot }, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLInputSlotBinding InputBinding;
+	Robot->FillInputSlotBinding(0, InputBinding);
+	const auto* RootReader = InputBinding.TransformReaders.Find(TEXT("root"));
+	if (!TestNotNull(TEXT("root transform reader registered"), RootReader)) { return false; }
+	USkeletalMeshComponent* Comp = InputBinding.Robot.Get();
+	if (!TestNotNull(TEXT("robot component available"), Comp)) { return false; }
+
+	// Destroy physics state while UObject stays valid so ReadBatchState must fail.
+	Comp->DestroyPhysicsState();
+
+	FTransform OutTM = FTransform::Identity;
+	FString ReadErr;
+	const bool bReadOk = (*RootReader)(OutTM, ReadErr);
+	TestFalse(TEXT("Bypass root transform reader fails when physics state is destroyed"), bReadOk);
+	TestFalse(TEXT("Bypass root transform reader returns non-empty error"), ReadErr.IsEmpty());
+
+	FUERLResetBatch FailedReset;
+	FUERLResetRow FailedRow;
+	FailedRow.SlotId = 0;
+	FailedRow.Origin = FVector(999.0, 888.0, 777.0);
+	FailedRow.GroundNormal = FVector::UpVector;
+	FailedReset.Rows.Add(FailedRow);
+	FString ResetErr;
+	TestFalse(TEXT("Provider ResetSlots fails when physics state is destroyed"),
+		Robot->ResetSlots(FailedReset, ResetErr));
+	TestFalse(TEXT("Provider ResetSlots populates error on destroyed physics state"), ResetErr.IsEmpty());
+
+	Robot->DestroySlots();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.ResetRejectsNullHandleAndIsolatesMiddleSlot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FString Error;
+	TArray<FCartPoleFixture> Fixes;
+	Fixes.SetNum(3);
+	for (int32 S = 0; S < 3; ++S)
+	{
+		if (!World || !SpawnCartPoleFixture(*World, FVector(S * 400.0, 0.0, 200.0), Fixes[S], Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		Fixes[S].Mesh->SetAllBodiesSimulatePhysics(true);
+	}
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(3, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings(Fixes, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+	{
+		Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+	}
+	const FBodyInstance* Root0 = Fixes[0].Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+	const double FloorZ = Root0 ? Root0->GetBodyBounds().Min.Z : 200.0;
+	AActor* Floor = SpawnWorldStaticFloor(*World, FloorZ);
+	for (int32 S = 0; S < 3; ++S) { Bindings[S].TerrainQueryActors.Add(Floor); }
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!Backend->BindSlots(Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	// Drive distinct velocities into all 3 slots and advance physics.
+	TestTrue(TEXT("Apply distinct root velocities"),
+		Backend->ApplyRootImpulses({ 0, 1, 2 }, { FVector(1.0, 0.0, 0.0), FVector(0.0, 1.5, 0.0), FVector(-1.0, 0.0, 0.0) }, Error));
+	TestTrue(TEXT("Step 3 slots"), Backend->StepSubsteps(2, 0.005, Error));
+	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
+	++GFrameCounter;
+
+	FUERLPhysicsState BeforeReset;
+	TestTrue(TEXT("Read state before middle-slot reset"), Backend->ReadBatchState({ 0, 1, 2 }, BeforeReset, Error));
+
+	// Part A: reset ONLY middle slot 1; slots 0 and 2 must remain bit-identical.
+	FUERLSlotResetBatch MidBatch;
+	FUERLSlotResetEntry MidEntry;
+	MidEntry.SlotIndex = 1;
+	MidEntry.bResetOwnerTransform = true;
+	MidEntry.TargetOwnerWorld = FTransform(FVector(400.0, 0.0, 500.0));
+	MidEntry.bResetComponentTransform = true;
+	MidEntry.TargetComponentWorld = FTransform(FVector(400.0, 0.0, 500.0));
+	MidEntry.BodyWorldTransforms.Init(FTransform(FVector(400.0, 0.0, 500.0)), Model.BodiesPerSlot);
+	MidEntry.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	MidEntry.BodyAngVelRad.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	MidBatch.Entries = { MidEntry };
+	TestTrue(TEXT("ResetSlots on middle slot 1 succeeds"), Backend->ResetSlots(MidBatch, Error));
+
+	FUERLPhysicsState AfterMid;
+	TestTrue(TEXT("Read state after middle-slot reset"), Backend->ReadBatchState({ 0, 1, 2 }, AfterMid, Error));
+	for (int32 UntouchedSlot : { 0, 2 })
+	{
+		for (int32 B = 0; B < Model.BodiesPerSlot; ++B)
+		{
+			const int32 Off = BeforeReset.BodyOffset(UntouchedSlot, B);
+			TestTrue(FString::Printf(TEXT("Slot %d body %d pos unchanged"), UntouchedSlot, B),
+				AfterMid.BodyPosMeters[Off].Equals(BeforeReset.BodyPosMeters[Off], 1.0e-6));
+			TestTrue(FString::Printf(TEXT("Slot %d body %d vel unchanged"), UntouchedSlot, B),
+				AfterMid.BodyLinVelMeters[Off].Equals(BeforeReset.BodyLinVelMeters[Off], 1.0e-6));
+		}
+	}
+	const int32 MidRootOff = AfterMid.BodyOffset(1, Model.RootBodyIndex);
+	TestTrue(TEXT("Middle slot 1 root velocity cleared to zero"),
+		AfterMid.BodyLinVelMeters[MidRootOff].IsNearlyZero(1.0e-4));
+
+	// Part B: destroy physics state on slot 2 -> ResetSlots({0, 2}) must fail atomically without mutating slot 0.
+	const FTransform Slot0OwnerBefore = Fixes[0].Owner->GetActorTransform();
+	Fixes[2].Mesh->DestroyPhysicsState();
+
+	FUERLSlotResetBatch BadBatch;
+	FUERLSlotResetEntry Entry0 = MidEntry;
+	Entry0.SlotIndex = 0;
+	Entry0.TargetOwnerWorld = FTransform(FVector(999.0, 888.0, 777.0));
+	Entry0.TargetComponentWorld = FTransform(FVector(999.0, 888.0, 777.0));
+	Entry0.BodyWorldTransforms.Init(FTransform(FVector(999.0, 888.0, 777.0)), Model.BodiesPerSlot);
+	FUERLSlotResetEntry Entry2 = MidEntry;
+	Entry2.SlotIndex = 2;
+	BadBatch.Entries = { Entry0, Entry2 };
+
+	FString BadError;
+	TestFalse(TEXT("ResetSlots rejects batch containing destroyed physics handle"),
+		Backend->ResetSlots(BadBatch, BadError));
+	TestFalse(TEXT("ResetSlots rejection populates error"), BadError.IsEmpty());
+	TestTrue(TEXT("Slot 0 Owner transform was NOT mutated before failing on slot 2"),
+		Fixes[0].Owner->GetActorTransform().Equals(Slot0OwnerBefore, 1.0e-4));
 	return true;
 }
 

@@ -152,6 +152,49 @@ bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreStepAccumulatorBaselineGuardTest,
+	"UERL.Unit.Policy.Core.StepAccumulatorBaselineNotPoisonedOnInvalidAdvance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreStepAccumulatorBaselineGuardTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// Regressing solver time (10, 0.100) -> (11, 0.090) -> (12, 0.110) must not poison baseline.
+	FUERLControlStepAccumulator Acc;
+	Acc.SetBaseline(10, 0.100);
+	TestEqual(
+		TEXT("Regressing solver time is ignored"),
+		static_cast<uint8>(Acc.AdvanceSolverClock(11, 0.090, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive));
+	TestEqual(
+		TEXT("Subsequent valid advance succeeds"),
+		static_cast<uint8>(Acc.AdvanceSolverClock(12, 0.110, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced));
+	const FUERLControlStepAccumulator::FStepDecision AfterRegress = Acc.EvaluateStep(false, 0.020, 0.040);
+	TestTrue(
+		TEXT("Accumulated physics dt stays 0.010s relative to last valid baseline (not poisoned 0.020s)"),
+		FMath::IsNearlyEqual(AfterRegress.PhysicsSeconds, 0.010, 1e-6));
+	TestFalse(TEXT("0.010s does not prematurely trigger 0.020s step window"), AfterRegress.bShouldStep);
+
+	// Invalid last_dt <= 0 must also leave baseline untouched.
+	FUERLControlStepAccumulator AccDt;
+	AccDt.SetBaseline(20, 0.200);
+	TestEqual(
+		TEXT("Non-positive last_dt reports InvalidLastDt"),
+		static_cast<uint8>(AccDt.AdvanceSolverClock(21, 0.205, 0.0)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::InvalidLastDt));
+	TestEqual(
+		TEXT("Subsequent valid advance after InvalidLastDt succeeds"),
+		static_cast<uint8>(AccDt.AdvanceSolverClock(22, 0.210, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced));
+	const FUERLControlStepAccumulator::FStepDecision AfterBadDt = AccDt.EvaluateStep(false, 0.020, 0.040);
+	TestTrue(
+		TEXT("Accumulated physics dt after InvalidLastDt stays 0.010s from valid baseline 0.200s"),
+		FMath::IsNearlyEqual(AfterBadDt.PhysicsSeconds, 0.010, 1e-6));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyCoreUnitAndFallTest,
 	"UERL.Unit.Policy.Core.UnitAndFall",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)

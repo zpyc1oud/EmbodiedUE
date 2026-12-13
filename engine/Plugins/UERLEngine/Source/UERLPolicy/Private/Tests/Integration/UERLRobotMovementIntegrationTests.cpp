@@ -530,14 +530,16 @@ bool FUERLRobotMovementAsyncAndStrictGateTest::RunTest(const FString& Parameters
 	const bool OldAsync = Settings->bTickPhysicsAsync;
 	const float OldAsyncDt = Settings->AsyncFixedTimeStepSize;
 	const bool OldSubstepping = Settings->bSubstepping;
+	const float OldMaxPhysicsDt = Settings->MaxPhysicsDeltaTime;
 	ON_SCOPE_EXIT
 	{
 		Settings->bTickPhysicsAsync = OldAsync;
 		Settings->AsyncFixedTimeStepSize = OldAsyncDt;
 		Settings->bSubstepping = OldSubstepping;
+		Settings->MaxPhysicsDeltaTime = OldMaxPhysicsDt;
 	};
 	Settings->bTickPhysicsAsync = true;
-	Settings->AsyncFixedTimeStepSize = 1.0f / 30.0f;
+	Settings->AsyncFixedTimeStepSize = 0.005f;
 	Settings->bSubstepping = false;
 
 	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
@@ -552,27 +554,41 @@ bool FUERLRobotMovementAsyncAndStrictGateTest::RunTest(const FString& Parameters
 	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
 	Pawn->RobotMovement->DefaultBehavior = Asset;
 
-	// Non-strict mode starts and ticks cleanly under default UE 5.8 Async 1/30s physics.
+	// Async physics is explicitly rejected as Unsupported even in non-strict mode.
+	Pawn->RobotMovement->bStrictPhysicsTimingCheck = false;
+	AddExpectedError(TEXT("deployment physics gate failed"), EAutomationExpectedErrorFlags::Contains, 1);
+	Pawn->RobotMovement->Activate(false);
+	TestFalse(TEXT("non-strict Async physics rejects activation"), Pawn->RobotMovement->IsActive());
+	TestEqual(TEXT("non-strict Async sets Faulted state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	TestTrue(TEXT("non-strict Async failure names Unsupported and bTickPhysicsAsync"),
+		Pawn->RobotMovement->GetLastError().Contains(TEXT("Unsupported"))
+			&& Pawn->RobotMovement->GetLastError().Contains(TEXT("bTickPhysicsAsync")));
+	Pawn->RobotMovement->Deactivate();
+
+	// Synchronous non-substepped 1/30s passes non-strict (InstabilityRisk warning) and fails strict.
+	Settings->bTickPhysicsAsync = false;
+	Settings->bSubstepping = false;
+	Settings->MaxPhysicsDeltaTime = 1.0f / 30.0f;
+
 	Pawn->RobotMovement->bStrictPhysicsTimingCheck = false;
 	Pawn->RobotMovement->Activate(false);
-	TestTrue(TEXT("non-strict Async 1/30s activates cleanly"), Pawn->RobotMovement->IsActive());
+	TestTrue(TEXT("non-strict Sync 1/30s activates cleanly"), Pawn->RobotMovement->IsActive());
 	for (int32 Frame = 0; Frame < 6; ++Frame)
 	{
 		TickWorld(World, 0.016f);
 	}
-	TestEqual(TEXT("non-strict Async 1/30s stays Active"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+	TestEqual(TEXT("non-strict Sync 1/30s stays Active"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 	Pawn->RobotMovement->Deactivate();
 
-	// Strict mode rejects 1/30s InstabilityRisk cleanly with Faulted state.
 	Pawn->RobotMovement->bStrictPhysicsTimingCheck = true;
 	AddExpectedError(TEXT("deployment physics gate failed"), EAutomationExpectedErrorFlags::Contains, 1);
 	Pawn->RobotMovement->Activate(false);
-	TestFalse(TEXT("strict Async 1/30s rejects activation"), Pawn->RobotMovement->IsActive());
+	TestFalse(TEXT("strict Sync 1/30s rejects activation"), Pawn->RobotMovement->IsActive());
 	TestEqual(TEXT("strict failure sets Faulted state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
 	TestTrue(TEXT("strict failure names InstabilityRisk"),
 		Pawn->RobotMovement->GetLastError().Contains(TEXT("InstabilityRisk")));
 
-	AddInfo(TEXT("[VERIFY] UUERLRobotMovementComponent Option A non-strict Async 1/30s vs strict InstabilityRisk gate verified"));
+	AddInfo(TEXT("[VERIFY] UUERLRobotMovementComponent rejects Async physics as Unsupported and preserves strict Sync InstabilityRisk gate"));
 	return true;
 }
 
