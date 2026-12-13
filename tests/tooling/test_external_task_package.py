@@ -128,12 +128,15 @@ from uerl.core.direct.task import DirectTask
 from uerl.core.direct.capabilities import CapabilityStatus
 assert repository_config_root().is_relative_to(Path(sys.argv[1]))
 registry = create_default_registry(external_tasks=())
-assert len(registry.list()) == 4
+bundled = {'UERL-CartPole-Direct-v0', 'UERL-PhantomX-Walk-v0'}
+assert {entry.task_id for entry in registry.list()} == bundled
 for entry in registry.list():
     build_run_config(entry.task_id)
 os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,balance-demo,example-direct-cartpole,direct-balance-demo'
 registry = create_default_registry()
-assert len(registry.list()) == 8
+assert {entry.task_id for entry in registry.list()} == bundled | {
+    'Example-CartPole-v0', 'UERL-BalanceDemo-v0', 'UERL-DirectCartPole-v0', 'UERL-DirectBalanceDemo-v0'
+}
 example_config = registry.create_task_config('Example-CartPole-v0')
 generated_config = registry.create_task_config('UERL-BalanceDemo-v0')
 direct_config = registry.create_task_config('UERL-DirectCartPole-v0')
