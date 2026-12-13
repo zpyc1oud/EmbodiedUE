@@ -107,7 +107,7 @@ def _record_call(
     bridge.write_robot_reset_values(torch.full((mask.numel(), 1), value), mask)
 
 
-def test_ac_py_unit_evtmgr_001_modes_fire_at_correct_timing() -> None:
+def test_modes_fire_at_correct_timing() -> None:
     """AC_PY_UNIT_EVTMGR_001: each mode fires on apply; available_modes filters empty."""
 
     fired: list[str] = []
@@ -149,7 +149,7 @@ def test_ac_py_unit_evtmgr_001_modes_fire_at_correct_timing() -> None:
     assert due is not None and bool(due.all())
 
 
-def test_ac_py_unit_evtmgr_002_reset_sampling_bit_identical() -> None:
+def test_reset_sampling_bit_identical() -> None:
     """AC_PY_UNIT_EVTMGR_002: event reset path matches direct sample bit-for-bit."""
 
     semantics, spec = _cartpole_bundle()
@@ -191,7 +191,7 @@ def test_ac_py_unit_evtmgr_002_reset_sampling_bit_identical() -> None:
     assert torch.equal(direct[2], torch.zeros_like(direct[2]))
 
 
-def test_ac_py_unit_evtmgr_003_interval_timers_are_slot_independent() -> None:
+def test_interval_timers_are_slot_independent() -> None:
     """AC_PY_UNIT_EVTMGR_003: interval countdowns differ across ≥4 Slots."""
 
     def _noop(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
@@ -214,7 +214,7 @@ def test_ac_py_unit_evtmgr_003_interval_timers_are_slot_independent() -> None:
     assert 0 < int(due.sum()) < 4
 
 
-def test_ac_py_unit_evtmgr_004_seeded_sequences_reproduce() -> None:
+def test_seeded_sequences_reproduce() -> None:
     """AC_PY_UNIT_EVTMGR_004: same seed → same interval fire sequence."""
 
     def _mark(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
@@ -247,7 +247,7 @@ def test_ac_py_unit_evtmgr_004_seeded_sequences_reproduce() -> None:
     assert _run(123) != _run(456)
 
 
-def test_ac_py_unit_evtmgr_005_reset_mask_selects_rows() -> None:
+def test_reset_mask_selects_rows() -> None:
     """AC_PY_UNIT_EVTMGR_005: reset apply only touches selected Slots."""
 
     seen_masks: list[torch.Tensor] = []
@@ -266,7 +266,7 @@ def test_ac_py_unit_evtmgr_005_reset_mask_selects_rows() -> None:
     assert torch.equal(seen_masks[0], mask)
 
 
-def test_ac_py_unit_evtmgr_006_events_only_use_session_bridge() -> None:
+def test_events_only_use_session_bridge() -> None:
     """AC_PY_UNIT_EVTMGR_006: mutations appear only as Session bridge calls."""
 
     cfg = EventCfg(
@@ -301,7 +301,7 @@ def test_available_modes_omits_empty_modes() -> None:
     assert manager.available_modes == frozenset({"reset"})
 
 
-def test_ac_py_unit_evtmgr_007_interval_terms_follow_their_own_ranges() -> None:
+def test_interval_terms_follow_their_own_ranges() -> None:
     """A fast push cannot pull a slower configured event forward."""
 
     fired: list[tuple[str, list[bool]]] = []
@@ -334,7 +334,7 @@ def test_ac_py_unit_evtmgr_007_interval_terms_follow_their_own_ranges() -> None:
     assert fired[-2:] == [("fast", [True, True]), ("slow", [True, True])]
 
 
-def test_ac_py_unit_evtmgr_008_reset_restarts_only_selected_slot_interval() -> None:
+def test_reset_restarts_only_selected_slot_interval() -> None:
     """New episodes receive a full interval while survivors retain their countdown."""
 
     fired: list[list[bool]] = []

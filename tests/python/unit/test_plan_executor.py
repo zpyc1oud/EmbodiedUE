@@ -26,7 +26,7 @@ def _select_concat_plan() -> ObservationPlan:
     )
 
 
-def test_ac_py_unit_ops_002_select_by_field_missing_raises() -> None:
+def test_select_by_field_missing_raises() -> None:
     """AC_PY_UNIT_OPS_002: select by field name; missing field raises (no zero-fill)."""
 
     # Arrange
@@ -52,7 +52,7 @@ def test_ac_py_unit_ops_002_select_by_field_missing_raises() -> None:
     assert POSE_FIELD in str(exc_info.value)
 
 
-def test_ac_py_unit_ops_003_concat_order_with_distinguishable_widths() -> None:
+def test_concat_order_with_distinguishable_widths() -> None:
     """AC_PY_UNIT_OPS_003: concat preserves input order (not only total width)."""
 
     # Arrange — three distinguishable widths with unique marker values
@@ -82,7 +82,7 @@ def test_ac_py_unit_ops_003_concat_order_with_distinguishable_widths() -> None:
     assert torch.equal(out["policy"], torch.tensor([[10.0, 11.0, 20.0, 21.0, 22.0, 30.0]]))
 
 
-def test_ac_py_unit_ops_004_declared_vs_actual_width_mismatch_raises() -> None:
+def test_declared_vs_actual_width_mismatch_raises() -> None:
     """AC_PY_UNIT_OPS_004: declared width vs actual output mismatch raises."""
 
     # Arrange / Act / Assert — construct-time: concat derived width != declared
@@ -119,7 +119,7 @@ def test_ac_py_unit_ops_004_declared_vs_actual_width_mismatch_raises() -> None:
     assert runtime.value.code == "OP_WIDTH"
 
 
-def test_ac_py_unit_ops_005_batch_dim_single_and_multi_row() -> None:
+def test_batch_dim_single_and_multi_row() -> None:
     """AC_PY_UNIT_OPS_005: multi-row equals stacked single-row evaluations."""
 
     # Arrange

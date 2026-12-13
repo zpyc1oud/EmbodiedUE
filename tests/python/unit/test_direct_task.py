@@ -57,7 +57,7 @@ reset:
     return merge_robot_spec(config, build_chain_topology(("base", "thigh"), ("hip",)))
 
 
-def test_ac_py_unit_composed_001_implements_direct_task_contract() -> None:
+def test_implements_direct_task_contract() -> None:
     task = create_cartpole_task(CartPoleTaskConfig())
     assert isinstance(task, DirectTask)
     assert callable(task.preprocess_actions)
@@ -68,7 +68,7 @@ def test_ac_py_unit_composed_001_implements_direct_task_contract() -> None:
     assert hasattr(task, "schema")
 
 
-def test_ac_py_unit_composed_002_assembly_order_obs_and_reward_depend_on_prior() -> None:
+def test_assembly_order_obs_and_reward_depend_on_prior() -> None:
     """Observation references previous_action width; reward inspects terminations."""
 
     spec = _two_joint_spec()
@@ -178,7 +178,7 @@ def test_ac_py_unit_composed_002_assembly_order_obs_and_reward_depend_on_prior()
     }
 
 
-def test_ac_py_unit_composed_003_empty_command_source_rejects_command_op() -> None:
+def test_empty_command_source_rejects_command_op() -> None:
     spec = _two_joint_spec()
     cfg = DirectTaskCfg(
         task=CartPoleTaskConfig(max_episode_steps=0),
@@ -235,7 +235,7 @@ def test_ac_py_unit_composed_003_empty_command_source_rejects_command_op() -> No
     assert raised.value.code == "OP_MISSING_CHANNEL"
 
 
-def test_ac_py_unit_composed_004_cartpole_numerical_parity() -> None:
+def test_cartpole_numerical_parity() -> None:
     """Frozen expectations from pre-migration CartPoleTask (tolerance 1e-6)."""
 
     import math

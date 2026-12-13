@@ -29,7 +29,7 @@ def _recv_exact(connection: socket.socket, length: int) -> bytes:
     return bytes(result)
 
 
-def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
+def test_fragmented_hello_response_is_reassembled() -> None:
     """Exercise real SocketBridgeSession reassembling a Hello frame split into 3-byte TCP writes."""
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

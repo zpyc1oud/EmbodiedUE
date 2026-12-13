@@ -27,14 +27,14 @@ def _load() -> tuple[dict[str, object], PolicyArtifact]:
     return payload, PolicyArtifact.read(artifact_path)
 
 
-def test_ac_parity_deploy_variable_dt_corpus_is_present() -> None:
+def test_corpus_is_present() -> None:
     assert _CASE_ROOT.is_dir()
     assert _CASE.is_file()
     payload = json.loads(_CASE.read_text(encoding="utf-8"))
     assert len(payload.get("steps", [])) >= 5
 
 
-def test_ac_parity_deploy_variable_dt_005_006_007_python_reference() -> None:
+def test_python_reference() -> None:
     """Observation/action parity covers off-grid dt, history overrides, and reset."""
 
     payload, artifact = _load()
@@ -80,7 +80,7 @@ def test_ac_parity_deploy_variable_dt_005_006_007_python_reference() -> None:
 
 
 @pytest.mark.parametrize("dt", [0.0173, 0.035])
-def test_ac_parity_deploy_variable_dt_007_does_not_quantize_dt(dt: float) -> None:
+def test_does_not_quantize_dt(dt: float) -> None:
     """The exported plan preserves an off-grid interval as a scaled scalar."""
 
     _payload, artifact = _load()

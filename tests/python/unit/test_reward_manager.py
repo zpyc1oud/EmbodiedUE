@@ -75,7 +75,7 @@ def _constant_term(value: float) -> object:
     return _term
 
 
-def test_ac_py_unit_rewmgr_001_weighted_sum_with_negative_weight() -> None:
+def test_weighted_sum_with_negative_weight() -> None:
     """AC_PY_UNIT_REWMGR_001: three terms combine; negative weight reduces total."""
 
     spec = _tiny_spec()
@@ -96,7 +96,7 @@ def test_ac_py_unit_rewmgr_001_weighted_sum_with_negative_weight() -> None:
     assert torch.allclose(total, torch.full((2,), 2.5))
 
 
-def test_ac_py_unit_rewmgr_002_reward_is_independent_of_physics_dt() -> None:
+def test_reward_is_independent_of_physics_dt() -> None:
     """AC_PY_UNIT_REWMGR_002: one transition has one reward regardless of physical dt."""
 
     spec = _tiny_spec()
@@ -111,7 +111,7 @@ def test_ac_py_unit_rewmgr_002_reward_is_independent_of_physics_dt() -> None:
     assert torch.equal(reward_b, torch.tensor([3.0]))
 
 
-def test_ac_py_unit_rewmgr_007_rate_reward_integrates_time_but_fall_cost_is_once() -> None:
+def test_rate_reward_integrates_time_but_fall_cost_is_once() -> None:
     """A 35 ms transition earns seven times the 5 ms flow reward."""
 
     cfg = RewardCfg(
@@ -131,7 +131,7 @@ def test_ac_py_unit_rewmgr_007_rate_reward_integrates_time_but_fall_cost_is_once
     assert long.episode_log(torch.tensor([True]))["Episode_Reward/fall"] == -3.0
 
 
-def test_ac_py_unit_rewmgr_008_rate_reward_requires_reference_interval_at_assembly() -> None:
+def test_rate_reward_requires_reference_interval_at_assembly() -> None:
     """A rate term without a reference interval fails before the rollout starts."""
 
     cfg = RewardCfg(terms={"tracking": RewTermCfg(func=_constant_term(1.0), weight=1.0, time_mode="rate")})
@@ -139,7 +139,7 @@ def test_ac_py_unit_rewmgr_008_rate_reward_requires_reference_interval_at_assemb
         RewardManager(cfg, _tiny_spec(), batch_size=1, device="cpu")
 
 
-def test_ac_py_unit_rewmgr_003_partial_reset_clears_selected_rows() -> None:
+def test_partial_reset_clears_selected_rows() -> None:
     """AC_PY_UNIT_REWMGR_003: episode sums accumulate; reset(mask) clears only selected rows."""
 
     spec = _tiny_spec()
@@ -161,7 +161,7 @@ def test_ac_py_unit_rewmgr_003_partial_reset_clears_selected_rows() -> None:
     assert manager.episode_log(torch.tensor([False, True, False]))["Episode_Reward/track"] == 2.0
 
 
-def test_ac_py_unit_rewmgr_004_episode_log_keys_exact() -> None:
+def test_episode_log_keys_exact() -> None:
     """AC_PY_UNIT_REWMGR_004: episode log keys match the explicit expected set."""
 
     spec = _tiny_spec()
@@ -185,7 +185,7 @@ def test_ac_py_unit_rewmgr_004_episode_log_keys_exact() -> None:
     assert log["Episode_Reward/bonus"] == pytest.approx(0.5)
 
 
-def test_ac_py_unit_rewmgr_006_sparse_valid_rows_accumulate_on_stable_slot_ids() -> None:
+def test_sparse_valid_rows_accumulate_on_stable_slot_ids() -> None:
     """A faulted middle Slot cannot receive another Slot's episode reward."""
 
     manager = RewardManager(
@@ -200,7 +200,7 @@ def test_ac_py_unit_rewmgr_006_sparse_valid_rows_accumulate_on_stable_slot_ids()
     assert manager.episode_log(torch.tensor([False, False, True]))["Episode_Reward/track"] == 1.0
 
 
-def test_ac_py_unit_rewmgr_005_empty_and_duplicate_name_rejected() -> None:
+def test_empty_and_duplicate_name_rejected() -> None:
     """AC_PY_UNIT_REWMGR_005: zero terms and duplicate names fail at assemble."""
 
     spec = _tiny_spec()
@@ -453,7 +453,7 @@ def test_reward_lib_joint_torque_l2() -> None:
     assert float(reward_lib.joint_torque_l2(ctx, entity=entity).item()) == pytest.approx(5.0)
 
 
-def test_ac_py_unit_dtnorm_001_action_rate_is_the_squared_change_for_any_interval() -> None:
+def test_action_rate_is_the_squared_change_for_any_interval() -> None:
     """AC_PY_UNIT_DTNORM_001: the term is sum((a_k - a_(k-1))²), never divided by dt."""
 
     ctx = _context(
@@ -468,7 +468,7 @@ def test_ac_py_unit_dtnorm_001_action_rate_is_the_squared_change_for_any_interva
     torch.testing.assert_close(reward_lib.action_rate_l2(replace(ctx, transition_dt=0.035)), expected)
 
 
-def test_ac_py_unit_dtnorm_002_phantomx_exploration_noise_is_a_small_action_rate_cost() -> None:
+def test_phantomx_exploration_noise_is_a_small_action_rate_cost() -> None:
     """AC_PY_UNIT_DTNORM_002: action_rate_l2 scales strictly by completed interval."""
 
     training = load_phantomx_training_config()

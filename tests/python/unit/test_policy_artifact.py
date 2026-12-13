@@ -68,7 +68,7 @@ def _make_artifact(
     )
 
 
-def test_ac_py_unit_artifact_001_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
+def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
     """AC_PY_UNIT_ARTIFACT_001: write→read preserves fields and ONNX bytes bitwise."""
 
     # Arrange
@@ -96,7 +96,7 @@ def test_ac_py_unit_artifact_001_write_read_round_trip_is_bitwise_equal(tmp_path
     assert path.read_bytes() == second.read_bytes()
 
 
-def test_ac_py_unit_artifact_002_validate_detects_width_mismatches() -> None:
+def test_validate_detects_width_mismatches() -> None:
     """AC_PY_UNIT_ARTIFACT_002: validate catches obs and action width mismatches."""
 
     # Arrange — obs group width disagrees with ONNX input.
@@ -114,7 +114,7 @@ def test_ac_py_unit_artifact_002_validate_detects_width_mismatches() -> None:
     assert act_info.value.code == "ARTIFACT_ACTION_WIDTH_MISMATCH"
 
 
-def test_ac_py_unit_artifact_003_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
+def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
     """AC_PY_UNIT_ARTIFACT_003: four corruptions each raise a typed ConfigError."""
 
     # Arrange
@@ -153,7 +153,7 @@ def test_ac_py_unit_artifact_003_corrupt_containers_do_not_produce_instances(tmp
         assert exc_info.value.code == code, label
 
 
-def test_ac_py_unit_artifact_004_rejects_non_onnx_bytes(tmp_path: Path) -> None:
+def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
     """AC_PY_UNIT_ARTIFACT_004: arbitrary ONNX-segment bytes are not accepted."""
 
     # Arrange — build a structurally valid container whose ONNX segment is garbage.

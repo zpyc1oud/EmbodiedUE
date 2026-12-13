@@ -134,7 +134,7 @@ def test_cartpole_robot_spec_drives_action_schema_and_scale() -> None:
     )
 
 
-def test_ac_py_unit_generic_001_direct_env_rejects_task_reordering_of_robot_projection() -> None:
+def test_direct_env_rejects_task_reordering_of_robot_projection() -> None:
     params = CartPoleTaskConfig()
     task = _ReorderedObservationTask(
         control_dt=CARTPOLE_CONTROL_DT,
@@ -166,7 +166,7 @@ def test_cartpole_robot_observation_values_follow_declared_order() -> None:
     torch.testing.assert_close(observations["policy"], torch.tensor([[1.0, 3.0, 5.0, 7.0], [2.0, 4.0, 6.0, 8.0]]))
 
 
-def test_ac_py_unit_generic_002_cartpole_schema_and_robot_action_scale_are_stable() -> None:
+def test_cartpole_schema_and_robot_action_scale_are_stable() -> None:
     """Verify names, clipping, and Newton action scaling."""
 
     task = _make_task()

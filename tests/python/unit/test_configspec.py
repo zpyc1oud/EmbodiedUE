@@ -86,7 +86,7 @@ class OptionalCfg:
     label: str | None = None
 
 
-def test_ac_py_unit_cfgspec_001_nested_defaults_apply_from_mapping() -> None:
+def test_nested_defaults_apply_from_mapping() -> None:
     """AC_PY_UNIT_CFGSPEC_001: nested three-level mapping uses each layer's defaults."""
 
     # Arrange
@@ -102,7 +102,7 @@ def test_ac_py_unit_cfgspec_001_nested_defaults_apply_from_mapping() -> None:
     assert cfg.child.child.name == "level3"
 
 
-def test_ac_py_unit_cfgspec_002_missing_required_field_reports_full_path() -> None:
+def test_missing_required_field_reports_full_path() -> None:
     """AC_PY_UNIT_CFGSPEC_002: MISSING fields raise CONFIG_MISSING_FIELD with full path."""
 
     # Arrange
@@ -116,7 +116,7 @@ def test_ac_py_unit_cfgspec_002_missing_required_field_reports_full_path() -> No
     assert raised.value.path == "inner.value"
 
 
-def test_ac_py_unit_cfgspec_003_unknown_key_reports_path() -> None:
+def test_unknown_key_reports_path() -> None:
     """AC_PY_UNIT_CFGSPEC_003: unknown keys raise CONFIG_UNKNOWN_KEY at that path."""
 
     # Arrange
@@ -130,7 +130,7 @@ def test_ac_py_unit_cfgspec_003_unknown_key_reports_path() -> None:
     assert raised.value.path == "unexpected"
 
 
-def test_ac_py_unit_cfgspec_003_nested_unknown_key_reports_path() -> None:
+def test_nested_unknown_key_reports_path() -> None:
     """Unknown nested keys include the parent path."""
 
     payload = {"inner": {"value": 1.0, "extra": 1}}
@@ -142,7 +142,7 @@ def test_ac_py_unit_cfgspec_003_nested_unknown_key_reports_path() -> None:
     assert raised.value.path == "inner.extra"
 
 
-def test_ac_py_unit_cfgspec_004_type_mismatch() -> None:
+def test_type_mismatch() -> None:
     """AC_PY_UNIT_CFGSPEC_004: wrong types raise CONFIG_TYPE_MISMATCH."""
 
     with pytest.raises(ConfigError) as raised:
@@ -152,7 +152,7 @@ def test_ac_py_unit_cfgspec_004_type_mismatch() -> None:
     assert raised.value.path == "learning_rate"
 
 
-def test_ac_py_unit_cfgspec_005_bound_semantics() -> None:
+def test_bound_semantics() -> None:
     """AC_PY_UNIT_CFGSPEC_005: gt/ge/lt/le accept or reject values exactly on the bound."""
 
     # Arrange / Act — values just inside each bound succeed
@@ -192,7 +192,7 @@ def test_ac_py_unit_cfgspec_005_bound_semantics() -> None:
     assert le_err.value.path == "le_value"
 
 
-def test_ac_py_unit_cfgspec_006_finite_rejects_non_finite() -> None:
+def test_finite_rejects_non_finite() -> None:
     """AC_PY_UNIT_CFGSPEC_006: finite=True rejects nan/inf/-inf with CONFIG_NOT_FINITE."""
 
     for bad in (math.nan, math.inf, -math.inf):
@@ -202,7 +202,7 @@ def test_ac_py_unit_cfgspec_006_finite_rejects_non_finite() -> None:
         assert raised.value.path == "learning_rate"
 
 
-def test_ac_py_unit_cfgspec_007_integral_rejects_bool() -> None:
+def test_integral_rejects_bool() -> None:
     """AC_PY_UNIT_CFGSPEC_007: integral=True rejects bool even though bool subclasses int."""
 
     with pytest.raises(ConfigError) as raised:
@@ -212,7 +212,7 @@ def test_ac_py_unit_cfgspec_007_integral_rejects_bool() -> None:
     assert raised.value.path == "num_steps"
 
 
-def test_ac_py_unit_cfgspec_008_to_dict_canonical_round_trip() -> None:
+def test_to_dict_canonical_round_trip() -> None:
     """AC_PY_UNIT_CFGSPEC_008: to_dict feeds canonical/hash and round-trips to the same instance."""
 
     # Arrange

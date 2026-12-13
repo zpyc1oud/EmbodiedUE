@@ -51,7 +51,7 @@ def _valid_observation_payload() -> dict[str, Any]:
     }
 
 
-def test_ac_py_unit_plan_001_to_json_from_json_round_trip_preserves_op_sequence() -> None:
+def test_to_json_from_json_round_trip_preserves_op_sequence() -> None:
     """AC_PY_UNIT_PLAN_001: round-trip is identical, including ops sequence."""
 
     # Arrange
@@ -70,7 +70,7 @@ def test_ac_py_unit_plan_001_to_json_from_json_round_trip_preserves_op_sequence(
     assert restored.ops[0].params["axes"] == (0, 1, 2)
 
 
-def test_ac_py_unit_plan_002_validate_detects_cycle() -> None:
+def test_validate_detects_cycle() -> None:
     """AC_PY_UNIT_PLAN_002: cyclic op dependencies raise PLAN_CYCLE at construction."""
 
     # Arrange / Act / Assert
@@ -88,7 +88,7 @@ def test_ac_py_unit_plan_002_validate_detects_cycle() -> None:
     assert exc_info.value.path == "ops"
 
 
-def test_ac_py_unit_plan_003_validate_detects_non_topological_order() -> None:
+def test_validate_detects_non_topological_order() -> None:
     """AC_PY_UNIT_PLAN_003: forward references raise PLAN_NOT_TOPOLOGICAL."""
 
     # Arrange / Act / Assert
@@ -106,7 +106,7 @@ def test_ac_py_unit_plan_003_validate_detects_non_topological_order() -> None:
     assert exc_info.value.path == "ops[0].inputs[0]"
 
 
-def test_ac_py_unit_plan_004_validate_detects_duplicate_unknown_and_group_width() -> None:
+def test_validate_detects_duplicate_unknown_and_group_width() -> None:
     """AC_PY_UNIT_PLAN_004: duplicate slots, dangling refs, and group width mismatches."""
 
     # Arrange / Act / Assert — duplicate output
@@ -143,7 +143,7 @@ def test_ac_py_unit_plan_004_validate_detects_duplicate_unknown_and_group_width(
     assert width.value.code == "PLAN_GROUP_MISMATCH"
 
 
-def test_ac_py_unit_plan_005_plan_version_mismatch_rejects_without_parsing() -> None:
+def test_plan_version_mismatch_rejects_without_parsing() -> None:
     """AC_PY_UNIT_PLAN_005: unsupported plan_version raises before accepting ops."""
 
     # Arrange

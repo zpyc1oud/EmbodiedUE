@@ -16,7 +16,7 @@ from uerl.core.mdp.plan import ObservationPlan, PlanOp
 from uerl.errors import ConfigError
 
 
-def test_ac_py_unit_ops_001_duplicate_register_and_unregistered_at_construction() -> None:
+def test_duplicate_register_and_unregistered_at_construction() -> None:
     """AC_PY_UNIT_OPS_001: duplicate register raises; unknown op fails at construct."""
 
     # Arrange / Act / Assert — duplicate name

@@ -48,7 +48,7 @@ reset:
     return merge_robot_spec(config, build_chain_topology(("base", "thigh", "shin"), ("hip", "knee")))
 
 
-def test_ac_py_unit_actmgr_001_process_caches_for_applied() -> None:
+def test_process_caches_for_applied() -> None:
     """AC_PY_UNIT_ACTMGR_001: process evaluates the plan; applied returns the cache."""
 
     spec = _two_joint_spec()
@@ -70,7 +70,7 @@ def test_ac_py_unit_actmgr_001_process_caches_for_applied() -> None:
     assert manager.applied() is commands
 
 
-def test_ac_py_unit_actmgr_002_applied_does_not_reevaluate() -> None:
+def test_applied_does_not_reevaluate() -> None:
     """AC_PY_UNIT_ACTMGR_002: three applied() calls leave plan execute count at 1."""
 
     spec = _two_joint_spec()
@@ -95,7 +95,7 @@ def test_ac_py_unit_actmgr_002_applied_does_not_reevaluate() -> None:
     assert execute_count == 1
 
 
-def test_ac_py_unit_actmgr_003_clipping_preserves_raw_input() -> None:
+def test_clipping_preserves_raw_input() -> None:
     """AC_PY_UNIT_ACTMGR_003: clip the physical command, not the policy output."""
 
     spec = _two_joint_spec()
@@ -118,7 +118,7 @@ def test_ac_py_unit_actmgr_003_clipping_preserves_raw_input() -> None:
     assert torch.allclose(commands["robot.actuator.hip"], torch.tensor([[1.0]]))
 
 
-def test_ac_py_unit_actmgr_004_exported_plan_matches_manager_commands() -> None:
+def test_exported_plan_matches_manager_commands() -> None:
     """AC_PY_UNIT_ACTMGR_004: the exposed plan reproduces the live command."""
 
     spec = _two_joint_spec()
@@ -144,7 +144,7 @@ def test_ac_py_unit_actmgr_004_exported_plan_matches_manager_commands() -> None:
     torch.testing.assert_close(live["robot.actuator.hip"], torch.tensor([[0.8]]))
 
 
-def test_ac_py_unit_actmgr_005_position_and_effort_coexist() -> None:
+def test_position_and_effort_coexist() -> None:
     """AC_PY_UNIT_ACTMGR_005: position + effort terms produce distinct command fields."""
 
     spec = _two_joint_spec()

@@ -75,7 +75,7 @@ def _phantomx_spec() -> RobotSpec:
     return build_phantomx_robot_spec(joint_limit=3.14, offset_legs=False)
 
 
-def test_ac_py_unit_obsmgr_001_scale_then_clip_order() -> None:
+def test_scale_then_clip_order() -> None:
     """AC_PY_UNIT_OBSMGR_001: scale→clip; 0.6 with scale=2 clip[0,1] → 1.0 ≠ reverse 1.2."""
 
     spec = _two_joint_spec()
@@ -110,7 +110,7 @@ def test_ac_py_unit_obsmgr_001_scale_then_clip_order() -> None:
     assert not torch.allclose(result, torch.tensor([[1.2]]))
 
 
-def test_ac_py_unit_obsmgr_002_entity_expands_in_resolve_order() -> None:
+def test_entity_expands_in_resolve_order() -> None:
     """AC_PY_UNIT_OBSMGR_002: entity → selects + concat in entity resolve order."""
 
     spec = _two_joint_spec()
@@ -172,7 +172,7 @@ def test_ac_py_unit_obsmgr_002_entity_expands_in_resolve_order() -> None:
     assert torch.allclose(out, torch.tensor([[0.2, 0.1]]))
 
 
-def test_ac_py_unit_obsmgr_004_policy_and_critic_groups() -> None:
+def test_policy_and_critic_groups() -> None:
     """AC_PY_UNIT_OBSMGR_004: policy and critic coexist with independent widths."""
 
     spec = _two_joint_spec()
@@ -220,7 +220,7 @@ def test_ac_py_unit_obsmgr_004_policy_and_critic_groups() -> None:
     assert torch.allclose(groups["critic"], torch.tensor([[2.0, 3.0]]))
 
 
-def test_ac_py_unit_obsmgr_005_reset_is_noop_without_history() -> None:
+def test_reset_is_noop_without_history() -> None:
     """AC_PY_UNIT_OBSMGR_005 (superseded by ticket 10): reset is a documented no-op."""
 
     spec = _two_joint_spec()
@@ -294,7 +294,7 @@ def test_ac_py_unit_obsmgr_005_reset_is_noop_without_history() -> None:
         ),
     ],
 )
-def test_ac_py_unit_obsmgr_006_compile_errors(
+def test_compile_errors(
     build_cfg: object,
     match: str,
 ) -> None:

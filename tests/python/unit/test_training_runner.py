@@ -746,7 +746,7 @@ def test_dominant_frequency_ignores_constant_signal_and_finds_peak() -> None:
     assert _dominant_frequency_hz([1.0] * 100, sample_hz=sample_hz) == 0.0
 
 
-def test_ac_py_unit_eval_001_gait_frequency_uses_actual_variable_sample_times() -> None:
+def test_gait_frequency_uses_actual_variable_sample_times() -> None:
     """Alternating 5/35 ms observations retain a 2 Hz physical oscillation."""
 
     import math

@@ -27,7 +27,7 @@ def _tiny_spec() -> RobotSpec:
     return build_tiny_robot_spec(include_contact_force=True)
 
 
-def test_ac_py_unit_donemgr_001_timeout_and_failure_masks_per_row() -> None:
+def test_timeout_and_failure_masks_per_row() -> None:
     """AC_PY_UNIT_DONEMGR_001: terminated/truncated masks do not cross-contaminate."""
 
     spec = _tiny_spec()
@@ -56,7 +56,7 @@ def test_ac_py_unit_donemgr_001_timeout_and_failure_masks_per_row() -> None:
     assert torch.equal(result.reason["timeout"], torch.tensor([False, False, True]))
 
 
-def test_ac_py_unit_donemgr_002_entity_resolved_at_assemble() -> None:
+def test_entity_resolved_at_assemble() -> None:
     """AC_PY_UNIT_DONEMGR_002: RobotEntityCfg in params resolves during manager init."""
 
     spec = _tiny_spec()
@@ -85,7 +85,7 @@ def test_ac_py_unit_donemgr_002_entity_resolved_at_assemble() -> None:
     assert torch.equal(result.terminated, torch.tensor([False, True]))
 
 
-def test_ac_py_unit_donemgr_003_reason_keys_exact() -> None:
+def test_reason_keys_exact() -> None:
     """AC_PY_UNIT_DONEMGR_003: reason keys match declared term names exactly."""
 
     spec = _tiny_spec()
@@ -104,7 +104,7 @@ def test_ac_py_unit_donemgr_003_reason_keys_exact() -> None:
     assert manager.active_terms == list(expected)
 
 
-def test_ac_py_unit_donemgr_004_shape_check_still_enforced() -> None:
+def test_shape_check_still_enforced() -> None:
     """AC_PY_UNIT_DONEMGR_004: combiner shape validation still fires through the manager."""
 
     spec = _tiny_spec()
@@ -122,7 +122,7 @@ def test_ac_py_unit_donemgr_004_shape_check_still_enforced() -> None:
         manager.compute(_context(steps=torch.zeros(2, dtype=torch.long)))
 
 
-def test_ac_py_unit_donemgr_004_duplicate_name_still_enforced() -> None:
+def test_duplicate_name_still_enforced() -> None:
     """AC_PY_UNIT_DONEMGR_004: combiner duplicate-name check still fires through the manager."""
 
     from uerl.core.direct.termination import TerminationTerm

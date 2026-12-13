@@ -456,7 +456,7 @@ Separate these parts:
 #### Example: reward calculation
 
 Read [test_reward_manager.py](python/unit/test_reward_manager.py).
-The function `test_ac_py_unit_rewmgr_001_weighted_sum_with_negative_weight` uses three fixed terms:
+The function `test_weighted_sum_with_negative_weight` uses three fixed terms:
 
 | Term | Value | Weight | Contribution |
 |---|---:|---:|---:|
@@ -502,7 +502,7 @@ A second compact batch updates stable Slots 0 and 2; per-Slot logs and reset pre
 Identical rows would conceal a first-row broadcast.
 
 [test_policy_export.py](python/unit/test_policy_export.py) exports a real supported Manager declaration.
-Its `test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild` checks returned plan identity,
+Its `test_takes_direct_task_objects_not_rebuild` checks returned plan identity,
 then reads the saved artifact and executes its restored plan.
 A custom member order, scale and clip produce literal two-Slot values.
 A local dictionary holding a plan cannot establish that the exporter or file preserves it.
@@ -673,7 +673,7 @@ Run commands from the repository root.
 2. Run the affected case.
 
    ```powershell
-   uv run pytest tests/python/unit/test_reward_manager.py::test_ac_py_unit_rewmgr_001_weighted_sum_with_negative_weight -q
+   uv run pytest tests/python/unit/test_reward_manager.py::test_weighted_sum_with_negative_weight -q
    ```
 
    The selected case must complete and pass.

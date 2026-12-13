@@ -85,7 +85,7 @@ def _state_from_case(case: Mapping[str, object]) -> dict[str, torch.Tensor]:
     return {name: torch.tensor([values], dtype=torch.float32) for name, values in raw.items()}
 
 
-def test_ac_py_unit_phantomx_001_obs_reward_termination_parity() -> None:
+def test_obs_reward_termination_parity() -> None:
     """Flat walking must match the frozen corpus (tol 1e-6)."""
 
     from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
@@ -139,7 +139,7 @@ def test_ac_py_unit_phantomx_001_obs_reward_termination_parity() -> None:
     assert set(cast(list[str], expected["metric_keys"])) == set(PHANTOMX_METRIC_OWNERSHIP)
 
 
-def test_ac_py_unit_phantomx_003_metric_keys_match_task() -> None:
+def test_metric_keys_match_task() -> None:
     """AC_PY_UNIT_PHANTOMX_003: phantomx/* metric key sets are identical."""
 
     params = PhantomXTaskConfig()

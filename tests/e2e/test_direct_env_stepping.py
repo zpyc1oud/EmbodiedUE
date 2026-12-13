@@ -160,7 +160,7 @@ def _config(
 
 
 @pytest.mark.parametrize("declared_inputs", [False, True], ids=["legacy", "declared-inputs"])
-def test_ac_ue_generic_013_cartpole_completes_real_ue_lifecycle(
+def test_cartpole_completes_real_ue_lifecycle(
     tmp_path: Path,
     declared_inputs: bool,
     shared_ue_host: SharedWorkerPool,

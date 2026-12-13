@@ -39,7 +39,7 @@ def test_deploy_parity_corpus_is_present() -> None:
     assert _deploy_case_files(), f"no deploy parity cases under {_CASES_ROOT}"
 
 
-def test_ac_parity_deploy_003_multistep_exceeds_history() -> None:
+def test_multistep_exceeds_history() -> None:
     """AC_PARITY_DEPLOY_003: at least one sequence with >= 3 steps."""
 
     cases = _deploy_case_files()
@@ -54,7 +54,7 @@ def test_ac_parity_deploy_003_multistep_exceeds_history() -> None:
 
 
 @pytest.mark.parametrize("case_path", _deploy_case_files(), ids=lambda p: f"{p.parent.name}/{p.stem}")
-def test_ac_parity_deploy_001_002_004_python_onnx_matches_expected(case_path: Path) -> None:
+def test_python_onnx_matches_expected(case_path: Path) -> None:
     """AC_PARITY_DEPLOY_001/002/004: Python ONNX matches reviewed expected."""
 
     payload = json.loads(case_path.read_text(encoding="utf-8"))

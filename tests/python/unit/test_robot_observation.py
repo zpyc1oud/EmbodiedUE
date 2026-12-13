@@ -42,7 +42,7 @@ def _spec(*observations: ObservationSpec) -> RobotSpec:
 SHAPES = generic_robot_observation_shapes()
 
 
-def test_ac_py_unit_generic_005_observation_schema_preserves_order_topology_indices_units_and_frame() -> None:
+def test_observation_schema_preserves_order_topology_indices_units_and_frame() -> None:
     descriptors = robot_observation_schema(
         _spec(
             ObservationSpec(ObsType.JOINT_POSITION, "cart", "joint", 1, 0, "m", 0),
@@ -126,7 +126,7 @@ def test_observation_requires_a_resolved_index() -> None:
         )
 
 
-def test_ac_py_unit_generic_006_task_groups_must_preserve_robot_config_order() -> None:
+def test_task_groups_must_preserve_robot_config_order() -> None:
     spec = _spec(
         ObservationSpec(ObsType.JOINT_POSITION, "cart", "joint", 1, 0, "m", 0),
         ObservationSpec(ObsType.JOINT_VELOCITY, "pole", "joint", 2, 1, "rad/s", 1),
@@ -151,7 +151,7 @@ def test_ac_py_unit_generic_006_task_groups_must_preserve_robot_config_order() -
         assert raised.value.path == "observation_groups.policy"
 
 
-def test_ac_py_unit_generic_007_session_schema_must_preserve_the_robot_config_column_order() -> None:
+def test_session_schema_must_preserve_the_robot_config_column_order() -> None:
     spec = _spec(
         ObservationSpec(ObsType.JOINT_POSITION, "cart", "joint", 1, 0, "m", 0),
         ObservationSpec(ObsType.JOINT_VELOCITY, "pole", "joint", 2, 1, "rad/s", 1),
@@ -165,7 +165,7 @@ def test_ac_py_unit_generic_007_session_schema_must_preserve_the_robot_config_co
     assert raised.value.path == "state_requirements"
 
 
-def test_ac_py_unit_fieldname_001_field_names_use_part_names_and_are_unique() -> None:
+def test_field_names_use_part_names_and_are_unique() -> None:
     descriptors = robot_observation_schema(
         _spec(
             ObservationSpec(ObsType.JOINT_POSITION, "cart", "joint", 1, 0, "m", 0),
@@ -187,7 +187,7 @@ def test_ac_py_unit_fieldname_001_field_names_use_part_names_and_are_unique() ->
     assert "body_name" in descriptors[0]["extensions"]
 
 
-def test_ac_py_unit_fieldname_002_dotted_part_names_are_rejected() -> None:
+def test_dotted_part_names_are_rejected() -> None:
     topology = _topology()
     dotted = JointTopology("cart.slider", 0, 1, 1, "linear_x", "prismatic", "m", None, None, _FRAME, _FRAME, 0.0)
     bad_topology = RobotTopology(

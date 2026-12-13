@@ -50,7 +50,7 @@ def test_curriculum_rejects_invalid_inputs_and_demotes_backward_progress() -> No
     assert curriculum.update([0], [-1.0], [10.0]) == (0,)
 
 
-def test_ac_py_unit_terrain_002_rollover_stays_in_range_and_demotion_stops_at_zero() -> None:
+def test_rollover_stays_in_range_and_demotion_stops_at_zero() -> None:
     """Never emit a terrain level outside the negotiated range."""
 
     curriculum = TerrainCurriculum(num_levels=2, num_envs=1, terrain_size_x=2.0)
@@ -60,7 +60,7 @@ def test_ac_py_unit_terrain_002_rollover_stays_in_range_and_demotion_stops_at_ze
     assert curriculum.update([0], [0.0], [10.0]) == (0,)
 
 
-def test_ac_py_unit_terrain_001_maximum_success_revisits_lower_terrain_and_restores_rng() -> None:
+def test_maximum_success_revisits_lower_terrain_and_restores_rng() -> None:
     """The hardest tier must not permanently absorb a successful Slot."""
 
     term = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=10.0, seed=7)
@@ -291,7 +291,7 @@ def test_terrain_level_term_checkpoint_round_trip() -> None:
     assert torch.equal(restored.progress(), torch.tensor([7.0, 7.0]))
 
 
-def test_ac_py_unit_terrain_008_rejects_prior_checkpoint_without_progress_state() -> None:
+def test_rejects_prior_checkpoint_without_progress_state() -> None:
     """Checkpoints without the progress accumulator cannot restore this term."""
 
     term = TerrainLevelTerm(num_levels=2, num_envs=1, terrain_size_x=10.0)
@@ -322,7 +322,7 @@ def test_terrain_log_keys_match_pre_migration_names() -> None:
     }
 
 
-def test_ac_py_unit_dt_006_accumulates_command_distance_with_each_transition_dt() -> None:
+def test_accumulates_command_distance_with_each_transition_dt() -> None:
     """Command switches use Σ(|command| × dt), including the completion frame."""
 
     term = TerrainLevelTerm(
@@ -366,7 +366,7 @@ def test_ac_py_unit_dt_006_accumulates_command_distance_with_each_transition_dt(
     assert torch.allclose(restored.commanded_distances(), term.commanded_distances())
 
 
-def test_ac_py_unit_dt_006_terminated_episode_uses_command_progress() -> None:
+def test_terminated_episode_uses_command_progress() -> None:
     """An early termination promotes if its command progress crosses the threshold."""
 
     term = TerrainLevelTerm(
@@ -388,7 +388,7 @@ def test_ac_py_unit_dt_006_terminated_episode_uses_command_progress() -> None:
     assert torch.equal(term.levels(), torch.ones(1, dtype=torch.uint16))
 
 
-def test_ac_py_unit_dt_007_physical_failure_with_large_progress_promotes_terrain_level() -> None:
+def test_physical_failure_with_large_progress_promotes_terrain_level() -> None:
     term = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=10.0)
     manager = CurriculumManager({"terrain": term})
     term.reset(torch.ones(1, dtype=torch.bool), _pose_at(0.0))

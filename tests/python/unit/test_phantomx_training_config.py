@@ -81,7 +81,7 @@ def test_phantomx_direct_task_defaults_to_the_20_second_horizon() -> None:
     assert PhantomXTaskConfig().max_episode_duration_s == pytest.approx(20.0)
 
 
-def test_ac_py_unit_phantomx_002_training_uses_physical_time_ppo_objective() -> None:
+def test_training_uses_physical_time_ppo_objective() -> None:
     from uerl.tasks.cartpole import CARTPOLE_TASK_ID
     from uerl.training import build_rsl_rl_train_config
 
@@ -94,7 +94,7 @@ def test_ac_py_unit_phantomx_002_training_uses_physical_time_ppo_objective() -> 
     assert "reference_dt_s" not in cartpole["algorithm"]
 
 
-def test_ac_py_unit_phantomx_003_old_objective_checkpoint_rejected_before_worker(tmp_path: Path) -> None:
+def test_old_objective_checkpoint_rejected_before_worker(tmp_path: Path) -> None:
     """Old robust models cannot silently resume into the physical-time objective."""
 
     old_checkpoint = tmp_path / "old.pt"

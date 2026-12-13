@@ -371,7 +371,7 @@ def test_invalid_policy_batch_preserves_decimation_and_raw_history(dtype: torch.
     env.close()
 
 
-def test_ac_py_unit_dt_001_002_004_variable_decimation_is_seeded_shared_and_restorable() -> None:
+def test_variable_decimation_is_seeded_shared_and_restorable() -> None:
     """Variable N uses both endpoints, isolates RNG, and restores its continuation."""
 
     with torch.random.fork_rng(devices=[]):
@@ -412,7 +412,7 @@ def test_ac_py_unit_dt_001_002_004_variable_decimation_is_seeded_shared_and_rest
     fixed.close()
 
 
-def test_ac_py_unit_dt_003_reset_rows_observe_dt_min_as_the_completed_frame() -> None:
+def test_reset_rows_observe_dt_min_as_the_completed_frame() -> None:
     """A reset Slot observes DtMin while a survivor observes the completed d_k."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
@@ -519,7 +519,7 @@ def test_terrain_curriculum_does_not_promote_timeout_without_displacement() -> N
     assert torch.equal(terrain_levels, torch.zeros(2, dtype=torch.uint16))
 
 
-def test_ac_py_unit_env_003_resampled_command_scores_only_the_next_action() -> None:
+def test_resampled_command_scores_only_the_next_action() -> None:
     """Reward reads the command seen by the actor, then the next observation changes."""
 
     class ChangingCommand:
@@ -658,7 +658,7 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
     env.close()
 
 
-def test_ac_py_unit_env_004_restoring_terrain_curriculum_starts_on_saved_levels() -> None:
+def test_restoring_terrain_curriculum_starts_on_saved_levels() -> None:
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.2]))
     env = UERLDirectEnv(
         session,
@@ -679,7 +679,7 @@ def test_ac_py_unit_env_004_restoring_terrain_curriculum_starts_on_saved_levels(
     env.close()
 
 
-def test_ac_py_unit_env_005_terrain_curriculum_does_not_promote_a_fall_without_displacement() -> None:
+def test_terrain_curriculum_does_not_promote_a_fall_without_displacement() -> None:
     session = _FakeDirectSession(
         _state([1.5, 1.5]),
         _post_reset([0.1, 0.1]),
@@ -960,7 +960,7 @@ def test_vc004_fault_rows_are_not_sent_to_task_math() -> None:
     print("[VERIFY] VC-004: fault_rows=isolated reward=fault terminated=true")
 
 
-def test_ac_py_unit_env_001_rewards_use_pre_reset_transition_values() -> None:
+def test_rewards_use_pre_reset_transition_values() -> None:
     """AC_PY_UNIT_ENV_001: reward/termination see Worker transition, not post-reset."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
@@ -976,7 +976,7 @@ def test_ac_py_unit_env_001_rewards_use_pre_reset_transition_values() -> None:
     assert not torch.equal(task.reward_transition_values[0], torch.tensor([0.1, 0.3]))
 
 
-def test_ac_py_unit_env_006_episode_reward_metrics_are_collected_before_sparse_reset() -> None:
+def test_episode_reward_metrics_are_collected_before_sparse_reset() -> None:
     class LoggedTask(_LifecycleTask):
         def __init__(self) -> None:
             super().__init__()
@@ -1019,7 +1019,7 @@ class _TimedLifecycleTask(_LifecycleTask):
         return TerminationResult(terminated, time_out_seconds(context, max_seconds=self._max_seconds))
 
 
-def test_ac_py_unit_env_008_duration_timeout_preserves_surviving_slot_time() -> None:
+def test_duration_timeout_preserves_surviving_slot_time() -> None:
     """Sparse reset restarts only one Slot's simulated-time episode clock."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2]))
@@ -1039,7 +1039,7 @@ def test_ac_py_unit_env_008_duration_timeout_preserves_surviving_slot_time() -> 
     assert truncated.tolist() == [False, True]
 
 
-def test_ac_py_unit_env_009_twenty_second_timeout_hits_exact_solver_boundary() -> None:
+def test_twenty_second_timeout_hits_exact_solver_boundary() -> None:
     """A thousand 20 ms steps must time out at 20 s, not one frame late."""
 
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
@@ -1055,7 +1055,7 @@ def test_ac_py_unit_env_009_twenty_second_timeout_hits_exact_solver_boundary() -
     assert truncated.tolist() == [True, True]
 
 
-def test_ac_py_unit_env_010_random_initial_length_staggers_simulated_time_timeouts() -> None:
+def test_random_initial_length_staggers_simulated_time_timeouts() -> None:
     """RSL-RL's random initial episode length offsets the 20 s clock, not step counts."""
 
     slots = 64
@@ -1092,7 +1092,7 @@ def test_ac_py_unit_env_010_random_initial_length_staggers_simulated_time_timeou
     env.close()
 
 
-def test_ac_py_unit_env_002_fault_rows_are_compacted_out_of_task_math() -> None:
+def test_fault_rows_are_compacted_out_of_task_math() -> None:
     """AC_PY_UNIT_ENV_002: fault/invalid rows never enter compute_rewards context."""
 
     session = _FakeDirectSession(
@@ -1368,7 +1368,7 @@ def test_startup_event_effect_is_flushed_before_first_reset() -> None:
     env.close()
 
 
-def test_ac_py_unit_env_007_interval_event_reaches_session_after_sparse_reset() -> None:
+def test_interval_event_reaches_session_after_sparse_reset() -> None:
     """An interval push belongs to the new episode when a Slot terminates."""
 
     from uerl.core.config.robot import RobotTopology

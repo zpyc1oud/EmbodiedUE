@@ -81,7 +81,7 @@ def _raw_state_from_layout(
 
 
 @pytest.mark.parametrize("case_path", _operator_case_files(), ids=lambda path: f"{path.parent.name}/{path.stem}")
-def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
+def test_python_matches_expected(case_path: Path) -> None:
     """AC_PARITY_OP_*: PlanExecutor matches reviewed expected, or expected_error."""
 
     # Arrange — corrupt / missing JSON must fail, not skip

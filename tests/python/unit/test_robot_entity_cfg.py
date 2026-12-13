@@ -143,7 +143,7 @@ def _phantomx_robot_spec() -> RobotSpec:
     return merge_robot_spec(training.robot_config, topology)
 
 
-def test_ac_py_unit_entity_001_single_regex_topology_order() -> None:
+def test_single_regex_topology_order() -> None:
     """AC_PY_UNIT_ENTITY_001: single regex hits follow topology order."""
 
     spec = _small_robot_spec()
@@ -159,7 +159,7 @@ def test_ac_py_unit_entity_001_single_regex_topology_order() -> None:
     assert entity.joint_field_names != tuple(sorted(entity.joint_field_names))
 
 
-def test_ac_py_unit_entity_002_preserve_order_swaps_with_list() -> None:
+def test_preserve_order_swaps_with_list() -> None:
     """AC_PY_UNIT_ENTITY_002: list order changes result order when preserve_order."""
 
     spec = _small_robot_spec()
@@ -173,7 +173,7 @@ def test_ac_py_unit_entity_002_preserve_order_swaps_with_list() -> None:
     assert forward.joint_ids != reverse.joint_ids
 
 
-def test_ac_py_unit_entity_003_zero_hit_lists_available_names() -> None:
+def test_zero_hit_lists_available_names() -> None:
     """AC_PY_UNIT_ENTITY_003: zero hit fails in resolve with available names."""
 
     spec = _small_robot_spec()
@@ -185,7 +185,7 @@ def test_ac_py_unit_entity_003_zero_hit_lists_available_names() -> None:
     assert "z_thigh" in str(raised.value)
 
 
-def test_ac_py_unit_entity_004_joint_and_body_resolve_independently() -> None:
+def test_joint_and_body_resolve_independently() -> None:
     """AC_PY_UNIT_ENTITY_004: joint_names and body_names do not cross-contaminate."""
 
     spec = _small_robot_spec()
@@ -205,7 +205,7 @@ def test_ac_py_unit_entity_004_joint_and_body_resolve_independently() -> None:
     )
 
 
-def test_ac_py_unit_entity_005_resolve_idempotent_and_unread_before() -> None:
+def test_resolve_idempotent_and_unread_before() -> None:
     """AC_PY_UNIT_ENTITY_005: unread before resolve errors; resolve is idempotent."""
 
     spec = _small_robot_spec()
@@ -220,7 +220,7 @@ def test_ac_py_unit_entity_005_resolve_idempotent_and_unread_before() -> None:
     assert entity.joint_ids == first == (0,)
 
 
-def test_ac_py_unit_entity_006_phantomx_regex_matches_explicit_names() -> None:
+def test_phantomx_regex_matches_explicit_names() -> None:
     """AC_PY_UNIT_ENTITY_006: regex and explicit PhantomX thigh names yield same fields."""
 
     spec = _phantomx_robot_spec()

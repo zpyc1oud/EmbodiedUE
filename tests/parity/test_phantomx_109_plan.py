@@ -62,7 +62,7 @@ def test_walk_plan_has_root_relative_contract_and_width_111() -> None:
     ],
     ids=lambda value: value if isinstance(value, str) else value.stem,
 )
-def test_ac_parity_plan_python_matches_handwritten(case_path: Path, ac: str) -> None:
+def test_python_matches_handwritten(case_path: Path, ac: str) -> None:
     """AC_PARITY_PLAN_001–004: policy output equals the handwritten vector without contact force."""
 
     del ac

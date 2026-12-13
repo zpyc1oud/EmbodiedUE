@@ -57,9 +57,7 @@ def _algorithm(*, value: float, steps: int, slots: int = 1) -> tuple[TimeAwarePP
     ("first_duration", "expected_first_return"),
     [(0.005, 4.545584), (0.035, 2.950134)],
 )
-def test_ac_py_unit_timeppo_001_gae_uses_each_transition_duration(
-    first_duration: float, expected_first_return: float
-) -> None:
+def test_gae_uses_each_transition_duration(first_duration: float, expected_first_return: float) -> None:
     """Worked examples distinguish short and long physical GAE horizons."""
 
     algorithm, obs = _algorithm(value=0.0, steps=2)
@@ -76,7 +74,7 @@ def test_ac_py_unit_timeppo_001_gae_uses_each_transition_duration(
     assert algorithm.storage.returns[:, 0, 0].tolist() == pytest.approx([expected_first_return, 3.0], abs=1e-5)
 
 
-def test_ac_py_unit_timeppo_002_timeout_bootstrap_uses_current_duration() -> None:
+def test_timeout_bootstrap_uses_current_duration() -> None:
     """A 5 ms timeout uses gamma^(1/4), not gamma for a full 20 ms."""
 
     algorithm, obs = _algorithm(value=4.0, steps=1)
