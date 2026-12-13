@@ -1,11 +1,10 @@
-"""Build Run configuration and training curricula without importing the learning runtime."""
+"""Select the environment device and assemble curricula for training and evaluation."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, cast
 
-from ..application.run_config import resolve_run_config
 from ..core.config import ResolvedRunConfig
 
 if TYPE_CHECKING:
@@ -15,16 +14,6 @@ if TYPE_CHECKING:
 # Session data and Task math stay on CPU even when the PPO runner uses CUDA.
 ENVIRONMENT_DEVICE = "cpu"
 TERRAIN_CURRICULUM_TERM = "terrain"
-
-
-def build_run_config(
-    task_id: str,
-    *,
-    overrides: Mapping[str, str] | None = None,
-) -> ResolvedRunConfig:
-    """Resolve one registered Task through the shared Config boundary."""
-
-    return resolve_run_config(task_id, None, overrides or {}).config
 
 
 def build_run_curriculum(

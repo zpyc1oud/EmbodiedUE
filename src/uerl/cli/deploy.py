@@ -144,7 +144,7 @@ def _package_path(asset_path: str) -> str:
 
 
 def _mesh_from_task(task_id: str) -> str:
-    from ..training import build_run_config
+    from ..application.run_config import build_run_config
 
     return _package_path(build_run_config(task_id).worker.robot_asset_path)
 

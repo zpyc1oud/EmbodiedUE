@@ -60,6 +60,16 @@ class RunConfigSource:
         return RunConfig(config, self.run_hash or config.normalized_hash, self.recorded is not None, self.source_path)
 
 
+def build_run_config(
+    task_id: str,
+    *,
+    overrides: Mapping[str, str] | None = None,
+) -> ResolvedRunConfig:
+    """Resolve one registered Task through the shared Config boundary."""
+
+    return resolve_run_config(task_id, None, overrides or {}).config
+
+
 def resolve_run_config(
     task_id: str | None,
     run_directory: Path | None,
@@ -519,6 +529,7 @@ __all__ = [
     "RESOLVED_CONFIG_FILENAME",
     "RunConfig",
     "RunConfigSource",
+    "build_run_config",
     "find_run_directory_for_checkpoint",
     "load_run_config_source",
     "resolve_run_config",

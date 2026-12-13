@@ -28,6 +28,7 @@ from tests.python.builders import (
 from tests.python.builders import (
     build_tiny_mlp_onnx,
 )
+from uerl.application.run_config import build_run_config
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import InputField, InputSpec, ResolvedInput
@@ -42,7 +43,6 @@ from uerl.policy.artifact import (
     LocomotionMapping,
     PolicyArtifact,
 )
-from uerl.training.configuration import build_run_config
 from uerl.training.export import _export_policy_artifact, export_policy, export_policy_offline
 from uerl.training.export_contract import (
     EXPORT_CONTRACT_SCHEMA_VERSION,

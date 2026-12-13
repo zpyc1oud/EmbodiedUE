@@ -132,9 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     """Resolve one Run, execute generic PPO, and print durable evidence."""
 
     from ..application.continuation import Continuation
+    from ..application.run_config import build_run_config
     from ..errors import ConfigError
     from ..training import (
-        build_run_config,
         make_run_directory,
         record_command,
         resolve_resume_checkpoint,
