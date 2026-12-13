@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import socket
+import time
+from io import BytesIO
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -141,7 +144,7 @@ _LAYOUTS = {
 }
 
 
-def _scripted_handshake(*, include_event: bool = False) -> bytes:
+def _scripted_handshake(*, include_event: bool = False, describe_sequence: int = 2) -> bytes:
     """Build Hello through Shutdown responses for one complete session."""
 
     effective_worker_config = {
@@ -169,7 +172,7 @@ def _scripted_handshake(*, include_event: bool = False) -> bytes:
     }
     responses = [
         _response(HELLO, 1, canonical_json({"selected_protocol": {"major": 2, "minor": 0}})),
-        _response(INITIALIZE, 2, canonical_json(description)),
+        _response(INITIALIZE, describe_sequence, canonical_json(description)),
         _response(
             INITIALIZE,
             3,
@@ -344,9 +347,7 @@ def test_disconnect_fails_without_retrying_current_request() -> None:
     assert len(transport.sent) == 2
 
 
-def test_response_envelope_mismatch_fails_session() -> None:
-    """Fail closed when the peer returns the wrong response message."""
-
+def test_remote_error_response_fails_session() -> None:
     responses = b"".join(
         [
             _response(HELLO, 1, canonical_json({"selected_protocol": {"major": 2, "minor": 0}})),
@@ -367,10 +368,72 @@ def test_response_envelope_mismatch_fails_session() -> None:
     )
 
     session.connect()
-    with pytest.raises(BridgeProtocolError, match="BAD"):
+    with pytest.raises(BridgeProtocolError, match="BAD") as raised:
         session.describe({"state_requirements": [], "action_schema": []})
 
+    assert raised.value.code == "BAD"
     assert session.state.value == "failed"
+    assert transport.closed
+    assert len(transport.sent) == 2
+
+
+def test_describe_rejects_response_with_wrong_sequence() -> None:
+    transport = _FakeTransport(_scripted_handshake(describe_sequence=3))
+    session = SocketBridgeSession(
+        "fake",
+        0,
+        session_id=SESSION_ID,
+        transport_factory=lambda _host, _port, _timeout: transport,
+    )
+
+    session.connect()
+    with pytest.raises(BridgeProtocolError) as raised:
+        session.describe({"state_requirements": [], "action_schema": []})
+
+    assert raised.value.code == "RESPONSE_ENVELOPE"
+    assert session.state.value == "failed"
+    assert transport.closed
+    assert len(transport.sent) == 2
+
+
+def test_describe_shares_one_deadline_across_header_and_payload_fragments(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 100.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    responses = BytesIO(_scripted_handshake())
+    sock = Mock(spec=socket.socket)
+    sock.recv.side_effect = responses.read
+    session = SocketBridgeSession(
+        "fake",
+        0,
+        session_id=SESSION_ID,
+        request_timeout_s=1.0,
+        transport_factory=lambda _host, _port, _timeout: SocketTransport(sock),
+    )
+    session.connect()
+
+    fragments = iter([(0.3, None), (0.4, 1), (0.4, None)])
+    budgets: list[float] = []
+
+    def recv(length: int) -> bytes:
+        nonlocal now
+        delay, limit = next(fragments)
+        timeout = sock.settimeout.call_args.args[0]
+        budgets.append(timeout)
+        now += min(delay, timeout)
+        if delay > timeout:
+            raise TimeoutError("fragment arrived too late")
+        return responses.read(length if limit is None else min(length, limit))
+
+    sock.recv.side_effect = recv
+    with pytest.raises(SessionError, match="SocketBridge exchange failed") as raised:
+        session.describe({"state_requirements": [], "action_schema": []})
+
+    assert isinstance(raised.value.__cause__, TimeoutError)
+    assert budgets == pytest.approx([1.0, 0.7, 0.3])
+    assert now == pytest.approx(101.0)
+    assert session.state.value == "failed"
+    sock.close.assert_called_once_with()
+    assert sock.sendall.call_count == 2
 
 
 def _initialize_response_with_topology(topology: object | None) -> bytes:
