@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -38,8 +39,120 @@ def test_docs_only_edit_skips_pytest_and_ue() -> None:
     assert plan.pytest_targets == ()
 
 
-def test_cli_json_output_exits_zero() -> None:
+def test_cli_json_output_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
+    workflow = ".github/workflows/ue-windows-checks.yml"
+    for path in (workflow, "././" + workflow, r".\.github\workflows\ue-windows-checks.yml"):
+        assert main(["--files", path, "--json"]) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "changed_files": [workflow],
+            "pytest_targets": ["tests/tooling"],
+            "run_ue_automation": True,
+            "run_e2e_smoke": False,
+            "run_docs_check": False,
+            "run_boundary_check": True,
+        }
     assert main(["--files", "scripts/dev.py", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["pytest_targets"] == ["tests/tooling"]
+
+
+@pytest.mark.parametrize("name", ["SKILL.md", "references/probe.yaml"])
+def test_dotted_documentation_paths_keep_their_identity(name: str) -> None:
+    path = f".agents/skills/foo/{name}"
+    plan = plan_impacted_tests([path, "./" + path])
+    assert plan.changed_files == (path,)
+    assert plan.run_docs_check and not plan.pytest_targets
+
+
+@pytest.mark.parametrize("values", [[], ["  "]])
+def test_empty_explicit_input_cannot_pass_without_checks(values: list[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["--files", *values, "--execute"])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("path", ["../tests/python/unit/test_cli_main.py", r"tests\..\scripts\dev.py"])
+def test_parent_paths_are_not_repo_files(path: str) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["--files", path, "--json"])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("path", "required"),
+    [
+        (
+            "tests/python/builders.py",
+            ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_109_plan.py"],
+        ),
+        (
+            "tests/python/unit/robot_shape_fixtures.py",
+            ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_109_plan.py"],
+        ),
+        ("tests/python/conftest.py", ["tests/python/unit", "tests/python/integration"]),
+        ("tests/terrain.py", ["tests/python/unit/test_resume_state.py", "tests/python/unit/test_training_runner.py"]),
+        ("tests/parity/cases/scale/scalar.json", ["tests/parity/test_operator_parity.py"]),
+        (
+            "tests/parity/cases/inputs/contract.json",
+            ["tests/parity", "tests/python/unit/test_input_persistence.py", "tests/python/integration/test_session.py"],
+        ),
+        (
+            "tests/parity/cases/artifact/tiny_mlp.uerlpol",
+            ["tests/parity", "tests/python/unit/test_policy_artifact.py", "tests/tooling/test_deploy_into_project.py"],
+        ),
+        (
+            "tests/parity/cases/phantomx_variants/walk_flat.expected.json",
+            ["tests/parity", "tests/python/unit/test_phantomx_walk.py"],
+        ),
+        ("tests/parity/cases/controller/cartpole_controller.uerlpol", ["tests/python/unit/test_input_persistence.py"]),
+        ("tests/e2e/support/__init__.py", ["tests/python/unit/test_physical_oracles.py", "tests/tooling"]),
+        ("tests/parity/helpers.py", ["tests/parity/test_deploy_parity.py"]),
+        ("tests/protocol/support/socket_client.py", ["tests/protocol/integration/test_socket_bridge_client.py"]),
+        (
+            "tests/e2e/support/host.py",
+            ["tests/tooling/test_test_runner_paths.py", "tests/tooling/test_test_runner_execution.py"],
+        ),
+        (
+            "tests/e2e/support/physical_oracles.py",
+            ["tests/python/unit/test_physical_oracles.py", "tests/tooling/test_physical_probe_config.py"],
+        ),
+        (
+            "src/uerl/training/export.py",
+            [
+                "tests/python/unit",
+                "tests/python/integration/test_direct_task_entrypoint_equivalence.py",
+                "tests/parity",
+            ],
+        ),
+        (
+            "src/uerl/cli/export.py",
+            ["tests/python/integration/test_direct_task_entrypoint_equivalence.py", "tests/parity"],
+        ),
+        (
+            "src/uerl/training/runner.py",
+            [
+                "tests/python/integration/test_algorithm_preflight.py",
+                "tests/python/integration/test_train_resume_config.py",
+            ],
+        ),
+    ],
+)
+def test_shared_changes_cover_their_consumers_without_running_helpers(path: str, required: list[str]) -> None:
+    targets = plan_impacted_tests([path]).pytest_targets
+    assert path not in targets
+    assert not any(target.startswith("tests/e2e") for target in targets)
+    for consumer in required:
+        assert any(consumer == target or consumer.startswith(target + "/") for target in targets), consumer
+
+
+def test_mixed_files_preserve_the_union_and_never_restore_deleted_targets() -> None:
+    removed = "tests/parity/test_phantomx_109_plan.py"
+    plan = plan_impacted_tests(
+        ["tests/python/builders.py", "./tests/terrain.py", removed, "README.md"],
+        deleted=[r".\tests\parity\test_phantomx_109_plan.py"],
+    )
+    assert plan.run_docs_check
+    assert removed not in plan.pytest_targets
+    assert {"tests/parity", "tests/python/unit", "tests/python/integration"} <= set(plan.pytest_targets)
 
 
 def test_cpp_transport_edit_routes_e2e_smoke() -> None:
@@ -60,21 +173,58 @@ def test_e2e_script_and_test_edits_route_e2e_smoke() -> None:
     assert plan_impacted_tests(["tests/e2e/test_session_lifecycle.py"]).run_e2e_smoke is True
 
 
-@pytest.mark.parametrize("suite", ["tests/python/unit", "tests/tooling"])
+@pytest.mark.parametrize("suite", ["tests/python/unit", "tests/python/integration", "tests/tooling"])
 def test_deleted_test_selects_its_suite_only_for_git_deletions(
-    suite: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    suite: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     removed = f"{suite}/test_deleted.py"
     existing = "tests/tooling/test_impacted_tests.py"
+    moved = "tests/parity/test_old.py"
+    destination = "tests/protocol/unit/test_new.py"
 
-    def diff(command: list[str], **kwargs: object) -> str:
-        assert "--name-status" in command
-        return f"D\t{removed}\nM\t{existing}\n"
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=Tests", "-c", "user.email=test@example.org", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
 
-    monkeypatch.setattr(subprocess, "check_output", diff)
-    assert main(["--base", "main", "--json"]) == 0
+    git("init", "-q")
+    for path in (removed, existing, moved):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(path, encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    git("rm", "-q", removed)
+    (tmp_path / destination).parent.mkdir(parents=True)
+    git("mv", moved, destination)
+    (tmp_path / existing).write_text("changed", encoding="utf-8")
+    git("commit", "-qam", "change")
+
+    monkeypatch.setattr("scripts.select_impacted_tests.REPO_ROOT", tmp_path)
+    assert main(["--base", "HEAD^", "--json"]) == 0
     plan = json.loads(capsys.readouterr().out)
-    assert plan["changed_files"] == [removed, existing]
-    assert plan["pytest_targets"] == [suite, existing]
+    assert plan["changed_files"] == sorted([removed, existing, moved, destination])
+    assert plan["pytest_targets"] == sorted([suite, existing, "tests/parity", destination])
     assert main(["--files", removed, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["pytest_targets"] == [removed]
+
+
+@pytest.mark.parametrize("missing", ["tests/python/unit/test_typo.py", "tests/python/missing_helper.py"])
+def test_missing_explicit_input_cannot_be_masked_by_a_suite(
+    missing: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("scripts.select_impacted_tests.REPO_ROOT", tmp_path)
+    with pytest.raises(SystemExit) as error:
+        main(["--files", missing, "--execute"])
+    assert error.value.code == 2
+    assert missing in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("path", ["tests/shared_fixtures.py", "another_package/entry.py"])
+def test_unknown_shared_inputs_do_not_produce_an_empty_or_unrelated_plan(path: str) -> None:
+    assert {"tests/python/unit", "tests/python/integration", "tests/protocol", "tests/parity", "tests/tooling"} <= set(
+        plan_impacted_tests([path]).pytest_targets
+    )
