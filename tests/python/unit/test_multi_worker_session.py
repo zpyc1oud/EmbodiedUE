@@ -33,10 +33,10 @@ from uerl.core.direct.types import (
     TransitionState,
 )
 from uerl.core.mdp.lib.events import EventEffect
+from uerl.host.launch import build_launch_overrides
 from uerl.runtime.session.multi_worker import MultiWorkerDirectSession, partition_slot_ranges
 from uerl.runtime.session.process import PopenFactory
 from uerl.runtime.session.worker import UERLSession
-from uerl.training.configuration import build_launch_overrides
 
 
 def _robot_spec() -> RobotSpec:

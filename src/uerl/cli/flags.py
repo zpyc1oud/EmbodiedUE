@@ -86,7 +86,7 @@ def build_host_launch_overrides(
         return {}
     from ..core.config import PresentationMode
     from ..core.config.snapshot import decode_worker_args, encode_worker_args
-    from ..training import build_launch_overrides
+    from ..host.launch import build_launch_overrides
 
     host = resolve_host_flags(args)
     launch_overrides = build_launch_overrides(

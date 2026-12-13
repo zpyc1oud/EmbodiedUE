@@ -3,7 +3,8 @@
 from typing import TYPE_CHECKING, Any
 
 from ..core.config.options import parse_config_options
-from .configuration import DEFAULT_TRAINING_MAP, WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
+from ..host.launch import DEFAULT_TRAINING_MAP, WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides
+from .configuration import build_run_config
 from .export import export_policy, export_policy_offline, robot_runtime_from_config
 from .runs import (
     RunSummary,
