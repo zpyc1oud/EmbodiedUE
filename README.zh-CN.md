@@ -11,7 +11,7 @@
 ![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)
 [![Static checks](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg)](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml)
 
-*当前处于早期开发阶段（`0.1.0` 主线，面向 Windows x64 + UE 5.8）· 详见[开发路线图 (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)。*
+*当前处于早期开发阶段（`0.1.0` 主线，面向 Windows x64 + UE 5.8）· 当前正在 `refactor/embodiedue` 分支进行架构重构。*
 
 </div>
 
@@ -110,9 +110,9 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 
 **当前已落地能力：** UE 5.8 原生 Layer 1 运行时与编辑器集成（`UUERLPolicyAsset`、`AUERLRobotPawn`、`UUERLRobotMovementComponent`、`UUERLPhysicalControlComponent`）、无头 Chaos Worker 变帧率并发训练、`.uerlpol` 离线导出与跨语言算子一致性、Isaac Lab USD 机器人导入（`#76`）。
 
-**后续演进方向** *（动态进度与验收门禁统一追踪在 **[开发路线图 (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**）*：
+**后续演进方向**：
 
-- **`v0.1.0` 候选发布与独立打包验收（[#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53)）** — 完成干净宿主环境下的 Win64 打包实测与零 Python 插件导入闭环。
+- **`v0.1.0` 候选发布与独立打包验收** — 完成干净宿主环境下的 Win64 打包实测与零 Python 插件导入闭环。
 
 ## 文档索引与贡献
 

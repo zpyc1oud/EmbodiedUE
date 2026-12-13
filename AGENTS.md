@@ -2,10 +2,6 @@
 
 Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`UERLEngine` runtime via `NNERuntimeORT` with zero Python dependency; `src/uerl` + `UERLTraining` Python/`rsl-rl` backend).
 
-## Roadmap
-
-- Roadmap: [GitHub Issue #51](https://github.com/zpyc1oud/EmbodiedUE/issues/51)
-
 ## Irreducible engineering judgment
 
 - **Product split**: Keep `UERLEngine` non-intrusive for UE 5.8 game developers (standard `APawn`, `AIController`, `NavMesh`, Enhanced Input, UE-native units on game-facing APIs) and keep training ergonomics Isaac-Lab-style in pure Python. Training and deployment couple only through `.uerlpol`.

@@ -11,7 +11,7 @@
 ![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)
 [![Static checks](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg)](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml)
 
-*Early-Stage (`0.1.0` line) on Windows x64 + UE 5.8 · See [Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51).*
+*Early-Stage (`0.1.0` line) on Windows x64 + UE 5.8 · Active refactor on `refactor/embodiedue`.*
 
 </div>
 
@@ -113,9 +113,9 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 
 **Implemented today:** UE 5.8 native Layer 1 runtime/editor/debugger (`UUERLPolicyAsset`, `AUERLRobotPawn`, `UUERLRobotMovementComponent`, `UUERLPhysicalControlComponent`), headless Chaos Worker training with variable `decimation`, offline `.uerlpol` export with Python/C++ operator parity, and Isaac Lab USD robot importer (`#76`).
 
-**Where we are going next** *(live tracking in **[Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)**)*:
+**Where we are going next**:
 
-- **`v0.1.0` Release Candidate & Packaging Gates ([#53](https://github.com/zpyc1oud/EmbodiedUE/issues/53))** — Clean-host Win64 packaged verification and zero-Python plugin drop-in acceptance.
+- **`v0.1.0` Release Candidate & Packaging Gates** — Clean-host Win64 packaged verification and zero-Python plugin drop-in acceptance.
 
 ## Documentation & Contributing
 
