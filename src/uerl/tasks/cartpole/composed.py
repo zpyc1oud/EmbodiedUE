@@ -89,7 +89,7 @@ def build_cartpole_composed_cfg(params: CartPoleTaskConfig, robot_spec: RobotSpe
         termination_terms["time_out"] = DoneTermCfg(
             func=mdp.terminations.time_out,
             time_out=True,
-            params={"max_steps": params.max_episode_steps - 1},
+            params={"max_steps": params.max_episode_steps},
         )
 
     return DirectTaskCfg(

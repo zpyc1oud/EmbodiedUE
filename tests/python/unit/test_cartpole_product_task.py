@@ -4,7 +4,7 @@ Assertion对照 (ticket 26 — same numeric expectations as pre-migration):
 - action 0.5 → target 50.0; clip ±1 then ×100 → ±100 / 25
 - action_clip=0.5 with input 2.0 → target 50.0
 - bounds: cart==3 / pole==π/2 not terminated; +eps is; no truncated
-- timeout at episode_steps == max_episode_steps-1 only
+- timeout after 300 completed control steps (5 s at 60 Hz)
 - rewards alive [1.0, -0.04]; terminal [-2.0, -0.04]
 """
 
@@ -206,14 +206,13 @@ def test_cartpole_timeout_is_separate_from_termination() -> None:
     """Verify the configured episode limit produces truncation only."""
 
     task = _make_task()
-    state = torch.zeros(2, 4)
-    episode_steps = torch.tensor([task.max_episode_steps - 1, 1], dtype=torch.long)
+    state = torch.zeros(3, 4)
+    episode_steps = torch.tensor([298, 299, 300])
 
     terminations = task.compute_terminations(_context(task, state, episode_steps))
 
     assert not bool(terminations.terminated.any())
-    assert bool(terminations.truncated[0])
-    assert not bool(terminations.truncated[1])
+    assert terminations.truncated.tolist() == [False, False, True]
 
 
 def test_cartpole_reward_uses_pre_reset_transition_state() -> None:
@@ -254,3 +253,6 @@ def test_cartpole_generic_config_preserves_explicit_zero_timeout() -> None:
     task = _make_task(DirectTaskConfig(max_episode_steps=0))
 
     assert task.max_episode_steps == 0
+    result = task.compute_terminations(_context(task, torch.zeros(2, 4), torch.tensor([300, 301])))
+    assert not result.truncated.any()
+    assert not result.terminated.any()

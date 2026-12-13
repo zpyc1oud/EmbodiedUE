@@ -181,6 +181,11 @@ class _ScriptedCartPoleSession:
             ),
             _make_batch(
                 TransitionState,
+                ((0.0, 0.0, 0.0, 0.0),) * _SLOT_COUNT,
+                episode_index=(0, 1, 0, 1),
+            ),
+            _make_batch(
+                TransitionState,
                 (
                     (0.2, 0.1, 0.3, 0.2),
                     (0.05, 0.2, -0.3, 0.1),
@@ -277,11 +282,14 @@ def _run_scripted_trajectory(task: DirectTask, *, scalar_fields: bool = False) -
         initial = dict(env.get_observations())
         actions = (
             torch.tensor([[0.25], [2.0], [-0.5], [1.5]]),
+            torch.zeros(_SLOT_COUNT, 1),
             torch.tensor([[0.1], [-0.2], [0.3], [0.4]]),
         )
         results = []
-        for action in actions:
+        for step, action in enumerate(actions, start=1):
             observations, rewards, terminated, truncated, info = env.step(action)
+            if step < 3:
+                assert not truncated.any()
             results.append(_StepResult(dict(observations), rewards, terminated, truncated, info))
         return _Trajectory(initial, tuple(results), session)
     finally:
@@ -298,7 +306,7 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
             -2.0,
         ]
     )
-    second_rewards = torch.tensor(
+    third_rewards = torch.tensor(
         [
             1.0 + pole_weight * 0.04 - 0.002 - 0.0005,
             1.0 + pole_weight * 0.0025 - 0.001 - 0.001,
@@ -306,11 +314,10 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
             1.0 + pole_weight * 0.09 - 0.003 - 0.001,
         ]
     )
-    first, second = result.steps
+    first, second, third = result.steps
     torch.testing.assert_close(result.initial_observations["policy"], torch.zeros(_SLOT_COUNT, 4))
     torch.testing.assert_close(first.rewards, first_rewards, atol=1.0e-6, rtol=0.0)
     assert torch.equal(first.terminated, torch.tensor([False, True, False, True]))
-    assert torch.equal(first.truncated, torch.tensor([False, False, False, False]))
     torch.testing.assert_close(
         first.observations["policy"],
         torch.tensor(
@@ -336,11 +343,15 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
     assert first.info["terminal_raw_state"][_OBSERVATION_FIELDS[0]][3].item() == 100.0
     assert torch.equal(first.info["episode_index"], torch.tensor([0, 1, 0, 1], dtype=torch.uint64))
 
-    torch.testing.assert_close(second.rewards, second_rewards, atol=1.0e-6, rtol=0.0)
-    assert torch.equal(second.terminated, torch.tensor([False, False, False, False]))
-    assert torch.equal(second.truncated, torch.tensor([True, False, True, False]))
+    assert not second.terminated.any()
+    assert second.info["terminal_episode_length"].tolist() == [2, 1, 2, 1]
+
+    assert third.info["terminal_episode_length"].tolist() == [3, 2, 3, 2]
+    torch.testing.assert_close(third.rewards, third_rewards, atol=1.0e-6, rtol=0.0)
+    assert torch.equal(third.terminated, torch.tensor([False, False, False, False]))
+    assert torch.equal(third.truncated, torch.tensor([True, False, True, False]))
     torch.testing.assert_close(
-        second.observations["policy"],
+        third.observations["policy"],
         torch.tensor(
             [
                 [0.0, 0.0, -0.1, 0.0],
@@ -352,12 +363,12 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
         atol=1.0e-6,
         rtol=0.0,
     )
-    assert torch.equal(second.info["episode_index"], torch.ones(_SLOT_COUNT, dtype=torch.uint64))
+    assert torch.equal(third.info["episode_index"], torch.ones(_SLOT_COUNT, dtype=torch.uint64))
     assert torch.equal(result.session.reset_masks[0], torch.ones(_SLOT_COUNT, dtype=torch.bool))
     assert torch.equal(result.session.reset_masks[1], torch.tensor([False, True, False, True]))
     assert torch.equal(result.session.reset_masks[2], torch.tensor([True, False, True, False]))
     torch.testing.assert_close(result.session.step_commands[0], torch.tensor([[25.0], [100.0], [-50.0], [100.0]]))
-    torch.testing.assert_close(result.session.step_commands[1], torch.tensor([[10.0], [-20.0], [30.0], [40.0]]))
+    torch.testing.assert_close(result.session.step_commands[2], torch.tensor([[10.0], [-20.0], [30.0], [40.0]]))
     assert result.session.close_calls == 1
 
 
