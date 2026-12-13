@@ -49,6 +49,7 @@ class SharedWorkerHost:
             *decode_worker_args(overrides["session.worker_args"]),
             "-uerlattach",
             "-uerlreattach",
+            "-uerlhandshaketimeoutms=600000",
             f"-uerlportfile={port_file.as_posix()}",
         ]
         resources = ExitStack()
