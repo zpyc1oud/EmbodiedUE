@@ -117,6 +117,7 @@ public:
 		FString& OutError);
 
 	bool ValidateSlotBinding(int32 SlotIdx, const TCHAR* Context, FString& OutError) const;
+	bool AreSlotBindingsValid() const;
 	void InvalidateStaleSlots();
 
 	bool IsBound() const { return bBound; }

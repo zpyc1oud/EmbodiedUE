@@ -1718,6 +1718,22 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	Fixes[1].Mesh->SetPhysicsAsset(Fixes[1].Mesh->GetPhysicsAsset(), true);
 	TestTrue(TEXT("Slot 1 still reports IsPhysicsStateCreated() after SetPhysicsAsset(same, true)"),
 		Fixes[1].Mesh->IsPhysicsStateCreated());
+	TestFalse(TEXT("IsLiveBindingValid becomes false after forced PhysicsAsset reinit"),
+		Backend->IsLiveBindingValid());
+
+	FUERLPhysicsControl StaleAllControl;
+	StaleAllControl.NumSlots = 2;
+	StaleAllControl.TargetsPerSlot = 0;
+	StaleAllControl.SlotTorqueScale = { 0.25f, 0.25f };
+	FString WriteErr;
+	TestFalse(TEXT("WriteControl rejects stale slot 1 across batch before ReadBatchState"),
+		Backend->WriteControl(StaleAllControl, WriteErr));
+	TestFalse(TEXT("WriteControl stale-binding error is non-empty"), WriteErr.IsEmpty());
+
+	FUERLPhysicsControl Slot0Control = StaleAllControl;
+	Slot0Control.DirtySlotIndices = { 0 };
+	TestTrue(TEXT("WriteControl targeting only healthy slot 0 still succeeds"),
+		Backend->WriteControl(Slot0Control, Error));
 
 	FUERLPhysicsState StaleState;
 	FString ReadErr;

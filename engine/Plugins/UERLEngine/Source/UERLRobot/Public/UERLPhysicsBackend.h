@@ -30,6 +30,9 @@ public:
 	/** Release cached handles and restore any claimed authored-actor physics leases. */
 	virtual void UnbindSlots() = 0;
 
+	/** Return false once any bound slot's live physics handles or constraints become stale. */
+	virtual bool IsLiveBindingValid() const { return true; }
+
 	/** Hot-update actuator, solver-iteration, or collision model parameters in place. */
 	virtual bool NotifyModelChanged(
 		EUERLPhysicsModelFlags Flags,

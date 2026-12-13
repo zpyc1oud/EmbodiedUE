@@ -368,6 +368,10 @@ bool FUERLPolicyController::BeginHotSwap(
 	{
 		if (!Robot.ReconfigureInPlace(NewRuntimeConfig, OutError))
 		{
+			if (!Robot.IsLiveBindingValid())
+			{
+				Shutdown();
+			}
 			return false;
 		}
 		if (!Candidate->Compile(Robot.SelectedStateFields(), Robot.ActuatorCount(), OutError, CookedModelData))
@@ -453,6 +457,10 @@ bool FUERLPolicyController::BeginHotSwap(
 
 	if (!Robot.ReconfigureInPlace(UnionConfig, OutError))
 	{
+		if (!Robot.IsLiveBindingValid())
+		{
+			Shutdown();
+		}
 		return false;
 	}
 	const TArray<FUERLFieldDescriptor>& UnionFields = Robot.SelectedStateFields();

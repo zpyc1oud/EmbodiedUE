@@ -98,6 +98,8 @@ public:
 	int32 StateWidth() const;
 	int32 ActuatorCount() const;
 	bool IsInitialized() const;
+	/** Return false once the live physics binding has been invalidated or destroyed. */
+	bool IsLiveBindingValid() const;
 	FName GetRootBodyName() const;
 	bool IsFixedBase() const;
 	const FUERLRobotTopology& GetTopology() const;

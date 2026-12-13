@@ -837,6 +837,11 @@ bool FUERLSkeletalMeshRobotRuntime::IsInitialized() const
 	return Impl->Robot.IsValid();
 }
 
+bool FUERLSkeletalMeshRobotRuntime::IsLiveBindingValid() const
+{
+	return Impl && Impl->Robot.IsValid() && Impl->World.IsValid() && Impl->Robot->IsLiveBindingValid();
+}
+
 FName FUERLSkeletalMeshRobotRuntime::GetRootBodyName() const
 {
 	if (Impl && Impl->Topology.BodyNames.IsValidIndex(Impl->Topology.RootBodyIndex))

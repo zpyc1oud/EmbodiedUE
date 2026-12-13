@@ -390,6 +390,22 @@ namespace
 			return true;
 		}
 
+		virtual bool IsLiveBindingValid() const override
+		{
+			if (Slots.IsEmpty() || (PhysicsBackend.IsValid() && !PhysicsBackend->IsLiveBindingValid()))
+			{
+				return false;
+			}
+			for (const FSlot& Slot : Slots)
+			{
+				if (!Slot.Component.IsValid() || !Slot.Component->GetWorld())
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		virtual bool RequiresCommandsEveryPhysicsFrame() const override
 		{
 			return !bSolverStepCommands && DriveActuators.Num() != Actuators.Num();

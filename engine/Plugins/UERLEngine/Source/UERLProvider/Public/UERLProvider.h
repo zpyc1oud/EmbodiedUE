@@ -219,6 +219,8 @@ public:
 		OutError = TEXT("Robot does not support in-place reconfiguration");
 		return false;
 	}
+	/** Return whether all bound Slot components and physics bindings remain live. */
+	virtual bool IsLiveBindingValid() const { return true; }
 	/** Return whether this Robot requires the same command to be applied before every physics frame. */
 	virtual bool RequiresCommandsEveryPhysicsFrame() const { return true; }
 	/** Sample terminal support and the latest completed solver-step force. */

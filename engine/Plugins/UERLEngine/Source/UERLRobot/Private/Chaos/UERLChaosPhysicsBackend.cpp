@@ -502,6 +502,11 @@ namespace
 			Registry.Unbind();
 		}
 
+		bool IsLiveBindingValid() const override
+		{
+			return Registry.AreSlotBindingsValid();
+		}
+
 		bool NotifyModelChanged(
 			EUERLPhysicsModelFlags Flags,
 			const FUERLPhysicsModel& Model,
@@ -566,6 +571,16 @@ namespace
 					}
 				}
 				SlotList.Append(Control.DirtySlotIndices.GetData(), Control.DirtySlotIndices.Num());
+			}
+
+			for (const int32 SlotIdx : SlotList)
+			{
+				if (!Registry.ValidateSlotBinding(SlotIdx, TEXT("WriteControl"), OutError))
+				{
+					Slots[SlotIdx].bBindingInvalidated = true;
+					Registry.SimCallback().InvalidateSlots({ SlotIdx });
+					return false;
+				}
 			}
 
 			bool bAnyTorqueScaleChanged = false;
