@@ -763,3 +763,70 @@ def test_slim_checkpoint_checks_actor_before_construction(
     assert f"infos.{EXPORT_BINDING_KEY}" in capsys.readouterr().out
     assert output.read_bytes() == before
     constructor.assert_not_called()
+
+
+def test_train_cli_resume_applies_saved_normalization_on_first_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from uerl.cli.main import main
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
+
+    def train(directory: Path, velocity_offset: float, *args: str) -> dict[str, Any]:
+        session = _ScriptedCartPoleSession(expected_decimation=2)
+        session.transitions = (
+            _make_batch(
+                TransitionState,
+                tuple((0.0, 0.0, 0.0, velocity_offset + i) for i in range(_SLOT_COUNT)),
+                episode_index=(0,) * _SLOT_COUNT,
+            ),
+        )
+        monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
+        argv = ["train", "--task", CARTPOLE_TASK_ID, "--max-iterations", "1", "--run-dir", str(directory)]
+        assert main([*argv, *args]) == 0
+        assert len(session.step_commands) == 1
+        assert session.close_calls == 1
+        return cast(dict[str, Any], torch.load(directory / "model_final.pt", map_location="cpu", weights_only=True))
+
+    source = tmp_path / "source"
+    original = train(
+        source,
+        0.0,
+        "--num-envs",
+        str(_SLOT_COUNT),
+        "--device",
+        "cpu",
+        "--runner.rollout_length",
+        "1",
+        "--runner.parameters.obs_normalization",
+        "true",
+        "--runner.parameters.num_learning_epochs",
+        "1",
+        "--runner.parameters.num_mini_batches",
+        "1",
+    )
+    original["infos"][TRAINING_OPTIONS_KEY]["freeze_observation_normalization"] = True
+    torch.save(original, source / "frozen.pt")
+    before = {p: p.read_bytes() for p in source.rglob("*") if p.is_file()}
+
+    frozen = train(tmp_path / "frozen", 2.0, "--resume", str(source / "frozen.pt"))
+    updating = train(tmp_path / "updating", 2.0, "--resume", str(source / "model_final.pt"))
+
+    assert before == {p: p.read_bytes() for p in source.rglob("*") if p.is_file()}
+    adam = original["optimizer_state_dict"]["state"]
+    assert adam and all(state["step"] == 1 for state in adam.values())
+    for result in (frozen, updating):
+        steps = result["optimizer_state_dict"]["state"]
+        assert steps.keys() == adam.keys()
+        assert all(state["step"] == 2 for state in steps.values())
+    for key in ("actor_state_dict", "critic_state_dict"):
+        previous = original[key]
+        for name in ("count", "_mean", "_var", "_std"):
+            field = f"obs_normalizer.{name}"
+            assert torch.equal(frozen[key][field], previous[field])
+        assert previous["obs_normalizer.count"] == 4
+        assert updating[key]["obs_normalizer.count"] == 8
+        assert previous["obs_normalizer._mean"][0, 3].item() == pytest.approx(1.5)
+        assert updating[key]["obs_normalizer._mean"][0, 3].item() == pytest.approx(2.5)
