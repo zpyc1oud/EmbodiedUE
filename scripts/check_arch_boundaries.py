@@ -677,8 +677,7 @@ def _check_operator_registry_parity(repo_root: Path) -> list[BoundaryViolation]:
                 _rel(repo_root, cpp_path),
                 None,
                 f"Operator '{op}' is registered in Python but missing in C++ UERLPolicyOperators.cpp.",
-                f"Register '{op}' via RegisterPlanOperator in UERLPolicyOperators.cpp "
-                "(see embodied-operator-admission).",
+                f"Register '{op}' via RegisterPlanOperator in UERLPolicyOperators.cpp.",
             )
         )
     for op in sorted(cpp_ops - py_ops):

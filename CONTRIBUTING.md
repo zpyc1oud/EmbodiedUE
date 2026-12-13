@@ -14,7 +14,7 @@
 ## Contributing
 
 Original code, documentation, and configuration are licensed under [Apache-2.0](LICENSE).
-Third-party rights remain separate; see [third-party notices](THIRD_PARTY_NOTICES.md) and [release readiness](docs/release-readiness.md).
+Third-party rights remain separate; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 <a id="contributing-propose-a-focused-change"></a>
 ### Propose a focused change
@@ -22,7 +22,7 @@ Third-party rights remain separate; see [third-party notices](THIRD_PARTY_NOTICE
 - Open or reuse a focused [GitHub Issue](https://github.com/zpyc1oud/EmbodiedUE/issues) before implementation.
 - Keep one coherent outcome per PR; link an RFC for public-contract or architecture changes.
 - Keep `UERLEngine` robot-agnostic and decoupled from `UERLTraining` (enforced by `scripts/check_arch_boundaries.py --strict`).
-- New plan operators must follow [operator admission](docs/architecture.md#operators) (`embodied-operator-admission`).
+- New plan operators must include independent expected values, cross-language parity coverage, and Python/C++ registry alignment.
 
 <a id="contributing-develop-locally"></a>
 ### Develop locally
@@ -45,7 +45,7 @@ Full Windows/UE validation is an explicit merge/batch gate rather than a `pre-pu
 
 - Primary docs are English; keep `README.zh-CN.md` aligned on commands, Task IDs, defaults, and support claims.
 - Keep docs concise: prefer automated gates (`check_arch_boundaries.py`, `check_docs.py`, `generate_pr_evidence.py`) over prose prohibitions.
-- Run `uv run python scripts/check_docs.py` after any Markdown, CLI, or native `embodied-*` skill edit.
+- Run `uv run python scripts/check_docs.py` after any Markdown or CLI edit.
 
 <a id="contributing-review-evidence"></a>
 ### Review evidence
@@ -71,7 +71,7 @@ Never commit `runs/` outputs, credentials, private host paths, or unauthorized t
 <a id="contribution-workflow-4-select-validation-by-the-changed-behavior"></a>
 | Change | Required evidence before merge to `main` |
 |---|---|
-| Docs / native skills | `scripts/check_docs.py` |
+| Docs | `scripts/check_docs.py` |
 | Python, CLI, config, tooling | `check_arch_boundaries.py --strict`, Ruff, Mypy, `pytest -q` |
 | Protocol, plans, operators, artifact format | Above + parity corpus + UE Editor build & affected native/E2E tests |
 | UE C++, Chaos physics, plugin content | Windows UE 5.8 Editor build, UE Automation, real UE E2E (`scripts/run_all_tests.py --fast`) |
@@ -85,14 +85,14 @@ Windows/UE native builds and Chaos checks remain maintainer/host gates.
 
 1. Align version across `pyproject.toml`, `.uplugin` files, `CHANGELOG.md`, and release tags.
 2. Freeze the candidate commit with clean-host Windows/UE build, test, and packaging evidence.
-3. Verify release checklist criteria in [release readiness](docs/release-readiness.md) before tagging.
+3. Verify clean-host packaging and [third-party notices](THIRD_PARTY_NOTICES.md) before tagging.
 
 <a id="batch-validation"></a>
 
 <a id="batch-validation-validate-a-feature-batch"></a>
 ## Validate a feature batch
 
-Use one persistent Windows validation worktree (e.g., `E:/EmbodiedUE-validation`) and an `integration/<batch>` branch when sharing expensive UE builds across multiple reviewed PRs (see `embodied-ue-validation`):
+Use one persistent Windows validation worktree (e.g., `E:/EmbodiedUE-validation`) and an `integration/<batch>` branch when sharing expensive UE builds across multiple reviewed PRs:
 
 1. Merge reviewed PRs (passing static & Python gates) into `integration/<batch>` in dependency order.
 2. Freeze the candidate commit, build `UERLHostEditor` once, and run:

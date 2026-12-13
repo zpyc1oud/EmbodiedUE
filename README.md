@@ -7,11 +7,11 @@
 **English** | [简体中文](README.zh-CN.md)
 
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![UE 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-0e1128?logo=unrealengine)](docs/ue58-native-architecture.md)
-[![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)](docs/training.md)
+![UE 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-0e1128?logo=unrealengine)
+![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)
 [![Static checks](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg)](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml)
 
-*Early-Stage (`0.1.0` line) on Windows x64 + UE 5.8 · See [Release readiness](docs/release-readiness.md) & [Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51).*
+*Early-Stage (`0.1.0` line) on Windows x64 + UE 5.8 · See [Roadmap (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51).*
 
 </div>
 
@@ -37,8 +37,6 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx
 uv run uerl deploy --project '<target-project-directory>' --check
 ```
 
-→ Next: [Game Deployment Guide](docs/deployment.md#in-game-deployment-guide) · [UE 5.8 Native Architecture](docs/ue58-native-architecture.md)
-
 </td>
 <td width="50%" valign="top">
 
@@ -55,24 +53,12 @@ uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/wa
 uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
 ```
 
-→ Next: [Training & Video Guide](docs/training.md) · [Add a Robot or Task](docs/extending.md)
-
 </td>
 </tr>
 </table>
 
 <a id="from-training-to-gameplay"></a>
 ## How It Works
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/media/architecture-light.svg">
-  <img alt="EmbodiedUE decoupled Chaos training and zero-Python UE 5.8 deployment architecture" src="docs/media/architecture-light.svg" width="960">
-</picture>
-
-[Light diagram](docs/media/architecture-light.svg) · [Dark diagram](docs/media/architecture-dark.svg)
-</div>
 
 - **Strict separation of concerns**: RL authoring stays in Python (`src/uerl/`) and `UERLTraining`; shipped games depend only on `UERLEngine` + `NNERuntimeORT`.
 - **Parity-checked `.uerlpol` contract**: Offline export bundles ONNX weights, observation/action plans, timing, and `control_interface` with automated Python/C++ numerical parity tests.
@@ -105,7 +91,7 @@ $project = (Resolve-Path 'engine/UERLHost.uproject').Path
 & "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
 ```
 
-Verify Python declarations without starting UE, or run a 1-iteration UE smoke train (save reusable paths in a [host profile](docs/training.md#ue-host-profile)):
+Verify Python declarations without starting UE, or run a 1-iteration UE smoke train:
 
 ```powershell
 uv run uerl tasks
@@ -135,20 +121,14 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 
 | Topic | Guide |
 |---|---|
-| Host profiles, training recipes, video recording | [Training Guide](docs/training.md) |
-| Importing `.uerlpol`, Blueprint/AI integration, packaging | [Deployment Guide](docs/deployment.md) |
-| UE 5.8 native component & Details architecture | [UE 5.8 Native Architecture](docs/ue58-native-architecture.md) |
-| Adding robots, external tasks, or numeric inputs | [Extending EmbodiedUE](docs/extending.md) |
-| Operators, units, timing, and architecture contracts | [Architecture Reference](docs/architecture.md) |
-| Machine-readable capability index (CLI, operators, plugins) | [Feature Map](docs/feature-map.yaml) · [Session State Chart](docs/session-state-chart.md) |
-| Run diagnostics and rollout debugging | [Troubleshooting](docs/troubleshooting.md) |
 | Test suites, parity corpus, and Chaos physics checks | [Testing Guide](tests/README.md) |
 | Issue-first workflow, validation gates, and PR evidence | [Contributing](CONTRIBUTING.md) |
+| Release history and pre-1.0 changes | [Changelog](CHANGELOG.md) |
 
 #### Bring Your Own `SkeletalMesh` (5-Step Checklist)
 
 1. Prepare a `SkeletalMesh` + `PhysicsAsset` (disable self-collision between adjacent parent/child bodies; ensure 1-DOF angular drives on actuated joints).
-2. Declare joints, observations, and reset ranges in a `robot.yaml` (or import from Isaac Lab USD; see [Extending EmbodiedUE](docs/extending.md)).
+2. Declare joints, observations, and reset ranges in a `robot.yaml` (or import from Isaac Lab USD).
 3. Train and export a `.uerlpol` asset with `uv run uerl train` and `uv run uerl export`.
 4. Drag the `.uerlpol` into UE 5.8 Content Browser, assign `TargetMesh`, and run **Verify Behavior** in the Policy Preview tab.
 5. Attach `UUERLPhysicalControlComponent` (or spawn `AUERLRobotPawn`) and drive it via `AddMovementInput` or `AIController::MoveTo`.

@@ -12,7 +12,6 @@ The project is pre-`1.0` (`0.1.0` development line); interfaces and artifact for
 - Add `UERLPolicyEditor` UX: topology-validated `.uerlpol` drag-import auto-matching (`UUERLPolicyArtifactFactory`), `FUERLPolicyComponentDetails` & `FUERLPolicyArtifactAssetDetails`, non-intrusive Viewport preflight overlay, and compile-time Blueprint channel/width validation (`FUERLPolicyBlueprintValidator`).
 
 ### Engineering & Repository Hygiene
-- Replace legacy external skills with the curated Superpowers, Karpathy, Deslop, and UE 5.8 skill stack plus three repo-native `embodied-*` skills (`embodied-operator-admission`, `embodied-ue-validation`, `embodied-pr-evidence`).
 - Add mechanical architecture boundary checks (`scripts/check_arch_boundaries.py`), PR validation evidence generation (`scripts/generate_pr_evidence.py`), and fast `pre-commit` / `pre-push` hook separation.
 - Decouple `pyproject.toml` from personal CUDA 12.8 host pins via mutually exclusive `cpu` and `cu128` extras.
 - Standardize policy artifacts on a single clean `.uerlpol` container (`format_version = 1`) and remove pre-1.0 legacy Format 1/2 compatibility, online export fallback (`--online`), legacy checkpoint recovery shims, and obsolete helper/experimental scripts.

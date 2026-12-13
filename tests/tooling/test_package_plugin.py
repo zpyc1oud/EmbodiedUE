@@ -84,12 +84,6 @@ def test_create_plugin_zip_omits_intermediate_and_prefixes_plugin_name(tmp_path:
     assert not any("Intermediate" in name or "Saved" in name for name in names)
 
 
-def test_deployment_doc_extract_path_matches_zip_prefix() -> None:
-    doc = (Path(__file__).resolve().parents[2] / "docs" / "deployment.md").read_text(encoding="utf-8")
-    assert "Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/`" in doc
-    assert "Extract `UERLEngine.zip` into `<YourUE58Project>/Plugins/UERLEngine/`" not in doc
-
-
 def test_quickstart_map_and_robot_assets_exist_in_plugin_content() -> None:
     content = SCRIPT.parents[1] / "engine/Plugins/UERLEngine/Content"
     assert (content / "Maps/L_UERLQuickStart.umap").is_file()

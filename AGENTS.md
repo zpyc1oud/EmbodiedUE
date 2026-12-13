@@ -2,10 +2,8 @@
 
 Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`UERLEngine` runtime via `NNERuntimeORT` with zero Python dependency; `src/uerl` + `UERLTraining` Python/`rsl-rl` backend).
 
-## Machine-readable entry points (read first)
+## Roadmap
 
-- Capability index (CLI, operators, plugins, commandlets, gates): `docs/feature-map.yaml`
-- Protocol lifecycle state chart: `docs/session-state-chart.md`
 - Roadmap: [GitHub Issue #51](https://github.com/zpyc1oud/EmbodiedUE/issues/51)
 
 ## Irreducible engineering judgment
@@ -36,15 +34,7 @@ All architectural boundaries (11 rules: plugin split, Build.cs closure, robot ha
    uv run python scripts/dev.py evidence render --summary .scratch/test-runs/<run-id>/summary.yaml --strict
    ```
 
-## Domain skills (load only when matching)
-
-- `embodied-operator-admission`: adding/changing plan operators (independent expected values + mandatory negative self-check).
-- `embodied-ue-validation`: Windows/UE 5.8 C++, Chaos, and 16 GB RAM-sharded E2E validation.
-- `embodied-pr-evidence`: rendering PR validation Markdown from `summary.yaml` before Ready/merge.
-
 ## Guide routing
 
 - Setup & overview: `README.md`
-- Architecture & operators: `docs/architecture.md` · `docs/ue58-native-architecture.md`
-- Training & deployment: `docs/training.md` · `docs/deployment.md` · `docs/extending.md`
-- Contribution & troubleshooting: `CONTRIBUTING.md` · `docs/troubleshooting.md`
+- Testing & contribution: `tests/README.md` · `CONTRIBUTING.md`

@@ -7,11 +7,11 @@
 [English](README.md) | **简体中文**
 
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![UE 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-0e1128?logo=unrealengine)](docs/ue58-native-architecture.md)
-[![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)](docs/training.md)
+![UE 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-0e1128?logo=unrealengine)
+![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)
 [![Static checks](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg)](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml)
 
-*当前处于早期开发阶段（`0.1.0` 主线，面向 Windows x64 + UE 5.8）· 详见[发布准备](docs/release-readiness.md)与[开发路线图 (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)。*
+*当前处于早期开发阶段（`0.1.0` 主线，面向 Windows x64 + UE 5.8）· 详见[开发路线图 (#51)](https://github.com/zpyc1oud/EmbodiedUE/issues/51)。*
 
 </div>
 
@@ -37,8 +37,6 @@ uv run uerl deploy --project '<target-project-directory>' --demo phantomx
 uv run uerl deploy --project '<target-project-directory>' --check
 ```
 
-→ 下一步：[游戏部署指南](docs/deployment.md#in-game-deployment-guide) · [UE 5.8 原生目标架构](docs/ue58-native-architecture.md)
-
 </td>
 <td width="50%" valign="top">
 
@@ -55,23 +53,11 @@ uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/wa
 uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
 ```
 
-→ 下一步：[训练与录制指南](docs/training.md) · [扩展机器人与任务](docs/extending.md)
-
 </td>
 </tr>
 </table>
 
 ## 工作原理
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/media/architecture-light.svg">
-  <img alt="EmbodiedUE 解耦训练与 UE 5.8 零 Python 部署架构图" src="docs/media/architecture-light.svg" width="960">
-</picture>
-
-[亮色架构图](docs/media/architecture-light.svg) · [暗色架构图](docs/media/architecture-dark.svg) · [英文版产品定位](README.md#from-training-to-gameplay)
-</div>
 
 - **职责彻底隔离**：RL 任务与训练逻辑留在 Python（`src/uerl/`）和 `UERLTraining`；游戏包体只启用 `UERLEngine` + `NNERuntimeORT`。
 - **`.uerlpol` 跨语言契约**：离线导出封装 ONNX 权重、观测/动作计划、时序与 `control_interface`，通过 Python/C++ 数值一致性（Parity）套件校验。
@@ -102,7 +88,7 @@ $project = (Resolve-Path 'engine/UERLHost.uproject').Path
 & "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
 ```
 
-不启动 UE 先校验任务与宿主配置，或运行 1 轮最小训练烟测（可复用路径请保存在[宿主配置](docs/training.md#ue-host-profile)）：
+不启动 UE 先校验任务与宿主配置，或运行 1 轮最小训练烟测：
 
 ```powershell
 uv run uerl tasks
@@ -132,20 +118,14 @@ uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1
 
 | 我想做什么 | 阅读文档 |
 |---|---|
-| 配置宿主、训练参数与视频录制 | [训练指南](docs/training.md) |
-| 导入 `.uerlpol`、蓝图与 AI 集成、游戏打包 | [部署指南](docs/deployment.md) |
-| 查看 UE 5.8 原生组件与反射面板设计 | [UE 5.8 原生目标架构](docs/ue58-native-architecture.md) |
-| 添加自定义机器人、外部任务或数值输入 | [扩展指南](docs/extending.md) |
-| 理解算子、单位、时序与核心契约 | [架构说明](docs/architecture.md) |
-| 机器可读能力地图（CLI、算子、插件、门禁） | [能力地图](docs/feature-map.yaml) · [会话状态图](docs/session-state-chart.md) |
-| 运行诊断与异常轨迹排查 | [故障排查与诊断](docs/troubleshooting.md) |
 | 编写测试、Parity 用例与物理回归验证 | [测试指南](tests/README.md) |
 | 参与 Issue 协作、门禁检查与提 PR | [贡献指南](CONTRIBUTING.md) |
+| 查看版本演进与未发布变更 | [变更记录](CHANGELOG.md) |
 
 #### 用你自己的 `SkeletalMesh` 接入（5 步清单）
 
 1. 准备 `SkeletalMesh` 与 `PhysicsAsset`（确保相邻父子骨骼已禁用自碰撞，驱动关节配置为单自由度 Angular Drive）。
-2. 在 `robot.yaml` 中声明关节、观测与重置范围（或从 Isaac Lab USD 导入，详见[扩展指南](docs/extending.md)）。
+2. 在 `robot.yaml` 中声明关节、观测与重置范围（或从 Isaac Lab USD 导入）。
 3. 使用 `uv run uerl train` 与 `uv run uerl export` 训练并导出 `.uerlpol` 资产。
 4. 将 `.uerlpol` 拖入 UE 5.8 Content Browser，绑定 `TargetMesh` 并在策略预览面板点击 **Verify Behavior** 校验。
 5. 挂载 `UUERLPhysicalControlComponent`（或放置 `AUERLRobotPawn`），即可用 `AddMovementInput` 或 `AIController::MoveTo` 驱动。

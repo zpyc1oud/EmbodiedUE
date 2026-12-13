@@ -407,7 +407,7 @@ The [contribution workflow](../CONTRIBUTING.md#contribution-workflow) gives the 
 ### Before you start
 
 1. Identify the behavior that changed.
-2. Read the applicable contract in [CONTEXT](../docs/architecture.md#context), the accepted RFC, or the module documentation.
+2. Read the applicable contract, the accepted RFC, or the module documentation.
 3. Find the nearest existing test.
 4. Write down the input, operation, and expected result.
 5. Select a test layer from the next section.
@@ -433,7 +433,7 @@ It does not prove a correct reward, physical response, or reset.
 Choose the smallest layer that can detect the defect.
 Add another layer when the change crosses a contract.
 For example, a new plan operator needs Python, C++, parity, and applicable engine evidence.
-Obey the [operator admission procedure](../docs/architecture.md#operators).
+Obey the operator admission procedure (independent expected values, parity coverage, and Python/C++ registry alignment).
 
 Native C++ files belong in their UBT module.
 The directory `tests/ue/unit/` contains an index, not a separate C++ build target.

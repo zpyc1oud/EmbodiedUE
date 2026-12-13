@@ -134,7 +134,6 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
         ("Arch Boundaries", [python_executable, "scripts/check_arch_boundaries.py", "--strict"]),
         ("Docs", [python_executable, "scripts/check_docs.py"]),
         ("Protocol Codegen", [python_executable, "scripts/generate_protocol.py", "--check"]),
-        ("Session State Chart", [python_executable, "scripts/generate_state_chart.py", "--check"]),
         ("Anti-Slop", [python_executable, "scripts/check_slop.py"]),
         ("Ruff", [python_executable, "-m", "ruff", "check"]),
         ("Ruff format", [python_executable, "-m", "ruff", "format", "--check"]),

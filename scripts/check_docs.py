@@ -274,7 +274,9 @@ def project_documents(root: Path) -> list[Path]:
     tracked = [
         root / name
         for name in output.decode().split("\0")
-        if name and (not name.startswith(".agents/") or name.startswith(".agents/skills/embodied-"))
+        if name
+        and (not name.startswith(".agents/") or name.startswith(".agents/skills/embodied-"))
+        and (root / name).is_file()
     ]
     # Also include newly authored repo-native embodied-* skills before git add.
     skills_root = root / ".agents/skills"
