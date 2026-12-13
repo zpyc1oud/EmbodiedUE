@@ -196,6 +196,7 @@ class UERLDirectEnv:
             initial_terrain_level=initial_terrain_level,
         )
         self._closed = False
+        self._needs_reset = True
         self._current_state: StateBatch
         self._last_observations: dict[str, torch.Tensor]
         self._initialize_session()
@@ -259,13 +260,15 @@ class UERLDirectEnv:
             raise
 
     def reset(self, *, seed: int | None = None) -> tuple[Mapping[str, torch.Tensor], dict[str, Any]]:
-        self._ensure_open()
+        self._ensure_open(resetting=True)
         del seed
         reset_mask = torch.ones(self.num_envs, dtype=torch.bool, device=self.device)
         if self._recorder_manager.has_terms:
             self._recorder_manager.record_pre_reset(reset_mask)
+        post_reset = self._reset_slots(reset_mask)
+        self._needs_reset = True
         post_reset = move_state_batch(
-            self._reset_slots(reset_mask),
+            post_reset,
             device=self.device,
             clone_local=not self._owns_fresh_batches,
         )
@@ -274,7 +277,7 @@ class UERLDirectEnv:
         self.task.on_reset(reset_mask, post_reset.values)
         self._ledger.reset_all()
         self._current_state = post_reset
-        self._last_observations = _clone_observations(
+        last_observations = _clone_observations(
             self.task.build_observations(
                 self._task_values(post_reset.values),
                 post_reset.state_valid,
@@ -288,7 +291,10 @@ class UERLDirectEnv:
         info: dict[str, Any] = {"episode_index": post_reset.episode_index.clone()}
         if self._ledger.terrain_enabled:
             info["terrain_level"] = self._ledger.terrain_levels.clone()
-        return _clone_observations(self._last_observations), info
+        observations = _clone_observations(last_observations)
+        self._last_observations = last_observations
+        self._needs_reset = False
+        return observations, info
 
     def get_observations(self) -> Mapping[str, torch.Tensor]:
         self._ensure_open()
@@ -451,6 +457,7 @@ class UERLDirectEnv:
         )
         self._ledger.previous_policy_actions = next_policy_actions
         self._last_observations = last_observations
+        self._needs_reset = False
         return observations, scored.rewards, scored.terminated, scored.truncated, info
 
     def _capture_pre_reset_terminal(
@@ -478,6 +485,7 @@ class UERLDirectEnv:
     ) -> TransitionState:
         with self._stage("step_roundtrip"):
             transition = self.session.step(physical_command, step_decimation=step_decimation)
+            self._needs_reset = True
             move_start = perf_counter()
             transition = move_state_batch(
                 transition,
@@ -697,9 +705,11 @@ class UERLDirectEnv:
             return values
         return self.curriculum_manager.transform_state(values)
 
-    def _ensure_open(self) -> None:
+    def _ensure_open(self, *, resetting: bool = False) -> None:
         if self._closed:
             raise SessionError("Direct environment is closed")
+        if self._needs_reset and not resetting:
+            raise SessionError("Direct environment state is incomplete; call reset() before continuing")
 
     @contextmanager
     def _stage(self, name: str) -> Iterator[None]:

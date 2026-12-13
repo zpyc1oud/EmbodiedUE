@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 import torch
 
-from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv
+from uerl import DirectTask, ResolvedRunConfig, SessionConfig, SessionError, UERLDirectEnv
 from uerl.core.config import (
     DirectTaskConfig,
     LaunchMode,
@@ -752,10 +752,11 @@ def test_vc003_step_keeps_terminal_transition_and_sparse_reset() -> None:
     print("[VERIFY] VC-005: terminal_source=transition next_obs_source=post_reset")
 
 
-@pytest.mark.parametrize("stage", ["preprocess_actions", "step", "reset", "build_observations", "record_step_end"])
+@pytest.mark.parametrize(
+    "stage", ["preprocess_actions", "step", "move_state_batch", "reset", "build_observations", "record_step_end"]
+)
 def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A later reward must see the last completed step, not a failed step's masked candidate."""
-
+    from uerl.core.direct import env as env_module
     from uerl.core.mdp.managers import RecorderManager, RecorderTerm
 
     session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.3]))
@@ -777,6 +778,7 @@ def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch
     hooks = {
         "preprocess_actions": task,
         "step": session,
+        "move_state_batch": env_module,
         "reset": session,
         "build_observations": task,
         "record_step_end": env.recorder_manager,
@@ -786,9 +788,64 @@ def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch
         with pytest.raises(RuntimeError, match=stage):
             env.step(torch.tensor([[0.7], [0.8]]))
 
-    torch.testing.assert_close(env.get_observations()["policy"], previous_observation)
-    env.step(torch.zeros_like(raw))
-    torch.testing.assert_close(task.reward_previous_actions[-1], raw)
+    wrapper = UERLVecEnvWrapper(env)
+    session.transition = _state([0.3, 0.2])
+    if stage in {"preprocess_actions", "step"}:
+        torch.testing.assert_close(wrapper.get_observations()["policy"], previous_observation)
+        env.step(torch.zeros_like(raw))
+        torch.testing.assert_close(task.reward_previous_actions[-1], raw)
+    else:
+        if stage in {"build_observations", "record_step_end"}:
+            assert session.reset_masks[-1].tolist() == [True, False]
+            assert env.episode_length_buf.tolist() == [0, 2]
+        next_actions = torch.tensor([[0.3], [0.2]])
+        events = session.events.copy()
+        for client in (env, wrapper):
+            with pytest.raises(SessionError, match=r"reset\(\)"):
+                client.get_observations()
+            with pytest.raises(SessionError, match=r"reset\(\)"):
+                client.step(next_actions)
+        assert session.events == events
+
+        session.post_reset = _post_reset([0.4, 0.5], episode_index=[2, 1])
+        observations, _ = wrapper.reset()
+        assert session.reset_masks[-1].tolist() == [True, True]
+        assert env.episode_length_buf.tolist() == [0, 0]
+        torch.testing.assert_close(observations["policy"], torch.tensor([[0.4], [0.5]]))
+        torch.testing.assert_close(wrapper.get_observations()["policy"], observations["policy"])
+        wrapper.step(next_actions)
+        torch.testing.assert_close(task.reward_previous_actions[-1], torch.zeros_like(raw))
+        wrapper.step(torch.zeros_like(raw))
+        torch.testing.assert_close(task.reward_previous_actions[-1], next_actions)
+    env.close()
+
+
+@pytest.mark.parametrize("stage", ["build_observations", "record_post_reset"])
+def test_incomplete_full_reset_cannot_reenable_step(stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from uerl.core.mdp.managers import RecorderManager, RecorderTerm
+
+    session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.3]))
+    task = _LifecycleTask()
+    env = UERLDirectEnv(session, task, recorder_manager=RecorderManager({"probe": RecorderTerm()}))
+    actions = torch.tensor([[1.4], [-0.3]])
+    env.step(actions)
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError(stage)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(task if stage == "build_observations" else env.recorder_manager, stage, fail)
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match=stage):
+                env.reset()
+            with pytest.raises(SessionError, match=r"reset\(\)"):
+                env.get_observations()
+            with pytest.raises(SessionError, match=r"reset\(\)"):
+                env.step(actions)
+    assert session.events.count("step") == 1
+    env.reset()
+    env.step(actions)
+    torch.testing.assert_close(task.reward_previous_actions[-1], torch.zeros_like(actions))
     env.close()
 
 
