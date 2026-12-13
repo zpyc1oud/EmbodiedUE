@@ -289,7 +289,8 @@ def project_documents(root: Path) -> list[Path]:
     return tracked
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)
     sys.path.insert(0, str(REPO_ROOT / "src"))
     errors: list[str] = []
     commands = 0

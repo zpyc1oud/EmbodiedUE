@@ -120,3 +120,21 @@ assert "torch" not in sys.modules
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "code", "message"),
+    [
+        (["check", "docs"], 0, "project Markdown files"),
+        (["check", "docs", "--help"], 0, "Check project Markdown links"),
+        (["check", "docs", "--unknown"], 2, "--unknown"),
+        (["evidence", "contact-sheet", "--help"], 0, "--cols"),
+        (["evidence", "contact-sheet"], 2, "video, output"),
+    ],
+)
+def test_dev_cli_forwards_arguments_to_leaf_parser(args: list[str], code: int, message: str) -> None:
+    completed = subprocess.run(
+        [sys.executable, "scripts/dev.py", *args], cwd=REPO, capture_output=True, text=True, timeout=30
+    )
+    assert completed.returncode == code, completed.stdout + completed.stderr
+    assert message in (completed.stdout if code == 0 else completed.stderr)

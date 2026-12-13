@@ -58,7 +58,8 @@ def create_plugin_zip(*, package_dir: Path, zip_path: Path) -> Path:
 def _check_plugin_boundaries(repo_root: Path) -> bool:
     script = repo_root / "scripts" / "check_arch_boundaries.py"
     if not script.is_file():
-        return True
+        print(f"Plugin boundary checker not found: {script}", file=sys.stderr)
+        return False
     completed = subprocess.run(
         [
             sys.executable,

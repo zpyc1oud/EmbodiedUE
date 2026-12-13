@@ -130,13 +130,13 @@ def build_contact_sheet(
     return output_path
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create a contact sheet from an MP4 clip.")
     parser.add_argument("video", type=Path, help="Input MP4 path.")
     parser.add_argument("output", type=Path, help="Output PNG path.")
     parser.add_argument("--cols", type=int, default=3)
     parser.add_argument("--rows", type=int, default=2)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     out = build_contact_sheet(args.video, args.output, cols=args.cols, rows=args.rows)
     print(f"[PASS] Contact sheet written -> {out} ({out.stat().st_size} bytes)")
     return 0

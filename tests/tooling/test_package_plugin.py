@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -61,6 +62,47 @@ def test_dry_run_prints_uat_command_without_running_it(tmp_path: Path) -> None:
     assert command[0] == str(uat)
     assert command[1] == "BuildPlugin"
     assert command[-1] == "-TargetPlatforms=Win64"
+
+
+def test_plugin_build_requires_a_successful_boundary_check(tmp_path: Path) -> None:
+    def build() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--repo-root",
+                str(tmp_path),
+                "--engine",
+                str(tmp_path),
+                "--output",
+                str(tmp_path / "dist"),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    checker = tmp_path / "scripts/check_arch_boundaries.py"
+    missing = build()
+    assert missing.returncode == 1
+    assert checker.name in missing.stderr
+    assert "RunUAT.bat not found" not in missing.stderr
+
+    checker.parent.mkdir()
+    shutil.copyfile(SCRIPT.with_name(checker.name), checker)
+    rejected = build()
+    assert rejected.returncode == 1
+    assert "UE_PLUGIN_SPLIT" in rejected.stdout
+    assert "Plugin boundary check failed" in rejected.stderr
+    assert "RunUAT.bat not found" not in rejected.stderr
+
+    descriptor = tmp_path / "engine/Plugins/UERLEngine/UERLEngine.uplugin"
+    descriptor.parent.mkdir(parents=True)
+    descriptor.write_text('{"Plugins": [{"Name": "NNERuntimeORT", "Enabled": true}]}', encoding="utf-8")
+    accepted = build()
+    assert accepted.returncode == 1
+    assert "RunUAT.bat not found" in accepted.stderr
+    assert "Plugin boundary check failed" not in accepted.stderr
 
 
 def test_create_plugin_zip_omits_intermediate_and_prefixes_plugin_name(tmp_path: Path) -> None:
