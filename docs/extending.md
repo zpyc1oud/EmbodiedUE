@@ -60,7 +60,7 @@ Use [cartpole.py](../src/uerl/assets/robots/cartpole.py) and [phantomx.py](../sr
 ### 3. Python Task
 
 1. Add the Task configuration and builder under `src/uerl/tasks/`.
-2. Add the registration to `create_default_registry()` in [tasks.py](../src/uerl/tasks/registry/tasks.py).
+2. Add the registration to `create_default_registry()` in [registry.py](../src/uerl/tasks/registry.py).
 3. Run `uerl tasks`.
 4. Run `uerl check task <TaskID>`.
 5. Do a real UE smoke test.

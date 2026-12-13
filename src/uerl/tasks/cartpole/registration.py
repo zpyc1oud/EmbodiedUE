@@ -7,8 +7,7 @@ from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.manager_task import ManagerBasedTask
 from ...core.direct.robot_observation import ObservationShapeTable
-from ..registry.models import TaskRegistration
-from ..registry.tasks import TaskRegistry
+from ..registry import TaskRegistration, TaskRegistry
 from .composed import build_cartpole_composed_cfg
 from .config import (
     CARTPOLE_CONTROL_DT,

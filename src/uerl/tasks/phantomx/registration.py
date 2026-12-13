@@ -12,8 +12,7 @@ from ...core.direct.robot_observation import ObservationShapeTable
 from ...core.mdp.lib.events import push_root, randomize_ground_friction
 from ...core.mdp.managers.event import EventManager
 from ...core.mdp.terms import EventCfg, EventTermCfg
-from ..registry.models import TaskRegistration
-from ..registry.tasks import TaskRegistry
+from ..registry import TaskRegistration, TaskRegistry
 from .config import (
     PHANTOMX_ENVIRONMENT_ID,
     PHANTOMX_ROBOT_ID,

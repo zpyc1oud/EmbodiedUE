@@ -11,8 +11,7 @@ from uerl import SessionConfig
 from uerl.core.config import DirectTaskConfig, LoggingConfig, RslRlRunnerConfig, WorkerConfig
 from uerl.errors import RegistryError
 from uerl.tasks.evaluation import EvaluationSummary, format_generic_evaluation
-from uerl.tasks.registry import TaskRegistration, TaskRegistry, create_default_registry
-from uerl.tasks.registry.models import CurriculumFactory, TaskFactory
+from uerl.tasks.registry import CurriculumFactory, TaskFactory, TaskRegistration, TaskRegistry, create_default_registry
 
 
 def _registration(task_id: str, version: str = "1.0") -> TaskRegistration:
