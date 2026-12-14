@@ -1397,9 +1397,13 @@ bool FUERLPureRayObservationRefreshTest::RunTest(const FString& Parameters)
 		Runtime.Reset();
 		return false;
 	}
-	TestEqual(TEXT("pure ray initial state width"), State0.Num(), 1);
+	if (!TestEqual(TEXT("pure ray initial state width"), State0.Num(), 1))
+	{
+		Runtime.Reset();
+		return false;
+	}
 	TestTrue(TEXT("pure ray initial clearance reflects elevated spawn"),
-		State0.Num() == 1 && FMath::IsFinite(State0[0]) && State0[0] > 0.35f);
+		FMath::IsFinite(State0[0]) && State0[0] > 0.35f);
 
 	for (int32 Frame = 0; Frame < 30; ++Frame)
 	{
@@ -1414,9 +1418,13 @@ bool FUERLPureRayObservationRefreshTest::RunTest(const FString& Parameters)
 		Runtime.Reset();
 		return false;
 	}
-	TestEqual(TEXT("pure ray refreshed state width"), State1.Num(), 1);
+	if (!TestEqual(TEXT("pure ray refreshed state width"), State1.Num(), 1))
+	{
+		Runtime.Reset();
+		return false;
+	}
 	TestTrue(TEXT("pure ray clearance decreases across frames without robot.* state fields"),
-		State0.Num() == 1 && State1.Num() == 1 && FMath::IsFinite(State1[0]) && (State0[0] - State1[0] > 0.15f));
+		FMath::IsFinite(State1[0]) && (State0[0] - State1[0] > 0.15f));
 
 	Runtime.Reset();
 	return true;

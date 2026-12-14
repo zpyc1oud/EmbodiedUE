@@ -614,34 +614,39 @@ namespace
 			}
 		}
 
+		void RetirePT()
+		{
+			bRetiredPT = true;
+			NumSlots = 0;
+			BodiesPerSlot = 0;
+			JointsPerSlot = 0;
+			TargetsPerSlot = 0;
+			BodyProxies.Reset();
+			FlatGroundUniqueIds.Reset();
+			SlotGroundOffsets.Reset();
+			SlotGroundUps.Reset();
+			SlotRequireGroundWhitelist.Reset();
+			SlotIsolationModes.Reset();
+			DriveActuators.Reset();
+			EffortActuators.Reset();
+			LastAppliedDriveTargets.Reset();
+			Targets.Reset();
+			VelocityTargets.Reset();
+			FeedforwardEfforts.Reset();
+			BodyForcesN.Reset();
+			BodyTorquesNm.Reset();
+			SlotTorqueScales.Reset();
+			LatestJointTorques.Reset();
+			SlotInvalidatedPT.Reset();
+			bDriveParamsDirty = false;
+			bTargetsDirty = false;
+		}
+
 		void ConsumeInputPT(const FSimInput& Input)
 		{
 			if (Input.bUnregisterRequested)
 			{
-				bRetiredPT = true;
-				NumSlots = 0;
-				BodiesPerSlot = 0;
-				JointsPerSlot = 0;
-				TargetsPerSlot = 0;
-				BodyProxies.Reset();
-				FlatGroundUniqueIds.Reset();
-				SlotGroundOffsets.Reset();
-				SlotGroundUps.Reset();
-				SlotRequireGroundWhitelist.Reset();
-				SlotIsolationModes.Reset();
-				DriveActuators.Reset();
-				EffortActuators.Reset();
-				LastAppliedDriveTargets.Reset();
-				Targets.Reset();
-				VelocityTargets.Reset();
-				FeedforwardEfforts.Reset();
-				BodyForcesN.Reset();
-				BodyTorquesNm.Reset();
-				SlotTorqueScales.Reset();
-				LatestJointTorques.Reset();
-				SlotInvalidatedPT.Reset();
-				bDriveParamsDirty = false;
-				bTargetsDirty = false;
+				RetirePT();
 				return;
 			}
 			if (Input.bTopologyUpdated)
