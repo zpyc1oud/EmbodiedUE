@@ -1,5 +1,3 @@
-"""Manage persistent per-map headless UE hosts for E2E test reuse."""
-
 from __future__ import annotations
 
 import os
@@ -26,8 +24,6 @@ def _map_slug(map_name: str) -> str:
 
 @dataclass
 class SharedWorkerHost:
-    """One persistent headless UE process listening with ``-uerlattach -uerlreattach``."""
-
     map_name: str
     port_file: Path
     log_path: Path
@@ -77,7 +73,6 @@ class SharedWorkerHost:
         return self.process.poll() is None
 
     def acquire_port(self, timeout_s: float = 120.0) -> int:
-        """Wait for UE to publish a fresh port file, then consume it immediately."""
         deadline = time.monotonic() + timeout_s
         while True:
             exit_code = self.process.poll()
@@ -114,8 +109,6 @@ class SharedWorkerHost:
 
 
 class SharedWorkerPool:
-    """Lazy per-map pool of persistent UE hosts, scoped to one pytest process."""
-
     def __init__(self, base_dir: Path) -> None:
         self._base_dir = base_dir
         self._hosts: dict[str, SharedWorkerHost] = {}
@@ -139,7 +132,6 @@ class SharedWorkerPool:
         return self._start_host(map_name), True
 
     def acquire(self, map_name: str, *, timeout_s: float = 120.0) -> int:
-        """Acquire the bound port of the persistent host for ``map_name``."""
         host, fresh = self._ensure_host(map_name)
         try:
             return host.acquire_port(timeout_s=timeout_s)
@@ -152,7 +144,6 @@ class SharedWorkerPool:
 
     @contextmanager
     def session(self, map_name: str, *, timeout_s: float = 120.0) -> Iterator[int]:
-        """Yield a fresh attached port and invalidate the host if the session aborts."""
         port = self.acquire(map_name, timeout_s=timeout_s)
         try:
             yield port
@@ -161,7 +152,6 @@ class SharedWorkerPool:
             raise
 
     def attach_overrides(self, map_name: str, port: int) -> dict[str, str]:
-        """Return resolved Session overrides attaching to an already acquired port."""
         return {
             **build_launch_overrides(
                 ue_executable=Path(worker_runner.UE_CMD),
@@ -190,7 +180,6 @@ def map_overrides(
     *,
     timeout_s: float = 120.0,
 ) -> Iterator[dict[str, str]]:
-    """Yield Session overrides using the shared host when provided."""
     if shared_host is not None:
         with shared_host.session(map_name, timeout_s=timeout_s) as port:
             yield shared_host.attach_overrides(map_name, port)

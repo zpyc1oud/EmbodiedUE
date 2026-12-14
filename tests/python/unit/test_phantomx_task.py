@@ -1,5 +1,3 @@
-"""Verify PhantomX uses the Generic Robot runtime and task-owned locomotion math."""
-
 from __future__ import annotations
 
 import math
@@ -192,7 +190,6 @@ def test_phantomx_observation_is_body_relative_and_includes_previous_actions() -
     assert torch.allclose(policy[0, :90], policy[1, :90])
     assert torch.allclose(policy[:, 9:12], torch.tensor([[0.4, -0.2, 0.0], [0.4, -0.2, 0.0]]))
     assert torch.equal(policy[:, 90:108], previous_actions)
-    # Direct-call dt fallback is the bootstrap contract: DtMin = 5 ms × scale 100.
     assert torch.equal(policy[:, 108], torch.full((2,), 0.5))
     assert torch.allclose(policy[:, 109:111], torch.tensor([[0.0, 1.0], [0.0, 1.0]]))
 
@@ -534,7 +531,6 @@ def test_custom_task_overrides_cannot_imply_a_clean_export_plan(name: str, monke
 
 @pytest.mark.parametrize("reverse_actuators", [False, True])
 def test_relative_joint_observations_use_configured_defaults_by_joint_name(reverse_actuators: bool) -> None:
-    """Configured reference poses must drive both actor inputs and zero-action targets."""
     from math import prod
 
     reference = _robot_spec()
@@ -559,7 +555,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
     observations = task.build_observations(state, torch.ones(1, dtype=torch.bool), actions)
     joint_start = 12 + prod(TERRAIN_SHAPE) + 1 + 6
     expected_relative = torch.zeros(1, 18)
-    expected_relative[0, 1] = 0.04  # measured 0.06 rad minus configured 0.02 rad
+    expected_relative[0, 1] = 0.04
     assert torch.allclose(observations["policy"][:, joint_start : joint_start + 18], expected_relative, atol=1e-7)
     exported_plan = ObservationPlan.from_json(task.observation_plan.to_json())
     exported = PlanExecutor(exported_plan, command_channels=task.command_source.channels()).execute(
@@ -692,7 +688,6 @@ def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> 
     task.on_reset(torch.ones(2, dtype=torch.bool), state)
     actual = task.published_velocity()
     assert actual is not None
-    # No curriculum promotion is needed: heading error 1 rad gives 0.5 rad/s.
     torch.testing.assert_close(actual, torch.tensor([[-0.4, 0.3, 0.5]] * 2))
 
 
@@ -711,7 +706,6 @@ def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
     task.on_reset(torch.ones(2, dtype=torch.bool), _state(task, num_envs=2, pose=pose))
     actual = task.published_velocity()
     assert actual is not None
-    # 6 rad wraps to 6 - 2*pi; the second row is clamped by the task's 1 rad/s cap.
     torch.testing.assert_close(actual[:, 2], torch.tensor([3.0 - math.pi, 1.0]))
 
 

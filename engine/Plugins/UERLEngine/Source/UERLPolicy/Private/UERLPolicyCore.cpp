@@ -405,8 +405,6 @@ void FUERLScalarBlendRamp::SetTarget(float InTargetValue, float DurationSeconds,
 void FUERLScalarBlendRamp::SyncExternalProperty(float PropertyValue, float MinValue, float MaxValue)
 {
 	const float Clamped = FMath::Clamp(PropertyValue, MinValue, MaxValue);
-	// Ignore unchanged external property values (non-write-back callers) as well as
-	// values written back from CurrentValue by component-property sync callers.
 	if (Clamped == LastSyncedProperty || Clamped == CurrentValue)
 	{
 		return;

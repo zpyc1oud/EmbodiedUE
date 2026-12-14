@@ -1,5 +1,3 @@
-"""Run the repository's real external-process E2E suites through one CLI entry point."""
-
 from __future__ import annotations
 
 import argparse
@@ -24,8 +22,6 @@ PYTEST_TARGETS = {
     ),
 }
 
-# Coarse runtime hints so greedy sharding balances makespan; heavy-memory serialization
-# is driven declaratively by @pytest.mark.heavy_memory / pytestmark in each test module.
 _E2E_WEIGHT_HINTS: dict[str, int] = {
     "test_phantomx_walk_export.py": 300,
     "test_cartpole_worker.py": 250,
@@ -40,7 +36,6 @@ _E2E_WEIGHT_HINTS: dict[str, int] = {
 
 
 def _has_heavy_memory_marker(relative_path: str) -> bool:
-    """Detect ``pytest.mark.heavy_memory`` declarations without importing the test module."""
 
     file_path = REPO_ROOT / relative_path
     if not file_path.is_file():
@@ -62,7 +57,6 @@ def expand_e2e_targets(suite: str) -> list[str]:
 
 
 def plan_e2e_shards(suite: str, jobs: int) -> list[list[str]]:
-    """Partition E2E targets into up to ``jobs`` resource-safe shards."""
 
     if jobs <= 1:
         return [list(PYTEST_TARGETS[suite])]
@@ -84,7 +78,6 @@ def plan_e2e_shards(suite: str, jobs: int) -> list[list[str]]:
     shard_count = min(jobs, len(units))
     buckets: list[list[str]] = [[] for _ in range(shard_count)]
     loads = [0] * shard_count
-    # Place heaviest independent units first so the slowest bucket determines makespan cleanly.
     for weight, unit_files in sorted(units, key=lambda item: (-item[0], item[1][0])):
         target_idx = min(range(shard_count), key=lambda idx: (loads[idx], len(buckets[idx]), idx))
         buckets[target_idx].extend(unit_files)

@@ -220,7 +220,7 @@ void UUERLPolicyEditorSubsystem::HandleVerifyPolicyCommand(const TArray<FString>
 		UE_LOG(LogUERLPolicyEditor, Error, TEXT("UERL.VerifyPolicy could not load asset '%s'"), *Args[0]);
 		return;
 	}
-	const FUERLBehaviorVerificationReport Report = RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+	const FUERLBehaviorVerificationReport Report = RunBehaviorVerification(Asset, true);
 
 	const FUERLBehaviorVerificationReport* Latest = nullptr;
 	const FUERLBehaviorVerificationReport* Previous = nullptr;

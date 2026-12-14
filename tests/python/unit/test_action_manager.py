@@ -1,5 +1,3 @@
-"""Verify ActionManager two-phase process/applied and action plan compile."""
-
 from __future__ import annotations
 
 import pytest
@@ -49,7 +47,6 @@ reset:
 
 
 def test_process_caches_for_applied() -> None:
-    """Process evaluates the plan; applied returns the cache."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -71,7 +68,6 @@ def test_process_caches_for_applied() -> None:
 
 
 def test_applied_does_not_reevaluate() -> None:
-    """Three applied() calls leave plan execute count at 1."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -96,7 +92,6 @@ def test_applied_does_not_reevaluate() -> None:
 
 
 def test_clipping_preserves_raw_input() -> None:
-    """Clip the physical command, not the policy output."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -119,7 +114,6 @@ def test_clipping_preserves_raw_input() -> None:
 
 
 def test_exported_plan_matches_manager_commands() -> None:
-    """The exposed plan reproduces the live command."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -145,7 +139,6 @@ def test_exported_plan_matches_manager_commands() -> None:
 
 
 def test_position_and_effort_coexist() -> None:
-    """Position + effort terms produce distinct command fields."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -175,7 +168,6 @@ def test_position_and_effort_coexist() -> None:
 
 
 def test_action_plan_has_no_offset_default_op() -> None:
-    """Compiled plan expands default pose into offset.bias; no offset_default op."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -197,7 +189,6 @@ def test_action_plan_has_no_offset_default_op() -> None:
 
 
 def test_action_manager_distinct_slots_clip_before_joint_scale_and_offset() -> None:
-    """Opposite saturated actions distinguish rows and hip/knee actuator order."""
 
     manager = ActionManager(
         ActionCfg(
@@ -214,14 +205,12 @@ def test_action_manager_distinct_slots_clip_before_joint_scale_and_offset() -> N
     )
     raw = torch.tensor([[2.0, -3.0], [-0.5, 0.25]])
     commands = manager.process(raw)
-    # knee: -0.3 + 0.5 * [1, -0.5]; hip: 0.15 + 0.2 * [-1, 0.25].
     assert tuple(commands.values) == ("robot.actuator.joints",)
     torch.testing.assert_close(commands["robot.actuator.joints"], torch.tensor([[0.2, -0.05], [-0.55, 0.2]]))
     assert torch.equal(raw, torch.tensor([[2.0, -3.0], [-0.5, 0.25]]))
 
 
 def test_action_manager_isaac_lab_introspection() -> None:
-    """ActionManager exposes the configured terms and action dimensions."""
 
     spec = _two_joint_spec()
     hip_cfg = ActionTermCfg(entity=RobotEntityCfg(joint_names="hip"), scale=1.0, use_default_offset=False)

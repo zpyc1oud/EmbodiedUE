@@ -385,7 +385,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// SpawnGround's 50 cm cube is centred at Z=-50, so its top face is Z=-25.
 	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
 	Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
 	FUERLSkeletalMeshRobotRuntime Runtime;
@@ -409,7 +408,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 	}
 	constexpr float PhysicsDt = 0.005f;
 	constexpr int32 ControlDecimation = 7;
-	// Four seconds of an unchanged standing command is far beyond any settling transient.
 	for (int32 Frame = 0; Frame < 800; ++Frame)
 	{
 		if (Frame % ControlDecimation == 0 && !Runtime.ApplyActuatorTargets(Targets, Error))
@@ -539,8 +537,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("claimed robot bodies never sleep while controlled"),
 		CountBodiesWithSleepType(Chaos::ESleepType::NeverSleep), AuthoredMesh->Bodies.Num());
-	// Material replacement uses the same component API as ground-friction events.
-	// The original must survive GC while it is no longer referenced by the mesh.
 	AuthoredMesh->SetPhysMaterialOverride(NewObject<UPhysicalMaterial>(GetTransientPackage()));
 	CollectGarbage(RF_NoFlags);
 	TestTrue(TEXT("claimed original material survives garbage collection"), AuthoredMaterial.IsValid());
@@ -572,7 +568,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 
 namespace UERLGenericRobotDriveTestsPrivate
 {
-	/** Pin synchronous 5 ms Chaos steps: deployment substeps, or one lockstep step per tick. */
 	struct FFiveMillisecondPhysicsGuard
 	{
 		explicit FFiveMillisecondPhysicsGuard(bool bSubstepping = true)
@@ -673,7 +668,6 @@ bool FUERLGenericRobotRevoluteDriveCoordinateTest::RunTest(const FString& Parame
 			? EAngularConstraintMotion::ACM_Free : EAngularConstraintMotion::ACM_Locked, 0.0f);
 		Owner->AddInstanceComponent(Case.Joint);
 		Case.Joint->RegisterComponent();
-		// Robot constraints bind the child body as Frame1 and the parent as Frame2.
 		Case.Joint->SetConstrainedComponents(Case.Child, NAME_None, Case.Parent, NAME_None);
 		Case.Child->SetEnableGravity(false);
 		Case.Child->SetAngularDamping(0.0f);
@@ -722,7 +716,6 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 {
 	using namespace UERLGenericRobotTestsPrivate;
 	using namespace UERLGenericRobotDriveTestsPrivate;
-	// The real CartPole cart: zero stiffness makes it an effort actuator.
 	constexpr double CartDamping = 1.0;
 	constexpr double CartEffortLimit = 100.0;
 	constexpr float CartEffort = 20.0f;
@@ -784,7 +777,6 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 		return false;
 	}
 
-	// Training reference: the Worker re-applies the command before every lockstep frame.
 	float TrainingPosition = 0.0f;
 	float TrainingVelocity = 0.0f;
 	{
@@ -826,7 +818,6 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 		Robot->DestroySlots();
 	}
 
-	// Deployment: one command, then three game frames of three synchronous substeps each.
 	FFiveMillisecondPhysicsGuard Substepped(true);
 	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
 	UWorld* World = PreviewScene->GetWorld();
@@ -908,7 +899,6 @@ bool FUERLDeploymentOverheadGroundTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// A 10 cm slab 2.5 m above the root, like a ceiling over an indoor floor.
 	AActor* Ceiling = SpawnWorldStaticBox(
 		*World, StartPose.GetLocation() + FVector(0.0, 0.0, 250.0), FVector(5.0, 5.0, 0.1));
 	TestNotNull(TEXT("overhead WorldStatic slab created"), Ceiling);
@@ -927,7 +917,6 @@ bool FUERLDeploymentOverheadGroundTest::RunTest(const FString& Parameters)
 	{
 		bSameObservation = FMath::IsNearlyEqual(UnderCeiling[Index], OpenSky[Index], 1.0e-4f);
 	}
-	// State order follows Config.Observations: 35 scan values (index 12 is under the root), then clearance.
 	AddInfo(FString::Printf(TEXT("[VERIFY] root clearance open=%.4f under ceiling=%.4f; scan under root open=%.4f under ceiling=%.4f"),
 		OpenSky.Last(), UnderCeiling.Last(), OpenSky[12], UnderCeiling[12]));
 	TestTrue(TEXT("terrain scan and clearance ignore WorldStatic geometry overhead"), bSameObservation);
@@ -962,7 +951,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	UWorld* World = PreviewScene->GetWorld();
 	if (!TestNotNull(TEXT("world"), World)) { return false; }
 
-	// Build a movable WorldDynamic platform that blocks ECC_GameTraceChannel1 and PhysicsBody, ignoring ECC_WorldStatic.
 	AActor* Floor = SpawnWorldStaticBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
 	if (!TestNotNull(TEXT("dynamic ground"), Floor)) { return false; }
 	UStaticMeshComponent* FloorComp = Cast<UStaticMeshComponent>(Floor->GetRootComponent());
@@ -974,7 +962,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	FloorComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 	FloorComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 
-	// Authored actor mesh with custom responses that deployment must preserve.
 	AActor* ClaimHost = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(FVector(0.0, 0.0, -25.0 + 18.0)));
 	USkeletalMeshComponent* AuthoredMesh = NewObject<USkeletalMeshComponent>(ClaimHost);
 	AuthoredMesh->SetSkeletalMesh(LoadObject<USkeletalMesh>(nullptr, PhantomXRobotAsset));
@@ -1035,7 +1022,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 
 	Runtime.Reset();
 
-	// Training path with bPreserveAuthoredCollisionProfile = false still enforces Slot channel isolation.
 	TSharedRef<IUERLRobotFactory> Factory = UERLGenericRobot::MakeFactory();
 	FUERLProviderConfig InputConfig;
 	InputConfig.AssetPath = PhantomXRobotAsset;
@@ -1222,7 +1208,6 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		}
 		const float SettledThigh = SettledState[0];
 
-		// Shift thigh_rf target by +0.5 rad on PT and verify measurable convergence.
 		Targets[ThighActuatorIndex] = SettledThigh + 0.5f;
 		if (!TestTrue(FString::Printf(TEXT("%s shifted targets apply"), Label), Runtime.ApplyActuatorTargets(Targets, Error)))
 		{
@@ -1249,7 +1234,6 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		TestTrue(FString::Printf(TEXT("%s thigh_rf tracks +0.5 rad target on PT"), Label),
 			MovedThigh - SettledThigh > 0.15f);
 
-		// Verify TorqueScale=0.0f releases drives on PT without crash/NaN, then restore to 1.0f.
 		TestTrue(FString::Printf(TEXT("%s TorqueScale=0 applies"), Label), Runtime.SetTorqueScale(0.0f, Error));
 		for (int32 Frame = 0; Frame < 10; ++Frame)
 		{
@@ -1285,19 +1269,16 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		return true;
 	};
 
-	// 1. Synchronous substepping (5ms substep, 20ms GT frames).
 	if (!RunDriveScenario(TEXT("Sync5ms"), false, 0.016667f, true, 0.005f, 7, 0.020f, 30, 30))
 	{
 		return false;
 	}
 
-	// 2. Async Physics (5ms fixed PT step, 10ms GT frames).
 	if (!RunDriveScenario(TEXT("Async5ms"), true, 0.005f, false, 0.005f, 6, 0.010f, 60, 60))
 	{
 		return false;
 	}
 
-	// 3. Async Physics 120Hz GT (~8.33ms) vs 30Hz PT (~33.33ms): verify zero-substep GT frames do not fault or invent progress.
 	{
 		FAsyncSyncPhysicsGuard PhysicsGuard(true, 1.0f / 30.0f, false, 0.016667f, 6);
 		TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();

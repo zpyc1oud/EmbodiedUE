@@ -1153,7 +1153,6 @@ public:
 	int32 JointsPerSlot = 0;
 	int32 TargetsPerSlot = 0;
 
-	// Mutable GT cache drained by either ReadCompletedClock or ConsumeContacts.
 	mutable bool bHasCompletedClock = false;
 	mutable FUERLSolverClockSnapshot CachedClock;
 	mutable TArray<FVector> LatestImpulses;

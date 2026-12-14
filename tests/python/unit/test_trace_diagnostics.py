@@ -1,5 +1,3 @@
-"""Independent geometry, timing and reset oracles for offline reports."""
-
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -52,7 +50,6 @@ def _report(tmp_path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
 def test_rotated_body_uses_independent_velocity_and_time_weighted_rmse(tmp_path: Path) -> None:
     first = _row(0, 0, dt=0.01)
     second = _row(0, 1, dt=0.03)
-    # +90 degree yaw maps world +Y to body +X. First interval tracks exactly.
     first["transition"]["raw_state"][P + "body_pose"][5:] = [2**-0.5, 2**-0.5]
     first["transition"]["raw_state"][P + "body_linear_velocity"] = [0.0, 0.4, 0.0]
     second["transition"]["raw_state"][P + "body_angular_velocity"] = [0.0, 0.0, 0.2]
@@ -86,7 +83,7 @@ def test_missing_force_is_unavailable_but_recorded_zero_is_a_finding(tmp_path: P
     row = _row(0, 0)
     result = _report(tmp_path, [row])
     assert result["contact_force"] is None
-    assert len(result["findings"]) == 1  # low motion only
+    assert len(result["findings"]) == 1
     row["transition"]["raw_state"]["robot.body.foot.contact_force"] = [0.0]
     result = _report(tmp_path, [row])
     assert len(result["findings"]) == 2
@@ -139,13 +136,10 @@ def test_mixed_commands_do_not_hide_failed_direction_or_standing_drift(tmp_path:
     rows = [_row(0, index, dt=dt) for index, dt in enumerate(durations)]
     for row, target in zip(rows, targets, strict=True):
         row["input"]["commands"]["velocity"] = target
-    # Standing drift is measured as actual speed, with no reward/success threshold.
     rows[0]["transition"]["raw_state"][P + "body_linear_velocity"] = [0.03, 0.04, 0]
     rows[0]["transition"]["raw_state"][P + "body_angular_velocity"] = [0, 0, -0.1]
-    # One exact forward interval followed by 30 ms of no motion.
     rows[1]["transition"]["raw_state"][P + "body_pose"][5:] = [2**-0.5, 2**-0.5]
     rows[1]["transition"]["raw_state"][P + "body_linear_velocity"] = [0, 0.4, 0]
-    # Backward command with opposite motion must not be cancelled by forward tracking.
     rows[3]["transition"]["raw_state"][P + "body_linear_velocity"] = [0.4, 0, 0]
     result = _report(tmp_path, rows)
     groups = result["command_groups"]

@@ -1,5 +1,3 @@
-"""Tests for the unified developer CLI (scripts/dev.py)."""
-
 from __future__ import annotations
 
 import json
@@ -161,7 +159,7 @@ def test_dev_cli_forwards_arguments_to_leaf_parser(args: list[str], code: int, m
         ("check static", "--co"),
         ("test all", "--collectonly"),
         ("test e2e", '--color=no "--collect-only"'),
-        ("test impacted --execute --files tests/python/unit/test_cartpole_registration.py", "--collect-only"),
+        ("test impacted --json --execute --files tests/python/unit/test_cartpole_registration.py", "--collect-only"),
         ("check static", '"unterminated'),
     ],
 )
@@ -179,7 +177,9 @@ def test_collection_cannot_replace_managed_pytest_execution(
     with pytest.raises(SystemExit) as error:
         dev.main(command.split())
     assert error.value.code == 2
-    assert "PYTEST_ADDOPTS" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "PYTEST_ADDOPTS" in captured.err
 
 
 def test_impacted_json_stays_parseable_while_running_pytest() -> None:

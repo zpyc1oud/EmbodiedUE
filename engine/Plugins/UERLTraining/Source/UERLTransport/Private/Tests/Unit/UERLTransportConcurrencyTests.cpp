@@ -255,7 +255,6 @@ bool FUERLSocketReadExactInterruptStressTest::RunTest(const FString& Parameters)
 			Server.Stop();
 			return false;
 		}
-		// Let the I/O thread accept the socket and block inside ReadExact waiting for Hello.
 		FPlatformProcess::Sleep(0.015f);
 		const double StopStart = FPlatformTime::Seconds();
 		Server.Stop();
@@ -427,7 +426,6 @@ bool FUERLSocketImmediateCloseWithoutStopTest::RunTest(const FString& Parameters
 		return false;
 	}
 
-	// Send an incomplete frame header and keep the server running without calling Stop().
 	AddExpectedError(TEXT("SocketBridge receive failed: deadline, disconnect, or partial header"), EAutomationExpectedErrorFlags::Contains, 1);
 	uint8 PartialHeader[17] = {};
 	TestTrue(TEXT("partial header sent"), SendAllLoopback(Client, PartialHeader, sizeof(PartialHeader)));

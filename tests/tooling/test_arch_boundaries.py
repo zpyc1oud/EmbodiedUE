@@ -1,5 +1,3 @@
-"""Negative and positive unit tests for scripts/checks/check_arch_boundaries.py."""
-
 from __future__ import annotations
 
 import json

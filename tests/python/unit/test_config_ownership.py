@@ -1,5 +1,3 @@
-"""Verify the new training-to-Robot configuration ownership boundary."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -44,7 +42,6 @@ class _TrainingView(Protocol):
 
 
 def test_cartpole_config_loads_explicit_robot_reference_and_semantics() -> None:
-    """Load the UE asset reference and the logical Robot semantics exactly once."""
     config = cast(_TrainingView, cast(object, load_cartpole_training_config()))
     worker = config.worker
 
@@ -60,7 +57,6 @@ def test_cartpole_config_loads_explicit_robot_reference_and_semantics() -> None:
 
 
 def test_robot_projection_is_included_in_canonical_config() -> None:
-    """Keep the explicit Robot path and semantics in the reproducibility hash input."""
     resolved = build_run_config(CARTPOLE_TASK_ID)
     canonical = canonical_json(resolved)
 
@@ -70,7 +66,6 @@ def test_robot_projection_is_included_in_canonical_config() -> None:
 
 
 def test_robot_reference_is_projected_to_ue_without_training_semantics() -> None:
-    """Keep the asset path on the UE projection and keep Robot semantics local."""
     resolved = build_run_config(CARTPOLE_TASK_ID)
     request = _build_initialize_request(resolved, {"state_requirements": [], "action_schema": []})
     worker_projection = cast(dict[str, object], request["worker_config"])
@@ -85,7 +80,6 @@ def test_robot_reference_is_projected_to_ue_without_training_semantics() -> None
 
 
 def test_missing_robot_asset_declaration_fails_at_training_config_boundary(tmp_path: Path) -> None:
-    """Fail loudly when the Robot asset declaration key is not registered."""
     text = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
         "asset: cartpole", "asset: missing-robot"
     )
@@ -101,7 +95,6 @@ def test_missing_robot_asset_declaration_fails_at_training_config_boundary(tmp_p
 
 @pytest.mark.parametrize("asset_ref", ["../robot.yaml", "C:/outside/robot.yaml", "/outside/robot.yaml"])
 def test_robot_asset_reference_must_be_registered(asset_ref: str) -> None:
-    """Path-like values remain inert identities and cannot select an asset."""
     text = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
         "asset: cartpole", f"asset: '{asset_ref}'"
     )

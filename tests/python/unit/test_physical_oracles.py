@@ -1,5 +1,3 @@
-"""Literal trajectories prove that physical acceptance rejects named faults."""
-
 from __future__ import annotations
 
 import math
@@ -11,7 +9,6 @@ from tests.e2e.support.physical_oracles import force_trajectory_matches, joint_c
 
 @pytest.mark.parametrize("fault", ["none", "omitted", "reversed", "units", "stale", "swapped"])
 def test_same_force_oracle_rejects_input_and_routing_faults(fault: str) -> None:
-    # dt=.1; masses 1 and 2 kg. Each row is the next declared physical command.
     forces = [[1.0, -4.0], [0.0, 0.0], [-1.0, 4.0]]
     measured = [[0.0, 0.0], [0.1, -0.2], [0.1, -0.2], [0.0, 0.0]]
     if fault in {"omitted", "reversed", "units"}:
@@ -55,8 +52,6 @@ def test_joint_angle_wrap_is_not_a_two_pi_jump() -> None:
 
 
 def test_opposite_velocity_errors_cannot_cancel_at_the_end() -> None:
-    # The reported angle never moves. Wrong +1/-1 rad/s feedback integrates
-    # to zero over the complete capture, but is wrong in each half.
     times = [index * 0.005 for index in range(201)]
     velocities = [1.0] * 100 + [0.0] + [-1.0] * 100
     result = joint_consistency(times, [0.2] * len(times), velocities, physics_dt=0.005)
@@ -65,7 +60,6 @@ def test_opposite_velocity_errors_cannot_cancel_at_the_end() -> None:
 
 
 def test_later_velocity_variation_cannot_relax_an_earlier_failure() -> None:
-    # A later noisy section must not increase the earlier prefix's budget.
     times = [index * 0.005 for index in range(221)]
     velocities = [1.0] * 100 + [0.0] + [-1.0] * 100 + [100.0, -100.0] * 10
     result = joint_consistency(times, [0.2] * len(times), velocities, physics_dt=0.005)

@@ -57,7 +57,6 @@ bool CaptureUERLPhysicalFeedback(UWorld* World, const FUERLBridgeRequest& Reques
             OutError = TEXT("physical feedback oracle requires one free angular coordinate per joint");
             return false;
         }
-        // Literal UE constraint axes. Do not call the product observation reader.
         const FVector Axis = Twist ? FVector::XAxisVector : Swing1 ? FVector::ZAxisVector : FVector::YAxisVector;
         const FTransform C = Joint->GetRefFrame(EConstraintFrame::Frame1) * Child->GetUnrealWorldTransform();
         const FTransform P = Joint->GetRefFrame(EConstraintFrame::Frame2) * Parent->GetUnrealWorldTransform();
@@ -89,8 +88,6 @@ bool CaptureUERLPhysicalFeedback(UWorld* World, const FUERLBridgeRequest& Reques
         }
     }
     if (Captured != 36) { OutError = TEXT("incomplete native joint capture"); return false; }
-    // This fixture uses a horizontal Slot frame. A rotated robot reset is
-    // separate from the Slot frame. Reject a different scene precondition.
     const FTransform SlotFrame(FQuat::Identity, Slot->Origin);
     if (!Slot->GroundNormal.Equals(FVector::UpVector, 1.0e-6))
     {

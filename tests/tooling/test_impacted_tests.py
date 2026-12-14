@@ -1,5 +1,3 @@
-"""Tests for scripts/testing/select_impacted_tests.py PR verification routing."""
-
 from __future__ import annotations
 
 import json

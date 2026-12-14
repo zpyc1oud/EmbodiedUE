@@ -1,5 +1,3 @@
-"""Verify the raw Session to typed DirectSession mapping."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -18,7 +16,6 @@ from uerl.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
 
 
 def _descriptor(kind: str, payload_length: int, segments: list[dict[str, object]]) -> dict[str, object]:
-    """Build a trusted descriptor for the adapter test fake."""
 
     return {
         "layout_kind": kind,
@@ -101,7 +98,6 @@ def _layouts() -> list[dict[str, object]]:
 
 
 def _robot_spec() -> RobotSpec:
-    """Return the minimal reflected RobotSpec required by the v2 seam."""
 
     return RobotSpec(
         actuators=(),
@@ -136,8 +132,6 @@ def _reset_payload() -> bytes:
 
 
 class _RawSession:
-    """Provide a minimal raw session with the formal Session surface."""
-
     def __init__(self) -> None:
         self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=2, terrain_config={}))
         self.config.worker.decimation = (1, 1)
@@ -162,13 +156,11 @@ class _RawSession:
         }
 
     def describe(self, schema_request: Mapping[str, Any]) -> InitializeDescription:
-        """Record the required topology description phase."""
 
         self.events.append("describe")
         return InitializeDescription(self.descriptor)
 
     def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
-        """Record Initialize and return trusted layouts plus initial payload."""
 
         self.events.append("initialize")
         return InitializeResult(
@@ -182,46 +174,39 @@ class _RawSession:
         )
 
     def acknowledge_ready(self) -> Mapping[str, Any]:
-        """Record the Ready acknowledgement requested by the adapter."""
 
         self.events.append("ready")
         return {}
 
     def event(self, request: Mapping[str, Any]) -> dict[str, Any]:
-        """Record an event request while satisfying the raw Session seam."""
 
         self.events.append("event")
         return {}
 
     def step(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-        """Record the encoded command payload and return a scripted Step result."""
 
         self.events.append("step")
         self.step_payload = payload
         return object(), _step_payload()
 
     def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-        """Record the encoded mask payload and return a scripted Reset result."""
 
         self.events.append("reset")
         self.reset_payload = payload
         return object(), _reset_payload()
 
     def close(self, reason: str = "session_close") -> None:
-        """Count adapter cleanup calls and record their order."""
 
         self.close_calls += 1
         self.events.append("close")
 
 
 def _initialize(adapter: UEWorkerSession) -> InitialState:
-    """Drive the formal Describe→RobotSpec bind→Commit test lifecycle."""
 
     return adapter.initialize_with_robot_spec(_schema(), lambda _robot_spec, _shapes: _schema())
 
 
 def test_adapter_encodes_commands_and_decodes_state_batches() -> None:
-    """Map the named fields while keeping system vectors typed and separate."""
 
     raw = _RawSession()
     adapter = UEWorkerSession(raw)
@@ -248,7 +233,6 @@ def test_adapter_encodes_commands_and_decodes_state_batches() -> None:
 
 
 def test_adapter_requires_and_encodes_variable_step_decimation() -> None:
-    """A variable range cannot silently choose a frame count."""
 
     raw = _RawSession()
     raw.config.worker.decimation = (1, 7)
@@ -262,7 +246,6 @@ def test_adapter_requires_and_encodes_variable_step_decimation() -> None:
 
 
 def test_adapter_packs_sparse_reset_and_updates_episode_index() -> None:
-    """Reset masks use the wire bitset and the returned episode index."""
 
     raw = _RawSession()
     adapter = UEWorkerSession(raw)
@@ -285,11 +268,8 @@ def test_adapter_packs_sparse_reset_and_updates_episode_index() -> None:
 
 
 def test_adapter_encodes_terrain_levels_at_the_negotiated_offset() -> None:
-    """Write uint16 terrain levels little-endian while preserving zero padding."""
 
     class TerrainSession(_RawSession):
-        """Add the terrain segment expected by a configured Worker."""
-
         def __init__(self) -> None:
             super().__init__()
             self.config.worker.terrain_config = {"num_levels": 3}
@@ -323,13 +303,9 @@ def test_adapter_encodes_terrain_levels_at_the_negotiated_offset() -> None:
 
 
 def test_adapter_rejects_missing_required_system_segment() -> None:
-    """Reject a negotiated StepResult layout that cannot report fault state."""
 
     class MissingFaultSession(_RawSession):
-        """Remove the required fault segment from the negotiated StepResult layout."""
-
         def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
-            """Return a response whose fault metadata is intentionally incomplete."""
 
             result = super().initialize(schema_request)
             layouts = list(result.response["layouts"])
@@ -345,13 +321,9 @@ def test_adapter_rejects_missing_required_system_segment() -> None:
 
 
 def test_adapter_rejects_reset_result_mask_mismatch() -> None:
-    """Reject a Worker ResetResult that acknowledges a different Slot set."""
 
     class MismatchedResetSession(_RawSession):
-        """Return a ResetResult mask that differs from the requested Slot set."""
-
         def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-            """Clear the acknowledged bit while retaining an otherwise valid payload."""
 
             result = bytearray(_reset_payload())
             result[8] = 0
@@ -368,13 +340,9 @@ def test_adapter_rejects_reset_result_mask_mismatch() -> None:
 
 
 def test_adapter_rejects_unused_reset_mask_bits() -> None:
-    """Reject a ResetResult bitset that sets slots outside the negotiated batch."""
 
     class InvalidResetSession(_RawSession):
-        """Set a high bit outside the two-Slot negotiated batch."""
-
         def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-            """Return a ResetResult with an unused mask bit set."""
 
             result = bytearray(_reset_payload())
             result[8] = 4
@@ -390,7 +358,6 @@ def test_adapter_rejects_unused_reset_mask_bits() -> None:
 
 @pytest.mark.parametrize("mask", [torch.tensor([True]), torch.tensor([[True], [False]])])
 def test_adapter_rejects_wrong_reset_mask_shape_before_worker_mutation(mask: torch.Tensor) -> None:
-    """A mask must address the negotiated Slot vector before sending any Reset."""
 
     raw = _RawSession()
     adapter = UEWorkerSession(raw)

@@ -28,7 +28,6 @@ PHANTOMX_TASK_ID = "UERL-PhantomX-Walk-v0"
 PHANTOMX_TASK_VERSION = "2.0.0"
 PHANTOMX_ENVIRONMENT_ID = "uerl.environment.shared_world"
 PHANTOMX_ROBOT_ID = "uerl.robot.skeletal_mesh"
-# Scale seconds identically in the training and exported observation plans.
 PHANTOMX_CONTROL_FRAME_DT_SCALE = 100.0
 
 PHANTOMX_COMMAND_FIELDS = (

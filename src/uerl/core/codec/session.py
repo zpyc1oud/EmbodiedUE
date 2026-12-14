@@ -421,8 +421,6 @@ class SocketBridgeSession:
         self._in_flight += 1
         self._in_flight_max = max(self._in_flight_max, self._in_flight)
         try:
-            # One absolute deadline covers the complete exchange; refreshing a
-            # timeout for each fragment would allow a stalled peer to hang forever.
             deadline = time.monotonic() + self._request_timeout_s
             self._last_exchange_deadline = deadline
             apply_transport_deadline(transport, deadline)

@@ -1,9 +1,3 @@
-"""Select the minimal verification routing impacted by changed repository paths.
-
-Maps changed paths to Tier 1 Python targets and Tier 2 Windows PR routing flags
-(UE Automation and Python-UE E2E smoke).
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -30,8 +24,6 @@ _PROTOCOL_TARGETS = (
 
 @dataclass(frozen=True, slots=True)
 class ImpactedTestPlan:
-    """PR verification routing derived from changed repository paths."""
-
     changed_files: tuple[str, ...]
     pytest_targets: tuple[str, ...]
     run_ue_automation: bool
@@ -64,7 +56,6 @@ def _local_test_targets(path: str, *, deleted: bool) -> set[str]:
         return set(_PROTOCOL_TARGETS)
     if path.startswith("tests/parity/"):
         targets = {"tests/parity"}
-        # Some corpora also exercise public APIs outside the parity suite.
         if path.startswith(("tests/parity/cases/inputs/", "tests/parity/cases/controller/")):
             targets.update({"tests/python/unit/test_input_persistence.py", "tests/python/integration/test_session.py"})
         elif path.startswith("tests/parity/cases/artifact/"):
@@ -78,7 +69,6 @@ def _local_test_targets(path: str, *, deleted: bool) -> set[str]:
 
 
 def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = ()) -> ImpactedTestPlan:
-    """Map repository-relative changed paths to a minimal verification routing plan."""
 
     normalized = tuple(sorted({_repo_path(p) for p in changed_files}))
     removed = {_repo_path(p) for p in deleted}
@@ -211,7 +201,6 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
         elif not is_doc:
             pytest_targets.update(_NON_UE_ROOTS)
 
-    # Other changes in this diff can also select the removed file indirectly.
     pytest_targets.difference_update(removed)
     if run_e2e_smoke:
         e2e_targets.update(PYTEST_TARGETS["smoke"])
@@ -228,7 +217,6 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
 
 
 def _git_changed_files(repo_root: Path, base: str) -> tuple[list[str], set[str]]:
-    # Report a rename as a deletion plus an addition so both suites are considered.
     command = ["git", "diff", "--no-renames", "--name-status", "-z"]
     try:
         out = subprocess.check_output(
@@ -267,6 +255,10 @@ def main(argv: list[str] | None = None) -> int:
         for path in plan.changed_files:
             if not (REPO_ROOT / path).is_file():
                 parser.error(f"Input file not found: {path}")
+    if args.execute and plan.pytest_targets:
+        from scripts.testing.test_runner_support import reject_collection_only
+
+        reject_collection_only(parser)
 
     if args.json:
         print(json.dumps(asdict(plan), indent=2))
@@ -284,9 +276,6 @@ def main(argv: list[str] | None = None) -> int:
     if not args.execute:
         return 0
     if plan.pytest_targets:
-        from scripts.testing.test_runner_support import reject_collection_only
-
-        reject_collection_only(parser)
         result = subprocess.run(
             [
                 sys.executable,

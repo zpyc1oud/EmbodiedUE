@@ -1,5 +1,3 @@
-"""Dry-run the UERLEngine BuildPlugin command."""
-
 from __future__ import annotations
 
 import shutil

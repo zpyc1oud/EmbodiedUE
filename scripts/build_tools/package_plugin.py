@@ -40,7 +40,6 @@ def build_uat_command(*, engine_root: Path, repo_root: Path, output: Path) -> li
 
 
 def create_plugin_zip(*, package_dir: Path, zip_path: Path) -> Path:
-    """Create a self-contained UERLEngine zip archive omitting Intermediate/Saved."""
     package_dir = package_dir.resolve()
     zip_path = zip_path.resolve()
     zip_path.parent.mkdir(parents=True, exist_ok=True)

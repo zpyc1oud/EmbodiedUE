@@ -8,11 +8,6 @@
 class AActor;
 class APlayerController;
 
-/**
- * Runtime GameplayDebugger category ("UERL") for inspecting live UUERLRobotMovementComponent
- * and UUERLPhysicalControlComponent telemetry, velocity vectors, feet anchors, and timing
- * in both Editor PIE and Development standalone builds.
- */
 class FGameplayDebuggerCategory_UERL final : public FGameplayDebuggerCategory
 {
 public:
@@ -24,4 +19,4 @@ public:
 	virtual void DrawData(APlayerController* OwnerPC, FGameplayDebuggerCanvasContext& CanvasContext) override;
 };
 
-#endif // WITH_GAMEPLAY_DEBUGGER
+#endif

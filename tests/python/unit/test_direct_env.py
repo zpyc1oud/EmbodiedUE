@@ -1,5 +1,3 @@
-"""Verify the fixed DirectEnv lifecycle against a typed in-memory Session."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -38,8 +36,6 @@ from uerl.training.rsl_rl import UERLVecEnvWrapper
 
 
 class _LifecycleTask(DirectTask):
-    """Expose terminal and timeout ordering through a small task state."""
-
     def __init__(
         self,
         *,
@@ -56,7 +52,6 @@ class _LifecycleTask(DirectTask):
 
     @property
     def schema(self) -> SessionSchema:
-        """Return one scalar state and command field for lifecycle assertions."""
 
         return SessionSchema(
             (
@@ -85,13 +80,11 @@ class _LifecycleTask(DirectTask):
 
     @property
     def observation_groups(self) -> Mapping[str, tuple[str, ...]]:
-        """Expose the scalar state as the policy observation group."""
 
         return {"policy": ("state.value",)}
 
     @property
     def num_actions(self) -> int:
-        """Expose the fake command width used by the lifecycle assertions."""
 
         return 1
 
@@ -100,7 +93,6 @@ class _LifecycleTask(DirectTask):
         policy_actions: torch.Tensor,
         raw_state: Mapping[str, torch.Tensor],
     ) -> PhysicalCommandBatch:
-        """Preserve the batch shape for the fake Worker."""
 
         return PhysicalCommandBatch({"cmd.force": policy_actions + raw_state["state.value"] * 0})
 
@@ -112,7 +104,6 @@ class _LifecycleTask(DirectTask):
         control_frame_dt: torch.Tensor | None = None,
         episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
-        """Clone the scalar state group."""
 
         del state_valid, episode_elapsed_s
         self.observed_previous_actions.append(previous_policy_actions.clone())
@@ -120,7 +111,6 @@ class _LifecycleTask(DirectTask):
         return {"policy": raw_state["state.value"].clone()}
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
-        """Terminate values above one and truncate valid rows at the configured limit."""
 
         self.valid_context_rows.append(int(context.transition_state["state.value"].shape[0]))
         self.context_transition_dts.append(context.transition_dt)
@@ -130,7 +120,6 @@ class _LifecycleTask(DirectTask):
         return TerminationResult(terminated, truncated, {"threshold": value})
 
     def compute_rewards(self, context: StepContext, terminations: TerminationResult) -> torch.Tensor:
-        """Return the test reward from pre-reset values and termination masks."""
 
         self.reward_previous_actions.append(context.previous_policy_actions.clone())
         value = context.transition_state["state.value"].flatten()
@@ -142,14 +131,11 @@ class _LifecycleTask(DirectTask):
         context: StepContext,
         terminations: TerminationResult,
     ) -> Mapping[str, torch.Tensor | float]:
-        """Return one metric per compact valid row."""
 
         return {"valid_rows": torch.ones(context.episode_steps.shape[0], device=context.episode_steps.device)}
 
 
 class _FakeDirectSession:
-    """Record lifecycle events and sparse reset masks through a typed Session fake."""
-
     num_slots = 2
 
     def __init__(
@@ -192,19 +178,16 @@ class _FakeDirectSession:
         schema: SessionSchema,
         bind_robot_spec: Callable[[RobotSpec, ObservationShapeTable], SessionSchema],
     ) -> InitialState:
-        """Record the required two-phase Initialize contract."""
 
         del schema, bind_robot_spec
         self._record("initialize")
         return self.initial
 
     def acknowledge_ready(self) -> None:
-        """Record the Ready transition required before Step."""
 
         self._record("ready")
 
     def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
-        """Record Step, validate command shape, and return the scripted Transition."""
 
         assert step_decimation is not None
         self.step_decimations.append(step_decimation)
@@ -218,7 +201,6 @@ class _FakeDirectSession:
         terrain_levels: torch.Tensor | None = None,
         reset_values: torch.Tensor | None = None,
     ) -> PostResetState:
-        """Record the sparse mask and return the scripted Post-Reset State."""
 
         del reset_values
         self._record("reset")
@@ -236,22 +218,18 @@ class _FakeDirectSession:
         return self.post_reset
 
     def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
-        """Record an event reaching the typed Session seam."""
 
         self.applied_events.append(effect)
         self.events.append(f"event:{effect.kind}")
         return {"applied": True, "kind": effect.kind}
 
     def close(self, reason: str = "session_close") -> None:
-        """Count close calls so initialization and idempotency are observable."""
 
         self.close_calls += 1
         self.events.append("close")
 
 
 class _OffsetCurriculum(CurriculumTerm):
-    """Expose generic state transformation and reset ordering to DirectEnv."""
-
     def __init__(self) -> None:
         self.steps: list[CurriculumStep] = []
         self.resets: list[torch.Tensor] = []
@@ -273,8 +251,6 @@ class _OffsetCurriculum(CurriculumTerm):
 
 
 class _OverlappingTerminationTask(_LifecycleTask):
-    """Expose a fall on the same frame as the episode horizon."""
-
     def compute_terminations(self, context: StepContext) -> TerminationResult:
         result = super().compute_terminations(context)
         return TerminationResult(
@@ -312,7 +288,6 @@ def _resolved_config(
     physics_dt: float = 1.0 / 60.0,
     decimation: tuple[int, int] = (1, 1),
 ) -> ResolvedRunConfig:
-    """Build the smallest resolved Config needed to prove seed immutability."""
 
     return ResolvedRunConfig(
         task_id="test.task",
@@ -354,7 +329,6 @@ def _variable_env(
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 def test_invalid_policy_batch_preserves_decimation_and_raw_history(dtype: torch.dtype) -> None:
-    """Reject before sampling a window or changing the preceding floating-point action."""
 
     env, session, task = _variable_env(run_seed=7)
     raw = torch.tensor([[1.4], [-0.3]], dtype=dtype)
@@ -372,7 +346,6 @@ def test_invalid_policy_batch_preserves_decimation_and_raw_history(dtype: torch.
 
 
 def test_variable_decimation_is_seeded_shared_and_restorable() -> None:
-    """Variable N uses both endpoints, isolates RNG, and restores its continuation."""
 
     with torch.random.fork_rng(devices=[]):
         torch.set_rng_state(torch.Generator(device="cpu").manual_seed(123).get_state())
@@ -413,7 +386,6 @@ def test_variable_decimation_is_seeded_shared_and_restorable() -> None:
 
 
 def test_reset_rows_observe_dt_min_as_the_completed_frame() -> None:
-    """A reset Slot observes DtMin while a survivor observes the completed d_k."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask(max_episode_steps=100)
@@ -455,7 +427,6 @@ def _terrain_resolved_config(run_seed: int, *, num_levels: int) -> ResolvedRunCo
 
 
 def test_initial_policy_state_comes_from_the_first_full_task_reset() -> None:
-    """Do not expose the Robot asset's canonical pose as the first episode state."""
 
     session = _FakeDirectSession(
         _state([0.18, 0.18]),
@@ -482,7 +453,6 @@ def _terrain_curriculum_manager(
     num_envs: int,
     terrain_size_x: float = 10.0,
 ) -> CurriculumManager:
-    """Build a TerrainLevelTerm manager — the only env terrain curriculum path."""
 
     return CurriculumManager(
         {
@@ -496,7 +466,6 @@ def _terrain_curriculum_manager(
 
 
 def test_terrain_curriculum_does_not_promote_timeout_without_displacement() -> None:
-    """A timeout alone is not an Isaac Lab terrain promotion signal."""
 
     session = _FakeDirectSession(
         _state([0.2, 0.2]),
@@ -520,7 +489,6 @@ def test_terrain_curriculum_does_not_promote_timeout_without_displacement() -> N
 
 
 def test_resampled_command_scores_only_the_next_action() -> None:
-    """Reward reads the command seen by the actor, then the next observation changes."""
 
     class ChangingCommand:
         def __init__(self) -> None:
@@ -582,7 +550,6 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
     reset_reason: str,
     control_dt: float,
 ) -> None:
-    """A new command gets its full interval; other Slots consume the completed dt."""
 
     class TimedCommand:
         def __init__(self) -> None:
@@ -720,7 +687,6 @@ def test_terrain_curriculum_does_not_promote_external_truncation_without_a_horiz
 
 
 def test_step_keeps_terminal_transition_and_sparse_reset() -> None:
-    """Math sees Transition and observations see Post-Reset."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
@@ -745,7 +711,7 @@ def test_step_keeps_terminal_transition_and_sparse_reset() -> None:
     assert torch.equal(task.observed_previous_actions[1], actions)
     assert torch.equal(task.observed_previous_actions[2], torch.tensor([[0.0], [0.8]]))
     assert task.valid_context_rows == [2]
-    actions.zero_()  # Reusing the caller's buffer cannot change the next reward's history.
+    actions.zero_()
     env.step(actions)
     torch.testing.assert_close(task.reward_previous_actions[1], torch.tensor([[0.0], [0.8]]))
     print("[VERIFY] transition_and_post_reset_sources=PASS sparse_reset=PASS")
@@ -764,7 +730,7 @@ def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch
     env = UERLDirectEnv(
         session,
         task,
-        include_terminal_info=False,  # Fail the post-reset observation, not terminal capture.
+        include_terminal_info=False,
         recorder_manager=RecorderManager({"probe": RecorderTerm()}) if stage == "record_step_end" else None,
     )
     raw = torch.tensor([[1.4], [-0.3]])
@@ -850,7 +816,6 @@ def test_incomplete_full_reset_cannot_reenable_step(stage: str, monkeypatch: pyt
 
 
 def test_policy_trace_distinguishes_input_transition_and_post_reset_state() -> None:
-    """A trace row keeps the action input, pre-reset result, and reset state distinct."""
 
     session = _FakeDirectSession(
         _state([1.5]),
@@ -937,7 +902,6 @@ def test_curriculum_manager_transforms_task_state_and_updates_before_sparse_rese
 
 
 def test_fault_rows_are_not_sent_to_task_math() -> None:
-    """Invalid and fault rows receive fixed handling and still reset."""
 
     session = _FakeDirectSession(
         _state([99.0, 0.2], valid=[False, True], faults=[9, 0]),
@@ -951,8 +915,6 @@ def test_fault_rows_are_not_sent_to_task_math() -> None:
     assert torch.equal(rewards, torch.tensor([-7.0, 1.0]))
     assert torch.equal(terminated, torch.tensor([True, False]))
     assert not bool(truncated.any())
-    # The fault row keeps its fixed reward and terminal snapshot, but only the
-    # valid row reaches Task termination/reward mathematics.
     assert task.valid_context_rows == [1]
     assert torch.equal(info["terminal_observation_valid"], torch.tensor([False, True]))
     assert torch.equal(info["terminal_raw_state"]["state.value"], torch.tensor([[99.0], [0.2]]))
@@ -961,7 +923,6 @@ def test_fault_rows_are_not_sent_to_task_math() -> None:
 
 
 def test_rewards_use_pre_reset_transition_values() -> None:
-    """Reward/termination see Worker transition, not post-reset."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
@@ -1018,7 +979,6 @@ class _TimedLifecycleTask(_LifecycleTask):
 
 
 def test_duration_timeout_preserves_surviving_slot_time() -> None:
-    """Sparse reset restarts only one Slot's simulated-time episode clock."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2]))
     env = UERLDirectEnv(
@@ -1038,7 +998,6 @@ def test_duration_timeout_preserves_surviving_slot_time() -> None:
 
 
 def test_twenty_second_timeout_hits_exact_solver_boundary() -> None:
-    """A thousand 20 ms steps must time out at 20 s, not one frame late."""
 
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
     env = UERLDirectEnv(
@@ -1054,7 +1013,6 @@ def test_twenty_second_timeout_hits_exact_solver_boundary() -> None:
 
 
 def test_random_initial_length_staggers_simulated_time_timeouts() -> None:
-    """RSL-RL's random initial episode length offsets the 20 s clock, not step counts."""
 
     slots = 64
     task = _TimedLifecycleTask(max_seconds=20.0)
@@ -1067,7 +1025,6 @@ def test_random_initial_length_staggers_simulated_time_timeouts() -> None:
     wrapper = UERLVecEnvWrapper(env)
     with torch.random.fork_rng(devices=[]):
         torch.set_rng_state(torch.Generator(device="cpu").manual_seed(0).get_state())
-        # The assignment made by rsl_rl OnPolicyRunner.learn(init_at_random_ep_len=True).
         wrapper.episode_length_buf = torch.randint_like(
             wrapper.episode_length_buf, high=int(wrapper.max_episode_length)
         )
@@ -1091,7 +1048,6 @@ def test_random_initial_length_staggers_simulated_time_timeouts() -> None:
 
 
 def test_fault_rows_are_compacted_out_of_task_math() -> None:
-    """Fault/invalid rows never enter compute_rewards context."""
 
     session = _FakeDirectSession(
         _state([99.0, 0.2], valid=[False, True], faults=[9, 0]),
@@ -1111,7 +1067,6 @@ def test_fault_rows_are_compacted_out_of_task_math() -> None:
 
 
 def test_terminal_observation_backfill_uses_previous_valid_frame() -> None:
-    """Invalid-row terminal obs comes from prior valid frame, not fault data."""
 
     session = _FakeDirectSession(
         _state([99.0, 0.2], valid=[False, True], faults=[9, 0]),
@@ -1123,9 +1078,7 @@ def test_terminal_observation_backfill_uses_previous_valid_frame() -> None:
 
     _obs, _rewards, _terminated, _truncated, info = env.step(torch.zeros(2, 1))
 
-    # Raw transition still carries the fault payload for diagnostics.
     assert torch.equal(info["terminal_raw_state"]["state.value"], torch.tensor([[99.0], [0.2]]))
-    # Terminal observation for the invalid row is the previous valid observation.
     assert torch.equal(
         info["terminal_observation"]["policy"][0],
         initial["policy"][0],
@@ -1134,7 +1087,6 @@ def test_terminal_observation_backfill_uses_previous_valid_frame() -> None:
 
 
 def test_mixed_slots_cover_termination_timeout_and_fault() -> None:
-    """One four-slot run covers every terminal category and sparse masks."""
 
     session = _FakeDirectSession(
         _state([1.5, 0.2, 0.2, 0.2], valid=[True, True, False, True], faults=[0, 0, 9, 0]),
@@ -1160,7 +1112,6 @@ def test_mixed_slots_cover_termination_timeout_and_fault() -> None:
 
 
 def test_reset_all_slots_zeroes_counter_and_close_is_idempotent() -> None:
-    """Explicit reset uses one full mask and close has one ownership call."""
 
     session = _FakeDirectSession(_state([0.0, 0.0]), _post_reset([0.1, 0.2]))
     resolved_config = _resolved_config(run_seed=123)
@@ -1184,11 +1135,8 @@ def test_reset_all_slots_zeroes_counter_and_close_is_idempotent() -> None:
 
 
 def test_initialization_failure_closes_session() -> None:
-    """A failed initialize cannot expose a half-ready environment."""
 
     class FailingSession:
-        """Reject Initialize so the environment's close-on-construction path is observable."""
-
         num_slots = 1
         close_calls = 0
         descriptor: Mapping[str, Any] = {}
@@ -1206,18 +1154,15 @@ def test_initialization_failure_closes_session() -> None:
             schema: SessionSchema,
             bind_robot_spec: Callable[[RobotSpec, ObservationShapeTable], SessionSchema],
         ) -> InitialState:
-            """Fail before Ready to model a Worker initialization error."""
 
             del schema, bind_robot_spec
             raise RuntimeError("initialize failed")
 
         def acknowledge_ready(self) -> None:
-            """Fail the test if Ready is attempted after Initialize failure."""
 
             raise AssertionError("ready must not run")
 
         def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
-            """Fail the test if Step is attempted on a half-ready environment."""
 
             del command, step_decimation
             raise AssertionError("step must not run")
@@ -1228,19 +1173,16 @@ def test_initialization_failure_closes_session() -> None:
             terrain_levels: torch.Tensor | None = None,
             reset_values: torch.Tensor | None = None,
         ) -> PostResetState:
-            """Fail the test if Reset is attempted on a half-ready environment."""
 
             del reset_mask, terrain_levels, reset_values
             raise AssertionError("reset must not run")
 
         def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
-            """Fail the test if an event is attempted on a half-ready environment."""
 
             del effect
             raise AssertionError("event must not run")
 
         def close(self, reason: str = "session_close") -> None:
-            """Count cleanup after the failed construction."""
 
             self.close_calls += 1
 
@@ -1253,13 +1195,9 @@ def test_initialization_failure_closes_session() -> None:
 
 
 def test_ready_failure_closes_session() -> None:
-    """A failed ReadyAck also closes the typed Session."""
 
     class ReadyFailingSession(_FakeDirectSession):
-        """Fail the Ready transition after returning a valid InitialState."""
-
         def acknowledge_ready(self) -> None:
-            """Reject Ready so construction cleanup can be asserted."""
 
             raise RuntimeError("ready failed")
 
@@ -1272,7 +1210,6 @@ def test_ready_failure_closes_session() -> None:
 
 
 def test_startup_event_randomizes_terrain_levels_before_first_reset() -> None:
-    """Startup events run after Ready and stage terrain for first reset."""
 
     from uerl.core.config.robot import ConstraintFrame, JointTopology, RobotSpec, RobotTopology
     from uerl.core.mdp.lib.events import randomize_initial_terrain_levels
@@ -1326,7 +1263,6 @@ def test_startup_event_randomizes_terrain_levels_before_first_reset() -> None:
 
 
 def test_startup_event_effect_is_flushed_before_first_reset() -> None:
-    """Ticket35: a scene effect reaches Session before the first reset."""
 
     from uerl.core.config.robot import RobotSpec, RobotTopology
     from uerl.core.mdp.lib.events import push_root
@@ -1367,7 +1303,6 @@ def test_startup_event_effect_is_flushed_before_first_reset() -> None:
 
 
 def test_interval_event_reaches_session_after_sparse_reset() -> None:
-    """An interval push belongs to the new episode when a Slot terminates."""
 
     from uerl.core.config.robot import RobotTopology
     from uerl.core.mdp.lib.events import push_root
@@ -1409,7 +1344,6 @@ def test_interval_event_reaches_session_after_sparse_reset() -> None:
 
 
 def test_event_manager_factory_binds_after_reflection_and_before_startup() -> None:
-    """A topology-dependent EventManager is created only after RobotSpec binding."""
 
     from uerl.core.config.robot import RobotSpec, RobotTopology
     from uerl.core.mdp.lib.events import push_root
@@ -1425,8 +1359,6 @@ def test_event_manager_factory_binds_after_reflection_and_before_startup() -> No
     )
 
     class FactorySession(_FakeDirectSession):
-        """Call the DirectEnv binding callback with one reflected RobotSpec."""
-
         def initialize_with_robot_spec(
             self,
             schema: SessionSchema,
@@ -1469,7 +1401,6 @@ def test_event_manager_factory_binds_after_reflection_and_before_startup() -> No
 
 
 def test_all_slot_debug_preserves_sparse_reset_and_terminal_state(tmp_path: Any) -> None:
-    """Two Slots distinguish pre-reset rewards from observations after reset."""
     import yaml
 
     from uerl.training.debug_audit import decode
@@ -1497,7 +1428,6 @@ def test_all_slot_debug_preserves_sparse_reset_and_terminal_state(tmp_path: Any)
 
 @pytest.mark.parametrize("faulted", [False, True])
 def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any, faulted: bool) -> None:
-    """Exercise actual DirectEnv, wrapper, PPO storage, reset, and target computation."""
     import yaml
     from rsl_rl.models import MLPModel
     from rsl_rl.storage import RolloutStorage
@@ -1560,7 +1490,6 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
 
 
 def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
-    """UERLDirectEnv dispatches RecorderManager hooks in order and exposes step_dt/max_episode_length."""
 
     from uerl.core.direct.recorders import StepEndRecord, StepPostRecord, StepPreRecord
     from uerl.core.mdp.managers import RecorderManager, RecorderTerm
@@ -1601,7 +1530,6 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
     assert env.step_dt == pytest.approx(env.min_control_dt)
     assert env.max_episode_length == 25
     assert env.max_episode_length_s is None
-    # Initial reset() during __init__ triggers pre_reset -> post_reset.
     assert events == ["pre_reset", "post_reset"]
 
     events.clear()
@@ -1613,14 +1541,12 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
 
 
 def test_include_terminal_info_skips_double_observation_computation_when_no_reset() -> None:
-    """include_terminal_info=True builds observations once on non-reset steps and twice on reset steps."""
 
     session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.4]))
     task = _LifecycleTask(max_episode_steps=10)
     env = UERLDirectEnv(session, task, include_terminal_info=True)
     assert len(task.observed_previous_actions) == 1
 
-    # Non-reset step (any_reset == False): build_observations must run exactly once.
     obs_no_reset, _rew, terminated, truncated, info_no_reset = env.step(torch.tensor([[0.5], [-0.5]]))
     assert not bool((terminated | truncated).any())
     assert len(task.observed_previous_actions) == 2
@@ -1628,12 +1554,10 @@ def test_include_terminal_info_skips_double_observation_computation_when_no_rese
     assert torch.equal(info_no_reset["terminal_observation"]["policy"], torch.tensor([[0.2], [0.3]]))
     assert torch.equal(info_no_reset["terminal_raw_state"]["state.value"], torch.tensor([[0.2], [0.3]]))
 
-    # Verify terminal_observation is cloned (no aliasing with returned obs or internal cache).
     obs_no_reset["policy"].fill_(-9.0)
     assert torch.equal(info_no_reset["terminal_observation"]["policy"], torch.tensor([[0.2], [0.3]]))
     assert torch.equal(env.get_observations()["policy"], torch.tensor([[0.2], [0.3]]))
 
-    # Reset step (any_reset == True): build_observations runs twice (pre-reset terminal + post-reset).
     session.transition = _state([1.5, 0.2])
     obs_reset, _rew, terminated, truncated, info_reset = env.step(torch.tensor([[0.25], [0.75]]))
     assert bool((terminated | truncated).any())
@@ -1645,7 +1569,6 @@ def test_include_terminal_info_skips_double_observation_computation_when_no_rese
 
 
 def test_include_terminal_info_preserves_transition_command_when_command_resamples() -> None:
-    """Non-reset steps reuse terminal obs only when command is unchanged; resampling keeps both exact."""
 
     class _ResamplingCommand:
         def __init__(self) -> None:
@@ -1697,7 +1620,6 @@ def test_include_terminal_info_preserves_transition_command_when_command_resampl
     )
     assert task.build_obs_calls == 1
 
-    # Non-reset step where command DOES NOT change: build_observations runs once, no aliasing.
     obs_same, _rew, term_same, trunc_same, info_same = env.step(torch.zeros(2, 1))
     assert not bool((term_same | trunc_same).any())
     assert task.build_obs_calls == 2
@@ -1706,7 +1628,6 @@ def test_include_terminal_info_preserves_transition_command_when_command_resampl
     obs_same["policy"].fill_(-9.0)
     assert torch.equal(info_same["terminal_observation"]["policy"], torch.full((2, 1), 0.25))
 
-    # Non-reset step where command RESAMPLES: terminal_observation keeps old command, obs has new command.
     command.should_resample = True
     obs_resampled, _rew, term_res, trunc_res, info_res = env.step(torch.zeros(2, 1))
     assert not bool((term_res | trunc_res).any())
@@ -1718,7 +1639,6 @@ def test_include_terminal_info_preserves_transition_command_when_command_resampl
 
 
 def test_include_terminal_info_recomputes_when_non_velocity_command_channel_updates() -> None:
-    """Non-velocity command channels (such as pose_2d) must recompute obs on update."""
 
     class _Pose2dChannelCommand:
         def __init__(self) -> None:

@@ -17,14 +17,10 @@ from uerl.errors import ConfigError
 
 from .base import ManagerBase, ResettableTerm
 
-# Episode metric keys match Isaac Lab's RewardManager extras prefix so training
-# dashboards and ticket-28 PhantomX metric migration stay character-stable.
 _EPISODE_REWARD_PREFIX = "Episode_Reward/"
 
 
 class _PreparedRewardTerm:
-    """One assembled reward term with resolved params."""
-
     __slots__ = ("name", "func", "weight", "params", "consumes_terminations", "time_mode")
 
     def __init__(

@@ -1,5 +1,3 @@
-"""Verify TerminationManager wraps combine_termination_terms with params."""
-
 from __future__ import annotations
 
 import pytest
@@ -28,7 +26,6 @@ def _tiny_spec() -> RobotSpec:
 
 
 def test_timeout_and_failure_masks_per_row() -> None:
-    """Terminated/truncated masks do not cross-contaminate."""
 
     spec = _tiny_spec()
     manager = TerminationManager(
@@ -57,7 +54,6 @@ def test_timeout_and_failure_masks_per_row() -> None:
 
 
 def test_entity_resolved_at_assemble() -> None:
-    """RobotEntityCfg in params resolves during manager init."""
 
     spec = _tiny_spec()
     entity = RobotEntityCfg(body_names="base")
@@ -86,7 +82,6 @@ def test_entity_resolved_at_assemble() -> None:
 
 
 def test_reason_keys_exact() -> None:
-    """Reason keys match declared term names exactly."""
 
     spec = _tiny_spec()
     expected = ("base_contact", "timeout")
@@ -105,7 +100,6 @@ def test_reason_keys_exact() -> None:
 
 
 def test_shape_check_still_enforced() -> None:
-    """Combiner shape validation still fires through the manager."""
 
     spec = _tiny_spec()
     manager = TerminationManager(
@@ -142,7 +136,6 @@ def test_termination_lib_time_out_inclusive_boundary() -> None:
 
 
 def test_termination_lib_bad_orientation_strict_limit() -> None:
-    """Tilt exactly at limit_rad does not terminate; above does."""
 
     import math
 
@@ -218,7 +211,6 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
         entity=body,
         minimum_m=0.05,
     )
-    # z < 0.05 only; z==0.05 is allowed
     assert torch.equal(height, torch.tensor([False, False]))
     height_low = term_lib.root_height_below(
         _context(
@@ -230,7 +222,6 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
     )
     assert bool(height_low.item())
 
-    # joint limits: lower=-1 upper=1; exactly at bound OK; outside fails
     at_bound = term_lib.joint_limit_violated(
         _context(
             steps=torch.zeros(1, dtype=torch.long),
@@ -250,7 +241,6 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
 
 
 def test_termination_manager_buffers_get_term_and_term_cfg() -> None:
-    """TerminationManager caches dones/terminated/time_outs/get_term and supports get_term_cfg/set_term_cfg."""
 
     spec = _tiny_spec()
     manager = TerminationManager(

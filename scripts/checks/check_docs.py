@@ -27,7 +27,6 @@ class Markdown:
 
 
 def split_markdown(text: str) -> Markdown:
-    """Keep prose line numbers and exclude fenced examples from link checks."""
     prose: list[str] = []
     blocks: list[tuple[int, str, list[str]]] = []
     errors: list[str] = []
@@ -61,7 +60,6 @@ def split_markdown(text: str) -> Markdown:
 
 
 def heading_anchors(prose: str) -> set[str]:
-    """Generate GitHub-style anchors, including duplicate heading suffixes."""
     anchors = set(re.findall(r'<(?:a|span)\s+[^>]*(?:id|name)=["\']([^"\']+)["\']', prose))
     lines = prose.splitlines()
     for index, line in enumerate(lines):
@@ -83,7 +81,6 @@ def heading_anchors(prose: str) -> set[str]:
     return anchors
 
 
-# The project uses inline and reference links. Angle brackets allow spaces in a destination.
 _DESTINATION = r"(<[^>\n]+>|(?:\\.|[^()\s]|\([^()\n]*\))+)"
 _INLINE_LINK = re.compile(r"!?\[[^\]\n]*\]\(" + _DESTINATION + r"(?:\s+[\"'][^\"']*[\"'])?\)")
 _REFERENCE = re.compile(r"^\s*\[([^\]]+)\]:\s*(<[^>]+>|\S+)")
@@ -131,7 +128,6 @@ def check_links(root: Path, source: Path, prose: str) -> list[str]:
 
 
 def documented_commands(blocks: list[tuple[int, str, list[str]]]) -> list[tuple[int, list[str]]]:
-    """Read direct uerl commands; join PowerShell and POSIX continuation lines."""
     commands: list[tuple[int, list[str]]] = []
     for start, language, lines in blocks:
         if language not in {"powershell", "bash", "sh", "shell", "console"}:
@@ -146,7 +142,6 @@ def documented_commands(blocks: list[tuple[int, str, list[str]]]) -> list[tuple[
             pending += text[:-1] + " " if continuing else text
             if continuing:
                 continue
-            # Do not run shell fragments, substitutions, or commands from documentation.
             match = re.match(r"^(?:uv run )?uerl(?:\s+(.+))?$", pending)
             if match:
                 tokens = shlex.split(match.group(1) or "", comments=True)
@@ -158,7 +153,6 @@ def documented_commands(blocks: list[tuple[int, str, list[str]]]) -> list[tuple[
 
 
 def _placeholder_values(parser: argparse.ArgumentParser, tokens: list[str]) -> list[str]:
-    """Use representative values only for shell variables and explicit placeholders."""
     options: dict[str, argparse.Action] = {}
 
     def collect(current: argparse.ArgumentParser) -> None:
@@ -183,7 +177,6 @@ def _placeholder_values(parser: argparse.ArgumentParser, tokens: list[str]) -> l
 
 
 def check_command(tokens: list[str]) -> str | None:
-    """Check the real argument parser without calling a command's main function."""
     from uerl.cli.main import _COMMANDS
 
     if tokens in ([], ["-h"], ["--help"]):
@@ -214,7 +207,6 @@ def check_command(tokens: list[str]) -> str | None:
 
 
 def check_embodied_skill(path: Path, text: str) -> list[str]:
-    """Validate repository-owned .agents/skills/embodied-*/SKILL.md conventions."""
 
     errors: list[str] = []
     lines = text.splitlines()
@@ -277,7 +269,6 @@ def project_documents(root: Path) -> list[Path]:
         and (not name.startswith(".agents/") or name.startswith(".agents/skills/embodied-"))
         and (root / name).is_file()
     ]
-    # Also include newly authored repo-native embodied-* skills before git add.
     skills_root = root / ".agents/skills"
     seen = {p.resolve() for p in tracked}
     if skills_root.is_dir():

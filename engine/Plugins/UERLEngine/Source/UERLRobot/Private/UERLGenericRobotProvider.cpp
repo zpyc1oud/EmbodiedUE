@@ -361,7 +361,6 @@ namespace
 				}
 			}
 
-			// Stage model update transactionally: commit local state only after NotifyModelChanged succeeds.
 			FUERLPhysicsModel CandidateModel = PhysicsModel;
 			CandidateModel.Actuators.Reset(NewActuators.Num());
 			CandidateModel.Actuators.Append(NewActuators.GetData(), NewActuators.Num());
@@ -660,7 +659,6 @@ namespace
 				PlanBindings[PlanIndex] = Writer.ResolveState(Plan[PlanIndex].FieldName);
 			}
 
-			// Filter boundary slots and build slot views on the game thread.
 			TArray<int32, TInlineAllocator<64>> ActiveSlotIds;
 			TArray<FUERLRobotObservationSlotView, TInlineAllocator<64>> ActiveSlotViews;
 			ActiveSlotIds.Reserve(SlotIds.Num());
@@ -679,8 +677,6 @@ namespace
 				}
 				Seen[SlotId] = true;
 				const FSlot& Slot = Slots[SlotId];
-				// State collection runs after the physics step. Terminate only when
-				// the root reference point itself has left the generated tile.
 				if (Slot.bTerrainBoundsValid)
 				{
 					bool bBoundary = false;
@@ -704,8 +700,6 @@ namespace
 				return true;
 			}
 
-			// Execute ALL terrain raycasts on the game thread in ONE batched backend call
-			// before entering ParallelFor so worker threads never touch UWorld or Chaos locks.
 			FUERLTerrainQueryBatchRequest TerrainRequest;
 			TArray<FUERLSlotTerrainRaySlice> TerrainSlices;
 			if (BuildGenericRobotTerrainQueryBatch(
@@ -836,10 +830,6 @@ namespace
 		}
 
 	private:
-		/**
-		 * Give each Slot's bodies its own Multiply-combined friction material; the
-		 * Environment makes the ground neutral so contacts use exactly these values.
-		 */
 		bool ApplyGroundFriction(const FUERLEventBatch& Event, FString& OutError)
 		{
 			if (!PhysicsBackend.IsValid())

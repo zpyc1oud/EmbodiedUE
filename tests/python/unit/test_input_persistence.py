@@ -1,5 +1,3 @@
-"""Paired input contract, policy container and saved Run behavior."""
-
 import json
 import struct
 from dataclasses import replace
@@ -58,13 +56,11 @@ def test_container_rejects_unknown_version_and_missing_input_contract(tmp_path: 
     artifact.write(tmp_path / "v1.uerlpol")
     assert "input_contract" in artifact._json_payload()
     assert PolicyArtifact.read(tmp_path / "v1.uerlpol").input_requirements == ()
-    # Non-v1 container versions are rejected outright.
     wrong_version = bytearray((tmp_path / "v1.uerlpol").read_bytes())
     struct.pack_into("<I", wrong_version, 8, 2)
     with pytest.raises(ConfigError) as exc_info:
         PolicyArtifact.from_bytes(bytes(wrong_version))
     assert exc_info.value.code == "ARTIFACT_VERSION_MISMATCH"
-    # Removing input_contract from the JSON payload is also rejected.
     raw = (tmp_path / "v1.uerlpol").read_bytes()
     json_len = struct.unpack_from("<I", raw, 12)[0]
     payload = json.loads(raw[16 : 16 + json_len].decode("utf-8"))

@@ -34,7 +34,7 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	auto* Mesh = Ground->GetStaticMeshComponent();
 	Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 	Mesh->SetMobility(EComponentMobility::Static);
-	Mesh->SetWorldScale3D(FVector(10, 10, 1)); // Top is exactly -25 cm; CartPole root is at zero.
+	Mesh->SetWorldScale3D(FVector(10, 10, 1));
 	Mesh->SetCollisionObjectType(ECC_WorldStatic);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	FUERLPolicyControllerConfig Config;
@@ -123,7 +123,6 @@ bool FUERLPolicyControllerInitializeFromArtifactTest::RunTest(const FString& Par
 		return false;
 	}
 
-	// Arrange — caller supplies only artifact path + asset path (+ placement).
 	FUERLPolicyControllerConfig Config;
 	Config.ArtifactPath = ArtifactPath;
 	Config.AssetPath = CartPoleRobotAsset;
@@ -141,7 +140,6 @@ bool FUERLPolicyControllerInitializeFromArtifactTest::RunTest(const FString& Par
 	}
 	TestTrue(TEXT("controller is initialized"), Controller.IsInitialized());
 
-	// Assert — RequiredCommands match artifact command ops (velocity width 1).
 	const TArray<FUERLPolicyCommandChannel>& Required = Controller.RequiredCommands();
 	TestEqual(TEXT("RequiredCommands count"), Required.Num(), 1);
 	if (Required.Num() == 1)
@@ -249,12 +247,10 @@ bool FUERLPolicyControllerStepFiniteAndCommandsTest::RunTest(const FString& Para
 	TestEqual(TEXT("disabling capture clears the prior action diagnostic"), Controller.LastPreviousAction().Num(), 0);
 	TestEqual(TEXT("disabling capture clears prior command diagnostics"), Controller.LastCommands().Num(), 0);
 
-	// Missing command channel must error (no silent zero-fill).
 	FUERLPolicyCommands EmptyCommands;
 	TestFalse(TEXT("Step rejects missing command channel"), Controller.Step(EmptyCommands, Timing, Error));
 	TestTrue(TEXT("missing-channel error names velocity"), Error.Contains(TEXT("velocity")));
 
-	// Wrong width must error.
 	FUERLPolicyCommands WideCommands;
 	const float WideValues[] = {0.0f, 1.0f};
 	WideCommands.Set(TEXT("velocity"), WideValues);
@@ -313,7 +309,6 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 		return false;
 	}
 
-	// Arrange — same host-facing config surface as the deployment component.
 	FUERLPolicyControllerConfig Config;
 	Config.ArtifactPath = ArtifactPath;
 	Config.AssetPath = TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX");
@@ -338,7 +333,6 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 		TEXT("RequiredCommands reports velocity/3 as subsystem provides"),
 		Required.Num() == 1 && Required[0].Name == FName(TEXT("velocity")) && Required[0].Width == 3);
 
-	// Act — host supplies pursuit commands (zeros stand in for no player pawn).
 	FUERLPolicyCommands Commands;
 	const float VelocityValues[] = {0.0f, 0.0f, 0.0f};
 	Commands.Set(TEXT("velocity"), VelocityValues);
@@ -393,7 +387,6 @@ bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Pa
 	AActor* Ground = SpawnGround(*World);
 	if (!TestNotNull(TEXT("ground created"), Ground)) { return false; }
 
-	// Claim an explicit SkeletalMeshComponent so we can deterministically fault final ReconfigureInPlace.
 	USkeletalMesh* PhantomXMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"));
 	if (!TestNotNull(TEXT("Loaded PhantomX mesh"), PhantomXMesh)) { return false; }
 	AActor* RobotActor = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(0.0, 0.0, 20.0), FRotator::ZeroRotator);
@@ -431,9 +424,6 @@ bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Pa
 		return false;
 	}
 
-	// Start a 20ms crossfade. On the completing step, invalidate MeshComp inside the trace hook
-	// (right after ApplyActuatorTargets, right before CommitActionHistory / final ReconfigureInPlace).
-	// A failed final commit must NOT leave Controller half-committed (IsCrossfading=true, IsInitialized=true).
 	bool bImmediate = false;
 	if (!TestTrue(TEXT("Crossfade BeginHotSwap starts"),
 		Controller.BeginHotSwap(*World, ValidBytes, Config, 0.02f, bImmediate, Error)))

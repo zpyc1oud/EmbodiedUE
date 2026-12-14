@@ -1,5 +1,3 @@
-"""Check actual documentation and prove that broken links and CLI examples fail."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -69,7 +67,7 @@ def test_multiline_shell_commands_keep_start_line() -> None:
     [
         ["unknown"],
         ["play", "--run", "saved", "--stepz", "10"],
-        ["train", "--num-envs", "2"],  # Missing required Task identifier.
+        ["train", "--num-envs", "2"],
         ["play", "--run", "saved", "--presentation", "not-a-mode"],
         ["play", "--run", "saved", "--steps", "ten"],
     ],

@@ -1,5 +1,3 @@
-"""Helpers for constructing versioned Run config fixtures."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -14,7 +12,6 @@ from uerl.core.config.snapshot import RESOLVED_CONFIG_SCHEMA_VERSION
 
 
 def write_resolved_config(run_directory: Path, payload: Mapping[str, object]) -> Path:
-    """Write a complete-shape YAML fixture from a JSON-like config mapping."""
 
     run_directory.mkdir(parents=True, exist_ok=True)
     path = run_directory / "resolved_config.yaml"
@@ -30,7 +27,6 @@ def write_resolved_config(run_directory: Path, payload: Mapping[str, object]) ->
 
 
 def build_training_config(run_directory: Path) -> ResolvedRunConfig:
-    """Build a resolved Config suitable for mocked lifecycle tests."""
 
     return ResolvedRunConfig(
         task_id="Example-Task-v0",

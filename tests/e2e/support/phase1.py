@@ -17,11 +17,6 @@ if TYPE_CHECKING:
 
 
 def run_negative_gate() -> bool:
-    """Launch a bad-physics Worker and verify Initialize rejects it cleanly.
-
-    Returns:
-        ``True`` when the Worker reports the expected configuration rejection.
-    """
 
     port = _free_port()
     log_path = worker_log_path("_ue_worker_negative")
@@ -76,23 +71,12 @@ def run_stability(
     *,
     shared_host: SharedWorkerPool | None = None,
 ) -> bool:
-    """Run a bounded Worker trajectory and require progress plus physical motion.
-
-    Args:
-        steps: Number of external steps to execute.
-        shared_host: Optional persistent host pool for reusing one UE process.
-
-    Returns:
-        ``True`` when the Worker completes all steps and observes non-zero cart
-        motion.
-    """
 
     result = run_session(num_steps=steps, shared_host=shared_host)
     return cast(int, result["steps"]) == steps and float(cast(float, result["max_cart_pos"])) > 0.01
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run selected phase regressions and return a process-style status code."""
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", nargs="?", choices=("all", "negative", "repeat", "stability"), default="all")

@@ -260,7 +260,6 @@ bool FUERLChaosBackendAtomicResetTest::RunTest(const FString& Parameters)
 	Backend->ReadBatchState({ 0, 1 }, BeforeState, Error);
 	const FVector Slot0Before = BeforeState.BodyPosMeters[BeforeState.BodyOffset(0, Model.RootBodyIndex)];
 
-	// Atomic validation: valid Slot 0 entry paired with invalid Slot 99 must not mutate Slot 0.
 	FUERLSlotResetBatch BadBatch;
 	FUERLSlotResetEntry GoodEntry;
 	GoodEntry.SlotIndex = 0;
@@ -277,7 +276,6 @@ bool FUERLChaosBackendAtomicResetTest::RunTest(const FString& Parameters)
 	const FVector Slot0AfterBad = AfterBadState.BodyPosMeters[AfterBadState.BodyOffset(0, Model.RootBodyIndex)];
 	TestTrue(TEXT("Failed ResetSlots leaves Slot 0 unmutated"), Slot0AfterBad.Equals(Slot0Before, 1.0e-4));
 
-	// Valid single-slot reset teleports Slot 0 to new SI coordinates.
 	FUERLSlotResetBatch ValidBatch;
 	GoodEntry.bResetComponentTransform = true;
 	GoodEntry.TargetComponentWorld = FTransform(FVector(500.0, 0.0, 400.0));
@@ -329,7 +327,6 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Step the Chaos solver so real PT substep contact impulses accumulate (no LineTrace fallback).
 	auto StepAndTick = [&]()
 	{
 		TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
@@ -349,8 +346,6 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Second ReadBatchContacts succeeds"), Backend->ReadBatchContacts({ 0 }, 0.005, Contacts, Error));
 	TestEqual(TEXT("Contact age increments to 2 on consecutive contact"), Contacts.ContactAgeSteps[RootOff], 2);
 
-	// Counter-test: hovering 2.5 cm above floor without stepping must report NO contact
-	// (would falsely report bGroundSupported=1 under the old 3 cm LineTrace fallback).
 	FUERLSlotResetBatch HoverBatch;
 	FUERLSlotResetEntry HoverEntry;
 	HoverEntry.SlotIndex = 0;
@@ -365,7 +360,6 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Hovering normal force is zero"), Contacts.NormalForceNewtons[RootOff], 0.0f);
 	TestEqual(TEXT("Hovering resets contact age to 0"), Contacts.ContactAgeSteps[RootOff], 0);
 
-	// Reset slot high in the air and confirm support clears and age resets to 0.
 	FUERLSlotResetBatch LiftBatch;
 	FUERLSlotResetEntry LiftEntry;
 	LiftEntry.SlotIndex = 0;
@@ -426,7 +420,6 @@ bool FUERLChaosBackendTerrainQueryTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Terrain ray reports valid hit"), static_cast<int32>(Res.HitValid[0]), 1);
 	TestTrue(TEXT("Terrain hit Z is near 0.0m"), FMath::IsNearlyEqual(Res.HitPointMeters[0].Z, 0.0, 0.02));
 
-	// Rebind without permitted terrain owner under SharedWorld + TrainingOwned: must fail cleanly.
 	Bindings[0].TerrainQueryActors.Reset();
 	if (!Backend->BindSlots(Model, Bindings, Error))
 	{
@@ -487,7 +480,6 @@ bool FUERLChaosBackendControlAndHotUpdateTest::RunTest(const FString& Parameters
 	TestFalse(TEXT("WriteControl rejects out-of-range DirtySlotIndices"), Backend->WriteControl(Control, Error));
 	TestFalse(TEXT("WriteControl error populates OutError"), Error.IsEmpty());
 
-	// Hot-update solver iteration floor in place.
 	Model.Iterations.MinPositionIterations = 40;
 	TestTrue(TEXT("NotifyModelChanged updates solver floor in place"),
 		Backend->NotifyModelChanged(EUERLPhysicsModelFlags::Solver, Model, Error));
@@ -537,7 +529,6 @@ bool FUERLChaosBackendPartialReadPreservationTest::RunTest(const FString& Parame
 	const FVector Slot1Initial = State.BodyPosMeters[State.BodyOffset(1, Model.RootBodyIndex)];
 	TestTrue(TEXT("Slot 1 initial X is +3.0m"), FMath::IsNearlyEqual(Slot1Initial.X, 3.0, 0.25));
 
-	// Overwrite Slot 1's entry with a sentinel so we prove ReadBatchState({0}) does not touch Slot 1.
 	const FVector Slot1Sentinel(999.0, -888.0, 777.0);
 	State.BodyPosMeters[State.BodyOffset(1, Model.RootBodyIndex)] = Slot1Sentinel;
 	TestTrue(TEXT("Partial ReadBatchState({0}) succeeds"), Backend->ReadBatchState({ 0 }, State, Error));
@@ -640,7 +631,6 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Mismatched array lengths must fail cleanly.
 	Error.Reset();
 	TestFalse(TEXT("ApplyRootImpulses rejects mismatched array sizes"),
 		Backend->ApplyRootImpulses({ 0 }, {}, Error));
@@ -767,7 +757,6 @@ bool FUERLChaosBackendSingleLockResetVelocityTest::RunTest(const FString& Parame
 		return false;
 	}
 
-	// Capture initial body transforms before perturbing.
 	TArray<FTransform> InitialBodyTransforms;
 	InitialBodyTransforms.Reserve(Model.BodiesPerSlot);
 	for (const FName& BodyName : Model.BodyNames)
@@ -878,14 +867,12 @@ bool FUERLChaosBackendPerSlotMassAndRestitutionTest::RunTest(const FString& Para
 	TestTrue(TEXT("Slot 0 pole COM nudge converted to cm"),
 		Pole0->COMNudge.Equals(FVector(5.0, 0.0, 0.0), 1.0e-3));
 
-	// Restitution override via SetSlotFriction reuses per-slot material.
 	TestTrue(TEXT("SetSlotFriction with restitution succeeds"),
 		Backend->SetSlotFriction({ 0 }, { 0.9f }, { 0.45f }, Error, { 0.35f }));
 	UPhysicalMaterial* Mat0 = Pole0->GetSimplePhysicalMaterial();
 	TestTrue(TEXT("Slot 0 restitution matches 0.35"),
 		Mat0 && FMath::IsNearlyEqual(Mat0->Restitution, 0.35f, 1.0e-4f));
 
-	// UnbindSlots restores authored actor mass scale & COM nudge.
 	Backend->UnbindSlots();
 	TestTrue(TEXT("UnbindSlots restores authored MassScale"),
 		FMath::IsNearlyEqual(Pole0->MassScale, OrigScale0, 1.0e-4f));
@@ -942,7 +929,6 @@ bool FUERLChaosBackendPerSlotActuatorGainsAndTorqueReadbackTest::RunTest(const F
 	Act.Damping = 1.0;
 	Act.EffortLimit = 100.0;
 	Model.Actuators = { Act };
-	// Per-slot stiffness override: Slot 0 = 60.0, Slot 1 = 10.0.
 	Model.ActuatorStiffness = { 60.0f, 10.0f };
 
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
@@ -1235,7 +1221,6 @@ bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FStrin
 	TestTrue(TEXT("ContactPointMeters Z matches floor surface"),
 		FMath::IsNearlyEqual(Contacts.ContactPointMeters[RootOff].Z, RootBottomZ * 0.01, 0.15));
 
-	// Now rebind without Floor in TerrainQueryActors: floor becomes an unpermitted static obstacle.
 	Bindings[0].TerrainQueryActors.Reset();
 	if (!Backend->BindSlots(Model, Bindings, Error))
 	{
@@ -1260,7 +1245,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
-	// Part A: contact on substep 1 followed by airborne substeps 2..4 must report 0 on the final completed step.
 	{
 		TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
 		UWorld* World = Scene->GetWorld();
@@ -1297,12 +1281,10 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 			return false;
 		}
 
-		// Step 1 on the ground so PT produces a real floor impulse on substep 1.
 		TestTrue(TEXT("Step 1 on ground succeeds"), Backend->StepSubsteps(1, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
-		// Teleport high into the air WITHOUT calling ResetSlots or ReadBatchContacts, then step 3 airborne substeps.
 		Fix.Mesh->SetWorldLocation(FVector(0.0, 0.0, 1200.0), false, nullptr, ETeleportType::TeleportPhysics);
 		TestTrue(TEXT("Airborne substeps succeed"), Backend->StepSubsteps(2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
@@ -1320,8 +1302,6 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 			Contacts.NetForceNewtons[RootOff].IsNearlyZero(1.0e-3));
 	}
 
-	// Part B: sideways contact against a permitted vertical ground wall + upward support from an
-	// unpermitted obstacle floor must NOT combine into bGroundSupported=1.
 	{
 		TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
 		UWorld* World = Scene->GetWorld();
@@ -1349,11 +1329,9 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 		FBodyInstance* RootBody = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
 		const FBox RootBounds = RootBody ? RootBody->GetBodyBounds() : FBox(FVector(-10, -10, 190), FVector(10, 10, 210));
 
-		// Unpermitted static floor underneath (NOT in TerrainQueryActors): gives upward +Z impulse.
 		AActor* ObstacleFloor = SpawnWorldStaticFloor(*World, RootBounds.Min.Z);
 		(void)ObstacleFloor;
 
-		// Permitted vertical ground wall touching +X side (IN TerrainQueryActors): gives horizontal -X impulse only.
 		AActor* GroundWall = World->SpawnActor<AActor>();
 		UBoxComponent* WallBox = NewObject<UBoxComponent>(GroundWall);
 		GroundWall->SetRootComponent(WallBox);
@@ -1372,7 +1350,6 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 			return false;
 		}
 
-		// Push root into +X ground wall while resting on unpermitted obstacle floor.
 		TestTrue(TEXT("Apply +X velocity into ground wall"),
 			Backend->ApplyRootImpulses({ 0 }, { FVector(2.0, 0.0, 0.0) }, Error));
 		TestTrue(TEXT("Step physics against wall + obstacle floor"), Backend->StepSubsteps(2, 0.005, Error));
@@ -1440,7 +1417,6 @@ bool FUERLGenericRobotBypassTransformReadFailureTest::RunTest(const FString& Par
 	USkeletalMeshComponent* Comp = InputBinding.Robot.Get();
 	if (!TestNotNull(TEXT("robot component available"), Comp)) { return false; }
 
-	// Destroy physics state while UObject stays valid so ReadBatchState must fail.
 	Comp->DestroyPhysicsState();
 
 	FTransform OutTM = FTransform::Identity;
@@ -1512,7 +1488,6 @@ bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FS
 		return false;
 	}
 
-	// Drive distinct velocities into all 3 slots and advance physics.
 	TestTrue(TEXT("Apply distinct root velocities"),
 		Backend->ApplyRootImpulses({ 0, 1, 2 }, { FVector(1.0, 0.0, 0.0), FVector(0.0, 1.5, 0.0), FVector(-1.0, 0.0, 0.0) }, Error));
 	TestTrue(TEXT("Step 3 slots"), Backend->StepSubsteps(2, 0.005, Error));
@@ -1522,7 +1497,6 @@ bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FS
 	FUERLPhysicsState BeforeReset;
 	TestTrue(TEXT("Read state before middle-slot reset"), Backend->ReadBatchState({ 0, 1, 2 }, BeforeReset, Error));
 
-	// Part A: reset ONLY middle slot 1; slots 0 and 2 must remain bit-identical.
 	FUERLSlotResetBatch MidBatch;
 	FUERLSlotResetEntry MidEntry;
 	MidEntry.SlotIndex = 1;
@@ -1553,7 +1527,6 @@ bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FS
 	TestTrue(TEXT("Middle slot 1 root velocity cleared to zero"),
 		AfterMid.BodyLinVelMeters[MidRootOff].IsNearlyZero(1.0e-4));
 
-	// Part B: destroy physics state on slot 2 -> ResetSlots({0, 2}) must fail atomically without mutating slot 0.
 	const FTransform Slot0OwnerBefore = Fixes[0].Owner->GetActorTransform();
 	Fixes[2].Mesh->DestroyPhysicsState();
 
@@ -1618,7 +1591,6 @@ bool FUERLChaosBackendSharedMapFloorWorldStaticResponseTest::RunTest(const FStri
 		AActor* Floor = SpawnWorldStaticFloor(*World, RootBottomZ);
 		if (UBoxComponent* FloorBox = Floor ? Floor->FindComponentByClass<UBoxComponent>() : nullptr)
 		{
-			// Toggle ONLY Floor's response to ECC_WorldStatic while preserving PhysicsBody + Visibility blocking.
 			FloorBox->SetCollisionResponseToChannel(ECC_WorldStatic, FloorWorldStaticResponse);
 			FloorBox->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 			FloorBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -1629,7 +1601,6 @@ bool FUERLChaosBackendSharedMapFloorWorldStaticResponseTest::RunTest(const FStri
 		}
 		else
 		{
-			// Provide a distant authorized actor so the ground whitelist stays active while Floor is unauthorized.
 			AActor* DistantGround = SpawnWorldStaticFloor(*World, -5000.0);
 			Bindings[0].TerrainQueryActors.Add(DistantGround);
 		}
@@ -1712,8 +1683,6 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
-	// Force-reinitialize the SAME PhysicsAsset on slot 1: component and IsPhysicsStateCreated() remain true,
-	// while every cached FBodyInstance*, FConstraintInstance*, and Chaos proxy is replaced.
 	const FTransform Slot0OwnerBefore = Fixes[0].Owner->GetActorTransform();
 	Fixes[1].Mesh->SetPhysicsAsset(Fixes[1].Mesh->GetPhysicsAsset(), true);
 	TestTrue(TEXT("Slot 1 still reports IsPhysicsStateCreated() after SetPhysicsAsset(same, true)"),
@@ -1741,7 +1710,6 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 		Backend->ReadBatchState({ 1 }, StaleState, ReadErr));
 	TestFalse(TEXT("ReadBatchState stale-binding error is non-empty"), ReadErr.IsEmpty());
 
-	// Metadata-only ResetSlots (no body overrides) must also detect stale binding atomically without mutating slot 0.
 	FUERLSlotResetBatch MetaResetBatch;
 	FUERLSlotResetEntry Entry0;
 	Entry0.SlotIndex = 0;
@@ -1760,7 +1728,6 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	TestTrue(TEXT("Slot 0 Owner transform unchanged when metadata ResetSlots fails on stale slot 1"),
 		Fixes[0].Owner->GetActorTransform().Equals(Slot0OwnerBefore, 1.0e-4));
 
-	// Body-override ResetSlots must also fail cleanly without dereferencing freed handles.
 	FUERLSlotResetBatch BodyResetBatch;
 	Entry1.BodyWorldTransforms.Init(FTransform(FVector(400.0, 0.0, 300.0)), Model.BodiesPerSlot);
 	Entry1.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
@@ -1771,7 +1738,6 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 		Backend->ResetSlots(BodyResetBatch, BodyResetErr));
 	TestFalse(TEXT("Body-override ResetSlots populates stale-binding error"), BodyResetErr.IsEmpty());
 
-	// Advancing Chaos + World->Tick after slot 1's proxy replacement must exit safely on PT and keep slot 0 healthy.
 	TestTrue(TEXT("StepSubsteps after slot 1 forced reinit exits safely without UAF"),
 		Backend->StepSubsteps(2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);

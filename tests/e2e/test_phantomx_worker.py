@@ -1,5 +1,3 @@
-"""Verify PhantomX through the generic Robot and shared-map runtime."""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +24,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> None:
-    """A short D4 rollout must use the generic runtime and apply each position target once."""
 
     run_directory = tmp_path / "generic-phantomx"
     completed = run_owned_command(
@@ -80,7 +77,6 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
     map_name: str,
     shared_ue_host: SharedWorkerPool | None,
 ) -> None:
-    """Both procedural and authored floors produce a measured foot force."""
     run_directory = tmp_path / "phantomx-contact-force"
     with map_overrides(shared_ue_host, map_name) as session_overrides:
         overrides = {
@@ -150,7 +146,6 @@ def test_phantomx_default_pose_settles_without_spurious_reset(
     terrain_level: int,
     shared_ue_host: SharedWorkerPool | None,
 ) -> None:
-    """The real 64-Slot default pose must settle without a startup grace period."""
 
     run_directory = tmp_path / f"phantomx-settle-level-{terrain_level}"
     with map_overrides(shared_ue_host, "/Engine/Maps/Entry") as session_overrides:
@@ -227,7 +222,6 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(
     tmp_path: Path,
     shared_ue_host: SharedWorkerPool,
 ) -> None:
-    """A supported RobotAssetCfg reference pose must survive the real UE boundary."""
     from dataclasses import replace
 
     from uerl.assets.robots.phantomx import PHANTOMX_CFG, PHANTOMX_JOINTS
@@ -259,7 +253,6 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(
         config = RunConfigResolver(registry).resolve(
             base.task_id,
             {
-                # The shared-world Task requires its registered authored floor.
                 **shared_ue_host.attach_overrides(map_name, port),
                 "worker.slot_count": "1",
                 "worker.decimation": "[4,4]",

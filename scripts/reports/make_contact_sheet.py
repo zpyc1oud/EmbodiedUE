@@ -1,5 +1,3 @@
-"""Extract evenly spaced frames from an MP4 video and assemble a labeled contact sheet PNG."""
-
 from __future__ import annotations
 
 import argparse

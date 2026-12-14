@@ -1,5 +1,3 @@
-"""Verify Task-map defaults and explicit CLI precedence."""
-
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,5 +1,3 @@
-"""Run the repository's complete validation: Python, UE unit, and UE E2E suites."""
-
 from __future__ import annotations
 
 import argparse
@@ -18,11 +16,6 @@ PYTHON_TEST_ROOTS: tuple[str, ...] = (
     "tests/parity",
 )
 
-# PIEAttach is run by the E2E suite, which supplies its required loopback port
-# and Python client. Keep the remaining Automation filters complete for the
-# currently registered Unit and Integration families. Run the added terrain
-# group in a fresh process so preview-scene physics is independent of prior
-# Automation state.
 UE_AUTOMATION_GROUPS: tuple[tuple[str, str], ...] = (
     (
         "unit and core policy/worker integration",
@@ -41,7 +34,6 @@ UE_AUTOMATION_GROUPS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-# These cases need a client or a freshly exported artifact.
 E2E_AUTOMATION_CASES = {
     "UERL.Harness.Worker.PIEAttach",
     "UERL.E2E.Policy.FreshExport",
@@ -49,7 +41,6 @@ E2E_AUTOMATION_CASES = {
 
 
 def selected_automation_cases() -> tuple[tuple[str, ...], ...]:
-    """Require the checked-in registrations to have exactly one execution owner."""
     sources = (
         REPO_ROOT / "engine/Plugins/UERLEngine/Source",
         REPO_ROOT / "engine/Plugins/UERLTraining/Source",
@@ -82,7 +73,6 @@ PHYSICS_RESPONSE_CASES: tuple[str, ...] = selected_automation_cases()[2]
 
 
 def discover_python_shards(jobs: int) -> list[list[str]]:
-    """Partition non-UE pytest files into up to ``jobs`` balanced shards by byte size."""
 
     if jobs <= 1:
         return [[]]
@@ -111,8 +101,6 @@ def discover_python_shards(jobs: int) -> list[list[str]]:
 
 
 def _resolve_jobs(args: argparse.Namespace) -> tuple[int, int, int]:
-    # Measured on 16 GB Windows host: E2E (85% of total time) speeds up ~1.8x at 2 workers,
-    # while parallelizing Python (torch+cu128 DLL load) or 3 UE Automation Editors adds contention.
     default_py = 1
     default_auto = 1
     default_e2e = 2 if args.fast else 1
@@ -143,7 +131,8 @@ def static_main(argv: list[str] | None = None) -> int:
         description="Run boundaries, docs, protocol, Ruff, formatting, Mypy and non-UE pytest. No UE host required.",
     )
     add_report_flags(parser)
-    if argv and "--ue-automation-only" in argv:
+    tokens = sys.argv[1:] if argv is None else argv
+    if "-h" not in tokens and "--help" not in tokens and "--ue-automation-only" in tokens:
         parser.error("For UE Automation use: python scripts/dev.py test all --ue-automation-only")
     args = parser.parse_args(argv)
     reject_collection_only(parser)
@@ -191,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Run UE E2E test files across N parallel worker shards (default: 1, or 2 with --fast).",
     )
     add_runner_flags(parser)
-    if argv and "--static-only" in argv:
+    tokens = sys.argv[1:] if argv is None else argv
+    if "-h" not in tokens and "--help" not in tokens and "--static-only" in tokens:
         parser.error("For static checks use: python scripts/dev.py check static")
     args = parser.parse_args(argv)
     if args.ue_automation_only and (args.fast or args.python_jobs or args.e2e_jobs):
@@ -232,7 +222,6 @@ def main(argv: list[str] | None = None) -> int:
         show_progress=not args.no_progress,
     )
 
-    # Stage family 0: Python unit / protocol / integration / parity / tooling.
     if not args.ue_automation_only:
         if len(py_shards) <= 1:
             status = run.run(
@@ -268,7 +257,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     assert run.host is not None
 
-    # Stage family 1: UE Automation groups (sequential by default or up to N concurrent processes).
     auto_commands: list[tuple[int, list[str], Path, tuple[str, ...]]] = []
     for offset, (_, filters) in enumerate(UE_AUTOMATION_GROUPS):
         stage_index = auto_start + offset
@@ -338,7 +326,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.ue_automation_only:
         return 0
 
-    # Stage family 2: Real UE E2E.
     e2e_start = auto_start + len(auto_names)
     if len(e2e_shards) <= 1:
         return run.run(e2e_start, pytest_command("all"))

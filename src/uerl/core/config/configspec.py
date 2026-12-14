@@ -34,8 +34,6 @@ _CONFIGSPEC_HINTS: dict[type[Any], dict[str, Any]] = {}
 
 
 class _Missing:
-    """Sentinel for required fields that must be supplied by the payload."""
-
     def __repr__(self) -> str:
         return "MISSING"
 
@@ -48,8 +46,6 @@ MISSING: Any = _Missing()
 
 @dataclass(frozen=True, slots=True)
 class _FieldConstraints:
-    """Numeric, structural, and parsing constraints attached via ``spec_field`` metadata."""
-
     gt: float | None = None
     ge: float | None = None
     lt: float | None = None

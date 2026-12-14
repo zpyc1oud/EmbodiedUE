@@ -1,5 +1,3 @@
-"""Define the U4 SocketBridge framing, hashing, and layout test oracle."""
-
 from __future__ import annotations
 
 import hashlib
@@ -40,14 +38,8 @@ MORE_FRAMES = 0x0008
 
 
 def canonical_json(value: Any) -> bytes:
-    """Serialize one JSON-compatible value using the protocol canonical form.
-
-    Match the production boundary for UTF-8 strings, safe integers, finite
-    numbers, object ordering, and compact separators.
-    """
 
     def encode(item: Any) -> str:
-        """Recursively encode one JSON value using the test oracle rules."""
 
         if item is None:
             return "null"
@@ -66,8 +58,6 @@ def canonical_json(value: Any) -> bytes:
                 raise ValueError("non-finite JSON number")
             if item == 0.0:
                 return "0"
-            # Keep the oracle's number spelling aligned with production so
-            # cross-language hashes test representation, not Python formatting.
             raw = repr(item).lower()
             if "e" not in raw:
                 return raw[:-2] if raw.endswith(".0") else raw
@@ -88,8 +78,6 @@ def canonical_json(value: Any) -> bytes:
         if isinstance(item, dict):
             if not all(isinstance(key, str) for key in item):
                 raise TypeError("JSON object keys must be strings")
-            # The protocol orders UTF-16 code units, which differs for
-            # supplementary Unicode characters.
             ordered = sorted(item, key=lambda key: key.encode("utf-16-be", errors="surrogatepass"))
             return "{" + ",".join(f"{encode(key)}:{encode(item[key])}" for key in ordered) + "}"
         raise TypeError(f"unsupported JSON value: {type(item).__name__}")
@@ -98,23 +86,13 @@ def canonical_json(value: Any) -> bytes:
 
 
 def sha256(value: Any) -> str:
-    """Hash one canonical JSON value and return lowercase hexadecimal text.
-
-    Args:
-        value: JSON-compatible oracle value.
-
-    Returns:
-        Lowercase SHA-256 digest of the canonical bytes.
-    """
 
     return hashlib.sha256(canonical_json(value)).hexdigest()
 
 
 def strict_loads(payload: bytes) -> dict[str, Any]:
-    """Decode one strict control object and reject duplicate or unsafe values."""
 
     def reject_duplicate(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        """Reject duplicate object keys instead of silently keeping the last value."""
 
         result: dict[str, Any] = {}
         for key, value in pairs:
@@ -124,7 +102,6 @@ def strict_loads(payload: bytes) -> dict[str, Any]:
         return result
 
     def reject_constant(value: str) -> None:
-        """Reject JSON NaN and infinity tokens."""
 
         raise ValueError(f"non-finite JSON number: {value}")
 
@@ -135,7 +112,6 @@ def strict_loads(payload: bytes) -> dict[str, Any]:
         raise ValueError("control payload must be a JSON object")
 
     def validate_numbers(item: Any) -> None:
-        """Reject unsafe integers and non-finite numbers in nested containers."""
 
         if isinstance(item, bool) or item is None:
             return
@@ -160,19 +136,6 @@ def strict_loads(payload: bytes) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class FrameHeader:
-    """Represent the fixed 48-byte network-order frame header.
-
-    Attributes:
-        major: Protocol major version.
-        minor: Protocol minor version.
-        message: Protocol message kind.
-        flags: Direction and optional error/continuation flags.
-        payload_length: Bytes following the header.
-        sequence: Request/response correlation number.
-        session: Session UUID.
-        layout_id: Data-plane layout identity, or zero for control messages.
-    """
-
     major: int
     minor: int
     message: int
@@ -183,11 +146,6 @@ class FrameHeader:
     layout_id: int = 0
 
     def pack(self) -> bytes:
-        """Encode this header with the protocol magic and field ordering.
-
-        Returns:
-            Exactly 48 bytes in the shared big-endian header representation.
-        """
 
         return HEADER.pack(
             MAGIC,
@@ -203,17 +161,6 @@ class FrameHeader:
 
     @classmethod
     def unpack(cls, data: bytes) -> FrameHeader:
-        """Decode and validate one exact-size frame header.
-
-        Args:
-            data: Exactly 48 received header bytes.
-
-        Returns:
-            The typed header after magic, flag, and size validation.
-
-        Raises:
-            ValueError: If the frame is malformed.
-        """
 
         if len(data) != HEADER_SIZE:
             raise ValueError("header must be exactly 48 bytes")
@@ -229,16 +176,6 @@ class FrameHeader:
 
 @dataclass(frozen=True)
 class Segment:
-    """Describe one named field segment in a negotiated binary layout.
-
-    Attributes:
-        name: Stable field name.
-        dtype: Little-endian scalar dtype.
-        shape: Encoded batch shape.
-        offset: Byte offset in the payload.
-        byte_length: Encoded segment length.
-    """
-
     name: str
     dtype: str
     shape: tuple[int, ...]
@@ -248,12 +185,6 @@ class Segment:
 
 @dataclass(frozen=True)
 class Layout:
-    """Represent one validated field-major binary layout and its identity.
-
-    The test oracle intentionally mirrors the production identity calculation;
-    changing descriptor order must change both hash and numeric layout ID.
-    """
-
     kind: str
     payload_length: int
     layout_id: int
@@ -262,18 +193,6 @@ class Layout:
 
     @classmethod
     def parse(cls, descriptor: dict[str, Any], batch_size: int) -> Layout:
-        """Parse one descriptor and verify its canonical hash and layout ID.
-
-        Args:
-            descriptor: External layout DTO.
-            batch_size: Slot count included in the identity calculation.
-
-        Returns:
-            A typed immutable layout descriptor.
-
-        Raises:
-            ValueError: If the canonical hash or derived layout ID differs.
-        """
 
         segments = tuple(
             Segment(item["name"], item["dtype"], tuple(item["shape"]), item["offset"], item["byte_length"])
@@ -296,23 +215,11 @@ class Layout:
         return cls(descriptor["layout_kind"], descriptor["payload_length"], expected_id, expected_hash, segments)
 
     def segment(self, name: str) -> Segment:
-        """Return the named segment from this validated layout.
-
-        Args:
-            name: Exact negotiated field name.
-
-        Returns:
-            The matching segment descriptor.
-
-        Raises:
-            StopIteration: If the field is absent.
-        """
 
         return next(segment for segment in self.segments if segment.name == name)
 
 
 def generic_cartpole_robot_spec() -> RobotSpec:
-    """Bind canonical CartPole semantics to the stable test-content topology."""
 
     topology = RobotTopology.from_response(
         {
@@ -369,7 +276,6 @@ def generic_cartpole_robot_spec() -> RobotSpec:
 
 
 def generic_cartpole_schema() -> dict[str, list[dict[str, Any]]]:
-    """Return the generic RobotSpec-driven CartPole wire schema."""
 
     spec = generic_cartpole_robot_spec()
     observation_shapes = ObservationShapeTable(
@@ -385,17 +291,6 @@ def generic_cartpole_schema() -> dict[str, list[dict[str, Any]]]:
 
 
 def generic_cartpole_worker_config(num_slots: int, seed: int = 0) -> dict[str, Any]:
-    """Build the Generic Robot Worker Config used by SocketBridge tests.
-
-    Args:
-        num_slots: Positive parallel Slot count.
-        seed: Deterministic Worker Run seed encoded as a string at the wire
-            boundary.
-
-    Returns:
-        A fresh JSON-compatible Worker projection with fixed physics and
-        Cart-Pole Environment and generic SkeletalMesh Robot identifiers.
-    """
     training = load_cartpole_training_config()
     spec = generic_cartpole_robot_spec()
     return {
@@ -457,22 +352,10 @@ def encode_action(
     *,
     step_decimation: int = 1,
 ) -> bytes:
-    """Encode row-major Action values into the negotiated field-major layout.
-
-    Args:
-        layout: Validated Step-action layout.
-        schema: Ordered action fields matching policy columns.
-        actions: Finite ``(num_slots, action_width)`` row-major values.
-
-    Returns:
-        Exact little-endian payload bytes with one contiguous segment per field.
-    """
 
     payload = bytearray(layout.payload_length)
     column = 0
     for field in schema:
-        # The policy matrix is row-major, while the wire contract stores each
-        # named field contiguously across Slots.
         segment = layout.segment(field["name"])
         width = math.prod(field["shape"]) if field["shape"] else 1
         values = np.asarray(actions[:, column : column + width], dtype="<f4", order="C")
@@ -488,24 +371,12 @@ def encode_action(
 
 
 def encode_reset_mask(layout: Layout, num_slots: int, slots: list[int]) -> bytes:
-    """Encode selected Slot IDs into the protocol's little-endian bitset.
-
-    Args:
-        layout: Validated Reset-request layout containing ``system.reset_mask``.
-        num_slots: Negotiated Slot count used for bounds checking.
-        slots: Selected Slot IDs; duplicates set the same bit without changing
-            the request.
-
-    Returns:
-        Exact payload bytes with unused high bits left clear.
-    """
 
     payload = bytearray(layout.payload_length)
     mask = layout.segment("system.reset_mask")
     for slot in slots:
         if slot < 0 or slot >= num_slots:
             raise ValueError(f"reset slot out of range: {slot}")
-        # Little-endian bit numbering makes Slot zero the low bit of byte zero.
         payload[mask.offset + slot // 8] |= 1 << (slot % 8)
     return bytes(payload)
 
@@ -513,19 +384,6 @@ def encode_reset_mask(layout: Layout, num_slots: int, slots: list[int]) -> bytes
 def decode_state(
     layout: Layout, schema: list[dict[str, Any]], payload: bytes
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Decode State fields, Slot faults, and episode indices from one payload.
-
-    Args:
-        layout: Validated state-result layout.
-        schema: Ordered state fields whose columns must match the returned
-            row-major matrix.
-        payload: Exact binary response payload.
-
-    Returns:
-        A tuple of row-major state values, uint16 fault codes, and uint64
-        episode indices. Missing system metadata is represented by zero arrays
-        for compatibility with initial frames.
-    """
 
     if len(payload) != layout.payload_length:
         raise ValueError("state payload length mismatch")
@@ -534,8 +392,6 @@ def decode_state(
     state = np.zeros((num_slots, width), dtype=np.float32)
     column = 0
     for field in schema:
-        # Rebuild policy columns from field-major wire segments while retaining
-        # the schema's declared observation order.
         segment = layout.segment(field["name"])
         field_width = math.prod(field["shape"]) if field["shape"] else 1
         values = np.frombuffer(payload, dtype="<f4", count=num_slots * field_width, offset=segment.offset)

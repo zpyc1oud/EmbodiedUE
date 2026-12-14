@@ -5,7 +5,6 @@
 #include "Templates/Atomic.h"
 #include "Templates/UniquePtr.h"
 
-/** Byte-only transport seam. Protocol state and Frame semantics stay above it. */
 class IUERLTransport
 {
 public:
@@ -24,7 +23,6 @@ public:
 
 TUniquePtr<IUERLTransport> MakeUERLSocketTransport();
 
-/** Deterministic adapter used by protocol unit tests; no socket or Worker dependency. */
 class FUERLInMemoryTransport final : public IUERLTransport
 {
 public:

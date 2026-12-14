@@ -1,5 +1,3 @@
-"""Tests for scripts/reports/generate_pr_evidence.py and TestRun git provenance."""
-
 from __future__ import annotations
 
 from pathlib import Path

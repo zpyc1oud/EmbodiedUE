@@ -1,5 +1,3 @@
-"""Verify Describe-time Robot schema agreement before Initialize commit."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -75,8 +73,6 @@ reset:
 
 
 class _AgreementSession:
-    """Invoke the production bind callback with a reflected but inconsistent descriptor."""
-
     num_slots = 1
 
     def __init__(self) -> None:

@@ -21,7 +21,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from time import perf_counter
 
-# Fixed stage names for one ``UERLDirectEnv.step`` transition, in execution order.
 STAGE_NAMES: tuple[str, ...] = (
     "preprocess",
     "step_roundtrip",
@@ -31,8 +30,6 @@ STAGE_NAMES: tuple[str, ...] = (
     "build_obs",
 )
 
-# Exclusive client-side components of ``step_roundtrip``. They are persisted
-# for accounting and emitted with the existing RSL-RL performance metrics.
 DETAIL_STAGE_NAMES: tuple[str, ...] = (
     "client_action_encode",
     "client_request_validate",

@@ -1,5 +1,3 @@
-"""Consolidated CLI unit tests: dispatcher, check, discovery, runs, flags, and user-input failures."""
-
 from __future__ import annotations
 
 import json
@@ -19,10 +17,6 @@ from uerl.cli import tasks as tasks_cli
 from uerl.cli import train as train_cli
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.training import build_run_config
-
-# ---------------------------------------------------------------------------
-# Unified CLI dispatcher
-# ---------------------------------------------------------------------------
 
 
 def test_unified_tasks_command_forwards_arguments(capsys: pytest.CaptureFixture[str]) -> None:
@@ -46,11 +40,6 @@ def test_unified_command_rejects_unknown_subcommand(command: str, capsys: pytest
         cli.main([command])
     assert exc.value.code == 2
     assert f"unknown command '{command}'" in capsys.readouterr().err
-
-
-# ---------------------------------------------------------------------------
-# Task preflight check
-# ---------------------------------------------------------------------------
 
 
 def test_task_check_json_resolves_registry_config_and_runtime(capsys: pytest.CaptureFixture[str]) -> None:
@@ -82,11 +71,6 @@ def test_task_check_unknown_id_returns_candidates(capsys: pytest.CaptureFixture[
     assert "unknown Task" in output
     assert "UERL-CartPole-Direct-v0" in output
     assert "uerl tasks" in output
-
-
-# ---------------------------------------------------------------------------
-# Task & config discovery
-# ---------------------------------------------------------------------------
 
 
 def test_tasks_json_lists_stable_filtered_rows(capsys: pytest.CaptureFixture[str]) -> None:
@@ -126,11 +110,6 @@ def test_config_json_uses_the_typed_resolver(capsys: pytest.CaptureFixture[str])
     assert len(config["normalized_hash"]) == 64
 
 
-# ---------------------------------------------------------------------------
-# Runs listing
-# ---------------------------------------------------------------------------
-
-
 def _write_run(root: Path, task_id: str, name: str, checkpoint: str) -> None:
     run_directory = root / task_id / name
     if checkpoint == "model_final.pt":
@@ -157,11 +136,6 @@ def test_runs_lists_newest_first_with_the_resumable_checkpoint(
     rows = json.loads(capsys.readouterr().out)
     assert [row["checkpoint"] for row in rows] == ["model_final.pt", "rsl_rl/model_50.pt"]
     assert all(row["task_id"] == task_id for row in rows)
-
-
-# ---------------------------------------------------------------------------
-# Common CLI flags
-# ---------------------------------------------------------------------------
 
 
 def test_train_common_flags_override_task_defaults(
@@ -224,11 +198,6 @@ def test_common_flag_rejects_the_same_dotted_path() -> None:
                 "cuda:0",
             ]
         )
-
-
-# ---------------------------------------------------------------------------
-# Actionable user-input failures
-# ---------------------------------------------------------------------------
 
 
 def test_unknown_task_reports_candidates_before_launching_ue(capsys: pytest.CaptureFixture[str]) -> None:

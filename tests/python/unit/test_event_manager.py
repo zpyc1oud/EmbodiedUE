@@ -1,5 +1,3 @@
-"""EventManager mode scheduling, reset parity, and Session-only effects."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -103,12 +101,10 @@ def _record_call(
     **_params: object,
 ) -> None:
     del generator
-    # A sentinel detects mutations outside the Session bridge.
     bridge.write_robot_reset_values(torch.full((mask.numel(), 1), value), mask)
 
 
 def test_modes_fire_at_correct_timing() -> None:
-    """Each mode fires on apply; available_modes filters empty."""
 
     fired: list[str] = []
 
@@ -143,14 +139,12 @@ def test_modes_fire_at_correct_timing() -> None:
     assert manager.available_modes == frozenset({"startup", "reset", "interval"})
     manager.apply("startup")
     manager.apply("reset", mask=torch.tensor([True, False, True, False]))
-    # First interval countdown is 0.05s; one 0.05 step fires all slots.
     due = manager.apply("interval", dt=0.05)
     assert fired == ["startup", "reset", "interval:4"]
     assert due is not None and bool(due.all())
 
 
 def test_reset_sampling_bit_identical() -> None:
-    """Event reset path matches direct sample bit-for-bit."""
 
     semantics, spec = _cartpole_bundle()
     run_seed = 42
@@ -187,12 +181,10 @@ def test_reset_sampling_bit_identical() -> None:
 
     assert bridge.robot_reset_values is not None
     assert torch.equal(bridge.robot_reset_values, direct)
-    # Unselected rows stay zero in both paths.
     assert torch.equal(direct[2], torch.zeros_like(direct[2]))
 
 
 def test_interval_timers_are_slot_independent() -> None:
-    """Interval countdowns differ across ≥4 Slots."""
 
     def _noop(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
         del bridge, mask, kwargs
@@ -215,7 +207,6 @@ def test_interval_timers_are_slot_independent() -> None:
 
 
 def test_seeded_sequences_reproduce() -> None:
-    """Same seed → same interval fire sequence."""
 
     def _mark(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
         del kwargs
@@ -248,7 +239,6 @@ def test_seeded_sequences_reproduce() -> None:
 
 
 def test_reset_mask_selects_rows() -> None:
-    """Reset apply only touches selected Slots."""
 
     seen_masks: list[torch.Tensor] = []
 
@@ -267,7 +257,6 @@ def test_reset_mask_selects_rows() -> None:
 
 
 def test_events_only_use_session_bridge() -> None:
-    """Mutations appear only as Session bridge calls."""
 
     cfg = EventCfg(
         terms={
@@ -302,7 +291,6 @@ def test_available_modes_omits_empty_modes() -> None:
 
 
 def test_interval_terms_follow_their_own_ranges() -> None:
-    """A fast push cannot pull a slower configured event forward."""
 
     fired: list[tuple[str, list[bool]]] = []
 
@@ -335,7 +323,6 @@ def test_interval_terms_follow_their_own_ranges() -> None:
 
 
 def test_reset_restarts_only_selected_slot_interval() -> None:
-    """New episodes receive a full interval while survivors retain their countdown."""
 
     fired: list[list[bool]] = []
 
@@ -358,7 +345,6 @@ def test_reset_restarts_only_selected_slot_interval() -> None:
 
 
 def test_event_manager_active_terms_find_terms_and_get_set_term_cfg() -> None:
-    """EventManager groups active_terms by mode and supports find_terms, get_term_cfg, and set_term_cfg."""
 
     _, spec = _cartpole_bundle()
     startup_cfg = EventTermCfg(func=_record_call, mode="startup", params={"value": 1.0})

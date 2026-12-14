@@ -184,7 +184,6 @@ namespace
 		}
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		// BasicShapes/Cube has half-height 50 cm: Z = -25 cm with Z scale 0.5 places the floor top cleanly at Z = 0.0 cm.
 		AStaticMeshActor* Ground = World.SpawnActor<AStaticMeshActor>(
 			AStaticMeshActor::StaticClass(),
 			FVector(0.0, 0.0, -25.0),
@@ -213,7 +212,6 @@ namespace
 		const FBoxSphereBounds Bounds = Asset.TargetMesh->GetBounds();
 		const double LowestLocalZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
 		const double LowestPointBelowOrigin = FMath::Max(0.0, -LowestLocalZ);
-		// Give slight margin below reference origin so initial drop and ground_clearance match training scale.
 		return FMath::Max(12.0, LowestPointBelowOrigin + 2.0);
 	}
 }
@@ -755,7 +753,7 @@ void FUERLBehaviorVerificationSession::FinalizeCurrentPhase()
 				Result.MaxTiltDeg);
 		}
 	}
-	else // Stop
+	else
 	{
 		const float StopThreshold = FMath::Max(15.0f, 0.5f * PeakMovePhaseSpeedCmPerSec);
 		const bool bStoppedOk = Result.FinalHorizontalSpeedCmPerSec <= StopThreshold;

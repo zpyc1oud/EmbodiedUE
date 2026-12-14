@@ -1,5 +1,3 @@
-"""Exercise the terrain INITIALIZE and RESET seam against a real UE Worker."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -36,7 +34,6 @@ def _reset_payload(
     levels: tuple[int, ...],
     reset_values: Sequence[float],
 ) -> bytes:
-    """Encode one full-batch reset mask, terrain levels, and valid Robot values."""
 
     payload = bytearray(layout.payload_length)
     mask_segment = layout.segment("system.reset_mask")
@@ -61,7 +58,6 @@ def test_real_ue_negotiates_all_terrain_tiers_and_resets_each_slot(
     tmp_path: Path,
     shared_ue_host: SharedWorkerPool | None,
 ) -> None:
-    """Verify all primitives are generated at INIT and levels travel on RESET."""
 
     assert Path(UE_CMD).exists()
     assert Path(UPROJECT).exists()
@@ -162,7 +158,6 @@ def test_real_ue_negotiates_all_terrain_tiers_and_resets_each_slot(
             assert curriculum.update([1], [1.1], [2.0]) == (1, 1)
             _, third_reset = session.reset(
                 reset_layout.layout_id,
-                # Slot0's unused level deliberately differs; the mask must ignore it.
                 _reset_payload(reset_layout, (False, True), (0, 1), reset_values),
             )
             assert third_reset[result_layout.segment("system.reset_mask").offset] == 2

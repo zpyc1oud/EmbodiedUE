@@ -318,8 +318,6 @@ namespace UERLGenericRobotAssetLoaderDetail
 				SavedDrive.ConstraintIndex = ConstraintIndex;
 				SavedDrive.AngularDrive = Constraint->ProfileInstance.AngularDrive;
 			}
-			// Projection changes joint poses outside the velocity solve. Robot
-			// feedback must describe one physical trajectory in train and deploy.
 			Constraint->DisableProjection();
 			Constraint->SetLinearPositionDrive(false, false, false);
 			Constraint->SetLinearVelocityDrive(false, false, false);

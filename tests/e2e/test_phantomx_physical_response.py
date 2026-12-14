@@ -1,10 +1,3 @@
-"""Bounded real-UE physical traces through Session, wire decode, and DirectEnv.
-
-No policy or optimizer is involved. The native PhysicsResponse suite owns
-analytical mechanics and direct solver-state comparisons. These cases check
-that the product feedback path preserves the completed physical trajectory.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -131,8 +124,6 @@ def _direct_trace(
                         writer.writerow((timestamp, decimation, joint, target, position, velocity))
             arrays = {name: np.asarray(values) for name, values in traces.items()}
             checks = {}
-            # Only D1 gives every solver sample. Never treat sparse D4 rows as a
-            # solver-step position/velocity consistency certificate.
             if decimation == 1:
                 for joint in JOINTS:
                     check = joint_consistency(
@@ -164,7 +155,6 @@ def test_phantomx_completed_state_wire_observation_and_repeatability(
     tmp_path: Path,
     shared_ue_host: SharedWorkerPool,
 ) -> None:
-    """Run fresh D1, D4 and repeated D4 sessions with identical fixed targets."""
     d1 = _direct_trace(tmp_path / "d1", 1, shared_host=shared_ue_host)
     d4 = _direct_trace(tmp_path / "d4", 4, shared_host=shared_ue_host)
     repeated = _direct_trace(tmp_path / "d4-repeat", 4, shared_host=shared_ue_host)
@@ -215,8 +205,6 @@ def _sparse_sequence(
             states = []
             for step in range(200):
                 if step in (50, 100):
-                    # This public event is a root velocity increment, not a force
-                    # in newtons. The two Slots receive distinct bounded impulses.
                     applied = session.event(
                         {
                             "kind": "root_push",
@@ -241,7 +229,6 @@ def _sparse_sequence(
                 action_layout = layouts["step_action"]
                 action = bytearray(action_layout.payload_length)
                 targets = action_layout.segment("robot.actuator.target")
-                # Distinct named patterns expose swapped Slots; no learned action.
                 values = [
                     default + sign * 0.015 * math.sin(step * 0.05 + joint * 0.3)
                     for sign in (-1, 1)
@@ -260,7 +247,6 @@ def test_phantomx_sparse_reset_preserves_unselected_physical_trajectory(
     tmp_path: Path,
     shared_ue_host: SharedWorkerPool,
 ) -> None:
-    """Compare Slot 1 against a fresh same-batch run without an intervening reset."""
     reference = _sparse_sequence(tmp_path / "reference", False, shared_host=shared_ue_host)
     selected = _sparse_sequence(tmp_path / "selected-reset", True, shared_host=shared_ue_host)
     for before, after in zip(reference, selected, strict=True):
@@ -284,7 +270,6 @@ def test_phantomx_physical_state_on_authored_and_generated_flat_ground(
     tmp_path: Path,
     shared_ue_host: SharedWorkerPool,
 ) -> None:
-    """Keep scene results separate; check comparable settled support and state."""
     authored = _direct_trace(tmp_path / "authored-flat", 4, shared_host=shared_ue_host)
     generated = _direct_trace(tmp_path / "generated-flat", 4, generated_flat=True, shared_host=shared_ue_host)
     for label, state in (("authored", authored), ("generated", generated)):
@@ -311,7 +296,6 @@ def test_phantomx_physical_state_on_authored_and_generated_flat_ground(
 
 @pytest.mark.parametrize("decimation", [1, 4])
 def test_phantomx_native_completed_state_matches_same_session_exchange(tmp_path: Path, decimation: int) -> None:
-    """A rotated robot and reversed schema expose frame, permutation and stale-state errors."""
     directory = tmp_path / f"native-wire-d{decimation}"
     directory.mkdir(parents=True)
     capture = directory / "native-physical-feedback.csv"
@@ -349,7 +333,6 @@ def test_phantomx_native_completed_state_matches_same_session_exchange(tmp_path:
         reset_layout = layouts["reset_request"]
         reset = bytearray(reset_layout.payload_length)
         reset[reset_layout.segment("system.reset_mask").offset] = 1
-        # Nonzero root yaw does not change the joint-local angle contract.
         pose = (0.0, 0.0, 0.18, 0.0, 0.0, math.sin(0.3), math.cos(0.3))
         values = []
         for binding in spec.reset:
@@ -438,7 +421,6 @@ def test_declared_rays_refresh_after_step_and_sparse_height_reset(
             struct.pack_into("<i", action, action_layout.segment("step_decimation").offset, 1)
             _, payload = session.step(action_layout.layout_id, bytes(action))
             stepped = decode_wire_state(payload, layouts["step_result"], names, 2)
-            # In free fall, the completed-window heights must change on both Slots.
             assert np.all(stepped[names[1]] > initial[names[1]] + 1e-4)
             np.testing.assert_allclose(
                 stepped[names[1]], np.repeat(-stepped[names[0]][:, 2:3], 2, axis=1), atol=1e-5, rtol=0
@@ -447,7 +429,6 @@ def test_declared_rays_refresh_after_step_and_sparse_height_reset(
             _, payload = session.reset(reset_layout.layout_id, bytes(reset))
             restored = decode_wire_state(payload, layouts["reset_result"], names, 2)
             np.testing.assert_allclose(restored[names[1]][0], [-0.3, -0.3], atol=1e-5, rtol=0)
-            # Reset wire rows outside the mask are zero; DirectEnv merges only selected rows.
             np.testing.assert_array_equal(restored[names[1]][1], [0.0, 0.0])
             _, payload = session.step(action_layout.layout_id, bytes(action))
             continued = decode_wire_state(payload, layouts["step_result"], names, 2)

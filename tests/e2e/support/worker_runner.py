@@ -1,5 +1,3 @@
-"""Launch a real UE Worker through the product runtime modes end to end."""
-
 from __future__ import annotations
 
 import math
@@ -39,7 +37,6 @@ SEED = 0
 
 
 def free_port() -> int:
-    """Reserve one local TCP port for a Worker launch."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
@@ -96,7 +93,6 @@ def _launch_resolved(
     worker_args: Sequence[str],
     log_file: TextIO,
 ) -> subprocess.Popen[str]:
-    """Launch an externally hosted Worker with resolved Session arguments."""
 
     return subprocess.Popen(
         [str(worker_executable), *worker_args, "-uerlattach"],
@@ -125,7 +121,6 @@ def run_owned_command(
     cwd: Path,
     timeout: float,
 ) -> subprocess.CompletedProcess[str]:
-    """Capture a trainer/export child and reclaim its owned tree on failure."""
     from scripts.testing.test_runner_support import stop_owned_process
 
     process = subprocess.Popen(
@@ -159,7 +154,6 @@ def _cleanup_run(
     reason: str,
     terminate_host: bool,
 ) -> int:
-    """Close acquired resources independently while retaining the primary error."""
     primary = sys.exception()
     errors: list[BaseException] = []
     for resource in (env, session):
@@ -196,7 +190,6 @@ def run_session(
     attached: bool = False,
     shared_host: SharedWorkerPool | None = None,
 ) -> dict[str, object]:
-    """Run the real Worker through the product Session and DirectEnv seams."""
 
     assert os.path.exists(UE_CMD), f"UnrealEditor-Cmd not found: {UE_CMD}"
     assert os.path.exists(UPROJECT), f"uproject not found: {UPROJECT}"
@@ -402,12 +395,6 @@ def run_session(
 
 
 def run_pie_attach() -> bool:
-    """Drive StartAttached inside a real Editor PIE GameInstance, then prove reattach.
-
-    Returns:
-        ``True`` after two attached sessions, ordered cleanup, and automation
-        success markers are observed.
-    """
     port = _free_port()
     log_path = worker_log_path("_ue_worker_pie_attach")
     with tempfile.TemporaryDirectory(prefix="uerl-pie-attach-") as run_directory:
@@ -500,7 +487,6 @@ def run_pie_attach() -> bool:
 
 
 def main() -> int:
-    """Run the default Worker regression and return a process-style status code."""
 
     stats = run_session()
     steps = cast(int, stats["steps"])

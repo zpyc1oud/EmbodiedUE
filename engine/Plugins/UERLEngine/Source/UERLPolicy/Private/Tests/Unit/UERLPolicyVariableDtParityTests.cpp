@@ -12,13 +12,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-/**
- * Ticket 11 — sequential variable-dt deploy parity (Unit).
- *
- * Injects recorded raw_state into plan runtime + NNE + action plan — no World /
- * robot physics. Named Unit so UERL.Unit+ auto-collects; no Integration whitelist
- * update required (unlike ticket 16 Controller tests).
- */
 
 namespace UERLPolicyVariableDtParityTestsPrivate
 {
@@ -93,7 +86,6 @@ namespace UERLPolicyVariableDtParityTestsPrivate
 			Test.AddError(FString::Printf(TEXT("%s missing steps"), *CasePath));
 			return false;
 		}
-		// AC_PARITY_DEPLOY_005/006: multi-step observation/action sequence.
 		Test.TestTrue(
 			*FString::Printf(TEXT("%s has >= 3 steps"), *CasePath),
 			StepsValues->Num() >= 3);
@@ -126,7 +118,6 @@ namespace UERLPolicyVariableDtParityTestsPrivate
 			return false;
 		}
 
-		// Build AvailableState layout from step 0 raw_state (same fields every step).
 		const TSharedPtr<FJsonObject> FirstStep = (*StepsValues)[0]->AsObject();
 		if (!FirstStep.IsValid())
 		{
@@ -375,4 +366,4 @@ bool FUERLPolicyVariableDtParityCorpusTest::RunTest(const FString& Parameters)
 	return bAllOk;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

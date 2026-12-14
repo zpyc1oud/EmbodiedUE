@@ -11,8 +11,6 @@ from uerl.core.direct.types import StepContext, TerminationResult
 
 
 class PythonOnlyTask(DirectTask):
-    """A minimal custom Task with Python action/observation/reward functions."""
-
     def __init__(self) -> None:
         super().__init__(DirectTaskConfig())
 

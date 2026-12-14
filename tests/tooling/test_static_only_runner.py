@@ -1,9 +1,9 @@
-"""Tests for scripts/dev.py check static preset."""
-
 from __future__ import annotations
 
 import shlex
+import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -85,5 +85,26 @@ def test_mismatched_scope_is_rejected_before_creating_a_run(
     monkeypatch.setattr(TestRun, "__init__", unexpected_run)
     with pytest.raises(SystemExit) as error:
         dev.main(command.split())
+    assert error.value.code == 2
+    assert hint in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("entry", "flag", "hint"),
+    [
+        (run_all_tests.static_main, "--ue-automation-only", "test all --ue-automation-only"),
+        (run_all_tests.main, "--static-only", "check static"),
+    ],
+)
+def test_direct_entrypoint_hints_when_argv_is_none(
+    entry: Callable[[list[str] | None], int],
+    flag: str,
+    hint: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["run_all_tests", flag])
+    with pytest.raises(SystemExit) as error:
+        entry(None)
     assert error.value.code == 2
     assert hint in capsys.readouterr().err

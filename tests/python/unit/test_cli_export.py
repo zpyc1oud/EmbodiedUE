@@ -1,5 +1,3 @@
-"""Check offline export contract and capability preflight without launching Unreal Engine."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -137,7 +135,6 @@ def test_offline_export_skips_session_open_and_defaults_to_uerlpol(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Offline export writes .uerlpol directly from export_contract.yaml without starting UE."""
 
     run_dir, checkpoint, _ = _prepare_saved_run_with_contract(monkeypatch, tmp_path)
 
@@ -171,7 +168,6 @@ def test_online_flag_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Legacy --online flag is removed and rejected by CLI parsing."""
 
     _, checkpoint, output = _prepare_saved_run_with_contract(monkeypatch, tmp_path)
     with pytest.raises(SystemExit) as exc_info:
@@ -184,7 +180,6 @@ def test_offline_export_rejects_mismatched_contract_task_id(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Offline export refuses an export_contract.yaml whose task_id differs from the Run."""
 
     _, checkpoint, output = _prepare_saved_run_with_contract(
         monkeypatch,

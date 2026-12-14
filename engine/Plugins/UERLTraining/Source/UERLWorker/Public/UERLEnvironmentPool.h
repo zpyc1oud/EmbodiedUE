@@ -82,8 +82,6 @@ public:
 	const TArray<uint64>& EpisodeIndices() const { return Episodes; }
 
 #if WITH_DEV_AUTOMATION_TESTS
-	// Independent test capture uses the Environment-owned frame, never the
-	// moving robot Actor transform as a substitute for the Slot origin.
 	const FUERLSlotContext* PhysicalTestSlot(int32 SlotId) const
 	{
 		return Slots.IsValidIndex(SlotId) ? &Slots[SlotId] : nullptr;
@@ -106,7 +104,6 @@ private:
 		bool bAdvanceEpisode,
 		FString& OutError);
 
-	// Keep original overrides alive while transient training materials replace them.
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, TStrongObjectPtr<UPhysicalMaterial>> OriginalGroundMaterials;
 	TUniquePtr<IUERLEnvironment> Environment;
 	TUniquePtr<IUERLRobot> Robot;

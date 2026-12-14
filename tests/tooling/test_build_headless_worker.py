@@ -1,5 +1,3 @@
-"""Tests for the headless worker build/cook CLI helper."""
-
 from __future__ import annotations
 
 import subprocess

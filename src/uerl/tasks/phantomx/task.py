@@ -21,8 +21,6 @@ from uerl.tasks.phantomx.mdp_terms import collect_phantomx_metrics
 
 @runtime_checkable
 class _BatchResizableCommandSource(Protocol):
-    """Command source that can rebuild itself for a new Slot batch size."""
-
     def with_batch_size(self, batch_size: int) -> CommandSource:
         pass
 

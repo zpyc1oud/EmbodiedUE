@@ -175,8 +175,6 @@ bool FUERLPolicyNetworkBuildWidthsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Widths must come from model descriptors, not from plan/config constants.
-	// Plan group width happens to match, but the network reports descriptor widths.
 	TestEqual(TEXT("input width from descriptor"), Network.InputWidth(), 8);
 	TestEqual(TEXT("output width from descriptor"), Network.OutputWidth(), 4);
 	TestTrue(TEXT("network is built"), Network.IsBuilt());
@@ -244,7 +242,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyNetworkNoDoubleNormTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyNetworkTestsPrivate;
-	// Critical: mean≠0 / std≠1 fixture. Double-normalization in C++ would miss expected.
 	FString CorpusDir;
 	FString Error;
 	TestTrue(TEXT("resolve policynet corpus"), ResolvePolicyNetCorpusDir(CorpusDir, Error));
@@ -304,7 +301,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyNetworkPhantomXParityTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyNetworkTestsPrivate;
-	// Same 18 expected floats as the NNE parity fixture, tolerance 2e-5.
 	FString CorpusDir;
 	FString Error;
 	TestTrue(TEXT("resolve policynet corpus"), ResolvePolicyNetCorpusDir(CorpusDir, Error));
@@ -362,7 +358,6 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("CookedModelData outer is PolicyAsset"), CookedData->GetOuter(), static_cast<UObject*>(Asset.Get()));
 
-	// Passing an unloaded artifact proves Build uses CookedModelData directly without reading Artifact ONNX bytes.
 	FUERLPolicyArtifact UnloadedArtifact;
 	FUERLPolicyNetwork Network;
 	if (!TestTrue(TEXT("build directly from CookedModelData"), Network.Build(UnloadedArtifact, Error, CookedData)))
@@ -374,7 +369,6 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("cooked model output width"), Network.OutputWidth(), 4);
 	const bool bParityOk = EvaluateReviewedCase(*this, Network, CorpusDir, TEXT("mlp_2x64"));
 
-	// PreSave must refresh missing CookedModelData and survive empty or invalid bytes without crashing.
 	Asset->CookedModelData = nullptr;
 	{
 		FObjectSaveContextData SaveData;
@@ -398,7 +392,7 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 
 	return bParityOk;
 }
-#endif // WITH_EDITOR
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyNetworkTransientLifecycleTest,
@@ -459,4 +453,4 @@ bool FUERLPolicyNetworkTransientLifecycleTest::RunTest(const FString& Parameters
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

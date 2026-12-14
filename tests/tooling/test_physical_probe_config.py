@@ -1,5 +1,3 @@
-"""Resolve real-process physical fixtures without launching an engine."""
-
 import csv
 import re
 import struct
@@ -24,7 +22,6 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
     decimation: int,
     generated: bool,
 ) -> None:
-    # Configuration-only check: reserve no socket and launch no process.
     config = build_probe_config(tmp_path / "run", slots, decimation, generated_flat=generated)
     assert config.session.mode == LaunchMode.LAUNCH
     assert config.worker.slot_count == slots
@@ -60,7 +57,6 @@ def test_physical_probe_attaches_to_the_port_selected_by_the_shared_host(tmp_pat
 
 @pytest.mark.parametrize("valid,fault", [(1, 0), (0, 0), (1, 3)])
 def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault: int) -> None:
-    # This tests the capture's acceptance logic, not layout negotiation or UE.
     layout = Layout(
         "step_result",
         24,

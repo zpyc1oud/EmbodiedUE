@@ -1,5 +1,3 @@
-"""Verify the product RSL-RL adapter without starting a UE process."""
-
 from __future__ import annotations
 
 from typing import Any, cast
@@ -11,16 +9,12 @@ from uerl.training.rsl_rl import UERLVecEnvWrapper
 
 
 class _FakeTask:
-    """Provide the generic task metadata consumed by the adapter constructor."""
-
     num_actions = 1
     max_episode_steps = 8
     max_episode_duration_s = None
 
 
 class _FakeDirectEnv:
-    """Record delegated calls while returning DirectEnv-shaped batches."""
-
     def __init__(self) -> None:
         self.num_envs = 2
         self.device = torch.device("cpu")
@@ -32,14 +26,12 @@ class _FakeDirectEnv:
         self.close_reasons: list[str] = []
 
     def get_observations(self) -> dict[str, torch.Tensor]:
-        """Return a four-feature policy group."""
 
         return {"policy": torch.zeros(2, 4)}
 
     def step(
         self, actions: torch.Tensor
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
-        """Return one mixed termination/timeout transition."""
 
         self.step_actions.append(actions.clone())
         return (
@@ -55,19 +47,16 @@ class _FakeDirectEnv:
         )
 
     def reset(self, *, seed: int | None = None) -> tuple[dict[str, torch.Tensor], dict[str, Any]]:
-        """Record an explicit all-Slot reset."""
 
         self.reset_seeds.append(seed)
         return {"policy": torch.full((2, 4), 3.0)}, {"episode_index": torch.zeros(2, dtype=torch.uint64)}
 
     def close(self, reason: str) -> None:
-        """Record the delegated close reason."""
 
         self.close_reasons.append(reason)
 
 
 def test_wrapper_maps_observations_done_and_timeout_without_resetting() -> None:
-    """Prove RSL-RL sees Direct observations and combined done masks."""
 
     fake = _FakeDirectEnv()
     wrapper = UERLVecEnvWrapper(cast(UERLDirectEnv, fake), cfg={"name": "test"})
@@ -88,7 +77,6 @@ def test_wrapper_maps_observations_done_and_timeout_without_resetting() -> None:
 
 
 def test_wrapper_forwards_episode_buffer_explicit_reset_and_close() -> None:
-    """Prove runner setup and lifecycle calls remain delegated to DirectEnv."""
 
     fake = _FakeDirectEnv()
     wrapper = UERLVecEnvWrapper(cast(UERLDirectEnv, fake))
@@ -106,7 +94,6 @@ def test_wrapper_forwards_episode_buffer_explicit_reset_and_close() -> None:
 
 
 def test_wrapper_bootstraps_only_timeouts_without_physical_termination() -> None:
-    """A fall on the time limit remains terminal for PPO value targets."""
 
     class _OverlappingTerminationEnv(_FakeDirectEnv):
         def step(

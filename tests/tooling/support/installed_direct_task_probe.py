@@ -1,5 +1,3 @@
-"""Run the installed Direct Task wheel through the shared DirectEnv lifecycle."""
-
 from __future__ import annotations
 
 import importlib
@@ -92,8 +90,6 @@ def _robot_spec() -> RobotSpec:
 
 
 class _ScriptedSession:
-    """Supply one deterministic CartPole transition to the installed Task."""
-
     num_slots = 1
 
     def __init__(self, robot_spec: RobotSpec) -> None:

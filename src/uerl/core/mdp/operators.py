@@ -44,8 +44,6 @@ import torch
 from uerl.core.mdp.plan import ParamValue, PlanOp
 from uerl.errors import ConfigError
 
-# Sentinel evaluate for source ops. PlanExecutor must specialize these; calling
-# the sentinel directly is a programming error.
 _SOURCE_EVALUATE: Final[object] = object()
 
 OutputWidthFn = Callable[[Sequence[int], Mapping[str, ParamValue]], int]
@@ -57,10 +55,9 @@ class OperatorSpec:
     """One registered plan operator."""
 
     name: str
-    arity: int  # -1 = variadic
+    arity: int
     output_width: OutputWidthFn
     evaluate: EvaluateFn | object
-    # A single type, or a tuple of types meaning a union (e.g. ``(float, tuple)``).
     param_schema: Mapping[str, type | tuple[type, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -421,12 +418,10 @@ def _param_width(_widths: Sequence[int], params: Mapping[str, ParamValue]) -> in
     return cast(int, params["width"])
 
 
-# Built-in closed set.
 register_operator(
     OperatorSpec(
         name="select",
         arity=0,
-        # Width lives on PlanOp (ticket 02); source derivation is skipped in the executor.
         output_width=lambda _widths, _params: 0,
         evaluate=_SOURCE_EVALUATE,
         param_schema={"field": str},
@@ -510,7 +505,6 @@ register_operator(
         arity=1,
         output_width=_fixed_width_3,
         evaluate=_projected_gravity_evaluate,
-        # Conventional world gravity is (0, 0, -1); always pass explicitly.
         param_schema={"gravity": tuple},
     )
 )
@@ -520,7 +514,6 @@ register_operator(
         arity=1,
         output_width=_identity_width,
         evaluate=_joint_pos_rel_evaluate,
-        # Default pose is an operator param from robot declaration — never a C++ constant.
         param_schema={"default": tuple},
     )
 )

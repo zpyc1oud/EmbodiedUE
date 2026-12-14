@@ -1,5 +1,3 @@
-"""Shared Test Data Builders for offline Python unit and integration tests."""
-
 from __future__ import annotations
 
 import math
@@ -72,7 +70,6 @@ def build_revolute_joint_payload(
     upper_limit: float = 1.0,
     parent_x: float = 0.0,
 ) -> dict[str, object]:
-    """Build a canonical 1-DOF revolute joint descriptor payload."""
     parent_frame = (
         _IDENTITY_FRAME
         if parent_x == 0.0
@@ -106,7 +103,6 @@ def build_chain_topology(
     lower_limit: float = -1.0,
     upper_limit: float = 1.0,
 ) -> RobotTopology:
-    """Build a serial-chain RobotTopology connecting consecutive bodies."""
     if len(body_names) != len(joint_names) + 1:
         raise ValueError("body_names must contain exactly len(joint_names) + 1 entries")
     joints = [
@@ -138,7 +134,6 @@ def build_phantomx_robot_spec(
     offset_legs: bool = True,
     parent_x: float | None = None,
 ) -> RobotSpec:
-    """Build a merged PhantomX RobotSpec using the canonical 6-leg topology."""
     training = (
         load_phantomx_training_config(training_path) if training_path is not None else load_phantomx_training_config()
     )
@@ -168,7 +163,6 @@ def build_phantomx_robot_spec(
 
 
 def build_cartpole_robot_spec() -> RobotSpec:
-    """Build a merged canonical CartPole RobotSpec for offline unit tests."""
     config = parse_robot_config(_CARTPOLE_SPEC_YAML)
     pole_frame = {"position_metres": [0.0, 0.0, 0.1], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]}
     topology = RobotTopology.from_response(
@@ -227,7 +221,6 @@ def build_step_context(
     fault_dtype: torch.dtype = torch.uint16,
     transition_dt: float | None = None,
 ) -> StepContext:
-    """Build a valid default StepContext with optional field overrides."""
     if rows is None:
         rows = int(episode_steps.shape[0]) if episode_steps is not None else 2
     steps = episode_steps if episode_steps is not None else torch.zeros(rows, dtype=torch.long)
@@ -248,7 +241,6 @@ def build_step_context(
 
 
 def build_tiny_mlp_onnx(input_width: int, output_width: int) -> bytes:
-    """Build a minimal real 2-layer MLP ONNX model (MatMul+Add twice)."""
     import onnx
     from onnx import TensorProto, helper
 
@@ -280,7 +272,6 @@ def build_tiny_mlp_onnx(input_width: int, output_width: int) -> bytes:
 
 
 def build_sample_observation_plan(policy_width: int, *, sentinel_output: str = "joint") -> ObservationPlan:
-    """Build a minimal 1-op ObservationPlan for policy artifact/export tests."""
     return ObservationPlan(
         state_requirements=("robot.joint.left_c1.joint_position",),
         ops=(
@@ -299,7 +290,6 @@ def build_sample_observation_plan(policy_width: int, *, sentinel_output: str = "
 
 
 def build_sample_action_plan(policy_width: int) -> ActionPlan:
-    """Build a minimal policy_action -> clip ActionPlan for artifact/export tests."""
     return ActionPlan(
         ops=(
             PlanOp(op="policy_action", inputs=(), output="raw", width=policy_width),
@@ -318,7 +308,6 @@ def build_sample_action_plan(policy_width: int) -> ActionPlan:
 
 
 def build_sample_robot_runtime(*, actuator_count: int = 2) -> RobotRuntime:
-    """Build a minimal RobotRuntime with uniform synthetic actuators."""
     return RobotRuntime(
         actuators=tuple(
             RobotRuntimeActuator(
@@ -334,7 +323,6 @@ def build_sample_robot_runtime(*, actuator_count: int = 2) -> RobotRuntime:
 
 
 def build_sample_policy_metadata() -> ArtifactMetadata:
-    """Build deterministic ArtifactMetadata for offline policy tests."""
     return ArtifactMetadata(
         run_hash="a" * 64,
         git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},
@@ -366,7 +354,6 @@ def build_sample_policy_artifact(
 
 
 def build_tiny_robot_spec(*, include_contact_force: bool = False) -> RobotSpec:
-    """Build a minimal 1-joint (base -> hip -> link) RobotSpec for manager unit tests."""
     contact_block = "  - type: contact_force\n    body: base\n" if include_contact_force else ""
     config = parse_robot_config(
         f"""
@@ -415,7 +402,6 @@ def build_phantomx_state(
     post_turn_command: torch.Tensor | None = None,
     keep_scalar_dims: bool = False,
 ) -> dict[str, torch.Tensor]:
-    """Build a valid PhantomX raw_state dict matching ``robot_observation_schema``."""
     terrain_shape = shapes.shape_for(ObsType.TERRAIN_HEIGHT)
     jp = (
         torch.tensor([a.default_pos for a in spec.actuators]).repeat(num_envs, 1)

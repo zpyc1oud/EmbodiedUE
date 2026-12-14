@@ -251,8 +251,6 @@ void UUERLSessionSubsystem::HandleSessionEnded(EUERLSessionEndReason Reason)
 			: UERLProcessExitCode::RuntimeFailure;
 		UE_LOG(LogUERLWorker, Display, TEXT("[VERIFY] Worker process exit requested code=%u reason=%d"),
 			ExitCode, static_cast<int32>(Reason));
-		// A process-owned Worker is terminal once its explicit Session resources are gone.
-		// Exit immediately so unrelated Editor async work cannot delay the ownership boundary.
 		FPlatformMisc::RequestExitWithStatus(
 			true, ExitCode, TEXT("UUERLSessionSubsystem::HandleSessionEnded"));
 	}

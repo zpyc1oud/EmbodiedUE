@@ -683,10 +683,6 @@ def _same_clock(left: object, right: object) -> bool:
         left_number, right_number = float(left), float(right)
     except (TypeError, ValueError):
         return False
-    # Chaos quantizes each solver dt to binary32 before accumulating its double
-    # clock. The relative rounding bound is 2**-24; casting only the accumulated
-    # total can land on the other side of a binary32 rounding boundary. Retain
-    # raw timestamps and the stricter float32 comparison for command values.
     return (
         math.isfinite(left_number)
         and math.isfinite(right_number)

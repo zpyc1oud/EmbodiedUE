@@ -1,5 +1,3 @@
-"""Generate read-only Python and C++ wire protocol constants from protocol/bridge_protocol.json."""
-
 from __future__ import annotations
 
 import argparse
@@ -25,7 +23,6 @@ def _parse_hex_or_int(raw: str | int, *, field: str) -> int:
 
 
 def load_protocol_schema(schema_path: Path) -> dict[str, Any]:
-    """Load and validate the declarative bridge protocol schema."""
 
     data: dict[str, Any] = json.loads(schema_path.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1:
@@ -37,7 +34,6 @@ def load_protocol_schema(schema_path: Path) -> dict[str, Any]:
 
 
 def render_python(schema: dict[str, Any]) -> str:
-    """Render the read-only Python constants module."""
 
     wire = schema["wire"]
     magic = _parse_hex_or_int(wire["magic"], field="wire.magic")
@@ -115,7 +111,6 @@ def render_python(schema: dict[str, Any]) -> str:
 
 
 def render_cpp(schema: dict[str, Any]) -> str:
-    """Render the read-only C++ header included by UERLProtocol.h and UERLBridgeTypes.h."""
 
     wire = schema["wire"]
     magic = _parse_hex_or_int(wire["magic"], field="wire.magic")
@@ -222,7 +217,6 @@ def render_cpp(schema: dict[str, Any]) -> str:
 
 
 def generate_outputs(repo_root: Path, schema_path: Path) -> dict[Path, str]:
-    """Render all generated protocol artifacts keyed by absolute output path."""
 
     schema = load_protocol_schema(schema_path)
     return {
@@ -232,7 +226,6 @@ def generate_outputs(repo_root: Path, schema_path: Path) -> dict[Path, str]:
 
 
 def run_codegen(repo_root: Path, schema_path: Path, *, check: bool) -> list[Path]:
-    """Write or verify generated protocol files; return list of stale paths in check mode."""
 
     rendered = generate_outputs(repo_root, schema_path)
     stale: list[Path] = []
@@ -248,7 +241,6 @@ def run_codegen(repo_root: Path, schema_path: Path, *, check: bool) -> list[Path
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for protocol codegen and CI drift verification."""
 
     parser = argparse.ArgumentParser(description="Generate or verify Python/C++ SocketBridge protocol constants.")
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)

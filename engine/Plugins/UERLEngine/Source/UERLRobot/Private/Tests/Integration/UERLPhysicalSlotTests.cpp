@@ -64,8 +64,6 @@ bool FUERLPhysicalSparseResetTest::RunTest(const FString& Parameters)
             const FVector Origin(Slot * 1000.0, 0.0, 300.0);
             Slots.Add(FUERLSlotContext{ Slot, Origin, 0.0, FVector::UpVector, {} });
             Slots.Last().CollisionProfile = CollisionPlan.Profile(Slot);
-            // A real isolated Environment owner is part of the product spawn
-            // contract. Keep its geometry below this gravity-free fixture.
             AActor* Environment = World->SpawnActor<AActor>();
             if (!Environment) { AddError(TEXT("missing Slot Environment owner")); return false; }
             UBoxComponent* Floor = NewObject<UBoxComponent>(Environment);
@@ -115,14 +113,12 @@ bool FUERLPhysicalSparseResetTest::RunTest(const FString& Parameters)
         const float Commands[2] = { 0.4f, -0.7f };
         FUERLNamedActionReader Reader(Binding, { Commands, 2, 1 });
         if (!Robot->ApplyCommands(Reader, Error)) { AddError(Error); return false; }
-        Meshes[0]->AddImpulse(FVector(2.0, 0.0, 0.0), FName(TEXT("cart")), false); // +0.02 N s
-        Meshes[1]->AddImpulse(FVector(-4.0, 0.0, 0.0), FName(TEXT("cart")), false); // -0.04 N s
+        Meshes[0]->AddImpulse(FVector(2.0, 0.0, 0.0), FName(TEXT("cart")), false);
+        Meshes[1]->AddImpulse(FVector(-4.0, 0.0, 0.0), FName(TEXT("cart")), false);
         for (int32 Step = 0; Step < 200; ++Step)
         {
             if (Step == 100 && ResetSelected)
             {
-                // Queue a one-step force immediately before reset. Both this
-                // accumulator and the already held command must be cleared.
                 Meshes[0]->AddForce(FVector(30.0, 0.0, 0.0), FName(TEXT("cart")), false);
                 FUERLResetBatch Reset;
                 Reset.Rows.Add(Initial.Rows[0]);

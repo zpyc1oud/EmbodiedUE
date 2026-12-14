@@ -1,5 +1,3 @@
-"""Check effective configuration before any UE process exists."""
-
 from dataclasses import replace
 from pathlib import Path
 

@@ -1,5 +1,3 @@
-"""Verify explicit RobotConfig parsing and RobotSpec binding."""
-
 from __future__ import annotations
 
 from pathlib import Path

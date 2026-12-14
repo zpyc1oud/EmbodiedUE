@@ -95,7 +95,6 @@ namespace UERLGenericRobotTestsPrivate
 		return Box;
 	}
 
-	/** PhantomX position actuators with the Python asset gains and reference pose. */
 	inline FUERLSkeletalMeshRobotRuntimeConfig PhantomXRuntimeConfig(const FVector& GroundOrigin)
 	{
 		FUERLSkeletalMeshRobotRuntimeConfig Config;

@@ -35,13 +35,7 @@ struct FUERLPlanOp
 	FUERLPlanParams Params;
 };
 
-/**
- * Versioned observation plan (data only).
- *
- * Lives in UERLInterface until ticket 05 introduces UERLPolicy; migrate the
- * header/implementation into that module then without changing the JSON
- * contract.
- */
+/** Versioned observation plan (data only). */
 struct FUERLObservationPlan
 {
 	int32 PlanVersion = 1;
@@ -55,7 +49,7 @@ struct FUERLObservationPlan
 	UERLINTERFACE_API bool Validate(FString& OutError) const;
 };
 
-/** Versioned action plan (data only). Same migration path as observation plans. */
+/** Versioned action plan (data only). */
 struct FUERLActionPlan
 {
 	int32 PlanVersion = 1;

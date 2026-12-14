@@ -1,5 +1,3 @@
-"""Verify the training CLI's explicit Run and resume contract."""
-
 from __future__ import annotations
 
 from pathlib import Path

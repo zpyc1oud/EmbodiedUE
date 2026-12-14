@@ -1,5 +1,3 @@
-"""The CLI reports invalid profiles as JSON without launching UE."""
-
 import json
 from pathlib import Path
 

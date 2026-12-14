@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from ..core.mdp.managers.curriculum import CurriculumManager
     from ..tasks.registry import TaskRegistry
 
-# Session data and Task math stay on CPU even when the PPO runner uses CUDA.
 ENVIRONMENT_DEVICE = "cpu"
 TERRAIN_CURRICULUM_TERM = "terrain"
 

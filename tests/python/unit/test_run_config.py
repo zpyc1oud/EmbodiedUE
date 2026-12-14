@@ -1,5 +1,3 @@
-"""Export and play rebuild Robot, timing and Task settings from the Run that trained them."""
-
 from __future__ import annotations
 
 import json

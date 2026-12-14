@@ -1,5 +1,3 @@
-"""Static checks use filesystem fixtures, never a UE process."""
-
 import json
 from pathlib import Path
 
@@ -40,9 +38,7 @@ def test_missing_empty_and_lfs_assets_fail_when_robot_is_requested(tmp_path: Pat
         asset.unlink()
     else:
         asset.write_bytes(contents)
-    # Default host check is robot-agnostic.
     assert check_host(selected).ok
-    # Explicit --robot cartpole dynamically validates the registered robot asset.
     report = check_host(selected, robot_ids=("cartpole",))
     failures = [check for check in report.checks if not check.ok]
     assert len(failures) == 1
@@ -103,7 +99,6 @@ def test_directory_instead_of_executable_fails(tmp_path: Path) -> None:
 
 
 def make_host(root: Path) -> HostProfile:
-    """Create dummy files, not usable UE binaries or valid UE content."""
     files = [
         "UE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe",
         "UE/Engine/Content/Maps/Entry.umap",

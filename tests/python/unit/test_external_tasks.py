@@ -1,5 +1,3 @@
-"""Exercise the explicit external Task registration boundary."""
-
 from importlib.metadata import EntryPoint, EntryPoints
 
 import pytest
@@ -21,7 +19,6 @@ def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> 
     )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
     assert create_default_registry(external_tasks=()).list() == builtins
-    # Loading the real factory proves discovery reaches existing duplicate validation.
     from uerl.errors import RegistryError
 
     with pytest.raises(RegistryError, match=r"cartpole.*already registered") as error:

@@ -1,5 +1,3 @@
-"""Verify the current SocketBridge-driven UE Worker through black-box E2E tests."""
-
 from __future__ import annotations
 
 from typing import cast
@@ -22,7 +20,6 @@ from tests.e2e.support.worker_runner import run_pie_attach, run_session
 
 
 def test_initialize_releases_one_physics_frame_without_starting_an_episode() -> None:
-    """Complete Initialize only after one UE-owned physics frame and no Task Step."""
     stats = run_session(num_steps=0)
 
     assert stats["initialize_stabilization_frames"] == [1]
@@ -33,7 +30,6 @@ def test_initialize_releases_one_physics_frame_without_starting_an_episode() -> 
 
 
 def test_normal_worker_step_reset_chain(shared_ue_host: SharedWorkerPool) -> None:
-    """Prove real physics, VecEnv shapes, and sparse reset behavior over 200 steps."""
     stats = run_session(num_steps=200, shared_host=shared_ue_host)
 
     assert stats["steps"] == 200
@@ -43,32 +39,27 @@ def test_normal_worker_step_reset_chain(shared_ue_host: SharedWorkerPool) -> Non
 
 
 def test_invalid_physics_gate_is_rejected() -> None:
-    """Reject invalid Worker physics configuration with a stable Initialize error."""
     assert run_negative_gate() is True
     print("[VERIFY] invalid physics gate is rejected")
 
 
 def test_same_input_is_repeatable(shared_ue_host: SharedWorkerPool) -> None:
-    """Verify three same-machine runs stay within the documented tolerance."""
     assert run_repeat(runs=3, steps=120, shared_host=shared_ue_host) is True
     print("[VERIFY] repeated runs are deterministic within tolerance")
 
 
 def test_long_running_worker_remains_stable(shared_ue_host: SharedWorkerPool) -> None:
-    """Verify a bounded long run stays alive and observes physical motion."""
     assert run_stability(steps=600, shared_host=shared_ue_host) is True
     print("[VERIFY] bounded long-run stability holds")
 
 
 def test_destructive_envelope_errors_are_stable(shared_ue_host: SharedWorkerPool) -> None:
-    """Verify malformed envelope, config, and state requests return stable errors."""
 
     run_envelope_error_matrix(shared_host=shared_ue_host)
     print("[VERIFY] state, sequence, session, config, key, and layout errors are stable")
 
 
 def test_timeout_and_half_close_fail_fast() -> None:
-    """Verify handshake, disconnect, and active-step failures stop within deadlines."""
 
     assert max(run_timeout_and_half_close().values()) <= 2.5
     assert run_pre_ready_shutdown() <= 2.5
@@ -78,7 +69,6 @@ def test_timeout_and_half_close_fail_fast() -> None:
 
 
 def test_none_and_viewport_share_one_physics_path() -> None:
-    """Verify rendering changes presentation only, not the fixed input trajectory."""
     headless = run_session(num_steps=60, presentation="none")
     viewport = run_session(num_steps=60, presentation="viewport")
 
@@ -95,7 +85,6 @@ def test_none_and_viewport_share_one_physics_path() -> None:
 
 
 def test_attached_shutdown_preserves_host_process() -> None:
-    """Verify an attached Session cleans up Worker resources without owning UE."""
     stats = run_session(num_steps=20, presentation="viewport", attached=True)
 
     assert stats["host_survived_shutdown"] is True
@@ -104,7 +93,6 @@ def test_attached_shutdown_preserves_host_process() -> None:
 
 
 def test_failure_cleanup_respects_process_ownership() -> None:
-    """Verify Reset WorkerFatal closes resources without killing an attached host."""
     assert run_initialize_failure() is True
     assert run_reset_failure(attached=False) is True
     assert run_reset_failure(attached=True) is True
@@ -113,6 +101,5 @@ def test_failure_cleanup_respects_process_ownership() -> None:
 
 
 def test_editor_pie_attach_can_restart_session() -> None:
-    """Verify public StartAttached works in a real PIE GameInstance and can be reused."""
     assert run_pie_attach() is True
     print("[VERIFY] Editor/PIE attach public surface is reusable")

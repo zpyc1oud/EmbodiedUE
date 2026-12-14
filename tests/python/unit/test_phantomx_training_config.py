@@ -1,5 +1,3 @@
-"""Verify the canonical PhantomX training configuration."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -22,7 +20,6 @@ from uerl.training.runner import run_training
 
 
 def test_phantomx_uses_isaac_lab_physics_and_control_range() -> None:
-    """Run PhantomX at 200 Hz with the configured inclusive frame range."""
 
     config = load_phantomx_training_config()
 
@@ -33,7 +30,6 @@ def test_phantomx_uses_isaac_lab_physics_and_control_range() -> None:
 
 
 def test_phantomx_50hz_training_uses_time_equivalent_runner_and_action_smoothing() -> None:
-    """Preserve the validated 30 Hz physical horizons while controlling at 50 Hz."""
 
     config = load_phantomx_training_config()
 
@@ -44,7 +40,6 @@ def test_phantomx_50hz_training_uses_time_equivalent_runner_and_action_smoothing
 
 
 def test_phantomx_preserves_episode_horizon_without_a_stall_gate() -> None:
-    """Keep the 20 s timeout while letting slow motion continue."""
 
     config = load_phantomx_training_config()
     control_dt_min = config.worker.physics_dt * config.worker.decimation[0]
@@ -69,7 +64,6 @@ def test_phantomx_observation_contract_removes_base_contact_but_keeps_terrain_in
 
 
 def test_phantomx_command_speeds_do_not_exceed_the_flat_ground_target() -> None:
-    """Cap random route speeds at the validated 0.5 m/s flat-ground target."""
 
     command = load_phantomx_training_config().task.command
 
@@ -95,7 +89,6 @@ def test_training_uses_physical_time_ppo_objective() -> None:
 
 
 def test_old_objective_checkpoint_rejected_before_worker(tmp_path: Path) -> None:
-    """Old robust models cannot silently resume into the physical-time objective."""
 
     old_checkpoint = tmp_path / "old.pt"
     torch.save({"infos": {"uerl_curriculum": {}}}, old_checkpoint)

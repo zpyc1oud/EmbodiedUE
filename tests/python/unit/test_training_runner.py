@@ -1,5 +1,3 @@
-"""Verify the generic training assembly and direct option boundary."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -31,7 +29,6 @@ from uerl.training import (
 
 
 def test_parse_config_options_uses_direct_path_value_syntax() -> None:
-    """Keep raw values intact while accepting repeated dotted options."""
 
     assert parse_config_options(["--worker.slot_count", "32", "--runner.max_iterations", "150"]) == {
         "worker.slot_count": "32",
@@ -51,14 +48,12 @@ def test_parse_config_options_uses_direct_path_value_syntax() -> None:
     ],
 )
 def test_parse_config_options_rejects_non_contract_syntax(entries: list[str]) -> None:
-    """Reject missing values, duplicates, equals syntax, and task flags."""
 
     with pytest.raises(ValueError, match=r"missing value|duplicate configuration path|expected --<dotted-path>"):
         parse_config_options(entries)
 
 
 def test_build_run_config_resolves_max_iterations_as_typed_field(tmp_path: Path) -> None:
-    """Route a direct max-iteration path through the Resolver and hash."""
 
     config = build_run_config(
         CARTPOLE_TASK_ID,
@@ -76,7 +71,6 @@ def test_build_run_config_resolves_max_iterations_as_typed_field(tmp_path: Path)
 
 
 def test_launch_overrides_keep_worker_port_in_launch_arguments(tmp_path: Path) -> None:
-    """Build one generic launch mapping without task-specific values."""
 
     overrides = build_launch_overrides(
         ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
@@ -91,7 +85,6 @@ def test_launch_overrides_keep_worker_port_in_launch_arguments(tmp_path: Path) -
 
 
 def test_launch_overrides_default_to_headless_null_rhi(tmp_path: Path) -> None:
-    """Keep the default Worker headless with the UE-required none-mode flags."""
 
     overrides = build_launch_overrides(
         ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
@@ -109,7 +102,6 @@ def test_launch_overrides_default_to_headless_null_rhi(tmp_path: Path) -> None:
 
 
 def test_project_default_engine_uses_deploy_substepping() -> None:
-    """Play uses synchronous Chaos substeps; Worker launch overrides lockstep."""
 
     ini = Path(__file__).resolve().parents[3] / "engine" / "Config" / "DefaultEngine.ini"
     text = ini.read_text(encoding="utf-8")
@@ -119,7 +111,6 @@ def test_project_default_engine_uses_deploy_substepping() -> None:
 
 
 def test_launch_overrides_viewport_open_a_window_without_null_rhi(tmp_path: Path) -> None:
-    """Emit windowed viewport flags and drop the RHI-disabling headless flags."""
 
     overrides = build_launch_overrides(
         ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
@@ -163,7 +154,6 @@ def test_launch_overrides_gameplay_preserve_map_player_without_observer(tmp_path
 
 
 def test_rsl_rl_config_derives_generic_names_and_ignores_dynamic_iterations(tmp_path: Path) -> None:
-    """Keep task-specific naming optional and max iterations out of RSL-RL data."""
 
     train_config = build_rsl_rl_train_config(build_training_config(tmp_path / "run"))
 
@@ -178,7 +168,6 @@ def _make_recording_runner(
     order: list[str] | None = None,
     load_kwargs: dict[str, object] | None = None,
 ) -> type[object]:
-    """Build a fake RSL-RL runner class that records lifecycle calls."""
 
     class _RecordingRunner:
         def __init__(self, _env: object, _cfg: object, *, log_dir: str, device: str) -> None:
@@ -233,7 +222,6 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Drive the generic lifecycle with seams and verify one iteration source."""
 
     raw_session = Mock()
     task = Mock()
@@ -267,7 +255,6 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     assert calls["map_location"] == "cpu"
     assert calls["restore_curriculum"] is True
     assert calls["skip_curriculum_terms"] == ()
-    # Resume resets every Slot inside load; learn then staggers the timeouts.
     assert calls["order"] == [
         "capability:train",
         "capability:train",
@@ -287,7 +274,6 @@ def test_run_training_preflights_missing_task_methods_before_opening_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A Task without action/observation/reward paths fails before UE startup."""
 
     import uerl.training.runner as runner_module
 
@@ -311,7 +297,6 @@ def test_run_evaluation_preflights_missing_task_methods_before_opening_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Evaluation uses the same DirectTask contract and rejects it before UE."""
 
     import uerl.training.runner as runner_module
 
@@ -335,7 +320,6 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Keep UE/Task tensors on CPU while the RSL-RL runner targets CUDA."""
 
     config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, device="cuda:0", checkpoint=None))
@@ -368,7 +352,6 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
 
 
 def test_resolve_runner_device_handles_auto_and_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Resolve auto to cuda:0 when CUDA is available, else cpu; preserve explicit devices."""
 
     import torch
 
@@ -387,7 +370,6 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Disable automatic terrain promotion when a fixed level is requested."""
 
     config = build_training_config(tmp_path / "run")
     config = replace(
@@ -430,7 +412,6 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
 def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
     operation: str, terrain_level: int | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Include the same terms in train/play, but never restore playback over a selected tier."""
     import uerl.training.runner as module
     from tests.terrain import isolated_terrain_run
 
@@ -473,7 +454,6 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Close the acquired Session when DirectEnv setup raises."""
 
     import uerl.training.runner as runner_module
 
@@ -497,7 +477,6 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Evaluate deterministic actions and report episode-level fall metrics."""
 
     import torch
     from tensordict import TensorDict
@@ -653,7 +632,6 @@ def test_run_evaluation_marks_task_trace_incomplete_if_session_open_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Persist an incomplete trace when evaluation cannot acquire its Worker Session."""
 
     import yaml
 
@@ -685,7 +663,6 @@ def test_run_evaluation_marks_task_trace_incomplete_if_task_setup_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Persist an incomplete trace when Task setup fails before opening UE."""
 
     import yaml
 
@@ -711,7 +688,6 @@ def test_run_evaluation_marks_task_trace_incomplete_if_task_setup_fails(
 
 
 def test_dominant_frequency_ignores_constant_signal_and_finds_peak() -> None:
-    """Keep gait frequency instrumentation tied to sampled physical time."""
 
     import math
 
@@ -724,7 +700,6 @@ def test_dominant_frequency_ignores_constant_signal_and_finds_peak() -> None:
 
 
 def test_gait_frequency_uses_actual_variable_sample_times() -> None:
-    """Alternating 5/35 ms observations retain a 2 Hz physical oscillation."""
 
     import math
 
@@ -745,7 +720,6 @@ def test_run_training_rejects_missing_resume_before_opening_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """An explicit resume path must never silently start a fresh training run."""
 
     config = build_run_config(
         CARTPOLE_TASK_ID,

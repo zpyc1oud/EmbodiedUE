@@ -1,5 +1,3 @@
-"""Flat PhantomX walk: frozen policy vector, rewards, physical targets and runtime metrics."""
-
 from __future__ import annotations
 
 import json
@@ -86,7 +84,6 @@ def _state_from_case(case: Mapping[str, object]) -> dict[str, torch.Tensor]:
 
 
 def test_obs_reward_termination_parity() -> None:
-    """Flat walking must match the frozen corpus (tol 1e-6)."""
 
     from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 
@@ -140,7 +137,6 @@ def test_obs_reward_termination_parity() -> None:
 
 
 def test_metric_keys_match_task() -> None:
-    """Phantomx/* metric key sets are identical."""
 
     params = PhantomXTaskConfig()
     spec = _robot_spec()
@@ -153,7 +149,6 @@ def test_metric_keys_match_task() -> None:
     assert composed_keys == task_keys
     assert set(PHANTOMX_METRIC_OWNERSHIP) == composed_keys
     assert set(PHANTOMX_METRIC_OWNERSHIP.values()) <= {"lib", "reward_manager", "task"}
-    # Episode_Termination/* is named by DirectTask, not the env.
     assert {"Episode_Termination/base_contact", "Episode_Termination/timeout"} <= set(task.collect_metrics(ctx, terms))
 
 
@@ -184,12 +179,11 @@ def test_phantomx_effort_and_reset_metrics_use_actuator_joint_order(
     ctx = task.context_with_command(_context(task, state))
     targets = torch.tensor([[index * 0.1 for index in range(18)]])
     for index, actuator in enumerate(spec.actuators):
-        # Different velocities expose a permutation even when positions align.
         velocity = (index + 1) * 0.2
         state[f"robot.joint.{actuator.joint}.joint_velocity"] = torch.tensor([[velocity]])
-        targets[0, index] += 0.02 * velocity  # 25 * offset cancels 0.5 * velocity.
+        targets[0, index] += 0.02 * velocity
     if overload:
-        targets[0, 0] += 0.2  # One joint requests 5 Nm: 2.2 Nm above its limit.
+        targets[0, 0] += 0.2
     ctx = replace(
         ctx,
         raw_state=state,

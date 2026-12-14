@@ -20,8 +20,6 @@ _VALID_MODES: frozenset[str] = frozenset({"startup", "reset", "interval"})
 
 
 class _PreparedEventTerm:
-    """One assembled event term with resolved params."""
-
     __slots__ = ("name", "func", "mode", "interval_range_s", "params")
 
     def __init__(

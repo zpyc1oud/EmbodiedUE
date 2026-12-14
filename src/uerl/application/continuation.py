@@ -12,7 +12,6 @@ from ..core.config.canonical import to_jsonable
 from ..errors import ConfigError
 from .run_config import RESOLVED_CONFIG_FILENAME, RunConfigSource, load_run_config_source
 
-# Changes here affect process placement, evidence or the additional training budget.
 _ALLOWED_CHANGES = frozenset(
     {
         "session.mode",

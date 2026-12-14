@@ -1,8 +1,3 @@
-"""Current flat-walk actor vs five independently recorded 109-wide vectors.
-
-The live 111-wide policy appends two gait-phase features to the recorded fields.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,8 +41,6 @@ def test_walk_plan_has_root_relative_contract_and_width_111() -> None:
     assert dt.width == 1
     assert dict(dt.params) == {"scale": 100.0}
     assert "offset_default" not in {op.op for op in plan.ops}
-    # Field selection is by name; slice start is a structural param, not a bare
-    # offset into a flattened Worker blob.
     assert all((op.op != "select") or isinstance(op.params.get("field"), str) for op in plan.ops)
 
 
@@ -63,7 +56,6 @@ def test_walk_plan_has_root_relative_contract_and_width_111() -> None:
     ids=lambda path: path.stem,
 )
 def test_python_matches_handwritten(case_path: Path) -> None:
-    """Policy output equals the handwritten vector without contact force."""
 
     payload = json.loads(case_path.read_text(encoding="utf-8"))
     contacts = payload["contacts"]
@@ -79,7 +71,6 @@ def test_python_matches_handwritten(case_path: Path) -> None:
     plan = _walk_plan()
     assert plan.state_requirements == recorded.state_requirements
     assert plan.groups["policy"][:-1] == recorded.groups["policy"]
-    # Independent selects can be scheduled in a different order by the compiler.
     assert {op.output: op for op in plan.ops if op.output != "gait_phase"} == {op.output: op for op in recorded.ops}
 
     raw_state: dict[str, torch.Tensor] = {}
@@ -105,7 +96,6 @@ def test_python_matches_handwritten(case_path: Path) -> None:
         )["policy"]
         .reshape(-1)
     )
-    # The default 2 Hz gait is a quarter cycle into the episode at 0.125 s.
     expected = torch.tensor([*payload["expected"], 1.0, 0.0], dtype=torch.float32)
     assert actual.shape == expected.shape == (111,)
     differences = (actual - expected).abs()

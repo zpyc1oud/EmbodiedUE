@@ -65,10 +65,6 @@ namespace
 		return false;
 	}
 
-	/**
-	 * Parse ``robot.<joint|body>.<part>.<type>`` into a runtime observation selector.
-	 * The part name is used directly — no remapping table.
-	 */
 	bool ParseObservationSelector(
 		FName FieldName,
 		FUERLSkeletalMeshRuntimeObservation& Out,
@@ -229,7 +225,6 @@ bool FUERLPolicyController::InitializeFromBytes(
 	FString& OutError,
 	UNNEModelData* CookedModelData)
 {
-	// Full teardown before (re)building — soft Reset() only clears history buffers.
 	Shutdown();
 	OutError.Reset();
 
@@ -308,7 +303,6 @@ bool FUERLPolicyController::BeginHotSwap(
 		return false;
 	}
 
-	// Validate actuator joint set compatibility against ActivePipeline.
 	const TArray<FUERLPolicyRobotRuntimeActuator>& ActiveActuators = ActivePipeline.Artifact.RobotRuntime().Actuators;
 	const TArray<FUERLPolicyRobotRuntimeActuator>& NewActuators = Candidate->Artifact.RobotRuntime().Actuators;
 	if (NewActuators.Num() != ActiveActuators.Num())
@@ -387,7 +381,6 @@ bool FUERLPolicyController::BeginHotSwap(
 		return true;
 	}
 
-	// Crossfade path: build union observation/input config on the live robot.
 	FUERLSkeletalMeshRobotRuntimeConfig UnionConfig = NewRuntimeConfig;
 	UnionConfig.Actuators.Reset(ActiveActuators.Num());
 	for (const FUERLPolicyRobotRuntimeActuator& Source : ActiveActuators)

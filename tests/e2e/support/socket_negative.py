@@ -1,5 +1,3 @@
-"""Run destructive real-process checks for the U4 SocketBridge state machine."""
-
 from __future__ import annotations
 
 import socket
@@ -60,10 +58,8 @@ def _run_error_case(
 
 
 def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) -> dict[str, str]:
-    """Run malformed envelope cases and compare each stable protocol error code."""
 
     def unknown_field(client: SocketBridgeClient) -> dict[str, object]:
-        """Send an Initialize DTO with an unknown critical field."""
 
         request = {
             "task_id": "uerl.task.cartpole.v1",
@@ -77,7 +73,6 @@ def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) ->
         return client.request_error(protocol.INITIALIZE, request)
 
     def wrong_layout(client: SocketBridgeClient) -> dict[str, object]:
-        """Send a Step header with an altered negotiated layout identity."""
 
         client.initialize()
         layout = client.layouts["step_action"]
@@ -88,7 +83,6 @@ def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) ->
         )
 
     def step_before_ready(client: SocketBridgeClient) -> dict[str, object]:
-        """Send Step after Initialize but before Ready acknowledgement."""
 
         client.initialize(acknowledge_ready=False)
         layout = client.layouts["step_action"]
@@ -97,7 +91,6 @@ def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) ->
         )
 
     def legacy_worker_config(client: SocketBridgeClient) -> dict[str, object]:
-        """Reject removed v1 Worker DTO fields under protocol v2."""
 
         worker_config = deepcopy(client.worker_config)
         worker_config["environment"]["reset_distributions"] = {}
@@ -131,8 +124,6 @@ def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) ->
             "SESSION_MISMATCH",
         ),
         "unknown_field": (unknown_field, "PAYLOAD_INVALID"),
-        # The envelope is valid JSON; the removed fields are rejected while
-        # parsing the worker configuration itself.
         "legacy_worker_config": (legacy_worker_config, "CONFIG_REJECTED"),
         "wrong_layout": (wrong_layout, "PAYLOAD_INVALID"),
     }
@@ -166,11 +157,6 @@ def _connect_raw(port: int, timeout_s: float = 120.0) -> socket.socket:
 
 
 def run_timeout_and_half_close() -> dict[str, float]:
-    """Measure handshake timeout and client half-close failure latency.
-
-    Returns:
-        A mapping from destructive case name to elapsed failure seconds.
-    """
 
     durations: dict[str, float] = {}
     for name, send_partial in (("timeout", False), ("half_close", True)):
@@ -203,11 +189,6 @@ def run_timeout_and_half_close() -> dict[str, float]:
 
 
 def run_post_ready_disconnect() -> float:
-    """Close a Ready client socket and measure Worker shutdown latency.
-
-    Returns:
-        Seconds from the client-side disconnect until the Worker exits.
-    """
 
     port = _free_port()
     log_path = worker_log_path("_ue_worker_post_ready_disconnect")
@@ -242,11 +223,6 @@ def run_post_ready_disconnect() -> float:
 
 
 def run_pre_ready_shutdown() -> float:
-    """Shutdown after Initialize but before Ready and measure Worker exit latency.
-
-    Returns:
-        Seconds from the pre-Ready shutdown request until the Worker exits.
-    """
 
     port = _free_port()
     log_path = worker_log_path("_ue_worker_pre_ready_shutdown")
@@ -279,11 +255,6 @@ def run_pre_ready_shutdown() -> float:
 
 
 def run_active_step_timeout() -> float:
-    """Force an over-deadline active Step and verify physics cancellation.
-
-    Returns:
-        Seconds from Step submission until the Worker stops.
-    """
 
     port = _free_port()
     log_path = worker_log_path("_ue_worker_active_step_timeout")
@@ -335,14 +306,6 @@ def run_active_step_timeout() -> float:
 
 
 def run_reset_failure(*, attached: bool) -> bool:
-    """Force Reset failure and verify cleanup respects process ownership.
-
-    Args:
-        attached: Whether the Worker host is externally owned and must survive.
-
-    Returns:
-        ``True`` after log evidence and ownership assertions pass.
-    """
 
     ownership = "attached" if attached else "process"
     port = _free_port()
@@ -402,7 +365,6 @@ def run_reset_failure(*, attached: bool) -> bool:
 
 
 def run_initialize_failure() -> bool:
-    """Fail after Pool creation and verify no initialized resources survive."""
 
     port = _free_port()
     log_path = worker_log_path("_ue_worker_initialize_failure")
@@ -440,11 +402,6 @@ def run_initialize_failure() -> bool:
 
 
 def run_invalid_attached_config() -> bool:
-    """Reject an invalid attached command line without killing the host.
-
-    Returns:
-        ``True`` when the host remains alive and no Bridge listener opens.
-    """
 
     port = _free_port()
     log_path = worker_log_path("_ue_worker_invalid_attached_config")

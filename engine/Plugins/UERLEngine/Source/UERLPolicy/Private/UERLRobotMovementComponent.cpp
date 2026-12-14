@@ -378,7 +378,6 @@ FUERLLocomotionCommandUE UUERLRobotMovementComponent::ComputeLocomotionCommandUE
 		return Out;
 	}
 
-	// OrientToMovement (default): align heading to desired movement direction; turn in place past ReverseAngleThreshold.
 	if (DesiredVel2D.SizeSquared() <= KINDA_SMALL_NUMBER)
 	{
 		return Out;

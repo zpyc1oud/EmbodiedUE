@@ -129,8 +129,6 @@ namespace
 
 	const USceneComponent* ResolveBlueprintRootTemplate(const UClass* HostClass)
 	{
-		// Check the most-derived CDO first so inherited native roots with Blueprint-overridden
-		// properties (such as AUERLRobotPawn::RobotMesh->SkeletalMesh) are inspected directly.
 		if (const AActor* DerivedCDO = HostClass ? Cast<AActor>(HostClass->GetDefaultObject(false)) : nullptr)
 		{
 			if (const USceneComponent* DerivedRoot = DerivedCDO->GetRootComponent())
@@ -139,7 +137,6 @@ namespace
 			}
 		}
 
-		// For Blueprints inheriting Actor/Pawn with no native RootComponent, inspect SCS RootNodes.
 		TArray<const UClass*> ClassChain;
 		for (const UClass* Cursor = HostClass; Cursor && Cursor->IsChildOf(AActor::StaticClass()); Cursor = Cursor->GetSuperClass())
 		{
@@ -669,7 +666,7 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 		FString Error;
 		if (!Asset->LoadArtifact(Parsed, Error))
 		{
-			continue; // bytes issues are reported by CollectArtifactIssues
+			continue;
 		}
 		const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(Snapshot, Parsed.Timing(), true);
 		if (Gate.Tier == EUERLPhysicsCompatibilityTier::Ready)

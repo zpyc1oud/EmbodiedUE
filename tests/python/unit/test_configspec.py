@@ -1,5 +1,3 @@
-"""Verify the @configspec configuration declaration helper."""
-
 from __future__ import annotations
 
 import math
@@ -23,46 +21,34 @@ from uerl.errors import ConfigError
 
 @configspec
 class Level3Cfg:
-    """Innermost nested configuration with a default."""
-
     gamma: float = 0.99
     name: str = "level3"
 
 
 @configspec
 class Level2Cfg:
-    """Middle nested configuration with a default child."""
-
     beta: int = 2
     child: Level3Cfg = Level3Cfg()
 
 
 @configspec
 class Level1Cfg:
-    """Outer configuration used by nested construction tests."""
-
     alpha: int = 1
     child: Level2Cfg = Level2Cfg()
 
 
 @configspec
 class RequiredInnerCfg:
-    """Nested required leaf used for missing-field path checks."""
-
     value: float = spec_field(default=MISSING, gt=0.0, finite=True)
 
 
 @configspec
 class RequiredOuterCfg:
-    """Outer required nesting used for missing-field path checks."""
-
     inner: RequiredInnerCfg = MISSING
 
 
 @configspec
 class SampleCfg:
-    """Constrained fields for validating inclusive and exclusive bounds."""
-
     learning_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
     num_steps: int = spec_field(default=MISSING, gt=0, integral=True)
     clip: tuple[float, float] | None = None
@@ -70,8 +56,6 @@ class SampleCfg:
 
 @configspec
 class BoundCfg:
-    """Single-bound fields used to pin inclusive/exclusive boundary semantics."""
-
     gt_value: float = spec_field(default=0.0, gt=0.0)
     ge_value: float = spec_field(default=0.0, ge=0.0)
     lt_value: float = spec_field(default=0.0, lt=1.0)
@@ -80,22 +64,16 @@ class BoundCfg:
 
 @configspec
 class OptionalCfg:
-    """Optional field used to distinguish explicit None from MISSING."""
-
     rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
     label: str | None = None
 
 
 def test_nested_defaults_apply_from_mapping() -> None:
-    """Nested three-level mapping uses each layer's defaults."""
 
-    # Arrange
     payload: dict[str, Any] = {"child": {"child": {}}}
 
-    # Act
     cfg = from_mapping(Level1Cfg, payload)
 
-    # Assert
     assert cfg.alpha == 1
     assert cfg.child.beta == 2
     assert cfg.child.child.gamma == 0.99
@@ -103,12 +81,9 @@ def test_nested_defaults_apply_from_mapping() -> None:
 
 
 def test_missing_required_field_reports_full_path() -> None:
-    """MISSING fields raise CONFIG_MISSING_FIELD with full path."""
 
-    # Arrange
     payload: dict[str, Any] = {"inner": {}}
 
-    # Act / Assert
     with pytest.raises(ConfigError) as raised:
         from_mapping(RequiredOuterCfg, payload)
 
@@ -117,12 +92,9 @@ def test_missing_required_field_reports_full_path() -> None:
 
 
 def test_unknown_key_reports_path() -> None:
-    """Unknown keys raise CONFIG_UNKNOWN_KEY at that path."""
 
-    # Arrange
     payload = {"alpha": 1, "unexpected": True}
 
-    # Act / Assert
     with pytest.raises(ConfigError) as raised:
         from_mapping(Level1Cfg, payload)
 
@@ -131,7 +103,6 @@ def test_unknown_key_reports_path() -> None:
 
 
 def test_nested_unknown_key_reports_path() -> None:
-    """Unknown nested keys include the parent path."""
 
     payload = {"inner": {"value": 1.0, "extra": 1}}
 
@@ -143,7 +114,6 @@ def test_nested_unknown_key_reports_path() -> None:
 
 
 def test_type_mismatch() -> None:
-    """Wrong types raise CONFIG_TYPE_MISMATCH."""
 
     with pytest.raises(ConfigError) as raised:
         from_mapping(SampleCfg, {"learning_rate": "fast", "num_steps": 1})
@@ -153,9 +123,7 @@ def test_type_mismatch() -> None:
 
 
 def test_bound_semantics() -> None:
-    """Gt/ge/lt/le accept or reject values exactly on the bound."""
 
-    # Arrange / Act — values just inside each bound succeed
     ok = from_mapping(
         BoundCfg,
         {
@@ -170,7 +138,6 @@ def test_bound_semantics() -> None:
     assert ok.lt_value == 0.9
     assert ok.le_value == 1.0
 
-    # Assert — exclusive / inclusive boundary rejections
     with pytest.raises(ConfigError) as gt_err:
         from_mapping(BoundCfg, {"gt_value": 0.0, "ge_value": 0.0, "lt_value": 0.5, "le_value": 0.5})
     assert gt_err.value.code == "CONFIG_OUT_OF_RANGE"
@@ -193,7 +160,6 @@ def test_bound_semantics() -> None:
 
 
 def test_finite_rejects_non_finite() -> None:
-    """Finite=True rejects nan/inf/-inf with CONFIG_NOT_FINITE."""
 
     for bad in (math.nan, math.inf, -math.inf):
         with pytest.raises(ConfigError) as raised:
@@ -203,7 +169,6 @@ def test_finite_rejects_non_finite() -> None:
 
 
 def test_integral_rejects_bool() -> None:
-    """Integral=True rejects bool even though bool subclasses int."""
 
     with pytest.raises(ConfigError) as raised:
         from_mapping(SampleCfg, {"learning_rate": 0.1, "num_steps": True})
@@ -213,20 +178,16 @@ def test_integral_rejects_bool() -> None:
 
 
 def test_to_dict_canonical_round_trip() -> None:
-    """To_dict feeds canonical/hash and round-trips to the same instance."""
 
-    # Arrange
     cfg = from_mapping(
         SampleCfg,
         {"learning_rate": 0.01, "num_steps": 8, "clip": [0.0, 1.0]},
     )
 
-    # Act
     exported = to_dict(cfg)
     digest = sha256_hex(canonical_json(exported))
     restored = from_mapping(SampleCfg, exported)
 
-    # Assert
     assert exported == {"learning_rate": 0.01, "num_steps": 8, "clip": [0.0, 1.0]}
     assert to_jsonable(exported) == exported
     assert len(digest) == 64
@@ -234,7 +195,6 @@ def test_to_dict_canonical_round_trip() -> None:
 
 
 def test_replace_keeps_original_and_rejects_unknown_field() -> None:
-    """replace leaves the source unchanged and rejects unknown override names."""
 
     cfg = from_mapping(SampleCfg, {"learning_rate": 0.01, "num_steps": 4})
     updated = replace(cfg, num_steps=8)
@@ -250,7 +210,6 @@ def test_replace_keeps_original_and_rejects_unknown_field() -> None:
 
 
 def test_nested_configspec_accepts_constructed_instance() -> None:
-    """Nested @configspec fields reuse an already-built instance as-is."""
 
     child = from_mapping(Level3Cfg, {"gamma": 0.5, "name": "given"})
     cfg = from_mapping(Level2Cfg, {"beta": 9, "child": child})
@@ -260,7 +219,6 @@ def test_nested_configspec_accepts_constructed_instance() -> None:
 
 
 def test_none_is_allowed_for_optional_fields_but_missing_required_is_not() -> None:
-    """Explicit None is valid for optional fields; MISSING required fields are not."""
 
     cfg = from_mapping(OptionalCfg, {"label": None, "rate": 0.5})
     assert cfg.label is None
@@ -273,7 +231,6 @@ def test_none_is_allowed_for_optional_fields_but_missing_required_is_not() -> No
 
 
 def test_from_mapping_fails_before_returning_instance() -> None:
-    """Construction errors raise before any instance is returned."""
 
     result: SampleCfg | None = None
     with pytest.raises(ConfigError):
@@ -282,14 +239,12 @@ def test_from_mapping_fails_before_returning_instance() -> None:
 
 
 def test_missing_sentinel_is_falsy() -> None:
-    """MISSING remains a falsy required-field sentinel."""
 
     assert repr(MISSING) == "MISSING"
     assert not MISSING
 
 
 def test_config_not_mapping_at_root_and_nested() -> None:
-    """Non-mapping payloads raise CONFIG_NOT_MAPPING."""
 
     with pytest.raises(ConfigError) as root:
         from_mapping(Level1Cfg, ["not", "a", "mapping"])  # type: ignore[arg-type]
@@ -303,8 +258,6 @@ def test_config_not_mapping_at_root_and_nested() -> None:
 
 @configspec
 class LiteralCfg:
-    """Literal and sequence constraints used by training YAML migrations."""
-
     mode: Literal["train", "eval"] = spec_field(default=MISSING)
     name: str = spec_field(default=MISSING, min_length=1)
     dims: tuple[int, ...] = spec_field(default=MISSING, min_length=1, item_gt=0)
@@ -312,7 +265,6 @@ class LiteralCfg:
 
 
 def test_literal_min_length_and_item_gt_constraints() -> None:
-    """Literal, min_length, and item_gt reject invalid values with stable codes."""
 
     ok = from_mapping(
         LiteralCfg,
@@ -364,13 +316,10 @@ def test_literal_min_length_and_item_gt_constraints() -> None:
 
 @configspec
 class OrderedRangeCfg:
-    """Ordered pair constraint for nested range tuples."""
-
     span: tuple[float, float] = spec_field(default=MISSING, ordered=True)
 
 
 def test_ordered_tuple_requires_lower_not_greater_than_upper() -> None:
-    """ordered=True rejects inverted or non-finite pairs with stable codes."""
 
     ok = from_mapping(OrderedRangeCfg, {"span": [-0.1, 0.2]})
     assert ok.span == (-0.1, 0.2)
@@ -388,21 +337,16 @@ def test_ordered_tuple_requires_lower_not_greater_than_upper() -> None:
 
 @configspec
 class UnionNamesCfg:
-    """Multi-alternative Union coerce used by RobotEntityCfg-style fields."""
-
     names: str | tuple[str, ...] | None = None
 
 
 @configspec
 class DerivedRoundTripCfg:
-    """Public fields plus a derived underscore field that must not export."""
-
     label: str = ""
     _resolved_ids: tuple[int, ...] = field(default=())
 
 
 def test_union_str_tuple_none_coercion() -> None:
-    """Union alternatives coerce independently; null stays None."""
 
     as_str = from_mapping(UnionNamesCfg, {"names": "hip_.*"})
     assert as_str.names == "hip_.*"
@@ -418,7 +362,6 @@ def test_union_str_tuple_none_coercion() -> None:
 
 
 def test_underscore_fields_round_trip_and_reject_overrides() -> None:
-    """to_dict omits _fields; from_mapping/replace reject underscore keys."""
 
     cfg = DerivedRoundTripCfg(label="base", _resolved_ids=(1, 2))
     exported = to_dict(cfg)
@@ -441,7 +384,6 @@ def test_underscore_fields_round_trip_and_reject_overrides() -> None:
 
 
 def test_require_all_rejects_omitted_defaults_recursively() -> None:
-    """require_all=True enforces explicit keys on both root and nested specs."""
 
     with pytest.raises(ConfigError) as root_missing:
         from_mapping(Level1Cfg, {"child": {"beta": 2, "child": {"gamma": 0.5, "name": "x"}}}, require_all=True)
@@ -479,18 +421,14 @@ class MixedParentCfg:
 
 
 def test_field_level_require_all_and_strenum_round_trip() -> None:
-    """spec_field(..., require_all=True) and StrEnum coerce and round-trip cleanly."""
 
-    # Default Python construction works on StrictChildCfg directly.
     assert StrictChildCfg().mode is _SampleMode.FAST
 
-    # Omitting optional_flag succeeds while omitting child.steps raises CONFIG_MISSING_FIELD.
     with pytest.raises(ConfigError) as missing_child:
         from_mapping(MixedParentCfg, {"child": {"mode": "safe"}})
     assert missing_child.value.code == "CONFIG_MISSING_FIELD"
     assert missing_child.value.path == "child.steps"
 
-    # Invalid StrEnum value raises CONFIG_OUT_OF_RANGE.
     with pytest.raises(ConfigError) as bad_enum:
         from_mapping(MixedParentCfg, {"child": {"mode": "turbo", "steps": 4}})
     assert bad_enum.value.code == "CONFIG_OUT_OF_RANGE"

@@ -19,8 +19,6 @@ from .config import build_rsl_rl_train_config, resolve_runner_device
 
 
 class _ContractVecEnv(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped
-    """Supply the pinned RSL constructor with the recorded batch-one observation layout."""
-
     num_envs = 1
     max_episode_length = 1
     device = ENVIRONMENT_DEVICE

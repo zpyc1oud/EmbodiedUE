@@ -61,8 +61,6 @@ def velocity_command_from_latches(
 
 @runtime_checkable
 class _CommandCurriculumProtocol(Protocol):
-    """Typed contract for the PhantomX command curriculum term."""
-
     @property
     def turn_enabled(self) -> torch.Tensor: ...
 

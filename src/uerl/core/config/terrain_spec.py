@@ -73,10 +73,6 @@ class TerrainCfg:
     cell_size: tuple[float, float] = spec_field(default=MISSING, item_gt=0.0)
     border_width: float = spec_field(default=MISSING, ge=0.0, finite=True)
     tiers: tuple[TerrainTierCfg, ...] = spec_field(default=MISSING)
-    # Default true keeps PhantomX walkable. CartPole sets false so the plane is
-    # QueryOnly — the skeletal-mesh prismatic joint is the rail, and physics
-    # collision on the plane freezes the cart (same reason the old track used
-    # QueryOnly).
     physics_collision: bool = True
 
 

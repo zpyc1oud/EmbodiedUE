@@ -1,5 +1,3 @@
-"""Exercise the platform's procedural Worker independently of the bundled flat task."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -11,7 +9,6 @@ from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
 
 def terrain_config() -> dict[str, object]:
-    """Return one compact config containing every supported UE primitive."""
 
     return {
         "num_levels": 3,
@@ -45,7 +42,6 @@ def terrain_config() -> dict[str, object]:
 
 
 def isolated_terrain_run(overrides: Mapping[str, str]) -> ResolvedRunConfig:
-    """Use the stock robot and task, but configure three isolated 5 m tiles per Slot."""
 
     source = load_run_config_source(PHANTOMX_TASK_ID, None)
     worker = replace(

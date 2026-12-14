@@ -38,7 +38,6 @@ namespace
 			ValuesSI[Index] = Spec.DefaultValues[Index];
 		}
 
-		// Override with user-edited UE-unit asset defaults for non-locomotion channels.
 		if (const FUERLPolicyChannelDefault* CustomDefault = Asset.CustomChannelDefaults.FindByPredicate(
 			[&Spec](const FUERLPolicyChannelDefault& Entry) { return Entry.Name == Spec.Name; }))
 		{
@@ -216,7 +215,6 @@ bool FUERLPolicyRuntimeHost::Start(
 	Config.GroundTraceChannel = Settings.GroundTraceChannel;
 	Config.bPreserveAuthoredCollisionProfile = true;
 
-	// Measure standing clearance only for floating-base robots; fixed-base assemblies stay mounted in place.
 	MeasuredStandingClearanceCm = 0.0;
 	MeasuredInitialRootHeightMeters = 0.0;
 	MeasuredGroundOrigin = Config.GroundOrigin;

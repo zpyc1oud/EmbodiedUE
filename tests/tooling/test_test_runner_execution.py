@@ -1,5 +1,3 @@
-"""Run small real subprocesses and independent Automation completion fixtures."""
-
 from __future__ import annotations
 
 import argparse
@@ -97,7 +95,6 @@ def test_interrupt_records_result_and_cleans_owned_process(tmp_path: Path, monke
 def test_automation_requires_current_log_and_completion(tmp_path: Path, content: str | None, expected: int) -> None:
     run = TestRun(tmp_path, ["UE"], 10)
     run.stages[0].status = "passed"
-    # A successful old log in the parent directory must not be used.
     (tmp_path / "UERLHost.log").write_text(
         "Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n**** TEST COMPLETE. EXIT CODE: 0 ****",
     )
@@ -237,12 +234,11 @@ def test_missing_native_filter_is_rejected(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def _linux_process_exited(state_file: Path) -> bool:
-    # The kernel can reap the child between exists() and read_text(). Read once.
     try:
         state = state_file.read_text().split(") ", 1)[1].split()[0]
     except FileNotFoundError:
         return True
-    return state == "Z"  # Exited and awaiting reaping by the container's init.
+    return state == "Z"
 
 
 @pytest.mark.parametrize("content,exited", [(None, True), ("12 (python) Z 1", True), ("12 (python) S 1", False)])

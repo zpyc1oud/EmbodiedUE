@@ -1,5 +1,3 @@
-"""Machine profiles reach each command's Session boundary without running UE."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -99,7 +97,6 @@ def test_profile_and_path_precedence_reaches_session(
         args += ["--host-profile", str(profiles["explicit"])]
     expected_executable = profiles[selector].parent / f"{selector}.exe"
     expected_project = profiles[selector].parent / f"{selector}.uproject"
-    # Relative flags resolve from cwd, not from the selected profile's folder.
     if explicit_paths in ("executable", "both"):
         expected_executable = Path("flag.exe").resolve()
         args += ["--ue-executable", "flag.exe"]

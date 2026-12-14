@@ -74,8 +74,6 @@ def _empty_mapping() -> MappingProxyType[str, torch.Tensor]:
 
 @dataclass(frozen=True, slots=True)
 class _CompiledOp:
-    """Pre-resolved execution metadata for one PlanOp."""
-
     op: PlanOp
     spec: OperatorSpec
     input_indices: tuple[int, ...]

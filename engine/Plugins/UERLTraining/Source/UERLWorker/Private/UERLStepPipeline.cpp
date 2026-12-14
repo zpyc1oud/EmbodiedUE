@@ -131,9 +131,6 @@ void UUERLStepPipeline::RunStartupGateChecks()
 	}
 	else
 	{
-		// The Worker locks the Chaos scene to one integration step per engine
-		// frame through its launch arguments (WORKER_LOCKSTEP_PHYSICS_ARGS);
-		// this gate only reads the effective settings and never rewrites them.
 		if (Settings->bTickPhysicsAsync)
 		{
 			Fail(TEXT("bTickPhysicsAsync must be false; Workers lock physics via launch arguments"));

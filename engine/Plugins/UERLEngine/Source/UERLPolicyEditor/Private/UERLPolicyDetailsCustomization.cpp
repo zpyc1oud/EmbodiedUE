@@ -269,7 +269,6 @@ namespace
 	}
 }
 
-// === FUERLPolicyAssetDetails ===
 
 TSharedRef<IDetailCustomization> FUERLPolicyAssetDetails::MakeInstance()
 {
@@ -278,7 +277,6 @@ TSharedRef<IDetailCustomization> FUERLPolicyAssetDetails::MakeInstance()
 
 void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	// Hide raw byte payload to keep Slate responsive on multi-hundred-KB policy payloads.
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, ArtifactBytes));
 	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxForwardSpeed));
 	UseCentimetersPerSecond(DetailBuilder, GET_MEMBER_NAME_CHECKED(UUERLPolicyAsset, DefaultMaxStrafeSpeed));
@@ -303,7 +301,6 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 		NSLOCTEXT("UERL", "PolicyStatusCategory", "Policy Status"),
 		ECategoryPriority::Important);
 
-	// 1. Binding status (strictly separated from behavior quality).
 	FString DeployError;
 	const bool bDeployValid = WeakAsset->ValidateForDeployment(DeployError);
 	const FLinearColor BindingColor = bDeployValid
@@ -317,7 +314,6 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 			*GetNameSafe(WeakAsset->TargetMesh))
 		: FString::Printf(TEXT("Binding: Action Required — %s"), *DeployError);
 
-	// 2. Project Physics timing status (non-intrusive diagnostic + PIE usability note).
 	EUERLPhysicsCompatibilityTier PhysicsTier = EUERLPhysicsCompatibilityTier::Ready;
 	FString PhysicsDetail;
 	if (bDeployValid)
@@ -349,7 +345,6 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 			WeakAsset->Overview.TrainingPhysicsStepMs);
 	}
 
-	// 3. Behavior verification status (dynamic via EditorSubsystem + fingerprint staleness detection).
 	auto GetBehaviorTextLambda = [WeakAsset]() -> FText
 	{
 		const UUERLPolicyAsset* Asset = WeakAsset.Get();
@@ -505,7 +500,7 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 									? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
 									: nullptr)
 								{
-									const FUERLBehaviorVerificationReport Report = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+									const FUERLBehaviorVerificationReport Report = Subsystem->RunBehaviorVerification(Asset, true);
 									NotifyDetailsAction(
 										Report.Headline,
 										Report.Status == EUERLBehaviorVerificationStatus::Passed
@@ -563,7 +558,6 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 			.AutoWrapText(true)
 		];
 
-	// Soft warning when editable locomotion defaults exceed trained recommended bounds.
 	if (WeakAsset->HasPlanarLocomotion())
 	{
 		TArray<FString> Exceeded;
@@ -630,7 +624,6 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	}
 }
 
-// === FUERLRobotMovementComponentDetails ===
 
 TSharedRef<IDetailCustomization> FUERLRobotMovementComponentDetails::MakeInstance()
 {
@@ -874,7 +867,6 @@ void FUERLRobotMovementComponentDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 }
 
-// === FUERLPhysicalControlComponentDetails ===
 
 TSharedRef<IDetailCustomization> FUERLPhysicalControlComponentDetails::MakeInstance()
 {

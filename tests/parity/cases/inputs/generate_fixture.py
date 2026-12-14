@@ -1,5 +1,3 @@
-"""Repackage the reviewed controller ONNX with explicit state and ground inputs."""
-
 import json
 from dataclasses import replace
 from pathlib import Path

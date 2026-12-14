@@ -178,7 +178,6 @@ FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 			TEXT("Project Settings > Engine > Physics > Min Physics Delta Time"));
 	}
 
-	// Determine the effective Chaos solver step size for the project's active ticking mode.
 	FName EffectiveDtItem = TEXT("MaxPhysicsDeltaTime");
 	FString EffectiveDtChange = TEXT("Project Settings > Engine > Physics > enable Substepping with MaxSubstepDeltaTime <= artifact physics_dt");
 	if (Snapshot.bTickPhysicsAsync)

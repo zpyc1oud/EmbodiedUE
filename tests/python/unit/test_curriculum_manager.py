@@ -1,5 +1,3 @@
-"""Verify the task-neutral curriculum manager seam."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -98,7 +96,6 @@ def test_manager_checkpoint_restores_each_registered_term() -> None:
 
 
 def test_curriculum_does_not_publish_command_channels() -> None:
-    """Command channels are not gathered from curriculum terms."""
 
     class _CommandTerm(CurriculumTerm):
         def channels(self) -> Mapping[str, int]:

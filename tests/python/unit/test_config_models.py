@@ -1,5 +1,3 @@
-"""Consolidated Config unit tests: frozen models, root-relative paths, and versioned YAML snapshots."""
-
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
@@ -22,13 +20,8 @@ from uerl.core.config.snapshot import (
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.training import build_run_config
 
-# ---------------------------------------------------------------------------
-# Frozen model boundaries
-# ---------------------------------------------------------------------------
-
 
 def _resolved_config() -> ResolvedRunConfig:
-    """Build a representative resolved model without invoking the Resolver."""
 
     return ResolvedRunConfig(
         task_id="example",
@@ -43,7 +36,6 @@ def _resolved_config() -> ResolvedRunConfig:
 
 
 def test_config_partitions_are_frozen() -> None:
-    """Keep resolved partitions immutable after construction."""
 
     config = _resolved_config()
 
@@ -55,7 +47,6 @@ def test_config_partitions_are_frozen() -> None:
 
 
 def test_nested_config_mappings_are_frozen() -> None:
-    """Keep nested Config values stable after resolution."""
 
     source = {"limits": {"max_force": 1.0}}
     config = WorkerConfig(environment_config=source)
@@ -67,23 +58,16 @@ def test_nested_config_mappings_are_frozen() -> None:
 
 
 def test_session_is_one_partition_of_the_complete_config() -> None:
-    """Keep session settings separate from Worker and runner settings."""
 
     config = _resolved_config()
 
     assert config.session.mode is LaunchMode.ATTACH
-    # Worker spawn and Slot initialization, not a single socket read, set this budget.
     assert config.session.connect_timeout_s == 120.0
     assert config.session.request_timeout_s == 120.0
     assert config.worker.environment_id == "environment"
     assert config.worker.robot_asset_path == ""
     assert config.runner.device == "cpu"
     assert config.logging.run_directory.name == "runs"
-
-
-# ---------------------------------------------------------------------------
-# Canonical root-relative path identity & safety
-# ---------------------------------------------------------------------------
 
 
 def test_resolver_returns_logical_identity_and_absolute_read_path(tmp_path: Path) -> None:
@@ -146,11 +130,6 @@ def test_resolver_rejects_symlink_escape(tmp_path: Path) -> None:
         ConfigPathResolver(root).resolve("robot.yaml", path="robot.config_path")
 
     assert raised.value.code == "INVALID_CONFIG_PATH"
-
-
-# ---------------------------------------------------------------------------
-# Versioned YAML snapshots & worker arguments
-# ---------------------------------------------------------------------------
 
 
 def test_resolved_config_snapshot_round_trips_as_versioned_yaml() -> None:

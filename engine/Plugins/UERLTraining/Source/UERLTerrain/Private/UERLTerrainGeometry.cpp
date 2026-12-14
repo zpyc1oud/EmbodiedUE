@@ -383,8 +383,6 @@ namespace UERLTerrainInternal
 			/ static_cast<double>(uint64(1) << 53);
 	}
 
-	// Local CC0 port of the 2D evaluator from KdotJPG/OpenSimplex2S; the
-	// surrounding fBm and terrain mapping remain owned by this module.
 	constexpr uint64 OpenSimplex2SPrimeX = 0x5205402B9270C86FULL;
 	constexpr uint64 OpenSimplex2SPrimeY = 0x598CD327003817B5ULL;
 	constexpr uint64 OpenSimplex2SHashMultiplier = 0x53A3F72DEEC546F5ULL;
@@ -393,9 +391,6 @@ namespace UERLTerrainInternal
 	constexpr double OpenSimplex2SRadiusSquared2D = 2.0 / 3.0;
 	constexpr double OpenSimplex2SGradientNormalizer2D = 0.05481866495625118;
 
-	// The official OpenSimplex2S 2D gradient set has 24 evenly distributed
-	// directions.  Keeping the table fixed avoids per-sample trigonometry and
-	// gives the rasterizer a deterministic, isotropic source field.
 	constexpr double OpenSimplex2SGradients2D[24][2] = {
 		{ 0.38268343236509,  0.923879532511287 },
 		{ 0.923879532511287, 0.38268343236509 },
@@ -427,8 +422,6 @@ namespace UERLTerrainInternal
 	{
 		uint64 Hash = Seed ^ XPrime ^ YPrime;
 		Hash *= OpenSimplex2SHashMultiplier;
-		// Java's reference implementation uses a signed right shift.  Spell out
-		// the sign extension so the C++ port remains defined for uint64.
 		const uint64 Shifted = (Hash >> 58)
 			| ((Hash & 0x8000000000000000ULL) != 0 ? 0xFFFFFFFFFFFFFFC0ULL : 0ULL);
 		Hash ^= Shifted;
@@ -673,9 +666,6 @@ namespace UERLTerrainInternal
 		double PhaseX,
 		double PhaseY)
 	{
-		// Unit-length 2D gradients normally produce a field close to +/- 1/3.
-		// Expand that nominal range before mapping to the configured interval so
-		// level 3 can use the height range specified by the terrain profile.
 		constexpr double PerlinOutputGain = 3.0;
 		const double Noise = FMath::Clamp(
 			PerlinFractal(
@@ -696,8 +686,6 @@ namespace UERLTerrainInternal
 		return FMath::RoundToDouble(Value / Step) * Step;
 	}
 
-	// Hermite smoothstep. Used as the interpolation weight between coarse
-	// heightfield samples so the resulting surface has continuous slope.
 	double SmoothStepWeight(double T)
 	{
 		return T * T * (3.0 - 2.0 * T);
@@ -748,8 +736,6 @@ namespace UERLTerrainInternal
 		int32 C,
 		int32 D)
 	{
-		// UProceduralMeshComponent uses the reversed winding expected by UE's
-		// left-handed collision convention.
 		OutMesh.Triangles.Append({ A, C, B, A, D, C });
 	}
 
@@ -968,18 +954,8 @@ namespace UERLTerrainInternal
 		const FHeightfieldParameters& Parameters,
 		int32 SlotId)
 	{
-		// When an optional Perlin source is requested, do not anchor it at the
-		// lattice origin. The origin is exactly zero for every Perlin octave,
-		// which makes the reset neighbourhood look artificially flat even when
-		// the patch has non-zero global relief. A seeded phase keeps that legacy
-		// source reproducible while giving every Slot a genuinely random local
-		// view. The default random-uniform path below does not use these phases.
 		const double PerlinPhaseX = UnitSample(Tier.Seed ^ 0x517cc1b727220a95ULL, SlotId, 17, 29);
 		const double PerlinPhaseY = UnitSample(Tier.Seed ^ 0x6c8e9cf570932bd5ULL, SlotId, 31, 47);
-		// Deterministically sample heights on the coarse grid, quantised to
-		// noise_step here. Quantising before interpolation is what keeps the
-		// interpolated surface smooth; quantising afterwards would re-slice it
-		// into visible steps.
 		TArray<double> Coarse;
 		Coarse.SetNumZeroed(Dims.CoarseX * Dims.CoarseY);
 		for (int32 Cy = 0; Cy < Dims.CoarseY; ++Cy)
@@ -1020,7 +996,6 @@ namespace UERLTerrainInternal
 		for (int32 Y = 0; Y < Dims.NumY; ++Y)
 		{
 			const double LocalY = -Dims.PatchSizeY * 0.5 + Y * Dims.StepY;
-			// Map this fine row onto the coarse grid in fractional coordinates.
 			const double Fy = (Dims.NumY <= 1) ? 0.0 : (static_cast<double>(Y) / (Dims.NumY - 1)) * (Dims.CoarseY - 1);
 			const int32 Y0 = FMath::Clamp(FMath::FloorToInt(Fy), 0, Dims.CoarseY - 1);
 			const int32 Y1 = FMath::Min(Y0 + 1, Dims.CoarseY - 1);
@@ -1032,10 +1007,6 @@ namespace UERLTerrainInternal
 				const int32 X0 = FMath::Clamp(FMath::FloorToInt(Fx), 0, Dims.CoarseX - 1);
 				const int32 X1 = FMath::Min(X0 + 1, Dims.CoarseX - 1);
 				const double Tx = SmoothStepWeight(Fx - X0);
-				// Bilinear blend of the four surrounding coarse samples. Before the
-				// final vertical quantisation, smoothstep weights make the surface C1
-				// continuous, so no creases appear along coarse grid lines and there
-				// is no height overshoot. Quantisation is only one vertical step.
 				const double H00 = Coarse[Y0 * Dims.CoarseX + X0];
 				const double H10 = Coarse[Y0 * Dims.CoarseX + X1];
 				const double H01 = Coarse[Y1 * Dims.CoarseX + X0];
@@ -1088,11 +1059,6 @@ namespace UERLTerrainInternal
 		const TArray<double>& Heights,
 		FVector2D& InOutResetCenter)
 	{
-		// A heightfield reset must start on a locally stable part of the actual
-		// surface. Isolated Slots have one independent reset center, so search a
-		// deterministic neighbourhood and choose the fine-grid candidate with the
-		// smallest height range over the configured reset footprint. This changes
-		// only the recorded spawn sample; the generated mesh remains untouched.
 		const double HalfWidth = Tier.PlatformWidth * 0.5 + Dims.ResetPadding;
 		const double SearchRadius = FMath::Max(2.0, Tier.PlatformWidth * 2.0);
 		const FVector2D RequestedCenter = InOutResetCenter;
@@ -1196,9 +1162,6 @@ namespace UERLTerrainInternal
 				const int32 B = A + 1;
 				const int32 C = A + Dims.NumX;
 				const int32 D = C + 1;
-				// UProceduralMeshComponent follows UE's left-handed winding
-				// convention. Reverse the row-major order so the visible surface
-				// and collision face upward instead of toward the ground.
 				OutMesh.Triangles.Append({ A, C, B, B, C, D });
 			}
 		}
@@ -1218,11 +1181,6 @@ namespace UERLTerrainInternal
 		FHeightfieldGridDims Dims;
 		Dims.PatchSizeX = Config.CellSize[0] + 2.0 * Config.BorderWidth;
 		Dims.PatchSizeY = Config.CellSize[1] + 2.0 * Config.BorderWidth;
-		// Fine output grid resolves at horizontal_scale; the coarse grid is used to
-		// keep neighboring vertices correlated. Without Perlin fields this is the
-		// Isaac Lab random_uniform_terrain construction: discrete random heights on
-		// a coarse lattice, interpolated into a continuous heightfield, then
-		// quantised only at the final vertical resolution.
 		Dims.NumX = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeX / Parameters.HorizontalScale) + 1);
 		Dims.NumY = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeY / Parameters.HorizontalScale) + 1);
 		Dims.CoarseX = FMath::Max(2, FMath::CeilToInt(Dims.PatchSizeX / Parameters.SampleScale) + 1);
@@ -1301,8 +1259,6 @@ namespace UERLTerrainInternal
 			return Parameters.HeightRange.X
 				+ Unit * (Parameters.HeightRange.Y - Parameters.HeightRange.X);
 		};
-		// For discrete boxes, platform_width is the reset-height sampling window.
-		// It does not flatten or otherwise modify the generated raster.
 		const auto IsWithinResetFootprint = [&Tier](
 			double LocalX, double LocalY, const FVector2D& Center, double Padding)
 		{
@@ -1331,10 +1287,6 @@ namespace UERLTerrainInternal
 				double Height = 0.0;
 				if (Parameters.bUseRandomGrid)
 				{
-					// Isaac Lab random_grid_terrain resolves one difficulty-dependent
-					// height span, then samples each grid cell independently. UE keeps
-					// the established non-negative absolute-top contract by shifting the
-					// lower end to the patch datum instead of adding a centre platform.
 					const double GridHeight = Parameters.HeightRange.X
 						+ Parameters.Difficulty
 						* (Parameters.HeightRange.Y - Parameters.HeightRange.X);
@@ -1344,9 +1296,6 @@ namespace UERLTerrainInternal
 				}
 				else if (Parameters.bUsePerlin)
 				{
-					// One cell-centre sample is the canonical discrete raster value.
-					// It preserves spatial correlation without fitting a continuous
-					// surface and avoids four extra noise evaluations per box.
 					Height = SampleDiscreteHeight(LocalX, LocalY)
 						* ComputePatchEdgeFade(LocalX, LocalY, PatchSizeX, PatchSizeY, Config.BorderWidth);
 				}

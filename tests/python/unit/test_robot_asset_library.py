@@ -1,5 +1,3 @@
-"""Verify the Python-owned built-in Robot asset declaration library."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -20,8 +18,6 @@ from uerl.assets.robots.base import RobotInitStateCfg
 from uerl.assets.robots.phantomx import PHANTOMX_JOINTS
 from uerl.core.config.robot import parse_robot_config
 
-# Test-only migration snapshots. They preserve the exact old YAML contract
-# after configs/robots is removed; runtime declarations live in assets/robots.
 _LEGACY_CARTPOLE_YAML = """
 actuators:
   - joint: cart
@@ -291,13 +287,11 @@ reset:
     ],
 )
 def test_builtin_assets_match_the_migrated_robot_yaml_contract(reference: str, snapshot: str) -> None:
-    """Compare every actuator, observation, and reset field with the old parser output."""
 
     assert load_robot_asset(reference) == parse_robot_config(snapshot, source="migration snapshot")
 
 
 def test_phantomx_regex_defaults_expand_every_joint_and_later_patterns_win() -> None:
-    """Use full-match selectors with explicit later-pattern-wins semantics."""
 
     expanded = PHANTOMX_CFG.init_state.expand_joint_positions(PHANTOMX_JOINTS)
     assert tuple(expanded) == PHANTOMX_JOINTS
@@ -313,7 +307,6 @@ def test_phantomx_regex_defaults_expand_every_joint_and_later_patterns_win() -> 
 
 
 def test_robot_asset_regex_zero_match_fails_with_available_names() -> None:
-    """Do not silently accept a declaration pattern that selects nothing."""
 
     invalid = replace(
         PHANTOMX_CFG,
@@ -329,7 +322,6 @@ def test_robot_asset_regex_zero_match_fails_with_available_names() -> None:
 
 
 def test_replace_actuators_derives_without_mutating_the_builtin_asset() -> None:
-    """Override group fields in a new declaration and preserve the source."""
 
     derived = replace_actuators(PHANTOMX_CFG, stiffness=40.0)
 
@@ -344,7 +336,6 @@ def test_replace_actuators_derives_without_mutating_the_builtin_asset() -> None:
 
 
 def test_robot_asset_registry_resolves_only_registered_declaration_keys() -> None:
-    """The stable key is a registry identity, never a filesystem lookup."""
 
     assert get_robot_asset(CARTPOLE_ASSET_REF) is CARTPOLE_CFG
 

@@ -1,5 +1,3 @@
-"""Deterministic property-based invariant tests for the U4 wire codec."""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +26,6 @@ _VALID_FLAGS = (REQUEST, RESPONSE)
 
 
 def test_frame_header_pack_unpack_roundtrip_property() -> None:
-    """Any valid FrameHeader must survive pack->unpack identically and reject corruption."""
 
     rng = random.Random(20261208)
     for _ in range(200):
@@ -46,12 +43,10 @@ def test_frame_header_pack_unpack_roundtrip_property() -> None:
         assert len(raw) == HEADER_SIZE
         assert FrameHeader.unpack(raw) == header
 
-        # Truncation must always fail deterministically.
         cut = rng.randint(0, HEADER_SIZE - 1)
         with pytest.raises(BridgeProtocolError):
             FrameHeader.unpack(raw[:cut])
 
-        # Flipping a magic byte must always fail deterministically.
         bad = bytearray(raw)
         bad[rng.randint(0, 3)] ^= 0xFF
         with pytest.raises(BridgeProtocolError):
@@ -59,7 +54,6 @@ def test_frame_header_pack_unpack_roundtrip_property() -> None:
 
 
 def test_canonical_json_key_order_invariance_and_strict_roundtrip_property() -> None:
-    """Shuffling object keys must preserve canonical bytes and SHA-256 across random payloads."""
 
     rng = random.Random(20261209)
     keys = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"]
@@ -92,7 +86,6 @@ def test_canonical_json_key_order_invariance_and_strict_roundtrip_property() -> 
 
 
 def test_strict_loads_rejects_non_finite_and_unsafe_integers_property() -> None:
-    """Non-finite floats and JS-unsafe integers must never pass strict_loads."""
 
     rng = random.Random(20261210)
     for bad_token in ("NaN", "Infinity", "-Infinity"):

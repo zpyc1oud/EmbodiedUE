@@ -94,7 +94,7 @@ from .schema import (
 ARTIFACT_MAGIC: Final[bytes] = b"UERLPOL\x00"
 ARTIFACT_FORMAT_VERSION: Final[int] = 1
 
-_HEADER = struct.Struct("<8sII")  # magic, format_ver, json_length
+_HEADER = struct.Struct("<8sII")
 _ONNX_LEN = struct.Struct("<Q")
 
 _JSON_KEYS: Final[frozenset[str]] = frozenset(

@@ -2,8 +2,6 @@
 
 namespace
 {
-	// Keep every scalar in the fixed header in network byte order so Python and
-	// UE produce the same bytes regardless of the host architecture.
 	void Put16(uint8* Out, uint16 Value)
 	{
 		Out[0] = static_cast<uint8>(Value >> 8);
@@ -76,8 +74,6 @@ void UERLProtocol::FFrameHeader::Encode(uint8 OutBytes[FrameHeaderSize]) const
 	Put16(OutBytes + 10, Flags);
 	Put32(OutBytes + 12, PayloadLength);
 	Put64(OutBytes + 16, Sequence);
-	// FGuid stores four native-endian words, so encode each word explicitly
-	// instead of copying the in-memory GUID representation to the wire.
 	Put32(OutBytes + 24, Session.A);
 	Put32(OutBytes + 28, Session.B);
 	Put32(OutBytes + 32, Session.C);

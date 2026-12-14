@@ -7,17 +7,12 @@ from pathlib import Path
 from ..core.config import PresentationMode
 from ..core.config.snapshot import encode_worker_args
 
-# Public sample map; each Task's SessionConfig supplies its own launch default.
 DEFAULT_TRAINING_MAP = "/Game/Maps/NewMap"
-# Game DefaultEngine.ini uses deploy substepping. A Worker process must lock
-# the Chaos scene to one integration step per engine frame before the scene is created.
 WORKER_LOCKSTEP_PHYSICS_ARGS: tuple[str, ...] = (
     "-ini:Engine:[/Script/Engine.PhysicsSettings]:bTickPhysicsAsync=False",
     "-ini:Engine:[/Script/Engine.PhysicsSettings]:bSubstepping=False",
     "-ini:Engine:[/Script/Engine.PhysicsSettings]:bSubsteppingAsync=False",
 )
-# Subdivide independent Chaos islands into 4x worker groups for multi-core load balancing
-# without altering solver iteration counts or physics math.
 WORKER_CHAOS_SCHEDULING_ARGS: tuple[str, ...] = (
     "-ini:Engine:[ConsoleVariables]:p.Chaos.Solver.IslandGroups.WorkerMultiplier=4",
 )

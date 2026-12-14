@@ -11,7 +11,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 {
-	// 1. Default solver iteration floor must preserve (32, 8) convergence guarantees.
 	const FUERLSolverIterationSpec DefaultIters;
 	TestTrue(
 		TEXT("Default position iteration floor is at least 32"),
@@ -20,7 +19,6 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 		TEXT("Default velocity iteration floor is at least 8"),
 		DefaultIters.MinVelocityIterations >= 8);
 
-	// 2. Orthogonal collision isolation modes distinguish authored preservation from shared/isolated training.
 	FUERLCollisionIsolation Preserved;
 	Preserved.Mode = EUERLCollisionIsolationMode::PreserveAuthored;
 	FUERLCollisionIsolation Shared;
@@ -32,7 +30,6 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("PreserveAuthored mode is distinct from SharedWorldGroup"), Preserved.Mode != Shared.Mode);
 	TestTrue(TEXT("SlotIsolatedChannel mode is distinct from SharedWorldGroup"), Isolated.Mode != Shared.Mode);
 
-	// 3. FUERLPhysicsState idempotent Resize preserves previously written slot entries.
 	FUERLPhysicsState State;
 	State.Resize(2, 2, 1);
 	State.BodyPosMeters[State.BodyOffset(1, 0)] = FVector(1.5, 2.5, 0.5);
@@ -45,7 +42,6 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 		TEXT("Idempotent FUERLPhysicsState::Resize preserves Slot 1 joint position"),
 		FMath::IsNearlyEqual(State.JointPos[State.JointOffset(1, 0)], 0.75f, 1.0e-6f));
 
-	// 4. Null-world / unbound Chaos backend fails every operation cleanly without crashing.
 	TUniquePtr<IUERLPhysicsBackend> ChaosBackend = CreateUERLChaosPhysicsBackend(nullptr);
 	TestTrue(TEXT("CreateUERLChaosPhysicsBackend returns a valid instance"), ChaosBackend.IsValid());
 	if (!ChaosBackend.IsValid())

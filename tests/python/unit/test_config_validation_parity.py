@@ -1,5 +1,3 @@
-"""Prove CartPole and PhantomX reject the same illegal runner inputs equivalently."""
-
 from __future__ import annotations
 
 import pytest
@@ -67,7 +65,6 @@ def test_runner_rejection_parity_across_tasks(
     path: str,
     code: str,
 ) -> None:
-    """Same illegal runner inputs must produce the same code and path shape."""
 
     cartpole_doc = _inject(
         DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8"),

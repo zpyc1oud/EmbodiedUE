@@ -17,12 +17,10 @@ _SUPPORTED_CONFIGS = ("Development", "Test")
 
 
 def repo_root_from_script() -> Path:
-    """Return the repository root containing ``scripts/``."""
     return Path(__file__).resolve().parents[2]
 
 
 def resolve_engine_root(explicit: Path | None = None) -> Path:
-    """Resolve the Unreal Engine 5.8 root from CLI override, env vars, or standard install paths."""
     if explicit is not None:
         return explicit.resolve()
     env = os.environ.get("UE_ROOT") or os.environ.get("UE_58_ROOT")
@@ -45,7 +43,6 @@ def _resolve_repo_path(raw: Path | str, repo_root: Path) -> Path:
 
 
 def resolve_staged_executable(output_dir: Path, config: str = "Development") -> Path:
-    """Return the real staged Win64 binary inside ``output_dir``, not the top-level wrapper."""
     if config not in _SUPPORTED_CONFIGS:
         raise ValueError(f"unsupported config {config!r}; expected one of {_SUPPORTED_CONFIGS}")
     binary_name = "UERLHost.exe" if config == "Development" else f"UERLHost-Win64-{config}.exe"
@@ -62,7 +59,6 @@ def build_uat_command(
     maps: str = "/Game/Maps/NewMap",
     skip_build: bool = False,
 ) -> list[str]:
-    """Construct the ``RunUAT.bat BuildCookRun`` command without ``-cookall``."""
     if config not in _SUPPORTED_CONFIGS:
         raise ValueError(f"unsupported config {config!r}; expected one of {_SUPPORTED_CONFIGS}")
     uat = engine_root.resolve() / "Engine" / "Build" / "BatchFiles" / "RunUAT.bat"
@@ -96,7 +92,6 @@ def build_uat_command(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Parse arguments and either print or execute the headless worker cook/stage build."""
     repo_root = repo_root_from_script()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

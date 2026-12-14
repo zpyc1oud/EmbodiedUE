@@ -1,5 +1,3 @@
-"""Verify explicit Cart-Pole Task registration and Resolver integration."""
-
 from __future__ import annotations
 
 from uerl.core.config import RunConfigResolver
@@ -14,7 +12,6 @@ from uerl.tasks.registry import create_default_registry
 
 
 def test_default_registry_resolves_cartpole_factories_per_run() -> None:
-    """Resolve Cart-Pole Config, Task, and UE binding from one explicit ID."""
 
     registry = create_default_registry()
     resolver = RunConfigResolver(registry)

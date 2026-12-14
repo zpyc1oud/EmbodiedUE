@@ -1,15 +1,3 @@
-"""Generate ONNX / .uerlpol fixtures for UE policy-network automation tests.
-
-Produces:
-  - mlp_2x64.uerlpol          — 2-layer MLP, hidden 64 (AC_001 / AC_002)
-  - mlp_5x256.uerlpol         — 5-layer MLP, hidden 256 (AC_002)
-  - mlp_norm_nontrivial.uerlpol + expected.json  — mean≠0, std≠1 (AC_003)
-  - phantomx_115.uerlpol + expected.json — UERLMLP1→ONNX parity (2e-5)
-
-Run from repo root:
-  .venv/Scripts/python.exe tests/parity/cases/policynet/generate_fixtures.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -148,8 +136,6 @@ def _write_artifact(
 
 
 class _NormMLP(nn.Module):
-    """MLP with observation normalizer baked into the forward (matches RSL-RL ONNX)."""
-
     def __init__(
         self,
         in_width: int,
@@ -222,7 +208,6 @@ def _seeded_mlp(
         dtype=torch.float32,
     )
     model = _NormMLP(in_width, out_width, hidden, n_layers, mean_t, std_t)
-    # Deterministic nontrivial weights after construction.
     with torch.no_grad():
         for param in model.net.parameters():
             param.normal_(0.0, 0.05)
@@ -231,7 +216,6 @@ def _seeded_mlp(
 
 def _parse_uerlmlp1(path: Path) -> tuple[np.ndarray, np.ndarray, list[tuple[np.ndarray, np.ndarray]]]:
     raw = path.read_bytes()
-    # C++ uses ANSICHAR PolicyMagic[] = "UERLMLP1" — includes the trailing NUL.
     magic = raw[:9]
     if magic != b"UERLMLP1\x00":
         raise ValueError(f"bad magic {magic!r}")
@@ -294,8 +278,6 @@ class _PhantomXmlOnnx(nn.Module):
 
 
 def generate_phantomx_fixture() -> None:
-    """Convert the legacy model while preserving its recorded deployment timing."""
-    # PhantomX parity — convert legacy UERLMLP1 to ONNX with baked normalizer.
     if not _PHANTOMX_POLICY.is_file():
         raise FileNotFoundError(_PHANTOMX_POLICY)
     mean_p, std_p, layers = _parse_uerlmlp1(_PHANTOMX_POLICY)
@@ -333,7 +315,6 @@ def generate_phantomx_fixture() -> None:
 def main() -> None:
     _OUT.mkdir(parents=True, exist_ok=True)
 
-    # AC_001 / AC_002 — two differently shaped MLPs (identity-ish normalizer).
     model_2x64, onnx_2x64 = _seeded_mlp(in_width=8, out_width=4, hidden=64, n_layers=2, seed=201)
     _write_artifact(_OUT / "mlp_2x64.uerlpol", obs=8, act=4, onnx_bytes=onnx_2x64)
     with torch.no_grad():
@@ -352,7 +333,6 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    # AC_003 — nontrivial normalizer (double-normalization would diverge).
     in_w, out_w = 6, 3
     mean = np.array([0.5, -1.0, 2.0, 0.25, -0.5, 1.5], dtype=np.float32)
     std = np.array([2.0, 0.5, 1.5, 3.0, 0.75, 1.25], dtype=np.float32)
@@ -370,7 +350,6 @@ def main() -> None:
     obs = np.array([0.1, -0.2, 0.3, -0.4, 0.5, -0.6], dtype=np.float32)
     with torch.no_grad():
         expected = model_norm(torch.tensor(obs).unsqueeze(0)).numpy().reshape(-1).tolist()
-        # Reference that would match a double-normalized C++ path (must differ).
         double = ((obs - mean) / (std + _NORM_EPS) - mean) / (std + _NORM_EPS)
         double_out = model_norm.net(torch.tensor(double, dtype=torch.float32).unsqueeze(0)).numpy().reshape(-1)
         if np.max(np.abs(double_out - np.asarray(expected, dtype=np.float32))) < 1e-3:

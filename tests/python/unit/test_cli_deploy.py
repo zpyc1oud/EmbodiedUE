@@ -1,5 +1,3 @@
-"""Verify deploy prepares a project, separates check/apply/init actions, and prints import commands."""
-
 from __future__ import annotations
 
 from pathlib import Path

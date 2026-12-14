@@ -1,5 +1,3 @@
-"""Sequential deploy parity for the variable control-frame contract."""
-
 from __future__ import annotations
 
 import json
@@ -35,7 +33,6 @@ def test_corpus_is_present() -> None:
 
 
 def test_python_reference() -> None:
-    """Observation/action parity covers off-grid dt, history overrides, and reset."""
 
     payload, artifact = _load()
     tolerance = float(cast(float, payload["tolerance"]))
@@ -81,7 +78,6 @@ def test_python_reference() -> None:
 
 @pytest.mark.parametrize("dt", [0.0173, 0.035])
 def test_does_not_quantize_dt(dt: float) -> None:
-    """The exported plan preserves an off-grid interval as a scaled scalar."""
 
     _payload, artifact = _load()
     runner = ReferencePolicyRunner(artifact)
@@ -99,14 +95,11 @@ def test_variable_dt_generator_preserves_reviewed_historical_probe(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regeneration must retain the frozen 116-wide fixture, not the current Task width."""
     from tests.parity.cases.deploy_variable_dt import generate_fixture
 
     monkeypatch.setattr(generate_fixture, "OUT", tmp_path)
     monkeypatch.setattr(generate_fixture, "ARTIFACT_PATH", tmp_path / "probe.uerlpol")
     monkeypatch.setattr(generate_fixture, "CASE_PATH", tmp_path / "probe.json")
-    # The fixture stores a repository-relative artifact path. Keep output isolated
-    # while making that path relative to this test's temporary root.
     monkeypatch.setattr(generate_fixture, "ROOT", tmp_path)
     with torch.random.fork_rng(devices=[]):
         generate_fixture.main()

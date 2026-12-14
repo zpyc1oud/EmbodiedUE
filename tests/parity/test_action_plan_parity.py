@@ -1,12 +1,3 @@
-"""Cross-language action-plan parity: ActionPlanExecutor vs reviewed expected.
-
-Traverses ``tests/parity/cases/action_plan/*.json``.
-Both sides assert against the reviewed ``expected`` field — not against each other.
-
-Negative cases use ``expected_error``:
-``{"phase": "compile"|"execute", "contains": "<substring>"}``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +21,6 @@ def _action_case_files() -> list[Path]:
 
 
 def test_action_plan_parity_corpus_is_present() -> None:
-    """Zero cases must fail — empty traversal would otherwise go green."""
 
     assert _CASES_DIR.is_dir(), f"missing action-plan corpus: {_CASES_DIR}"
     assert _action_case_files(), f"no action-plan parity cases under {_CASES_DIR}"
@@ -38,7 +28,6 @@ def test_action_plan_parity_corpus_is_present() -> None:
 
 @pytest.mark.parametrize("case_path", _action_case_files(), ids=lambda path: path.stem)
 def test_python_matches_expected(case_path: Path) -> None:
-    """ActionPlanExecutor matches reviewed expected, or expected_error."""
 
     try:
         payload = json.loads(case_path.read_text(encoding="utf-8"))

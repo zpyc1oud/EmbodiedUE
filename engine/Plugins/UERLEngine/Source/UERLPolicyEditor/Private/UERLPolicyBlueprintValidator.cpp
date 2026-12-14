@@ -202,9 +202,6 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 		return;
 	}
 
-	// Only UUERLRobotMovementComponent unconditionally conflicts with UCharacterMovementComponent.
-	// UUERLPhysicalControlComponent is allowed on ACharacter when driving an independent child
-	// mechanism and is checked with mesh-level precision by EvaluatePhysicalControlComponentHost.
 	if (!MovementTemplates.IsEmpty())
 	{
 		for (const UCharacterMovementComponent* CharMove : CharacterMovementTemplates)
@@ -215,8 +212,6 @@ void FUERLPolicyBlueprintValidator::ValidateBlueprint(UBlueprint* Blueprint, FCo
 		}
 	}
 
-	// Collect target SkeletalMesh assets referenced by assigned policies so decorative/non-actuated
-	// SkeletalMeshComponents (e.g., capes, weapons, attachments) do not trigger collision warnings.
 	TSet<const USkeletalMesh*> ControlledMeshAssets;
 	for (const UUERLRobotMovementComponent* MoveComp : MovementTemplates)
 	{

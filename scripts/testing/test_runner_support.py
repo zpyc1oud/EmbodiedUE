@@ -1,5 +1,3 @@
-"""Bound test subprocesses, render live progress, and retain one YAML report."""
-
 from __future__ import annotations
 
 import argparse
@@ -38,7 +36,6 @@ _PYTEST_QUIET_DOTS_RE = re.compile(r"(?m)^([.FEsxX]+)(?:\s+\[\s*(\d+)%\])?\s*$")
 
 
 def positive_seconds(value: str) -> float:
-    """Reject zero, negative, and non-finite stage deadlines."""
     import math
 
     seconds = float(value)
@@ -48,7 +45,6 @@ def positive_seconds(value: str) -> float:
 
 
 def positive_int(value: str) -> int:
-    """Reject zero, negative, or non-integer concurrency counts."""
 
     parsed = int(value)
     if parsed <= 0:
@@ -104,8 +100,6 @@ def selected_host(args: argparse.Namespace) -> HostProfile:
 
 @dataclass(frozen=True, slots=True)
 class GitProvenance:
-    """Repository revision and working-tree cleanliness recorded into summary.yaml."""
-
     commit: str
     branch: str
     dirty: bool | None
@@ -113,7 +107,6 @@ class GitProvenance:
 
 
 def capture_git_provenance(repo_root: Path = REPO_ROOT) -> GitProvenance:
-    """Capture Git commit, branch, and dirty paths without raising on non-Git paths."""
 
     def _run_git(*git_args: str) -> tuple[int, str]:
         try:
@@ -219,7 +212,6 @@ def parse_progress_from_text(
     *,
     configured_total: int | None = None,
 ) -> ProgressSnapshot:
-    """Extract completed counts and latest test name from UE Automation or pytest logs."""
 
     if kind == "automation":
         matches = _AUTOMATION_DONE_RE.findall(text)
@@ -336,7 +328,6 @@ def format_progress_line(
     width: int = 18,
     ascii_only: bool = False,
 ) -> str:
-    """Format one compact single-line progress bar string."""
 
     fill_ch = "#" if ascii_only else "\u2588"
     empty_ch = "-" if ascii_only else "\u2591"
@@ -376,8 +367,6 @@ def format_progress_line(
 
 
 class _ProgressRenderer:
-    """Render live progress inline on a TTY or throttled lines when redirected."""
-
     def __init__(self, *, enabled: bool) -> None:
         self._enabled = enabled
         self._is_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
@@ -426,7 +415,6 @@ class _ProgressRenderer:
 
 def _stop_windows_process(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is None:
-        # The PID comes from this Popen handle, never a process-name search.
         subprocess.run(
             ["taskkill", "/PID", str(process.pid), "/T", "/F"],
             check=True,
@@ -438,24 +426,19 @@ def _stop_windows_process(process: subprocess.Popen[bytes]) -> None:
 
 
 def stop_owned_process(process: subprocess.Popen[bytes]) -> None:
-    """Stop only this invocation's child tree or POSIX process group."""
     if sys.platform == "win32":
         _stop_windows_process(process)
     else:
-        # Every stage starts a new session. Its children inherit this group.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGTERM)
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=5)
-        # A parent may exit before a child that ignores SIGTERM.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
         process.wait(timeout=10)
 
 
 class TestRun:
-    """Keep stage results, captured output, and environment selection together."""
-
     __test__ = False
 
     def __init__(
@@ -487,7 +470,6 @@ class TestRun:
         log_path: Path | None = None,
         kind: str = "auto",
     ) -> None:
-        """Configure optional total/log overrides for live progress rendering."""
 
         self._stage_progress[index] = StageProgressSpec(total=total, log_path=log_path, kind=kind)
 
@@ -658,7 +640,6 @@ class TestRun:
         max_workers: int,
         stagger_s: float = 0.0,
     ) -> int:
-        """Execute independent stage commands concurrently with combined progress and cleanup."""
 
         if not tasks:
             return 0
@@ -805,7 +786,6 @@ class TestRun:
                             kill_active.set()
                             cancel_queued.set()
                         elif rc != 0:
-                            # Stop launching queued shards while allowing running siblings to finish cleanly.
                             cancel_queued.set()
 
                     if pending and self.show_progress:

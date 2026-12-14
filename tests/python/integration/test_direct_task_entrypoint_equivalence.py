@@ -1,5 +1,3 @@
-"""Verify external minimal and Manager Tasks share DirectEnv behavior."""
-
 from __future__ import annotations
 
 import importlib
@@ -55,7 +53,6 @@ _StateBatchT = TypeVar("_StateBatchT", bound=StateBatch)
 
 
 def _external_config() -> CartPoleTaskConfig:
-    """Represent a user reward-only edit without depending on the generator."""
 
     return replace(CartPoleTaskConfig(), rew_scale_pole_pos=-2.0, max_episode_steps=3)
 
@@ -84,7 +81,6 @@ def _create_external_minimal_task(
 
 
 def create_external_minimal_registration() -> TaskRegistration:
-    """Entry-point fixture used to exercise real external registry discovery."""
 
     return replace(
         create_cartpole_registration(),
@@ -96,7 +92,6 @@ def create_external_minimal_registration() -> TaskRegistration:
 
 
 def create_external_manager_registration() -> TaskRegistration:
-    """Expose the composed Manager path through a second external entry point."""
 
     return replace(
         create_cartpole_registration(),
@@ -123,8 +118,6 @@ class _Trajectory:
 
 
 class _ScriptedCartPoleSession:
-    """Return reviewed state cases and retain action/reset effects at the seam."""
-
     def __init__(self, *, expected_decimation: int = 1) -> None:
         self.expected_decimation = expected_decimation
         self.num_slots = _SLOT_COUNT
@@ -447,7 +440,6 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
 
 
 def test_external_direct_task_handles_worker_scalar_fields_and_sparse_reset() -> None:
-    """Actual Worker scalar fields have shape (slots,), including reset states."""
     task = _create_external_minimal_task(_external_config())
     result = _run_scripted_trajectory(task, scalar_fields=True)
     _assert_reviewed_behavior(result, edited_reward=True)
@@ -455,7 +447,6 @@ def test_external_direct_task_handles_worker_scalar_fields_and_sparse_reset() ->
 
 @pytest.mark.parametrize("register", [create_external_minimal_registration, create_external_manager_registration])
 def test_cartpole_rejects_malformed_policy_batches_before_session(register: Callable[[], TaskRegistration]) -> None:
-    """Neither task style may flatten a malformed action or send it to the worker."""
 
     session = _ScriptedCartPoleSession()
     task = register().task_factory(_external_config())
@@ -478,7 +469,6 @@ def test_cartpole_rejects_malformed_policy_batches_before_session(register: Call
 def test_training_records_the_single_bound_managers_clean_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inputs: str
 ) -> None:
-    """Training noise must not rebuild the Task, leak into export or fabricate Worker inputs."""
     from unittest.mock import Mock
 
     import uerl.training.runner as module
@@ -527,7 +517,6 @@ def test_training_records_the_single_bound_managers_clean_policy(
 def test_manager_training_does_not_require_a_game_control_interface(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A train-only declaration can learn and save a checkpoint without declaring deployment."""
     from unittest.mock import Mock
 
     from uerl.tasks.cartpole import CARTPOLE_TASK_ID, build_cartpole_composed_cfg

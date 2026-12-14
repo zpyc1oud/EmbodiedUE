@@ -1,5 +1,3 @@
-"""Assert Python artifact reads match the reviewed parity corpus."""
-
 from __future__ import annotations
 
 import hashlib
@@ -15,13 +13,11 @@ _CASES_DIR = Path(__file__).resolve().parent / "cases" / "artifact"
 
 
 def _artifact_cases() -> list[Path]:
-    """Traverse the corpus directory — do not hard-code case names."""
 
     return sorted(_CASES_DIR.glob("*.uerlpol"))
 
 
 def test_artifact_parity_corpus_is_present() -> None:
-    """Corpus absence must fail — empty traversal would otherwise go green."""
 
     assert _CASES_DIR.is_dir(), f"missing artifact corpus directory: {_CASES_DIR}"
     assert _artifact_cases(), f"no *.uerlpol cases under {_CASES_DIR}"
@@ -29,17 +25,13 @@ def test_artifact_parity_corpus_is_present() -> None:
 
 @pytest.mark.parametrize("artifact_path", _artifact_cases(), ids=lambda path: path.stem)
 def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: Path) -> None:
-    """Python read of each committed artifact matches its reviewed expected descriptor."""
 
-    # Arrange
     expected_path = artifact_path.with_suffix(".expected.json")
     assert expected_path.is_file(), f"missing expected descriptor beside {artifact_path.name}"
     expected = json.loads(expected_path.read_text(encoding="utf-8"))
 
-    # Act
     artifact = PolicyArtifact.read(artifact_path)
 
-    # Assert — sequences, not sets; ONNX compared by exact bytes.
     assert artifact.task_id == expected["task_id"]
     assert artifact.robot_id == expected["robot_id"]
     assert [op.op for op in artifact.observation_plan.ops] == expected["observation"]["ops"]
@@ -68,7 +60,6 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert artifact.control_interface.to_json() == expected["control_interface"]
     artifact.validate()
 
-    # Exercise the writer at a separate temporary path, then read what it saved.
     rewritten_path = tmp_path / artifact_path.name
     artifact.write(rewritten_path)
     rewritten = PolicyArtifact.read(rewritten_path)
@@ -86,7 +77,6 @@ def test_legacy_policynet_generator_preserves_source_timing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The legacy model inherits 5ms decimation1..7; synthetic models retain 1/60."""
     from tests.parity.cases.policynet import generate_fixtures
 
     monkeypatch.setattr(generate_fixtures, "_OUT", tmp_path)

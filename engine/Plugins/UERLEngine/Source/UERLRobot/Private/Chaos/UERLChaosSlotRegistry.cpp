@@ -787,7 +787,6 @@ void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCach
 		Slot.PermittedGroundComponents.Add(Comp);
 	}
 
-	// SharedMap floors may block PhysicsBody + Visibility while ignoring ECC_WorldStatic.
 	const bool bUseContactWhitelist =
 		Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::ExplicitBinding
 		|| (Slot.CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
@@ -940,8 +939,6 @@ void ConfigureGenericRobotRevoluteAngularDrive(
 	const FUERLActuatorConfig& Actuator,
 	float TorqueScale)
 {
-	// TwistAndSwing drives only the unlocked swing axis, so one swing flag
-	// serves both swing1 (Z) and swing2 (Y) coordinates.
 	const bool bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
 	Constraint.SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
 	if (TorqueScale <= 0.0f)
@@ -954,9 +951,6 @@ void ConfigureGenericRobotRevoluteAngularDrive(
 	}
 	Constraint.SetOrientationDriveTwistAndSwing(bTwist, !bTwist);
 	Constraint.SetAngularVelocityDriveTwistAndSwing(bTwist, !bTwist);
-	// UE scales angular drive gains when it builds the Chaos constraint.
-	// Actuator gains are physical SI gains, so compensate at this boundary.
-	// Keep the global engine settings and the torque cap unchanged.
 	const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
 	const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
 	checkf(FMath::IsFinite(StiffnessScale) && StiffnessScale > 0.0

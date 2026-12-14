@@ -1,5 +1,3 @@
-"""Shared type-annotation and dataclass coercion primitives for config boundaries."""
-
 from __future__ import annotations
 
 import types

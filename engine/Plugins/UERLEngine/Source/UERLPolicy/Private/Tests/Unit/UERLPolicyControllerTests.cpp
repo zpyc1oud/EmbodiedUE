@@ -74,7 +74,6 @@ bool FUERLPolicyControllerInternalTraceHookTest::RunTest(const FString& Paramete
 	const float Vel0[] = { 0.25f, -0.1f, 0.05f };
 	Commands.Set(TEXT("velocity"), Vel0);
 
-	// Step without callback and bCaptureDiagnostics=false: zero diagnostic retention.
 	TestTrue(TEXT("fast-path step succeeds without callback"),
 		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.0 }, Error, false, true));
 	TestTrue(TEXT("fast-path leaves LastPreviousAction empty"), Controller.LastPreviousAction().IsEmpty());
@@ -118,7 +117,6 @@ bool FUERLPolicyControllerInternalTraceHookTest::RunTest(const FString& Paramete
 	});
 	TestTrue(TEXT("trace callback is bound"), Controller.HasTraceStepCallback());
 
-	// Reset must preserve the callback while clearing history buffers.
 	Controller.Reset();
 	TestTrue(TEXT("Reset preserves trace callback"), Controller.HasTraceStepCallback());
 
@@ -166,14 +164,12 @@ bool FUERLPolicyControllerInternalTraceHookTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("bCaptureDiagnostics=false still keeps LastPreviousAction empty"),
 		Controller.LastPreviousAction().IsEmpty());
 
-	// Unbinding stops invocation cleanly.
 	Controller.SetTraceStepCallback(nullptr);
 	TestFalse(TEXT("trace callback is unbound after nullptr"), Controller.HasTraceStepCallback());
 	TestTrue(TEXT("step after unbind succeeds"),
 		Controller.Step(Commands, FUERLControlTiming{ 0.02, 0.005 }, Error, false, false));
 	TestEqual(TEXT("no additional trace captured after unbind"), Recorded.Num(), 3);
 
-	// Shutdown clears any bound callback.
 	Controller.SetTraceStepCallback([&Recorded](const FUERLPolicyStepTrace&) { Recorded.AddDefaulted(); });
 	TestTrue(TEXT("rebound callback active before Shutdown"), Controller.HasTraceStepCallback());
 	Controller.Shutdown();

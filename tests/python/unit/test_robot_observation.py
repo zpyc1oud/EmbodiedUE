@@ -1,5 +1,3 @@
-"""Verify indexed RobotSpec observation schema generation."""
-
 from __future__ import annotations
 
 import pytest

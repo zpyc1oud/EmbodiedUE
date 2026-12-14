@@ -1,5 +1,3 @@
-"""Pure validation and ONNX-shape helpers for ``uerl.policy`` artifacts."""
-
 from __future__ import annotations
 
 import math

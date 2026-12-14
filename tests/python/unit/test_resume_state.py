@@ -1,5 +1,3 @@
-"""Validate curriculum, objective and runtime-policy recovery before UE startup."""
-
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,5 +1,3 @@
-"""Train the bundled flat PhantomX task and export its policy offline."""
-
 from __future__ import annotations
 
 import sys
@@ -13,7 +11,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_phantomx_walk_export_produces_valid_uerlpol(tmp_path: Path) -> None:
-    """Train walk once, export .uerlpol offline from export_contract.yaml, reload artifact."""
 
     run_directory = tmp_path / "walk-export-train"
     train = run_owned_command(

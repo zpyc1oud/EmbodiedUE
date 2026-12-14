@@ -19,8 +19,6 @@
 
 namespace
 {
-	// Match the RFC 8785/ECMAScript number spelling used by the Python
-	// canonicalizer; equivalent numeric values must hash to identical bytes.
 	std::string NormalizeEcmaNumber(const ANSICHAR* Begin, const ANSICHAR* End)
 	{
 		std::string Raw(Begin, End);
@@ -57,8 +55,6 @@ namespace
 
 	bool IsValidUtf8(const TArray<uint8>& Bytes)
 	{
-		// Validate code-point ranges explicitly because FString conversion alone
-		// must not silently replace malformed wire text.
 		for (int32 Index = 0; Index < Bytes.Num();)
 		{
 			const uint8 Lead = Bytes[Index++];
@@ -92,8 +88,6 @@ namespace
 
 		bool Scan(FString& OutError)
 		{
-			// Run a small structural pass before UE's parser so duplicate keys
-			// and trailing content cannot be accepted by implementation quirks.
 			SkipSpace();
 			if (!Value(OutError)) { return false; }
 			SkipSpace();
@@ -256,8 +250,6 @@ namespace
 
 	bool CanonicalValue(const TSharedPtr<FJsonValue>& Value, FString& Out, FString& OutError)
 	{
-		// Recursively emit one deterministic representation for hashing; do not
-		// delegate to the engine serializer because its formatting is not frozen.
 		if (!Value.IsValid()) { OutError = TEXT("null JSON value pointer"); return false; }
 		switch (Value->Type)
 		{
@@ -299,7 +291,6 @@ namespace
 			TArray<TPair<FString, TSharedPtr<FJsonValue>>> Entries;
 			Entries.Reserve(Object->Values.Num());
 			for (const auto& Pair : Object->Values) { Entries.Emplace(FString(Pair.Key), Pair.Value); }
-			// Sort keys by UTF-16 code units (case-sensitive) so C++ matches Python JCS.
 			Entries.Sort([](const TPair<FString, TSharedPtr<FJsonValue>>& A,
 				const TPair<FString, TSharedPtr<FJsonValue>>& B)
 			{
@@ -323,8 +314,6 @@ namespace
 
 bool UERLJson::ParseStrictObject(const TArray<uint8>& Utf8, TSharedPtr<FJsonObject>& OutObject, FString& OutError)
 {
-	// Keep strict byte validation at the external JSON boundary before handing
-	// the decoded object to protocol and Worker code.
 	if (Utf8.IsEmpty() || Utf8.Contains(0) || !IsValidUtf8(Utf8))
 	{
 		OutError = TEXT("empty, invalid UTF-8, or embedded NUL JSON");
@@ -355,7 +344,6 @@ bool UERLJson::CanonicalizeObject(const TSharedPtr<FJsonObject>& Object, FString
 
 bool UERLJson::Sha256Utf8(const FString& Text, FString& OutHex)
 {
-	// Hash UTF-8 canonical bytes and expose lowercase hex for stable DTO fields.
 	FTCHARToUTF8 Bytes(*Text);
 	uint8 Digest[SHA256_DIGEST_LENGTH];
 	if (!SHA256(reinterpret_cast<const unsigned char*>(Bytes.Get()), Bytes.Length(), Digest)) { return false; }

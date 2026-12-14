@@ -17,7 +17,6 @@ from uerl.core.codec import Layout
 from uerl.core.config import PresentationMode
 from uerl.training import build_launch_overrides, build_run_config
 
-# Literal contract, independent of the production observation/action builder.
 JOINTS = tuple(
     f"{segment}_{leg}" for leg in ("rf", "rm", "rr", "lf", "lm", "lr") for segment in ("c1", "thigh", "tibia")
 )
@@ -50,8 +49,6 @@ def build_probe_config(
     }
     source = load_run_config_source("UERL-PhantomX-Walk-v0", None)
     if generated_flat:
-        # The production lattice is sized for many robots. Center this small
-        # probe explicitly inside its independently declared 24 m flat patch.
         worker = source.registration.worker_config_factory()
         flat = {
             "num_levels": 1,
@@ -60,8 +57,6 @@ def build_probe_config(
             "physics_collision": True,
             "tiers": [{"level": 0, "primitive": "plane", "seed": "0", "platform_width": 0.0, "params": {}}],
         }
-        # A test-local environment declaration goes through the normal typed
-        # resolver. It does not alter the registered production Task.
         source = replace(
             source,
             registration=replace(
@@ -96,7 +91,6 @@ def decode_wire_state(
     for name in names:
         segment = layout.segment(name)
         count = segment.byte_length // 4
-        # Independent literal float32 decode, not the Session adapter decoder.
         values = struct.unpack_from(f"<{count}f", payload, segment.offset)
         result[name] = np.asarray(values).reshape(slots, -1)
         assert np.isfinite(result[name]).all(), name
@@ -108,7 +102,6 @@ def assert_native_exchange(
     exchanges: list[tuple[int, str, dict[str, np.ndarray[Any, Any]]]],
     decimation: int,
 ) -> None:
-    """Match independent native geometry, staged values and the same wire sequence."""
     required = {
         f"robot.joint.{joint}.{quantity}" for joint in JOINTS for quantity in ("joint_position", "joint_velocity")
     }
@@ -151,6 +144,5 @@ def assert_native_exchange(
                 field, suffix = field.rsplit("[", 1)
                 component = int(suffix[:-1])
             received = float(state[field][0, component])
-            # 17 decimal digits preserve the exact staged float32 promoted to double.
             assert staged == received, f"staging/wire mismatch: {row['field']}"
             assert native == pytest.approx(received, abs=1e-5, rel=1e-6), row["field"]

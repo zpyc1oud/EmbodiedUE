@@ -1,5 +1,3 @@
-"""Keep the checked-in external CartPole package's YAML resource working."""
-
 from __future__ import annotations
 
 import importlib

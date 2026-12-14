@@ -1,5 +1,3 @@
-"""Share product host selection and per-invocation paths with test processes."""
-
 from __future__ import annotations
 
 import os
@@ -16,7 +14,6 @@ def resolve_test_host(
     ue_executable: Path | None = None,
     project: Path | None = None,
 ) -> HostProfile:
-    """Use product precedence, with engine-root variables as a default fallback."""
     executable_env = os.environ.get("UERL_TEST_UE_EXECUTABLE")
     project_env = os.environ.get("UERL_TEST_PROJECT")
     profile = resolve_host_profile(
@@ -36,7 +33,6 @@ def resolve_test_host(
 
 
 def host_environment(profile: HostProfile, output_directory: Path) -> dict[str, str]:
-    """Pass the selected paths to pytest and its Worker helpers."""
     return {
         **os.environ,
         **({"UERL_HOST_PROFILE": str(profile.profile_path)} if profile.profile_path.is_file() else {}),
@@ -47,7 +43,6 @@ def host_environment(profile: HostProfile, output_directory: Path) -> dict[str, 
 
 
 def worker_log_path(name: str) -> str:
-    """Allocate a unique log without replacing a previous test's evidence."""
     directory = Path(os.environ.get("UERL_TEST_OUTPUT_DIR", tempfile.gettempdir()))
     directory.mkdir(parents=True, exist_ok=True)
     descriptor, path = tempfile.mkstemp(prefix=name + "-", suffix=".log", dir=directory)

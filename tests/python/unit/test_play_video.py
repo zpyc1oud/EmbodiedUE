@@ -1,5 +1,3 @@
-"""Verify play's UE-internal recording command surface."""
-
 from __future__ import annotations
 
 import json

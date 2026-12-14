@@ -34,7 +34,6 @@ from uerl.policy.artifact import (
 )
 from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract
 
-# Default ONNX filename written by RSL-RL ``export_policy_to_onnx``.
 _DEFAULT_ONNX_FILENAME = "policy.onnx"
 _PARITY_PROBE_SEED = 20260912
 _PARITY_PROBE_COUNT = 2
@@ -69,8 +68,6 @@ def robot_runtime_from_actuators(actuators: tuple[ActuatorConfig | ActuatorSpec,
 
 
 class _OnnxExporter(Protocol):
-    """Minimal surface required from RSL-RL ``OnPolicyRunner`` (or a test double)."""
-
     def export_policy_to_onnx(
         self,
         path: str,
@@ -81,8 +78,6 @@ class _OnnxExporter(Protocol):
 
 @runtime_checkable
 class _InferencePolicyProvider(Protocol):
-    """Optional runner surface exposing the PyTorch inference policy for ORT parity checks."""
-
     def get_inference_policy(self, device: str | None = None) -> Any: ...
 
 

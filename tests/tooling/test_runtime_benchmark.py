@@ -1,5 +1,3 @@
-"""Check benchmark accounting and ownership without claiming runtime throughput."""
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast

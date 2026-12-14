@@ -167,8 +167,6 @@ void FUERLViewportObserver::UpdateCamera(bool bAdvanceSimulationTime, double Phy
 
 bool FUERLViewportObserver::InstallLighting(UWorld& World)
 {
-	// Use the same native actor set as a UE5 level instead of inventing a
-	// skybox/material or overriding the engine's lighting defaults.
 	FActorSpawnParameters LightParams;
 	LightParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
@@ -204,8 +202,6 @@ bool FUERLViewportObserver::InstallLighting(UWorld& World)
 		return false;
 	}
 
-	// A transient level has no baked capture. Capture only a SkyLight owned by
-	// this observer; an existing level SkyLight keeps its authored capture.
 	if (bOwnSky)
 	{
 		Sky->GetLightComponent()->RecaptureSky();
@@ -215,8 +211,6 @@ bool FUERLViewportObserver::InstallLighting(UWorld& World)
 
 bool FUERLViewportObserver::InstallCamera(UWorld& World)
 {
-	// Reuse the auto-created game PlayerController when present; -game maps
-	// without an explicit GameMode still provide the default controller.
 	APlayerController* PC = UGameplayStatics::GetPlayerController(&World, 0);
 	if (!PC)
 	{
@@ -238,8 +232,6 @@ bool FUERLViewportObserver::InstallCamera(UWorld& World)
 		ExistingPawn->SetActorHiddenInGame(true);
 	}
 
-	// ASpectatorPawn ships with USpectatorPawnMovement, giving free-flight WASD
-	// translation, mouse look, and scroll-wheel speed control out of the box.
 	const FVector CameraLocation(-900.0, -900.0, 500.0);
 	const FRotator CameraRotation = (FVector::ZeroVector - CameraLocation).Rotation();
 	FActorSpawnParameters PawnParams;
@@ -252,9 +244,6 @@ bool FUERLViewportObserver::InstallCamera(UWorld& World)
 			TEXT("[FLOW] viewport observer could not spawn a spectator camera"));
 		return false;
 	}
-	// The engine's Spectator profile is QueryOnly but still blocks WorldStatic.
-	// Follow mode teleports this presentation-only pawn through generated
-	// terrain every physics frame; it must not participate in scene collision.
 	Pawn->SetActorEnableCollision(false);
 	Camera = Pawn;
 

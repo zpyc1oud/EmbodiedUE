@@ -52,8 +52,6 @@ class PhantomXCommandCurriculum(CurriculumTerm):
         completed = step.terminated | step.truncated
         for slot_id in torch.nonzero(completed, as_tuple=False).flatten().tolist():
             mean_error = self._error_sum[slot_id] / self._valid_seconds[slot_id].clamp_min(1e-12)
-            # Only a pure timeout is a successful curriculum episode; a
-            # physical failure must not be upgraded by an overlapping timeout.
             succeeded = (
                 bool(step.truncated[slot_id])
                 and not bool(step.terminated[slot_id])

@@ -194,8 +194,6 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 			}
 			OutSources = InOutHostInputs.SourceFields();
 		}
-		// The combined binding also owns actuator columns. With input-only observations,
-		// bind the selected output schema while collecting no Robot state columns.
 		for (const FUERLFieldDescriptor& Field : OutSources.IsEmpty() ? OutSelectedStateFields : OutSources)
 		{
 			OutSchema.StateFields.Add({ Field, OutSchema.StateWidth });
@@ -234,9 +232,6 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 			&& Config.ClaimedMesh->GetOwner()->GetRootComponent() == Config.ClaimedMesh;
 		if (!Topology.bFixedBase && Config.bClaimAuthoredActor && Config.ClaimedMesh && !bClaimedRootIsActorRoot)
 		{
-			// Non-root claimed resets use the preserved Owner frame, not the ground frame.
-			// Keep ReferenceReset ground-relative for later pose resets, but express
-			// this initial world placement locally so clearance is not added twice.
 			const AActor* Owner = Config.ClaimedMesh->GetOwner();
 			const FQuat OwnerFrameRotation =
 				FRotator(0.0f, Owner->GetActorRotation().Yaw, 0.0f).Quaternion();
@@ -251,7 +246,6 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 		}
 		else if (!Topology.bFixedBase && bClaimedRootIsActorRoot)
 		{
-			// Root-owned claimed Pawn: preserve its initial authored yaw on the measured ground plane.
 			FUERLResetRow& InitialRow = OutInitialReset.Rows[0];
 			const FQuat AlignToGround = FQuat::FindBetweenNormals(
 				FVector::UpVector, Config.GroundNormal.GetSafeNormal());
@@ -341,7 +335,6 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	ProviderConfig.PlacementTransform = Config.PlacementTransform;
 	ProviderConfig.bHasPlacementTransform = Config.bHasPlacementTransform;
 	ProviderConfig.Scalars.Add(UERLGenericRobot::ClaimAuthoredActor, Config.bClaimAuthoredActor ? 1.0 : 0.0);
-	// Deployment runs several synchronous Chaos substeps per game frame.
 	ProviderConfig.Scalars.Add(UERLGenericRobot::SolverStepCommands, 1.0);
 
 	FUERLProviderConfig ReflectionConfig;
@@ -544,9 +537,6 @@ bool FUERLSkeletalMeshRobotRuntime::GetPrimaryActorTransform(FTransform& OutTran
 
 USkeletalMeshComponent* FUERLSkeletalMeshRobotRuntime::GetControlledMeshComponent() const
 {
-	// The spawned robot owns a separate actor whose root body already drives its
-	// component (SimulationUpatesComponentTransform), so only the claimed mesh
-	// needs an explicit sync target.
 	return Impl && Impl->ClaimedMesh.IsValid() ? Impl->ClaimedMesh.Get() : nullptr;
 }
 
@@ -705,7 +695,6 @@ bool FUERLSkeletalMeshRobotRuntime::ResetToReferencePose(FString& OutError)
 		{
 			return false;
 		}
-		// Start just above the root like StartPolicy so a ceiling cannot become the ground.
 		const FVector TraceStart = CurrentTransform.GetLocation() + FVector::UpVector * 10.0;
 		const FVector TraceEnd = CurrentTransform.GetLocation() - FVector::UpVector * 10000.0;
 		FCollisionQueryParams QueryParams(FCollisionQueryParams::DefaultQueryParam);
@@ -749,8 +738,6 @@ bool FUERLSkeletalMeshRobotRuntime::ResetToReferencePose(FString& OutError)
 			&& (!ClaimedOwner || ClaimedOwner->GetRootComponent() != Impl->ClaimedMesh.Get());
 		if (bPreservesOwnerFrame)
 		{
-			// A non-root claimed mesh keeps its Owner transform intact, so
-			// express the desired world pose in the Owner slot frame instead.
 			const AActor* Owner = ClaimedOwner;
 			if (!Owner)
 			{

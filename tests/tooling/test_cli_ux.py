@@ -1,5 +1,3 @@
-"""UX and discoverability tests for the user-facing ``uerl`` CLI."""
-
 from __future__ import annotations
 
 import os

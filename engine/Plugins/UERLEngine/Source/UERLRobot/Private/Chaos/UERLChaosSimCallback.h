@@ -8,15 +8,6 @@
 class UWorld;
 struct FUERLChaosSlotCache;
 
-/**
- * Game-thread host for the single solver-wide Chaos simulation callback.
- *
- * Owns one Chaos::TSimCallbackObject per bound UWorld solver:
- * - OnPreSimulate_Internal: applies all slots' revolute angular drives and
- *   explicit effort/prismatic actuators on the physics thread before every substep.
- * - OnPostSolve_Internal: samples real Chaos contact impulses on the final
- *   completed solver step and publishes the aligned solver clock through FSimCallbackOutput.
- */
 class FUERLChaosSimCallbackHost final
 {
 public:

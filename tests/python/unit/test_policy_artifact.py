@@ -1,5 +1,3 @@
-"""Verify .uerlpol policy artifact container read/write and validation."""
-
 from __future__ import annotations
 
 import struct
@@ -27,19 +25,15 @@ _CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol"
 
 
 def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
-    """Write→read preserves fields and ONNX bytes bitwise."""
 
-    # Arrange
     original = build_sample_policy_artifact()
     path = tmp_path / "policy.uerlpol"
     second = tmp_path / "policy_rewritten.uerlpol"
 
-    # Act
     original.write(path)
     restored = PolicyArtifact.read(path)
     restored.write(second)
 
-    # Assert — field equality including ONNX byte identity, not length alone.
     assert restored.format_version == original.format_version
     assert restored.task_id == original.task_id
     assert restored.robot_id == original.robot_id
@@ -55,14 +49,10 @@ def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
 
 
 def test_validate_detects_width_mismatches() -> None:
-    """Validate catches obs and action width mismatches."""
 
-    # Arrange — obs group width disagrees with ONNX input.
     obs_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(8, 2))
-    # Arrange — action plan width disagrees with ONNX output.
     act_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(4, 3))
 
-    # Act / Assert
     with pytest.raises(ConfigError) as obs_info:
         obs_mismatch.validate()
     assert obs_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
@@ -73,9 +63,7 @@ def test_validate_detects_width_mismatches() -> None:
 
 
 def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
-    """Four corruptions each raise a typed ConfigError."""
 
-    # Arrange
     good = build_sample_policy_artifact()
     good_path = tmp_path / "good.uerlpol"
     good.write(good_path)
@@ -91,18 +79,15 @@ def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
     struct.pack_into("<I", bad_version, 8, ARTIFACT_FORMAT_VERSION + 1)
     cases.append(("bad_version", bytes(bad_version), "ARTIFACT_VERSION_MISMATCH"))
 
-    # Claim a huge onnx_length that overruns the file.
     json_length = struct.unpack_from("<I", good_bytes, 12)[0]
     onnx_len_offset = 16 + json_length
     oob = bytearray(good_bytes)
     struct.pack_into("<Q", oob, onnx_len_offset, len(good_bytes) + 1000)
     cases.append(("onnx_oob", bytes(oob), "ARTIFACT_ONNX_LENGTH_OOB"))
 
-    # Truncate mid-JSON.
     truncated = good_bytes[: 16 + max(1, json_length // 2)]
     cases.append(("json_truncated", truncated, "ARTIFACT_JSON_TRUNCATED"))
 
-    # Act / Assert
     for label, payload, code in cases:
         path = tmp_path / f"{label}.uerlpol"
         path.write_bytes(payload)
@@ -112,9 +97,7 @@ def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
 
 
 def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
-    """Arbitrary ONNX-segment bytes are not accepted."""
 
-    # Arrange — build a structurally valid container whose ONNX segment is garbage.
     artifact = build_sample_policy_artifact()
     path = tmp_path / "fake_onnx.uerlpol"
     artifact.write(path)
@@ -127,14 +110,12 @@ def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
     data = data[:onnx_start] + fake
     path.write_bytes(bytes(data))
 
-    # Act / Assert
     with pytest.raises(ConfigError) as exc_info:
         PolicyArtifact.read(path)
     assert exc_info.value.code == "ARTIFACT_ONNX_INVALID"
 
 
 def test_artifact_has_no_architecture_or_weight_fields() -> None:
-    """Artifact JSON payload excludes topology / weight / normalizer fields."""
 
     artifact = build_sample_policy_artifact()
     payload = artifact._json_payload()
@@ -168,14 +149,12 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
 
 
 def test_matching_artifact_passes_validate() -> None:
-    """Happy-path validate succeeds when plan widths match ONNX shapes."""
 
     artifact = build_sample_policy_artifact(obs_width=4, act_width=2)
     artifact.validate()
 
 
 def test_artifact_timing_rejects_missing_or_invalid_values() -> None:
-    """Timing is required on the wire and validates both derived intervals."""
 
     artifact = build_sample_policy_artifact()
     payload = artifact._json_payload()
@@ -199,14 +178,12 @@ def test_artifact_timing_rejects_missing_or_invalid_values() -> None:
     ],
 )
 def test_artifact_timing_rejects_non_finite_or_bad_endpoints(values: tuple[float, int, int]) -> None:
-    """Timing rejects non-finite dt and endpoints outside the positive int32 range."""
 
     with pytest.raises(ConfigError, match="timing"):
         ArtifactTiming(*values)
 
 
 def _rewrite_json_payload(artifact: PolicyArtifact, payload: dict[str, object]) -> bytes:
-    """Build a structurally valid container with a deliberately changed JSON root."""
 
     import struct
 
@@ -254,7 +231,6 @@ def _observation_plan_with_command(channel: str, cmd_width: int, total_width: in
 
 
 def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path) -> None:
-    """ControlInterface round-trips 3-DOF planar, 2-DOF non-holonomic planar, and 0-channel custom."""
 
     assert CONTROL_COORDINATE_FRAME == "ue_left_handed_z_up"
     assert SUPPORTED_CONTROL_UNITS == frozenset({"m/s", "rad/s", "m", "rad", "scalar"})
@@ -317,7 +293,6 @@ def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path
 
 
 def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
-    """Missing or malformed control_interface fields and mismatched command ops fail cleanly."""
 
     artifact = build_sample_policy_artifact()
     payload = artifact._json_payload()
@@ -326,12 +301,10 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))
     assert missing.value.code == "ARTIFACT_MISSING_FIELD"
 
-    # Bad coordinate frame
     with pytest.raises(ConfigError) as bad_frame:
         ControlInterface(kind="custom", coordinate_frame="ros_right_handed", channels=())
     assert bad_frame.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    # Unknown unit
     with pytest.raises(ConfigError) as bad_unit:
         ControlChannelSpec(
             name="velocity",
@@ -343,13 +316,12 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         )
     assert bad_unit.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    # Inverted bounds and non-finite values
     for bad_bounds in (
-        ((0.0,), (0.5,), (1.0,)),  # recommended_min > default_values
-        ((1.5,), (0.0,), (1.0,)),  # default_values > recommended_max
+        ((0.0,), (0.5,), (1.0,)),
+        ((1.5,), (0.0,), (1.0,)),
         ((float("nan"),), (-1.0,), (1.0,)),
         ((0.0,), (-1.0,), (float("inf"),)),
-        ((0.0, 0.0), (-1.0,), (1.0,)),  # length mismatch
+        ((0.0, 0.0), (-1.0,), (1.0,)),
     ):
         defaults, rmin, rmax = bad_bounds
         with pytest.raises(ConfigError) as bound_err:
@@ -363,7 +335,6 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
             )
         assert bound_err.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    # Duplicate channel names
     ch = ControlChannelSpec(
         name="velocity",
         width=1,
@@ -376,7 +347,6 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         ControlInterface(kind="custom", channels=(ch, ch))
     assert dup_err.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    # Planar locomotion validation failures
     vel_3 = ControlChannelSpec(
         name="velocity",
         width=3,
@@ -421,7 +391,6 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         )
     assert loco_unit_err.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    # Custom with locomotion is forbidden
     with pytest.raises(ConfigError) as custom_loco:
         ControlInterface(
             kind="custom",
@@ -430,7 +399,6 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         )
     assert custom_loco.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    # ObservationPlan command op missing channel or mismatched width fails PolicyArtifact.validate()
     missing_cmd_channel = build_sample_policy_artifact(
         obs_width=4,
         act_width=2,
@@ -457,7 +425,6 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
 
 
 def test_parity_corpus_artifact_round_trips() -> None:
-    """Committed parity corpus is a real ONNX-backed artifact Python can read."""
 
     assert _CORPUS_PATH.is_file(), f"missing artifact corpus {_CORPUS_PATH}"
     artifact = PolicyArtifact.read(_CORPUS_PATH)
@@ -466,7 +433,6 @@ def test_parity_corpus_artifact_round_trips() -> None:
     assert [op.op for op in artifact.observation_plan.ops] == ["select"]
     assert artifact.observation_plan.group_widths["policy"] == 4
     assert artifact.action_plan.policy_width == 2
-    # Prove ONNX is a real model (not placeholder bytes).
     model = onnx.load_model_from_string(artifact.onnx)
     onnx.checker.check_model(model)
     assert model.graph.input[0].type.tensor_type.shape.dim[-1].dim_value == 4
@@ -475,7 +441,6 @@ def test_parity_corpus_artifact_round_trips() -> None:
 
 
 def test_artifact_validate_rejects_non_policy_observation_groups() -> None:
-    """Deployable .uerlpol artifacts must never carry training-only critic/privileged groups."""
 
     leaked_plan = ObservationPlan(
         state_requirements=("robot.joint.left_c1.joint_position", "robot.root.linear_velocity"),

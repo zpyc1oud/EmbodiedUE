@@ -15,7 +15,6 @@ from typing import Literal
 
 from ..errors import ConfigError, RegistryError
 
-# Console-script entry points are called with no argument and tests pass argv.
 Command = Callable[..., int]
 
 _PATH_CODES = frozenset({"UNKNOWN_OVERRIDE_PATH", "INVALID_OVERRIDE_PATH", "DERIVED_FIELD_OVERRIDE"})

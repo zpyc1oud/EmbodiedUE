@@ -82,9 +82,6 @@ EDataValidationResult UUERLPolicyAssetValidator::ValidateLoadedAsset_Implementat
 		return EDataValidationResult::NotValidated;
 	}
 
-	// Deployment contract validation (ValidateForDeployment) is already performed by
-	// UUERLPolicyAsset::IsDataValid during DataValidation; avoid emitting duplicate errors
-	// and focus this editor validator on PhysicsAsset sanity checks.
 	if (const USkeletalMesh* TargetMesh = PolicyAsset->TargetMesh.Get())
 	{
 		if (const UPhysicsAsset* PhysicsAsset = TargetMesh->GetPhysicsAsset())

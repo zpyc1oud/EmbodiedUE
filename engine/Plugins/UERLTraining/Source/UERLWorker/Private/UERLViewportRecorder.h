@@ -11,21 +11,12 @@ class FSceneViewport;
 struct FViewportSurfaceReader;
 class UWorld;
 
-/**
- * Captures the UE game viewport from the renderer back buffer.
- *
- * This is deliberately independent of the desktop window: the frame source is
- * the same Slate/UE render target that the game presents, not a screen region.
- * The recorder owns the render-thread readback and the output directory for
- * one play invocation.
- */
 class FUERLViewportRecorder
 {
 public:
 	FUERLViewportRecorder();
 	~FUERLViewportRecorder();
 
-	/** Start internal back-buffer capture for the world's game viewport. */
 	bool Start(
 		UWorld& World,
 		const FString& OutputDirectory,
@@ -34,10 +25,8 @@ public:
 		int32 Height,
 		int32 MaxFrames);
 
-	/** Stop capture, flush pending GPU readbacks, and write completion status. */
 	void Stop();
 
-	/** Advance the fixed-time capture schedule without blocking simulation. */
 	void Tick(bool bAdvanceSimulationTime, double PhysicsDt);
 
 	bool IsActive() const { return SceneViewport.IsValid(); }

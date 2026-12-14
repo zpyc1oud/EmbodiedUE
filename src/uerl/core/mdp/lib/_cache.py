@@ -1,5 +1,3 @@
-"""Shared per-step field concatenation and kinematics cache on StepContext."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

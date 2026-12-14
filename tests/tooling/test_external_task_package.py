@@ -1,5 +1,3 @@
-"""Build and install real wheels, then use Tasks outside the source checkout."""
-
 from __future__ import annotations
 
 import os
@@ -22,7 +20,6 @@ def _run(command: list[str], cwd: Path, *, env: dict[str, str] | None = None) ->
 
 @pytest.mark.slow
 def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Path) -> None:
-    # Stage only Python distribution inputs: the checkout/UE content cannot mask missing resources.
     project = tmp_path / "framework"
     project.mkdir()
     shutil.copytree(REPO / "src", project / "src", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
@@ -42,7 +39,6 @@ def test_installed_wheels_discover_external_task_and_load_resources(tmp_path: Pa
     )
     wheels = tmp_path / "wheels"
     wheels.mkdir()
-    # Build from an sdist too, so both release formats must carry the YAML resources.
     _run([sys.executable, "-c", "from setuptools.build_meta import build_sdist; build_sdist('dist')"], project)
     source = next((project / "dist").glob("*.tar.gz"))
     unpacked = tmp_path / "unpacked"
@@ -157,8 +153,6 @@ assert main(['check', 'task', 'Example-CartPole-v0']) == 1
 """,
         encoding="utf-8",
     )
-    # Isolated mode ignores PYTHONPATH and the working directory. Existing numerical
-    # dependencies are reused; the installed target must own all product imports.
     env = os.environ.copy()
     env.pop("UERL_TASK_PLUGINS", None)
     direct_task_probe = REPO / "tests" / "tooling" / "support" / "installed_direct_task_probe.py"
@@ -187,7 +181,6 @@ assert main(['check', 'task', 'Example-CartPole-v0']) == 1
 
 
 def test_explicit_source_repository_git_error_is_preserved(tmp_path: Path) -> None:
-    # Make this repository invalid even when basetemp is inside a real checkout.
     (tmp_path / ".git").write_text("gitdir: missing-git-directory\n", encoding="utf-8")
     with pytest.raises(GitIdentityError, match="cannot capture Git identity"):
         capture_git_identity(tmp_path)

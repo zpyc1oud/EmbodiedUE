@@ -34,8 +34,6 @@ from .worker import BridgeFactory, UERLSession
 
 
 class _RawSession(Protocol):
-    """Define the small raw Session surface required by the adapter."""
-
     config: ResolvedRunConfig
 
     @property
@@ -70,12 +68,9 @@ class _RawSession(Protocol):
 
 @runtime_checkable
 class _AbortableSession(Protocol):
-    """Optional immediate-abort capability for raw sessions."""
-
     def abort(self, reason: str = "aborted") -> None: ...
 
 
-# Wire matrix widths required by the UE SocketBridge event handler for each EventEffect kind.
 _EVENT_EFFECT_WIDTHS: dict[str, int] = {
     "ground_friction": 2,
     "terrain_tier_params": 1,

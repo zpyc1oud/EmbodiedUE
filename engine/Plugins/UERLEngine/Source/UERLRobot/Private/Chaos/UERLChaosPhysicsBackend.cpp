@@ -230,7 +230,7 @@ namespace
 		}
 
 		OutState.Resize(Model.NumSlots, Model.BodiesPerSlot, Model.JointsPerSlot);
-	
+
 		FPhysicsCommand::ExecuteRead(Scene, [&]()
 		{
 			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
@@ -239,10 +239,10 @@ namespace
 				OutState.SolverTimeSeconds = static_cast<double>(Solver->GetSolverTime());
 				OutState.LastStepDtSeconds = static_cast<double>(Solver->GetLastDt());
 			}
-	
+
 			TArray<FTransform, TInlineAllocator<32>> RawBodyTransforms;
 			RawBodyTransforms.SetNum(Model.BodiesPerSlot);
-	
+
 			for (const int32 SlotIdx : SlotIndices)
 			{
 				const FUERLChaosSlotCache& Slot = Slots[SlotIdx];
@@ -257,7 +257,7 @@ namespace
 					}
 					const FTransform RawTM = Body->GetUnrealWorldTransform_AssumesLocked(true, true);
 					RawBodyTransforms[BodyIdx] = RawTM;
-	
+
 					FTransform ObservedTM = RawTM;
 					if (BodyIdx == Model.RootBodyIndex)
 					{
@@ -275,7 +275,7 @@ namespace
 				}
 				OutState.RootTransformValid[SlotIdx] = bRootValid ? 1 : 0;
 				OutState.SlotUpdatedFrame[SlotIdx] = OutState.SolverFrame;
-	
+
 				for (int32 JointIdx = 0; JointIdx < Model.JointsPerSlot; ++JointIdx)
 				{
 					const FUERLJointTopology& Joint = Model.Topology.Joints[JointIdx];
@@ -319,7 +319,7 @@ namespace
 				}
 			}
 		});
-	
+
 		OutError.Reset();
 		return true;
 	}
@@ -345,7 +345,6 @@ namespace
 		const FUERLPhysicsModel& Model = Registry.Model();
 		TArray<FUERLChaosSlotCache>& Slots = Registry.Slots();
 
-		// Phase 1: Validate every entry and live physics binding before mutating any state.
 		TBitArray<TInlineAllocator<16>> SeenSlots(false, Slots.Num());
 		for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 		{
@@ -354,13 +353,12 @@ namespace
 				return false;
 			}
 		}
-	
+
 		TArray<int32, TInlineAllocator<64>> ResetSlotIndices;
 		ResetSlotIndices.Reserve(Batch.Entries.Num());
 		bool bAnyTargetsUpdated = false;
 		bool bAnyBodyOverride = false;
-	
-		// Phase 2: Commit Actor/Component transforms and slot metadata on GT.
+
 		for (const FUERLSlotResetEntry& Entry : Batch.Entries)
 		{
 			ResetSlotIndices.Add(Entry.SlotIndex);
@@ -406,8 +404,7 @@ namespace
 				bAnyTargetsUpdated = true;
 			}
 		}
-	
-		// Phase 3: Apply all rigid-body pose/velocity/force resets under a single Chaos write lock.
+
 		if (bAnyBodyOverride)
 		{
 			FPhysicsCommand::ExecuteWrite(Scene, [&]()
@@ -427,7 +424,7 @@ namespace
 		{
 			Registry.SimCallback().PublishControl(Slots, Model.Actuators.Num(), false);
 		}
-	
+
 		OutError.Reset();
 		return true;
 	}
@@ -752,7 +749,6 @@ namespace
 			{
 				Registry.InvalidateStaleSlots();
 			}
-			// Cast through float to match FChaosScene::SetUpForFrame(float InDeltaSeconds) bit-for-bit.
 			const Chaos::FReal StepDt = static_cast<Chaos::FReal>(static_cast<float>(DtSeconds));
 			for (int32 Substep = 0; Substep < NumSubsteps; ++Substep)
 			{

@@ -1,5 +1,3 @@
-"""Install UERLEngine non-invasively, diagnose host physics/packaging, and apply opt-in changes."""
-
 from __future__ import annotations
 
 import json
@@ -102,7 +100,6 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     assert any("skipped plugin" in line for line in second)
     assert any("skipped SK_PhantomX.uasset" in line for line in second)
 
-    # Explicit opt-in physics modification preserves stricter step/substeps and unrelated keys.
     install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
     ini = (game / "Config" / "DefaultEngine.ini").read_text(encoding="utf-8")
     assert "bTickPhysicsAsync=False" in ini
@@ -162,13 +159,11 @@ def test_preflight_is_read_only_and_classifies_default_ue58_as_advisory(tmp_path
     assert after["packaging"].passed is True
     assert after["packaging"].severity == "advisory"
 
-    # Strict mode promotes physics timing advisory to failure.
     strict_after = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
     assert strict_after["physics"].passed is False
     assert strict_after["physics"].severity == "fail"
     assert strict_after["physics"].tier == "InstabilityRisk"
 
-    # Opt-in physics + C++ target or prebuilt binary promotes checks to Ready/pass.
     install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
     install.scaffold_game_module(game, game / "CleanGame.uproject")
     ready = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
@@ -271,7 +266,6 @@ def test_preflight_rejects_invalid_physics_step_and_explicit_apply_repairs_it(tm
     assert not physics_check.passed
     assert physics_check.tier == "Unsupported"
 
-    # Dry-run plan shows exact diff without mutating disk.
     plan = installer.plan_physics_ini_changes(ini)
     assert plan.changed is True
     assert ("MaxSubstepDeltaTime", value, "0.005") in plan.changes
@@ -316,7 +310,6 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
     assert not next(check for check in checks if check.name == "physics").passed
     assert ini.read_bytes() == before
 
-    # Explicit opt-in apply with artifact timing updates only required keys.
     installer.upsert_physics_ini(ini, timing=policy.timing)
     checks_after = installer.check_project(project_dir=game, artifact=artifact, strict_physics=True)
     assert next(check for check in checks_after if check.name == "physics").passed
@@ -326,7 +319,6 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
 
 
 def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -> None:
-    """Acceptance test: adding UERLEngine to an existing C++ game leaves physics/Source untouched."""
     repo, game = _layout(tmp_path)
     uproject = game / "ThirdPersonGame.uproject"
     (game / "CleanGame.uproject").unlink()
@@ -354,20 +346,16 @@ def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -
     )
     _write(ini_path, original_ini)
 
-    # 1. Default install keeps DefaultEngine.ini and Source/ untouched.
     assert deploy.main(["--project", str(game), "--repo-root", str(repo)]) == 0
     assert ini_path.read_text(encoding="utf-8") == original_ini
     assert (game / "Source" / "ThirdPersonGame.Target.cs").read_text(encoding="utf-8") == "// existing target\n"
 
-    # 2. Read-only --check fails (exit 1) on Unsupported bTickPhysicsAsync=True without modifying DefaultEngine.ini.
     assert deploy.main(["--project", str(game), "--check"]) == 1
     assert ini_path.read_text(encoding="utf-8") == original_ini
 
-    # 3. --apply-physics --dry-run previews diff without modifying DefaultEngine.ini.
     assert deploy.main(["--project", str(game), "--apply-physics", "--dry-run"]) == 0
     assert ini_path.read_text(encoding="utf-8") == original_ini
 
-    # 4. Explicit --apply-physics updates only [PhysicsSettings] while preserving unrelated keys.
     assert deploy.main(["--project", str(game), "--apply-physics"]) == 0
     updated_ini = ini_path.read_text(encoding="utf-8")
     assert "GlobalDefaultGameMode=/Game/ThirdPerson/Blueprints/BP_ThirdPersonGameMode" in updated_ini

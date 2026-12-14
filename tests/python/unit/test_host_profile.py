@@ -1,5 +1,3 @@
-"""Host selection is reusable without a Session or UE installation."""
-
 from pathlib import Path
 
 import pytest

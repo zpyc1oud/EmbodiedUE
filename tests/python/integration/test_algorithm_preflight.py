@@ -1,5 +1,3 @@
-"""Reject incompatible RSL training objectives before starting a Worker or creating a Run."""
-
 import json
 from dataclasses import replace
 from pathlib import Path

@@ -1,5 +1,3 @@
-"""Verify synchronous Bridge session sequencing and failure closeout."""
-
 from __future__ import annotations
 
 import socket
@@ -67,8 +65,6 @@ _TOPOLOGY = {
 
 
 class _FakeTransport:
-    """Serve scripted response frames in deliberately fragmented reads."""
-
     def __init__(self, responses: bytes, chunk_size: int = 2) -> None:
         self._responses = bytearray(responses)
         self._chunk_size = chunk_size
@@ -76,12 +72,10 @@ class _FakeTransport:
         self.closed = False
 
     def sendall(self, data: bytes) -> None:
-        """Record the complete outbound frame for sequence assertions."""
 
         self.sent.append(data)
 
     def recv(self, length: int) -> bytes:
-        """Return deliberately short fragments from the scripted response stream."""
 
         if not self._responses:
             return b""
@@ -91,13 +85,11 @@ class _FakeTransport:
         return result
 
     def close(self) -> None:
-        """Record transport cleanup without touching a real socket."""
 
         self.closed = True
 
 
 def _response(message: int, sequence: int, payload: bytes, *, flags: int = RESPONSE, layout_id: int = 0) -> bytes:
-    """Build one scripted response frame."""
 
     return (
         FrameHeader(
@@ -115,7 +107,6 @@ def _response(message: int, sequence: int, payload: bytes, *, flags: int = RESPO
 
 
 def _layout(kind: str) -> dict[str, Any]:
-    """Build one valid empty layout descriptor for the scripted Worker."""
 
     descriptor: dict[str, Any] = {
         "layout_kind": kind,
@@ -145,7 +136,6 @@ _LAYOUTS = {
 
 
 def _scripted_handshake(*, include_event: bool = False, describe_sequence: int = 2) -> bytes:
-    """Build Hello through Shutdown responses for one complete session."""
 
     effective_worker_config = {
         "num_slots": 1,
@@ -197,7 +187,6 @@ def _scripted_handshake(*, include_event: bool = False, describe_sequence: int =
 
 
 def test_repeated_describe_fails_closed() -> None:
-    """Reject a second Describe before Commit and close the raw transport."""
 
     transport = _FakeTransport(_scripted_handshake())
     session = SocketBridgeSession(
@@ -217,7 +206,6 @@ def test_repeated_describe_fails_closed() -> None:
 
 
 def test_repeated_commit_fails_closed() -> None:
-    """Reject a second Commit after Initialize and close the raw transport."""
 
     transport = _FakeTransport(_scripted_handshake())
     session = SocketBridgeSession(
@@ -239,7 +227,6 @@ def test_repeated_commit_fails_closed() -> None:
 
 
 def test_repeated_ready_fails_closed() -> None:
-    """Reject a second Ready acknowledgement and close the raw transport."""
 
     transport = _FakeTransport(_scripted_handshake())
     session = SocketBridgeSession(
@@ -262,7 +249,6 @@ def test_repeated_ready_fails_closed() -> None:
 
 
 def test_session_completes_u4_sequence_with_one_in_flight() -> None:
-    """Complete Hello, Initialize, Ready, Step, Reset, and Shutdown."""
 
     transport = _FakeTransport(_scripted_handshake())
     session = SocketBridgeSession(
@@ -304,7 +290,6 @@ def test_session_completes_u4_sequence_with_one_in_flight() -> None:
 
 
 def test_session_exchanges_ready_event_control_frame() -> None:
-    """Event uses the control payload limit and the existing Ready sequence."""
 
     transport = _FakeTransport(_scripted_handshake(include_event=True))
     session = SocketBridgeSession(
@@ -327,7 +312,6 @@ def test_session_exchanges_ready_event_control_frame() -> None:
 
 
 def test_disconnect_fails_without_retrying_current_request() -> None:
-    """Close the session after a disconnect without resending Initialize."""
 
     responses = _response(HELLO, 1, canonical_json({"selected_protocol": {"major": 2, "minor": 0}}))
     transport = _FakeTransport(responses)
@@ -437,7 +421,6 @@ def test_describe_shares_one_deadline_across_header_and_payload_fragments(monkey
 
 
 def _initialize_response_with_topology(topology: object | None) -> bytes:
-    """Build Hello + an Initialize response whose topology field is overridable."""
 
     effective_worker_config = {
         "num_slots": 1,
@@ -466,7 +449,6 @@ def _initialize_response_with_topology(topology: object | None) -> bytes:
 
 
 def test_missing_topology_fails_initialize() -> None:
-    """Reject an Initialize response that omits the required topology field."""
 
     transport = _FakeTransport(_initialize_response_with_topology(None))
     session = SocketBridgeSession(
@@ -484,7 +466,6 @@ def test_missing_topology_fails_initialize() -> None:
 
 
 def test_out_of_range_joint_body_index_fails_initialize() -> None:
-    """Reject a topology whose joint references a body index out of range."""
 
     bad_topology = {
         "body_names": ["cart", "pole"],
@@ -526,7 +507,6 @@ def test_out_of_range_joint_body_index_fails_initialize() -> None:
 def test_startup_connect_allows_os_handshake_until_shared_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A slow successful handshake must survive until the startup deadline."""
 
     now = [100.0]
     attempts: list[float] = []
@@ -546,7 +526,6 @@ def test_startup_connect_allows_os_handshake_until_shared_deadline(
         if len(attempts) == 1:
             now[0] += 0.25
             raise ConnectionRefusedError("Worker has not started listening")
-        # Windows may finish a pending handshake after the old one-second cap.
         if timeout < 2.0:
             now[0] += timeout
             raise TimeoutError("client abandoned handshake before listener accepted it")
@@ -572,7 +551,6 @@ def test_startup_connect_allows_os_handshake_until_shared_deadline(
 def test_startup_connect_stops_at_deadline_after_os_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An exhausted OS connect consumes the budget without another attempt."""
 
     now = [100.0]
     attempts: list[float] = []

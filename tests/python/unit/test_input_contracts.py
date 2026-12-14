@@ -1,5 +1,3 @@
-"""Check provider contracts with independent, externally defined factories."""
-
 from dataclasses import replace
 
 import pytest

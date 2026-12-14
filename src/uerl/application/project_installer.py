@@ -545,8 +545,6 @@ def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
 
 @dataclass(frozen=True, slots=True)
 class _PhysicsSnapshot:
-    """Validated Chaos physics timing settings read from DefaultEngine.ini."""
-
     mode: str
     effective_dt: float
     dt_key: str

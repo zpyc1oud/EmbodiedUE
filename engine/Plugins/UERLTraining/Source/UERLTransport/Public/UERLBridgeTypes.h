@@ -1,7 +1,5 @@
 #pragma once
 
-// Transport/Worker seam types. Staging PODs are owned by UERLInterface
-// (UERLBatchStaging.h); this header must not redefine them.
 #include "UERLBatchStaging.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLInputContract.h"

@@ -41,7 +41,6 @@ namespace UERLPolicyArtifactTestsPrivate
 
 	bool ListArtifactCases(const FString& CorpusDir, TArray<FString>& OutArtifactPaths, FString& OutError)
 	{
-		// Traverse the corpus directory — do not hard-code case names (testing.md §5.2).
 		TArray<FString> Names;
 		IFileManager::Get().FindFiles(Names, *FPaths::Combine(CorpusDir, TEXT("*.uerlpol")), true, false);
 		Names.Sort();
@@ -426,7 +425,6 @@ bool FUERLPolicyArtifactLoadCorpusTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		// Trust Load's ONNX payload; compare against reviewed expected length (no re-slice).
 		double ExpectedNBytes = 0.0;
 		TestTrue(
 			*FString::Printf(TEXT("%s onnx_nbytes present"), *Stem),
@@ -507,7 +505,6 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 			LoadError.Contains(ExpectedToken, ESearchCase::IgnoreCase));
 	};
 
-	// These are the same format/segment mismatches rejected by the Python reader.
 	{
 		TArray<uint8> InputBytes;
 		if (!TestTrue(TEXT("read declared-input artifact"), FFileHelper::LoadFileToArray(InputBytes,
@@ -775,7 +772,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		return false;
 	}
 
-	// 1. Corpus tiny_mlp round-trip against expected JSON.
 	TArray<uint8> Good;
 	if (!TestTrue(TEXT("read tiny_mlp corpus"), FFileHelper::LoadFileToArray(Good, *ArtifactPaths[0])))
 	{
@@ -814,7 +810,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		TestNull(TEXT("tiny_mlp FindChannel missing"), TinyArtifact.ControlInterface().FindChannel(TEXT("velocity")));
 	}
 
-	// 2. 3-DOF planar_locomotion corpus round-trip (phantomx_variable_dt.uerlpol).
 	{
 		const FString PlanarCorpusPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
 			FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.uerlpol")));
@@ -951,7 +946,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		}
 	};
 
-	// 3. Rejection cases.
 	{
 		TSharedPtr<FJsonObject> Root;
 		TestTrue(TEXT("parse baseline for missing_control_interface"), ReadArtifactJson(Good, Root, Error));
@@ -1121,7 +1115,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		}
 	}
 
-	// 4. 2-DOF planar_locomotion (lateral_index: null) succeeds with bHasLateral == false.
 	{
 		TSharedPtr<FJsonObject> Root;
 		TestTrue(TEXT("parse baseline for 2dof_planar"), ReadArtifactJson(Good, Root, Error));
@@ -1179,4 +1172,4 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

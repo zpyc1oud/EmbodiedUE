@@ -176,7 +176,6 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
 _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 0
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
-    # Untyped third-party rsl_rl base classes (PPO, VecEnv, OnPolicyRunner).
     "src/uerl/training/rsl_rl/debug_ppo.py": (4, 1),
     "src/uerl/training/rsl_rl/fast_ppo.py": (4, 1),
     "src/uerl/training/rsl_rl/offline_vecenv.py": (4, 1),
@@ -187,8 +186,6 @@ _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
 
 @dataclass(frozen=True, slots=True)
 class BoundaryViolation:
-    """One actionable architectural boundary violation."""
-
     rule_id: str
     severity: Literal["error", "warning"]
     path: str
@@ -199,8 +196,6 @@ class BoundaryViolation:
 
 @dataclass(frozen=True, slots=True)
 class BoundaryReport:
-    """Structured result of running architectural boundary checks."""
-
     ok: bool
     rules_checked: tuple[str, ...]
     violations: tuple[BoundaryViolation, ...]
@@ -1057,7 +1052,6 @@ def run_boundary_checks(
     *,
     only_rules: frozenset[str] | None = None,
 ) -> BoundaryReport:
-    """Execute selected architectural boundary rules against ``repo_root``."""
 
     selected = tuple(rule for rule in ALL_RULES if only_rules is None or rule in only_rules)
     violations: list[BoundaryViolation] = []

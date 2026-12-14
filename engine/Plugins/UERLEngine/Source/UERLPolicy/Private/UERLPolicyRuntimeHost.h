@@ -13,7 +13,6 @@ class AActor;
 class USkeletalMeshComponent;
 class UWorld;
 
-/** Runtime tuning snapshot passed from owning UActorComponent / UPawnMovementComponent into FUERLPolicyRuntimeHost. */
 struct FUERLPolicyRuntimeSettings
 {
 	ECollisionChannel GroundTraceChannel = ECC_Visibility;
@@ -31,7 +30,6 @@ struct FUERLPolicyRuntimeSettings
 	TArray<FName> MonitoredBones;
 };
 
-/** Callbacks invoked by FUERLPolicyRuntimeHost back into the owning UActorComponent. */
 struct FUERLPolicyRuntimeCallbacks
 {
 	TFunction<void(const FString&, float, float)> OnFallen;
@@ -45,12 +43,6 @@ struct FUERLPolicyRuntimeCallbacks
 	TFunction<void(float)> OnPreControlStep;
 };
 
-/**
- * Shared non-UObject policy execution loop backing both UUERLRobotMovementComponent
- * and UUERLPhysicalControlComponent. Handles lifecycle, PT->GT solver clock accumulation,
- * pause/WorldTimeDilation, blending, hot-swap, UE<->SI custom channel conversion,
- * and optional fall/contact telemetry.
- */
 class FUERLPolicyRuntimeHost final
 {
 public:
@@ -79,7 +71,6 @@ public:
 	bool ResetPose(FString& OutError);
 	bool SoftReset(FString& OutError);
 
-	/** Tick either PrePhysics bootstrap (bIsBootstrapTick=true) or PostPhysics step loop. */
 	void Tick(
 		UWorld& World,
 		AActor& Owner,
@@ -90,13 +81,10 @@ public:
 	void SetActionBlendWeight(float Weight, float BlendDurationSeconds);
 	void SetActuatorStrengthScale(float Scale, float BlendDurationSeconds);
 
-	/** Set raw SI values for a command channel (used internally by locomotion bridge and tests). */
 	bool SetChannelValuesSI(FName ChannelName, TConstArrayView<float> ValuesSI, FString& OutError);
 
-	/** Set UE-unit values for a channel (converts cm->m, cm/s->m/s, deg->rad, deg/s->rad/s using artifact units). */
 	bool SetChannelValuesUE(FName ChannelName, TConstArrayView<float> ValuesUE, FString& OutError);
 
-	/** Reset all required command channels to the policy asset's declared default values (in SI). */
 	void PopulateDefaultCommandsFromAsset(const UUERLPolicyAsset& Asset, const FUERLPolicyArtifact& Parsed);
 
 	bool IsRunning() const { return bRunning; }

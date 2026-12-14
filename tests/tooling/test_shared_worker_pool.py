@@ -1,5 +1,3 @@
-"""Unit tests for persistent E2E host lifecycle, port-file consumption, and fault invalidation."""
-
 from __future__ import annotations
 
 import subprocess
@@ -108,7 +106,6 @@ def test_shared_worker_pool_invalidates_failed_or_uncleaned_session_and_rejects_
         assert second_port == 41002
         assert len(processes) == 2
 
-        # Without a fresh port file (wedged session), acquire invalidates and restarts; invalid ports fail loudly.
         with pytest.raises(RuntimeError, match="invalid port"):
             pool.acquire("/Engine/Maps/Entry", timeout_s=0.05)
         assert processes[1].terminated is True

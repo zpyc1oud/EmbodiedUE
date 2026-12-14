@@ -1,5 +1,3 @@
-"""Verify Isaac Lab-style terrain level progression without UE or Socket I/O."""
-
 from __future__ import annotations
 
 import math
@@ -14,7 +12,6 @@ POSE_FIELD = "robot.body.base_link.body_pose"
 
 
 def test_curriculum_promotes_holds_and_demotes_per_slot() -> None:
-    """Use command progress and commanded path length independently per Slot."""
 
     curriculum = TerrainCurriculum(num_levels=3, num_envs=2, terrain_size_x=10.0)
 
@@ -26,7 +23,6 @@ def test_curriculum_promotes_holds_and_demotes_per_slot() -> None:
 
 
 def test_curriculum_caps_promotion_at_reachable_command_distance() -> None:
-    """Keep an enlarged UE atlas from making Isaac-style promotion unreachable."""
 
     curriculum = TerrainCurriculum(num_levels=2, num_envs=1, terrain_size_x=30.0)
 
@@ -34,7 +30,6 @@ def test_curriculum_caps_promotion_at_reachable_command_distance() -> None:
 
 
 def test_curriculum_rejects_invalid_inputs_and_demotes_backward_progress() -> None:
-    """Reject malformed inputs; progress against the command is a valid demotion."""
 
     curriculum = TerrainCurriculum(num_levels=2, num_envs=1, terrain_size_x=10.0)
     with pytest.raises(ValueError, match="equal lengths"):
@@ -51,7 +46,6 @@ def test_curriculum_rejects_invalid_inputs_and_demotes_backward_progress() -> No
 
 
 def test_rollover_stays_in_range_and_demotion_stops_at_zero() -> None:
-    """Never emit a terrain level outside the negotiated range."""
 
     curriculum = TerrainCurriculum(num_levels=2, num_envs=1, terrain_size_x=2.0)
     assert curriculum.update([0], [2.0], [10.0]) == (1,)
@@ -61,7 +55,6 @@ def test_rollover_stays_in_range_and_demotion_stops_at_zero() -> None:
 
 
 def test_maximum_success_revisits_lower_terrain_and_restores_rng() -> None:
-    """The hardest tier must not permanently absorb a successful Slot."""
 
     term = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=10.0, seed=7)
     for _ in range(2):
@@ -141,7 +134,6 @@ def _walk_arc(
     duration_s: float = 20.0,
     dt: float = 0.02,
 ) -> None:
-    """Follow a forward command whose heading turns uniformly by ``turn_angle``."""
 
     steps = round(duration_s / dt)
     yaw_rate = turn_angle / duration_s
@@ -163,7 +155,6 @@ def _walk_arc(
 
 
 def test_terrain_level_term_promotes_perfect_tracking_on_a_turning_path() -> None:
-    """A tracked U-turn walks its full commanded path although its chord is short."""
 
     straight = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=30.0)
     turning = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=30.0)
@@ -172,13 +163,11 @@ def test_terrain_level_term_promotes_perfect_tracking_on_a_turning_path() -> Non
 
     path = 0.45 * 20.0
     assert torch.allclose(turning.commanded_distances(), torch.tensor([path]))
-    # The chord of a half circle is 2/pi of its arc, below the 0.8 promotion fraction.
     assert torch.allclose(turning.progress(), torch.tensor([path]), rtol=1e-3)
     assert straight.levels().tolist() == turning.levels().tolist() == [1]
 
 
 def test_terrain_level_term_gives_overspeed_no_edge_and_demotes_standing_still() -> None:
-    """Overspeed promotes exactly as perfect tracking; a Robot that stays put demotes."""
 
     levels: dict[float, int] = {}
     for speed_scale in (1.0, 1.4, 0.0):
@@ -191,7 +180,6 @@ def test_terrain_level_term_gives_overspeed_no_edge_and_demotes_standing_still()
 
 
 def test_terrain_level_term_projects_body_frame_command_by_root_heading() -> None:
-    """A lateral body command faced along world +y turns +x displacement into backing up."""
 
     term = TerrainLevelTerm(num_levels=3, num_envs=2, terrain_size_x=30.0)
     term.load_state_dict({**term.state_dict(), "levels": [1, 1]})
@@ -199,7 +187,6 @@ def test_terrain_level_term_projects_body_frame_command_by_root_heading() -> Non
     start = torch.cat((_pose(0.0, yaw=facing_y)[POSE_FIELD], _pose(0.0, yaw=facing_y)[POSE_FIELD]))
     term.reset(torch.ones(2, dtype=torch.bool), {POSE_FIELD: start})
     end = torch.cat((_pose(0.0, 9.0, facing_y)[POSE_FIELD], _pose(9.0, 0.0, facing_y)[POSE_FIELD]))
-    # Body +x faces world +y; body +y faces world -x.
     term.update(_transition({POSE_FIELD: end}, [[1.0, 0.0], [0.0, 1.0]], transition_dt=10.0))
 
     assert torch.allclose(term.progress(), torch.tensor([9.0, -9.0]), atol=1e-5)
@@ -207,7 +194,6 @@ def test_terrain_level_term_projects_body_frame_command_by_root_heading() -> Non
 
 
 def test_terrain_level_term_ignores_motion_under_a_standing_command() -> None:
-    """Drift while commanded to stand adds neither progress nor commanded distance."""
 
     term = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=30.0)
     term.load_state_dict({**term.state_dict(), "levels": [1]})
@@ -220,7 +206,6 @@ def test_terrain_level_term_ignores_motion_under_a_standing_command() -> None:
 
 
 def test_terrain_level_term_matches_curriculum_promote_demote_and_cap() -> None:
-    """Term outcomes match TerrainCurriculum, including cap."""
 
     oracle = TerrainCurriculum(num_levels=3, num_envs=1, terrain_size_x=30.0)
     term = TerrainLevelTerm(
@@ -233,21 +218,17 @@ def test_terrain_level_term_matches_curriculum_promote_demote_and_cap() -> None:
     origin = _pose_at(0.0)
     term.reset(torch.ones(1, dtype=torch.bool), origin)
 
-    # Cap branch: commanded distance 10 → promote at 8.0; 8.1 promotes.
     metrics = manager.update(_step(8.1))
     assert oracle.update([0], [8.1], [10.0]) == (1,)
     assert tuple(term.levels().tolist()) == oracle.levels
     assert metrics["Curriculum/terrain/next_level"] == 1.0
     assert metrics["Curriculum/terrain/completed_episode_level"] == 0.0
 
-    # Demote: progress 0 with commanded 10.
     term.reset(torch.ones(1, dtype=torch.bool), origin)
     manager.update(_step(0.0))
     assert oracle.update([0], [0.0], [10.0]) == (0,)
     assert tuple(term.levels().tolist()) == oracle.levels
 
-    # Hold: progress between demote (<5) and promote (>8) thresholds — level stays.
-    # Re-promote first so hold is checked from a non-trivial prior state.
     term.reset(torch.ones(1, dtype=torch.bool), origin)
     manager.update(_step(8.1))
     assert oracle.update([0], [8.1], [10.0]) == (1,)
@@ -258,7 +239,6 @@ def test_terrain_level_term_matches_curriculum_promote_demote_and_cap() -> None:
 
 
 def test_terrain_level_term_checkpoint_round_trip() -> None:
-    """Terrain term state_dict restores levels and accumulators."""
 
     term = TerrainLevelTerm(
         num_levels=4,
@@ -294,7 +274,6 @@ def test_terrain_level_term_checkpoint_round_trip() -> None:
 
 
 def test_rejects_prior_checkpoint_without_progress_state() -> None:
-    """Checkpoints without the progress accumulator cannot restore this term."""
 
     term = TerrainLevelTerm(num_levels=2, num_envs=1, terrain_size_x=10.0)
     with pytest.raises(ValueError, match="checkpoint fields are invalid"):
@@ -310,7 +289,6 @@ def test_rejects_prior_checkpoint_without_progress_state() -> None:
 
 
 def test_terrain_logs_report_next_and_completed_episode_levels() -> None:
-    """Curriculum/terrain/* keys are character-identical."""
 
     term = TerrainLevelTerm(
         num_levels=2,
@@ -325,7 +303,6 @@ def test_terrain_logs_report_next_and_completed_episode_levels() -> None:
 
 
 def test_accumulates_command_distance_with_each_transition_dt() -> None:
-    """Command switches use Σ(|command| × dt), including the completion frame."""
 
     term = TerrainLevelTerm(
         num_levels=3,
@@ -369,7 +346,6 @@ def test_accumulates_command_distance_with_each_transition_dt() -> None:
 
 
 def test_terminated_episode_uses_command_progress() -> None:
-    """An early termination promotes if its command progress crosses the threshold."""
 
     term = TerrainLevelTerm(
         num_levels=2,

@@ -1,11 +1,3 @@
-"""End-to-end deploy parity: ReferencePolicyRunner vs reviewed expected corpus.
-
-Traverses ``tests/parity/cases/deploy/<task>/*.json``.
-Both Python and UE assert against committed ``expected_action`` /
-``expected_targets`` — not against each other.  Targets are flattened in
-action-plan command-field order, matching UE's packed physical vector.
-"""
-
 from __future__ import annotations
 
 import json
@@ -21,7 +13,7 @@ from uerl.policy.reference import ReferencePolicyRunner
 
 _CASES_ROOT = Path(__file__).resolve().parent / "cases" / "deploy"
 _REPO = Path(__file__).resolve().parents[2]
-_MIN_STEPS = 3  # Exercise previous_action state advance.
+_MIN_STEPS = 3
 
 
 def _deploy_case_files() -> list[Path]:
@@ -41,7 +33,6 @@ def test_deploy_parity_corpus_is_present() -> None:
 
 @pytest.mark.parametrize("case_path", _deploy_case_files(), ids=lambda p: f"{p.parent.name}/{p.stem}")
 def test_python_onnx_matches_expected(case_path: Path) -> None:
-    """Python ONNX matches reviewed expected."""
 
     payload = json.loads(case_path.read_text(encoding="utf-8"))
     assert "artifact" in payload and "steps" in payload

@@ -14,8 +14,6 @@ from rsl_rl.modules.distribution import GaussianDistribution
 
 @dataclass(slots=True)
 class _CudaGraphState:
-    """Static buffers and captured graph for zero-Python-overhead minibatch replay."""
-
     graph: torch.cuda.CUDAGraph
     key: tuple[int | bool, ...]
     s_oa: torch.Tensor

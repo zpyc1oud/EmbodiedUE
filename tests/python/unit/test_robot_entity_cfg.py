@@ -1,5 +1,3 @@
-"""Verify RobotEntityCfg name/regex binding against real RobotSpec fixtures."""
-
 from __future__ import annotations
 
 import pytest
@@ -16,7 +14,6 @@ from uerl.tasks.phantomx.config import PHANTOMX_JOINTS, load_phantomx_training_c
 
 
 def _small_robot_spec() -> RobotSpec:
-    """Three joints / four bodies — real RobotSpec, not a mock."""
 
     config = parse_robot_config(
         """
@@ -68,7 +65,6 @@ reset:
                     "parent_frame": joint_frame,
                 },
                 {
-                    # Names chosen so topology order (z then a) ≠ alphabetical order.
                     "name": "z_thigh",
                     "parent_body_index": 0,
                     "child_body_index": 2,
@@ -144,7 +140,6 @@ def _phantomx_robot_spec() -> RobotSpec:
 
 
 def test_single_regex_topology_order() -> None:
-    """Single regex hits follow topology order."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names=".*_thigh")
@@ -155,12 +150,10 @@ def test_single_regex_topology_order() -> None:
         "robot.joint.z_thigh",
         "robot.joint.a_thigh",
     )
-    # Topology order must win over alphabetical (a_thigh < z_thigh).
     assert entity.joint_field_names != tuple(sorted(entity.joint_field_names))
 
 
 def test_preserve_order_swaps_with_list() -> None:
-    """List order changes result order when preserve_order."""
 
     spec = _small_robot_spec()
     forward = RobotEntityCfg(joint_names=("a_thigh", "z_thigh"), preserve_order=True)
@@ -174,7 +167,6 @@ def test_preserve_order_swaps_with_list() -> None:
 
 
 def test_zero_hit_lists_available_names() -> None:
-    """Zero hit fails in resolve with available names."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names="no_such_.*")
@@ -186,7 +178,6 @@ def test_zero_hit_lists_available_names() -> None:
 
 
 def test_joint_and_body_resolve_independently() -> None:
-    """Joint_names and body_names do not cross-contaminate."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names=".*_thigh", body_names="link_.*")
@@ -206,7 +197,6 @@ def test_joint_and_body_resolve_independently() -> None:
 
 
 def test_resolve_idempotent_and_unread_before() -> None:
-    """Unread before resolve errors; resolve is idempotent."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names="j_a")
@@ -221,7 +211,6 @@ def test_resolve_idempotent_and_unread_before() -> None:
 
 
 def test_phantomx_regex_matches_explicit_names() -> None:
-    """Regex and explicit PhantomX thigh names yield same fields."""
 
     spec = _phantomx_robot_spec()
     thigh_names = tuple(name for name in PHANTOMX_JOINTS if name.startswith("thigh_"))

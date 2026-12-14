@@ -1,5 +1,3 @@
-"""Play owns recording, one robot, and the named controller."""
-
 from __future__ import annotations
 
 from importlib.metadata import entry_points

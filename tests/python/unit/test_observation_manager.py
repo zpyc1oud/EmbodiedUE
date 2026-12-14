@@ -1,5 +1,3 @@
-"""Verify ObservationManager scale-before-clip, group ordering, and compile errors."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -76,7 +74,6 @@ def _phantomx_spec() -> RobotSpec:
 
 
 def test_scale_then_clip_order() -> None:
-    """Scale→clip; 0.6 with scale=2 clip[0,1] → 1.0 ≠ reverse 1.2."""
 
     spec = _two_joint_spec()
     manager = ObservationManager(
@@ -106,12 +103,10 @@ def test_scale_then_clip_order() -> None:
         )
     )["policy"]
     assert torch.allclose(result, torch.tensor([[1.0]]))
-    # Reverse order would be clip then scale → 1.2
     assert not torch.allclose(result, torch.tensor([[1.2]]))
 
 
 def test_entity_expands_in_resolve_order() -> None:
-    """Entity → selects + concat in entity resolve order."""
 
     spec = _two_joint_spec()
     entity = RobotEntityCfg(joint_names=("knee", "hip"), preserve_order=True)
@@ -173,7 +168,6 @@ def test_entity_expands_in_resolve_order() -> None:
 
 
 def test_policy_and_critic_groups() -> None:
-    """Policy and critic coexist with independent widths."""
 
     spec = _two_joint_spec()
     manager = ObservationManager(
@@ -300,7 +294,6 @@ def test_compile_errors(
     build_cfg: object,
     match: str,
 ) -> None:
-    """Missing op / entity miss / bad member / width fail."""
 
     spec = _two_joint_spec()
     cfg_factory = cast(Callable[[], ObservationCfg], build_cfg)
@@ -309,7 +302,6 @@ def test_compile_errors(
 
 
 def test_observation_manager_isaac_lab_group_introspection_and_compute_group() -> None:
-    """ObservationManager exposes grouped active_terms, group_obs_dim, group_obs_term_dim, and compute_group."""
 
     spec = _phantomx_spec()
     manager = ObservationManager(
@@ -332,7 +324,6 @@ def test_observation_manager_isaac_lab_group_introspection_and_compute_group() -
 
 
 def test_compute_group_does_not_advance_rng_for_other_groups() -> None:
-    """compute_group only samples RNG for the requested group, preserving RNG isolation."""
 
     spec = _two_joint_spec()
     cfg = ObservationCfg(
@@ -382,23 +373,19 @@ def test_compute_group_does_not_advance_rng_for_other_groups() -> None:
     mgr_a.enable_corruption(torch.Generator().manual_seed(123))
     mgr_b.enable_corruption(torch.Generator().manual_seed(123))
 
-    # Calling compute_group on clean "critic" must not advance the generator.
     critic_out = mgr_a.compute_group("critic", inputs)
     assert torch.equal(critic_out, torch.tensor([[0.5, 1.0], [0.25, 2.0]]))
 
-    # Subsequent policy draw must match a fresh identically seeded manager.
     policy_a = mgr_a.compute_group("policy", inputs)
     policy_b = mgr_b.compute_group("policy", inputs)
     assert torch.equal(policy_a, policy_b)
 
-    # Calling compute_group("policy") must not have consumed draws for "aux".
     aux_a = mgr_a.compute_group("aux", inputs)
     aux_b = mgr_b.compute_group("aux", inputs)
     assert torch.equal(aux_a, aux_b)
 
 
 def test_observation_noise_is_deterministic_and_does_not_leak_global_rng() -> None:
-    """Noise uses only the supplied torch.Generator and supports add, scale, abs, and disable."""
 
     spec = _two_joint_spec()
     cfg = ObservationCfg(
@@ -452,11 +439,9 @@ def test_observation_noise_is_deterministic_and_does_not_leak_global_rng() -> No
     out2 = mgr2.compute(inputs)["policy"]
     assert torch.equal(out1, out2)
 
-    # abs with std=0.0 replaces slice with exact mean; no-op add(0,0) leaves knee_v untouched.
     assert torch.equal(out1[:, 2], torch.tensor([3.0, 3.0]))
     assert torch.equal(out1[:, 3], torch.tensor([7.0, 8.0]))
 
-    # Disabling corruption restores clean observations.
     mgr1.enable_corruption(None)
     assert not mgr1.corruption_enabled
     clean = mgr1.compute_group("policy", inputs)

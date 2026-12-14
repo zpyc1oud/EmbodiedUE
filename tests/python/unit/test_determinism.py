@@ -1,5 +1,3 @@
-"""Verify deterministic Manifest identity fields."""
-
 from pathlib import Path
 
 from uerl import ResolvedRunConfig, SessionConfig
@@ -14,7 +12,6 @@ from uerl.core.config import (
 
 
 def _manifest(directory: Path) -> RunManifest:
-    """Build the same contract in a different output directory."""
 
     config = ResolvedRunConfig(
         task_id="task",
@@ -41,7 +38,6 @@ def _manifest(directory: Path) -> RunManifest:
 
 
 def test_manifest_identity_is_independent_of_output_directory(tmp_path: Path) -> None:
-    """Keep the contract hash stable when only the output directory changes."""
 
     first_dir = tmp_path / "first"
     second_dir = tmp_path / "second"

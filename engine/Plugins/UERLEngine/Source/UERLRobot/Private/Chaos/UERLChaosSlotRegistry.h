@@ -15,7 +15,6 @@ struct FBodyInstance;
 struct FConstraintInstance;
 struct FUERLGenericRobotCanonicalBody;
 
-/** RAII lease capturing original physics settings of a claimed authored Actor. */
 struct FUERLChaosSlotLease
 {
 	struct FSavedBodyIterations
@@ -42,7 +41,6 @@ struct FUERLChaosSlotLease
 	TStrongObjectPtr<UPhysicalMaterial> SavedPhysMaterialOverride;
 	bool bHasSavedPhysMaterialOverride = false;
 
-	/** First-time bind: capture original settings when bSaveOriginal is true, then apply floor. */
 	void CaptureAndApply(
 		UWorld& World,
 		USkeletalMeshComponent& InComponent,
@@ -50,7 +48,6 @@ struct FUERLChaosSlotLease
 		const FUERLSolverIterationSpec& Iterations,
 		bool bSaveOriginal);
 
-	/** Hot-update solver iteration floor without disturbing captured original lease state. */
 	void ApplyIterations(
 		UWorld& World,
 		USkeletalMeshComponent& InComponent,
@@ -60,7 +57,6 @@ struct FUERLChaosSlotLease
 	void Release();
 };
 
-/** Cached per-slot handles and mutable runtime state owned inside Private/Chaos/. */
 struct FUERLChaosSlotCache
 {
 	TWeakObjectPtr<AActor> Owner;
@@ -94,10 +90,6 @@ struct FUERLChaosSlotCache
 	bool bBindingInvalidated = false;
 };
 
-/**
- * Own flattened slot caches, RAII authored-actor leases, collision group setup,
- * singleton solver callback, and model hot-update sync for FUERLChaosPhysicsBackend.
- */
 class FUERLChaosSlotRegistry final
 {
 public:
@@ -141,10 +133,6 @@ private:
 	FUERLChaosSimCallbackHost SimCallbackHost;
 };
 
-/**
- * Domain-level spawn helpers confined to Private/Chaos/ so AssetLoader never
- * touches FBodyInstance or SetAllBodies* directly.
- */
 bool ReadUERLChaosRootNotifyRigidBodyCollision(const USkeletalMeshComponent* Component);
 
 bool InitializeUERLChaosRobotBodies(

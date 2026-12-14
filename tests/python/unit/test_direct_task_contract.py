@@ -1,5 +1,3 @@
-"""Verify the framework-independent DirectTask contract."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
@@ -14,8 +12,6 @@ from uerl.core.direct import PhysicalCommandBatch, SessionSchema, StepContext, T
 
 
 class _FakeTask(DirectTask):
-    """Exercise the public contract with a minimal batch Task."""
-
     def __init__(self) -> None:
         super().__init__(
             DirectTaskConfig(
@@ -28,7 +24,6 @@ class _FakeTask(DirectTask):
 
     @property
     def schema(self) -> SessionSchema:
-        """Return one scalar state and command descriptor for the contract test."""
 
         return SessionSchema(
             (
@@ -57,7 +52,6 @@ class _FakeTask(DirectTask):
 
     @property
     def observation_groups(self) -> Mapping[str, tuple[str, ...]]:
-        """Expose the named state field through the policy group."""
 
         return {"policy": ("robot.position",)}
 
@@ -66,7 +60,6 @@ class _FakeTask(DirectTask):
         policy_actions: torch.Tensor,
         raw_state: Mapping[str, torch.Tensor],
     ) -> PhysicalCommandBatch:
-        """Combine policy actions with the named state batch for a fake command."""
 
         return PhysicalCommandBatch({"robot.force": policy_actions + raw_state["robot.position"]})
 
@@ -78,13 +71,11 @@ class _FakeTask(DirectTask):
         control_frame_dt: torch.Tensor | None = None,
         episode_elapsed_s: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
-        """Clone the named state field into the policy observation group."""
 
         del state_valid, previous_policy_actions, control_frame_dt, episode_elapsed_s
         return {"policy": raw_state["robot.position"].clone()}
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
-        """Terminate compact rows whose position exceeds the contract threshold."""
 
         terminated = context.transition_state["robot.position"].abs().flatten() > 1.0
         return TerminationResult(terminated, torch.zeros_like(terminated))
@@ -94,13 +85,11 @@ class _FakeTask(DirectTask):
         context: StepContext,
         terminations: TerminationResult,
     ) -> torch.Tensor:
-        """Return the pre-reset position as the deterministic test reward."""
 
         return context.transition_state["robot.position"].flatten()
 
 
 def test_direct_task_exposes_named_batch_contract() -> None:
-    """Task methods operate on named batched tensors."""
 
     task = _FakeTask()
     state = {"robot.position": torch.tensor([[0.0], [0.5]])}
@@ -136,7 +125,6 @@ def test_direct_task_exposes_named_batch_contract() -> None:
 
 
 def test_named_batch_mapping_is_not_replaceable() -> None:
-    """DTO field maps are fixed after crossing the typed seam."""
 
     batch = PhysicalCommandBatch({"robot.force": torch.zeros(1, 1)})
     values = cast(MutableMapping[str, torch.Tensor], batch.values)
@@ -146,7 +134,6 @@ def test_named_batch_mapping_is_not_replaceable() -> None:
 
 
 def test_schema_metadata_is_immutable() -> None:
-    """Schema metadata stays frozen after construction."""
 
     shape = [1]
     descriptor = {"name": "robot.position", "shape": shape}

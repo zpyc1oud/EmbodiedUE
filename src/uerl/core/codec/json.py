@@ -54,7 +54,6 @@ def canonical_json(value: Any) -> bytes:
         if isinstance(item, Mapping):
             if not all(isinstance(key, str) for key in item):
                 raise BridgeProtocolError("JSON object keys must be strings", code="JSON_KEY_TYPE")
-            # JCS orders keys by UTF-16 code units, not Python code points.
             ordered = sorted(item, key=lambda key: key.encode("utf-16-be", errors="surrogatepass"))
             return "{" + ",".join(f"{encode(key)}:{encode(item[key])}" for key in ordered) + "}"
         raise BridgeProtocolError(

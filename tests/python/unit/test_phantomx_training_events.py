@@ -1,5 +1,3 @@
-"""Training-only PhantomX friction and root-push events."""
-
 from __future__ import annotations
 
 from dataclasses import replace

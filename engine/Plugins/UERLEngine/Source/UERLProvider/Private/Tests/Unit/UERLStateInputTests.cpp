@@ -66,7 +66,7 @@ bool FUERLStateInputLifecycleTest::RunTest(const FString&)
 	const TArray<FUERLInputSpec> Specs = {Spec()};
 	TArray<FUERLInputSlotBinding> Bindings = {Bind(2, A), Bind(7, B)};
 	if (!TestTrue(TEXT("bind state adapter"), Set.Bind(Registry, Specs, Bindings, Error))) { return false; }
-	Bindings.Reset(); // The provider must retain its own callbacks, not the temporary binding array.
+	Bindings.Reset();
 	TConstArrayView<float> Values;
 	if (!TestTrue(TEXT("bootstrap"), Set.Sample(2, A.Stamp, Values, Error))) { return false; }
 	TestTrue(TEXT("literal requested order and values"), TArray<float>(Values) == TArray<float>({1, 0, 1, 2, 3, -4, -5, -6}));

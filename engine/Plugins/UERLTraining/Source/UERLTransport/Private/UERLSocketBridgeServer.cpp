@@ -173,7 +173,6 @@ private:
 		if (Transport) { Transport->Interrupt(); }
 	}
 
-	// Close sockets on IO loop exit without resetting Transport before Shutdown() joins.
 	void CloseActiveTransport()
 	{
 		BoundPort.Store(0);

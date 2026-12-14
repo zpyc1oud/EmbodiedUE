@@ -1,9 +1,3 @@
-"""Unified repository developer and CI CLI for EmbodiedUE.
-
-Keeps contributor/agent tooling strictly separate from the user-facing ``uerl``
-product CLI while providing one discoverable, lazy-loaded entry point for repository tooling.
-"""
-
 from __future__ import annotations
 
 import difflib

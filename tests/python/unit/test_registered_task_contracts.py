@@ -1,5 +1,3 @@
-"""Isaac-Lab-style generic contract tests across all registered built-in Tasks."""
-
 from __future__ import annotations
 
 import pytest
@@ -22,7 +20,6 @@ def test_default_registry_contains_core_builtin_tasks() -> None:
 
 @pytest.mark.parametrize("task_id", _registered_task_ids())
 def test_registered_task_contracts_and_plans_are_consistent(task_id: str) -> None:
-    """Every built-in Task must expose valid configs, schemas, plans, and capabilities."""
 
     registry = create_default_registry(external_tasks=())
     reg = registry.resolve(task_id)
@@ -40,12 +37,10 @@ def test_registered_task_contracts_and_plans_are_consistent(task_id: str) -> Non
     assert runner_cfg.rollout_length >= 1
 
     task = registry.create_task(task_id, task_cfg)
-    # Robot-agnostic tasks bind action width after UE topology handshake; pre-bind num_actions >= 0.
     assert task.num_actions >= 0
     assert task.capabilities is not None
     assert task.config is not None
 
-    # Robot-agnostic tasks must fail closed if observation_plan is accessed before binding RobotSpec.
     assert isinstance(task, ManagerBasedTask)
     with pytest.raises(RuntimeError, match="RobotSpec"):
         _ = task.observation_plan

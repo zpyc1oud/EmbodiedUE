@@ -1,5 +1,3 @@
-"""Train, restore/export and infer the same declared-input policy in a game host."""
-
 from __future__ import annotations
 
 import json

@@ -1,5 +1,3 @@
-"""Verify scene randomization terms and their selected-slot Session payloads."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -21,7 +19,6 @@ from uerl.core.mdp.terms import EventCfg, EventTermCfg
 
 
 def _robot_spec() -> RobotSpec:
-    """Return the smallest topology accepted by EventManager preparation."""
 
     topology = RobotTopology(
         body_names=("root",),
@@ -40,7 +37,6 @@ def _generator(seed: int) -> torch.Generator:
 
 
 def _sample_effects(seed: int) -> tuple[EventEffect, ...]:
-    """Run all three production terms through the ticket30 EventManager."""
 
     spec = _robot_spec()
     cfg = EventCfg(
@@ -79,7 +75,6 @@ def _sample_effects(seed: int) -> tuple[EventEffect, ...]:
 
 
 def test_three_scene_terms_sample_declared_ranges_and_reproduce() -> None:
-    """Each term samples selected rows, preserves masks, and is seed-stable."""
 
     first = _sample_effects(17)
     second = _sample_effects(17)
@@ -110,8 +105,6 @@ def test_three_scene_terms_sample_declared_ranges_and_reproduce() -> None:
 
 
 class _RawEventSession:
-    """Expose only the raw event surface needed by the typed adapter test."""
-
     def __init__(self) -> None:
         self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=4, decimation=(1, 1), terrain_config={}))
         self.requests: list[dict[str, Any]] = []
@@ -122,7 +115,6 @@ class _RawEventSession:
 
 
 def test_event_effect_is_forwarded_as_selected_slot_session_request() -> None:
-    """The typed adapter sends only selected rows to the raw Session boundary."""
 
     raw = _RawEventSession()
     adapter = UEWorkerSession(cast(Any, raw))

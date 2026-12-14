@@ -1,5 +1,3 @@
-"""The test runners use product host profiles and explicit path precedence."""
-
 from __future__ import annotations
 
 import argparse
@@ -119,7 +117,6 @@ def test_saved_run_preserves_git_uncertainty_and_detached_head(
     if case == "dirty":
         (repo / "change.txt").write_text("change", encoding="utf-8")
         git("add", "-f", "change.txt")
-    # In the Git directory HEAD resolves, but status needs a working tree.
     root = repo / ".git" if case == "status_unavailable" else repo
     monkeypatch.setattr("scripts.testing.test_runner_support.REPO_ROOT", root)
     run = TestRun(tmp_path / "reports", ["Probe"], 15, show_progress=False)

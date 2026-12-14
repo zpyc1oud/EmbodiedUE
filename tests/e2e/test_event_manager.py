@@ -1,5 +1,3 @@
-"""E2E: startup EventManager term randomizes terrain levels through Session."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -48,7 +46,6 @@ def test_startup_terrain_level_event_reaches_session(
     tmp_path: Path,
     shared_ue_host: SharedWorkerPool | None,
 ) -> None:
-    """AC: at least one protocol-backed startup event runs end-to-end."""
 
     run_directory = tmp_path / "event-startup-terrain"
     with map_overrides(shared_ue_host, "/Engine/Maps/Entry") as session_overrides:
@@ -120,7 +117,6 @@ def test_startup_terrain_level_event_reaches_session(
             levels = env._terrain_levels.detach().cpu().to(dtype=torch.int64)
             assert levels.shape == (SLOT_COUNT,)
             assert bool((levels >= 0).all() and (levels < num_levels).all())
-            # Seeded startup must not leave every Slot on level 0 for this range.
             unique_count = int(torch.unique(levels).numel())
             assert unique_count >= 2
             assert recorded_levels, "startup event must reach the actual Session RESET boundary"

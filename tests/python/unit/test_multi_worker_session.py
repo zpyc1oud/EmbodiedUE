@@ -1,5 +1,3 @@
-"""Unit tests for Stage 1D multi-worker sessions, log isolation, and standalone launch args."""
-
 from __future__ import annotations
 
 import threading
@@ -371,7 +369,6 @@ def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path)
     assert all(dec == 4 for i in range(4) for _, dec in adapters[i].step_calls)
     assert session.last_step_timing["server_total_ms"] == 4.0
 
-    # Sparse reset touching ONLY worker 0 (idx 1) and worker 2 (idx 6)
     mask = torch.zeros(10, dtype=torch.bool)
     mask[1] = True
     mask[6] = True
@@ -386,12 +383,10 @@ def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path)
     assert post.episode_index[6].item() == 13
     assert post.episode_index[3].item() == 2
 
-    # All-False reset touches zero workers
     empty_post = session.reset(torch.zeros(10, dtype=torch.bool))
     assert len(adapters[0].reset_calls) == 1
     assert torch.equal(empty_post.episode_index, post.episode_index)
 
-    # Apply event touching worker 1 (idx 4) and worker 3 (idx 9) with terrain_levels remapping
     evt_mask = torch.zeros(10, dtype=torch.bool)
     evt_mask[4] = True
     evt_mask[9] = True
@@ -480,8 +475,6 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 class _BlockingFaultWorker(_FakeWorkerSession):
-    """Fake worker that either fails immediately or blocks until close() interrupts it."""
-
     def __init__(
         self,
         config: ResolvedRunConfig,
@@ -584,14 +577,12 @@ def test_multi_worker_fails_fast_aborts_blocked_sibling_and_rejects_subsequent_c
     with pytest.raises(SessionError, match="failed"):
         session.reset(torch.zeros(4, dtype=torch.bool))
 
-    # Closing an already-failed session is an idempotent no-op.
     session.close("done")
     assert workers[0].close_calls == ["multi_worker_fault"]
     assert workers[1].close_calls == ["multi_worker_fault"]
 
 
 def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention(tmp_path: Path) -> None:
-    """Aborting a live UERLSession unblocks SocketTransport.recv() immediately with no lock contention."""
     import socket
     import subprocess
 
@@ -637,7 +628,6 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
             )
             server_sock.sendall(resp_header.pack() + hello_body)
 
-            # Read the subsequent Describe request and intentionally hold the socket open without replying.
             next_header_bytes = _recv_exact(server_sock, HEADER_SIZE)
             if len(next_header_bytes) == HEADER_SIZE:
                 next_header = FrameHeader.unpack(next_header_bytes)
@@ -701,7 +691,6 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
         worker_thread = threading.Thread(target=_blocked_describe, daemon=True)
         worker_thread.start()
         assert request_received.wait(timeout=2.0)
-        # Allow the worker thread to enter SocketTransport.recv().
         time.sleep(0.02)
 
         start = time.perf_counter()
@@ -783,7 +772,6 @@ def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Pa
         bridge_ports.append(cfg.port)
         return _FakeBridge()
 
-    # Dynamic port (port=0)
     dyn_cfg = replace(
         _config(tmp_path / "dyn"),
         session=replace(
@@ -805,7 +793,6 @@ def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Pa
     assert bridge_ports == [49201]
     assert len(seen_port_dirs) == 1 and not seen_port_dirs[0].exists()
 
-    # Explicit port (> 0) remains backward-compatible with no port file
     explicit_cfg = _config(tmp_path / "explicit")
     session2 = UERLSession.open(
         explicit_cfg,

@@ -1,5 +1,3 @@
-"""Verify DirectTask manager assembly order and empty command seam."""
-
 from __future__ import annotations
 
 import pytest
@@ -69,7 +67,6 @@ def test_implements_direct_task_contract() -> None:
 
 
 def test_assembly_order_obs_and_reward_depend_on_prior() -> None:
-    """Observation references previous_action width; reward inspects terminations."""
 
     spec = _two_joint_spec()
     cfg = DirectTaskCfg(
@@ -236,7 +233,6 @@ def test_empty_command_source_rejects_command_op() -> None:
 
 
 def test_cartpole_numerical_parity() -> None:
-    """CartPole reference values (tolerance 1e-6)."""
 
     import math
 
@@ -307,7 +303,6 @@ def test_cartpole_numerical_parity() -> None:
 
 
 def test_direct_task_and_manager_based_task_separation() -> None:
-    """DirectTask is pure direct-workflow; ManagerBasedTask requires cfg or cfg_factory."""
 
     direct = DirectTask()
     assert not isinstance(direct, ManagerBasedTask)

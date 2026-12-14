@@ -29,7 +29,6 @@ def summarize(
     simulated_seconds: float,
     slots: int,
 ) -> dict[str, object]:
-    """Use complete wall time for throughput and per-call time for latency percentiles."""
     if not latencies_s or not math.isfinite(wall_seconds) or wall_seconds <= 0 or slots < 1:
         raise ValueError("benchmark needs measured steps, positive wall time and Slots")
     if any(not math.isfinite(value) or value < 0 for value in latencies_s):
@@ -62,7 +61,6 @@ def measure(
     warmup_steps: int,
     clock: Callable[[], float] = perf_counter,
 ) -> dict[str, object]:
-    """Measure DirectEnv transitions; any invalid/faulted Slot aborts the benchmark."""
     if steps < 1 or warmup_steps < 0:
         raise ValueError("steps must be positive and warmup_steps non-negative")
     actions = torch.zeros((env.num_envs, env.task.num_actions), device=env.device)

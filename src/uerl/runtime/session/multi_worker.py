@@ -24,8 +24,6 @@ from .worker import _build_manifest
 
 
 class _WorkerAdapter(Protocol):
-    """Subset of UEWorkerSession required by MultiWorkerDirectSession."""
-
     num_slots: int
 
     @property
@@ -72,8 +70,6 @@ class _WorkerAdapter(Protocol):
 
 @runtime_checkable
 class _AbortableWorkerAdapter(Protocol):
-    """Optional immediate-abort capability for worker adapters."""
-
     def abort(self, reason: str = "aborted") -> None: ...
 
 

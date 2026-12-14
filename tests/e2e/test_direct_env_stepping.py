@@ -1,5 +1,3 @@
-"""Verify the product CartPole DirectEnv lifecycle against real UE."""
-
 from __future__ import annotations
 
 import json
@@ -41,8 +39,6 @@ RAY = RayGroundFactory().validate(
 
 
 class _SparseResetCartPoleTask(ManagerBasedTask):
-    """Keep product RobotSpec binding while making sparse Reset deterministic."""
-
     def __init__(self, config: object, declared_inputs: bool = False) -> None:
         self.declared_inputs = declared_inputs
         params = CartPoleTaskConfig.from_direct(config)  # type: ignore[arg-type]
@@ -87,7 +83,6 @@ class _SparseResetCartPoleTask(ManagerBasedTask):
         return observations
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
-        """Terminate row zero each step and time out the remaining rows at the limit."""
 
         terminated = torch.zeros(context.episode_steps.shape[0], dtype=torch.bool)
         terminated[0] = context.episode_steps[0] == 1
@@ -97,7 +92,6 @@ class _SparseResetCartPoleTask(ManagerBasedTask):
         )
 
     def compute_rewards(self, context: StepContext, terminations: TerminationResult) -> torch.Tensor:
-        """Return one neutral reward per valid row for lifecycle-only evidence."""
 
         return torch.ones(context.episode_steps.shape[0])
 
@@ -108,7 +102,6 @@ def _config(
     *,
     attach_port: int | None = None,
 ) -> ResolvedRunConfig:
-    """Resolve the canonical generic CartPole product with the acceptance batch."""
 
     overrides = build_launch_overrides(
         ue_executable=Path(UE_CMD),
@@ -165,7 +158,6 @@ def test_cartpole_completes_real_ue_lifecycle(
     declared_inputs: bool,
     shared_ue_host: SharedWorkerPool,
 ) -> None:
-    """Prove Describe, generic Commit, Step, sparse Reset, and shutdown against UE."""
 
     with shared_ue_host.session(TRAIN_MAP) as port:
         config = _config(tmp_path / "run", declared_inputs, attach_port=port)
@@ -234,8 +226,6 @@ def test_cartpole_completes_real_ue_lifecycle(
     assert second_obs["policy"].shape == (SLOT_COUNT, 4)
     assert second_info["terminal_observation"]["policy"].shape == (SLOT_COUNT, 4)
     if declared_inputs:
-        # The procedural plane is at z=0. Body telemetry is an independent SI
-        # oracle for each ray's signed height relative to the pole attachment.
         for observations in (initial_obs, first_obs, second_obs):
             _assert_ground_height(observations["rays"], observations["pole_pose"])
         for info in (first_info, second_info):

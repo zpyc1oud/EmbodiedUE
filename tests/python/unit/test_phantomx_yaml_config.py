@@ -1,5 +1,3 @@
-"""Reject-path coverage for PhantomX training and terrain configspec migration."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -17,7 +15,6 @@ from uerl.tasks.phantomx.config import (
 
 
 def test_terrain_parser_materializes_walkable_collision_default() -> None:
-    """Canonical terrain config includes the default collision policy."""
 
     parsed = parse_terrain_config(
         {
@@ -264,7 +261,6 @@ def test_phantomx_yaml_requires_all_subconfig_fields_despite_python_defaults(
     removed_line: str,
     path: str,
 ) -> None:
-    """YAML loading still rejects omitted sub-config keys even though runtime configs have defaults."""
 
     document = DEFAULT_PHANTOMX_TRAINING_CONFIG.read_text(encoding="utf-8").replace(removed_line, "")
     with pytest.raises(ConfigError) as raised:

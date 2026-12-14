@@ -13,7 +13,6 @@ class FSpawnTabArgs;
 class SUERLPolicyPreviewViewport;
 class UUERLPolicyAsset;
 
-/** Nomad tab controller for the live 3D UERL Policy Behavior Preview & Verification viewport. */
 class FUERLPolicyPreviewTab
 {
 public:
@@ -28,7 +27,6 @@ private:
 	static TWeakPtr<class SUERLPolicyPreviewTab> ActiveTabWidget;
 };
 
-/** Interactive 3D preview + verification widget inside the UERLPolicyBehaviorPreview Nomad tab. */
 class SUERLPolicyPreviewTab final : public SCompoundWidget
 {
 public:
@@ -56,7 +54,6 @@ private:
 	FText GetPhaseStatusText() const;
 	EVisibility GetLocomotionPhaseButtonsVisibility() const;
 
-	// Order matters: Session and ViewportWidget must tear down before PreviewScene.
 	TUniquePtr<FAdvancedPreviewScene> PreviewScene;
 	TSharedPtr<SUERLPolicyPreviewViewport> ViewportWidget;
 	TUniquePtr<FUERLBehaviorVerificationSession> Session;

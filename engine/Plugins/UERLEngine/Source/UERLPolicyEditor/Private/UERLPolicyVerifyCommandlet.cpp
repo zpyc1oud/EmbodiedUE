@@ -64,14 +64,14 @@ bool WriteBehaviorReportJson(
 	const FString Directory = FPaths::GetPath(OutputPath);
 	if (!Directory.IsEmpty())
 	{
-		IFileManager::Get().MakeDirectory(*Directory, /*Tree=*/true);
+		IFileManager::Get().MakeDirectory(*Directory, true);
 	}
 	return FFileHelper::SaveStringToFile(
 		Serialized,
 		*OutputPath,
 		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
-} // namespace
+}
 
 UUERLPolicyVerifyCommandlet::UUERLPolicyVerifyCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

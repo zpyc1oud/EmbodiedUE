@@ -1,5 +1,3 @@
-"""Verify atomic Run Manifest recording at the filesystem boundary."""
-
 from pathlib import Path
 
 import pytest
@@ -20,7 +18,6 @@ from uerl.core.config.yaml_loader import load_unique_yaml
 
 
 def _config() -> ResolvedRunConfig:
-    """Build a complete resolved Config for Manifest tests."""
 
     return ResolvedRunConfig(
         task_id="task",
@@ -41,7 +38,6 @@ def _config() -> ResolvedRunConfig:
 
 
 def _manifest(run_directory: Path) -> RunManifest:
-    """Build a Manifest whose contract is independent of its output directory."""
 
     return RunManifest(
         resolved_config=_config(),
@@ -89,7 +85,6 @@ def test_capture_git_identity_reads_the_source_checkout_outside_current_director
 
 
 def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> None:
-    """Write resolved Config and Manifest as YAML with complete fields."""
 
     run_directory = tmp_path / "run"
     recorder = RunRecorder(run_directory)

@@ -115,7 +115,6 @@ void FGameplayDebuggerCategory_UERL::CollectData(APlayerController* OwnerPC, AAc
 			AddTextLine(FString::Printf(TEXT("{red}Fault: %s"), *LastError));
 		}
 
-		// Visual world markers: feet anchor + target (yellow) vs actual (green) velocity vectors.
 		const FVector ActorLoc = DebugActor->GetActorLocation();
 		const FVector FeetLoc = MoveComp->GetActorFeetLocation();
 		if (FMath::IsFinite(FeetLoc.X) && FMath::IsFinite(FeetLoc.Y) && FMath::IsFinite(FeetLoc.Z))
@@ -189,4 +188,4 @@ void FGameplayDebuggerCategory_UERL::DrawData(APlayerController* OwnerPC, FGamep
 	(void)CanvasContext;
 }
 
-#endif // WITH_GAMEPLAY_DEBUGGER
+#endif

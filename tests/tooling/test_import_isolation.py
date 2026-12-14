@@ -1,5 +1,3 @@
-"""Verify lightweight import isolation, lazy public exports, and absence of circular imports."""
-
 from __future__ import annotations
 
 import os
@@ -173,7 +171,6 @@ assert 'rsl_rl' in sys.modules
     ids=[case[0] for case in _IMPORT_ISOLATION_CASES],
 )
 def test_import_isolation(case_id: str, source: str) -> None:
-    """Verify each entry point respects lazy import boundaries in a fresh interpreter."""
     del case_id
     env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(REPO / "src"), str(REPO)))}
     result = subprocess.run(

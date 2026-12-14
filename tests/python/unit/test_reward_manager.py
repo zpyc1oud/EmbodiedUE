@@ -1,5 +1,3 @@
-"""Verify RewardManager weighting, episode sums, and reward terms."""
-
 from __future__ import annotations
 
 import math
@@ -19,14 +17,12 @@ from uerl.core.mdp.terms import RewardCfg, RewTermCfg
 from uerl.errors import ConfigError
 from uerl.tasks.phantomx.config import load_phantomx_training_config
 
-# Explicit episode-log key set (Isaac Lab RewardManager extras prefix).
 _EXPECTED_EPISODE_KEYS = {
     "Episode_Reward/track",
     "Episode_Reward/penalty",
     "Episode_Reward/bonus",
 }
 
-# Canonical signed Isaac Lab velocity-tracking weights (per 0.02 s reference frame).
 _PHANTOMX_ISAAC_LAB_WEIGHTS: dict[str, tuple[str, float]] = {
     "track_lin_vel_xy": ("track_lin_vel_xy_weight", 1.5),
     "track_ang_vel_z": ("track_ang_vel_z_weight", 0.75),
@@ -76,7 +72,6 @@ def _constant_term(value: float) -> object:
 
 
 def test_weighted_sum_with_negative_weight() -> None:
-    """Three terms combine; negative weight reduces total."""
 
     spec = _tiny_spec()
     manager = RewardManager(
@@ -91,13 +86,11 @@ def test_weighted_sum_with_negative_weight() -> None:
         batch_size=2,
         device="cpu",
     )
-    # 2*1 + (-0.5)*1 + 4*0.25 = 2.5
     total = manager.compute(_context(), _empty_terminations())
     assert torch.allclose(total, torch.full((2,), 2.5))
 
 
 def test_reward_is_independent_of_physics_dt() -> None:
-    """One transition has one reward regardless of physical dt."""
 
     spec = _tiny_spec()
     cfg = RewardCfg(terms={"track": RewTermCfg(func=_constant_term(1.0), weight=3.0)})
@@ -112,7 +105,6 @@ def test_reward_is_independent_of_physics_dt() -> None:
 
 
 def test_rate_reward_integrates_time_but_fall_cost_is_once() -> None:
-    """A 35 ms transition earns seven times the 5 ms flow reward."""
 
     cfg = RewardCfg(
         reference_dt_s=0.02,
@@ -132,7 +124,6 @@ def test_rate_reward_integrates_time_but_fall_cost_is_once() -> None:
 
 
 def test_rate_reward_requires_reference_interval_at_assembly() -> None:
-    """A rate term without a reference interval fails before the rollout starts."""
 
     cfg = RewardCfg(terms={"tracking": RewTermCfg(func=_constant_term(1.0), weight=1.0, time_mode="rate")})
     with pytest.raises(ConfigError, match="reference_dt_s"):
@@ -140,7 +131,6 @@ def test_rate_reward_requires_reference_interval_at_assembly() -> None:
 
 
 def test_partial_reset_clears_selected_rows() -> None:
-    """Episode sums accumulate; reset(mask) clears only selected rows."""
 
     spec = _tiny_spec()
     manager = RewardManager(
@@ -162,7 +152,6 @@ def test_partial_reset_clears_selected_rows() -> None:
 
 
 def test_episode_log_keys_exact() -> None:
-    """Episode log keys match the explicit expected set."""
 
     spec = _tiny_spec()
     manager = RewardManager(
@@ -186,7 +175,6 @@ def test_episode_log_keys_exact() -> None:
 
 
 def test_sparse_valid_rows_accumulate_on_stable_slot_ids() -> None:
-    """A faulted middle Slot cannot receive another Slot's episode reward."""
 
     manager = RewardManager(
         RewardCfg(terms={"track": RewTermCfg(func=_constant_term(1.0), weight=1.0)}),
@@ -201,7 +189,6 @@ def test_sparse_valid_rows_accumulate_on_stable_slot_ids() -> None:
 
 
 def test_empty_and_duplicate_name_rejected() -> None:
-    """Zero terms and duplicate names fail at assemble."""
 
     spec = _tiny_spec()
     with pytest.raises(ConfigError) as empty:
@@ -222,7 +209,6 @@ def test_empty_and_duplicate_name_rejected() -> None:
 
 
 def test_reward_manager_resolves_entity_params_at_assemble() -> None:
-    """params RobotEntityCfg is resolve()'d during RewardManager construction."""
 
     spec = _tiny_spec()
     entity = RobotEntityCfg(joint_names="hip")
@@ -246,7 +232,6 @@ def test_reward_manager_resolves_entity_params_at_assemble() -> None:
 
 
 def test_phantomx_isaac_lab_signed_weights_sum_cleanly() -> None:
-    """PhantomX reward terms use canonical signed Isaac Lab weights."""
 
     training = load_phantomx_training_config()
     assert training.worker.decimation == (1, 7)
@@ -311,7 +296,6 @@ def test_reward_lib_joint_acc_l2() -> None:
         episode_steps=torch.tensor([2], dtype=torch.long),
         transition_dt=0.02,
     )
-    # ((3.0 - 1.0) / 0.02)^2 = 100^2 = 10000
     assert float(reward_lib.joint_acc_l2(ctx, entity=joints).item()) == pytest.approx(10000.0)
 
 
@@ -349,14 +333,10 @@ def test_reward_lib_gait_phase_contact() -> None:
             ).item()
         )
 
-    # t=0.125s at 2 Hz -> phi=pi/2, sin=1 -> group_a swing (0N), group_b stance (2N) => 1.0
     assert _eval(0.0, 2.0, 0.125) == pytest.approx(1.0)
     assert _eval(2.0, 0.0, 0.125) == pytest.approx(0.0)
-    # t=0.375s -> phi=3pi/2, sin=-1 -> group_a stance (2N), group_b swing (0N) => 1.0
     assert _eval(2.0, 0.0, 0.375) == pytest.approx(1.0)
-    # t=0.0s -> inside deadzone => 0.5
     assert _eval(0.0, 2.0, 0.0) == pytest.approx(0.5)
-    # Standing (cmd_vx=0.0) -> both in stance => 1.0
     assert _eval(2.0, 2.0, 0.125, cmd_vx=0.0) == pytest.approx(1.0)
 
 
@@ -417,7 +397,6 @@ def test_reward_lib_track_lin_vel_xy() -> None:
     spec = _tiny_spec()
     entity = RobotEntityCfg(body_names="base")
     entity.resolve(spec)
-    # Identity quat; body vel == world vel. Command matches → reward 1.
     ctx = _context(
         rows=1,
         transition_state={
@@ -454,7 +433,6 @@ def test_reward_lib_joint_torque_l2() -> None:
 
 
 def test_action_rate_is_the_squared_change_for_any_interval() -> None:
-    """The term is sum((a_k - a_(k-1))²), never divided by dt."""
 
     ctx = _context(
         rows=2,
@@ -469,7 +447,6 @@ def test_action_rate_is_the_squared_change_for_any_interval() -> None:
 
 
 def test_phantomx_exploration_noise_is_a_small_action_rate_cost() -> None:
-    """Action_rate_l2 scales strictly by completed interval."""
 
     training = load_phantomx_training_config()
     sigma = float(cast(float, training.runner.parameters["init_std"]))
@@ -504,7 +481,6 @@ def test_reward_lib_flat_orientation_l2() -> None:
     spec = _tiny_spec()
     entity = RobotEntityCfg(body_names="base")
     entity.resolve(spec)
-    # Identity orientation → projected gravity (0, 0, -1) → xy L2 = 0.
     flat = reward_lib.flat_orientation_l2(
         _context(
             rows=1,
@@ -540,7 +516,6 @@ def test_reward_lib_base_height_l2() -> None:
 
 
 def test_reward_manager_distinct_rows_keep_weights_and_sparse_episode_sums() -> None:
-    """Different compact rows retain their values at stable Slots 0 and 2."""
 
     manager = RewardManager(
         RewardCfg(
@@ -562,7 +537,6 @@ def test_reward_manager_distinct_rows_keep_weights_and_sparse_episode_sums() -> 
         slot_ids=torch.tensor([0, 2]),
     )
     torch.testing.assert_close(manager.compute(compact, _empty_terminations(2)), torch.tensor([3.0, -5.0]))
-    # Slot 1 did not participate in the second step. Logs expose each Slot separately.
     for slot, track, cost in ((0, 6.0, -3.0), (1, 6.0, -0.5), (2, -6.0, -3.0)):
         log = manager.episode_log(torch.arange(3).eq(slot))
         assert log["Episode_Reward/track"] == track
@@ -602,7 +576,6 @@ def test_debug_reward_capture_observes_actual_single_evaluation() -> None:
 
 
 def test_reward_manager_get_set_term_cfg_and_find_terms() -> None:
-    """RewardManager supports get_term_cfg/set_term_cfg and keeps cfg in sync with set_term_weight/param."""
 
     spec = _tiny_spec()
     cfg = RewardCfg(

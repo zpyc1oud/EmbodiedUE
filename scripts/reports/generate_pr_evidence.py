@@ -17,7 +17,6 @@ _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 
 
 def map_stage_status(raw_status: str) -> EvidenceStatus:
-    """Map runner stage states strictly onto Passed / Failed / Blocked."""
 
     normalized = raw_status.strip().lower()
     if normalized == "passed":
@@ -149,7 +148,6 @@ def render_pr_evidence_markdown(
     behavior_metrics: object = None,
     artifacts: Sequence[Mapping[str, str]] | None = None,
 ) -> str:
-    """Render one deterministic PR validation Markdown block from a summary payload."""
 
     return _render_evidence(
         summary,

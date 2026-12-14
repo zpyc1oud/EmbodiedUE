@@ -26,7 +26,6 @@ public:
 	UUERLPhysicalControlComponent();
 	virtual ~UUERLPhysicalControlComponent() override;
 
-	// === Behavior ===
 
 	/** Policy DataAsset driving this physical assembly. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior")
@@ -36,7 +35,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior")
 	TObjectPtr<USkeletalMeshComponent> TargetMesh = nullptr;
 
-	// === Physics & Ground ===
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground")
 	TEnumAsByte<ETraceTypeQuery> GroundTraceChannel = TraceTypeQuery1;
@@ -47,7 +45,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (Units = "s", ClampMin = "0.0"))
 	float BehaviorBlendTime = 0.25f;
 
-	// === Events (Optional) ===
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (AdvancedDisplay))
 	bool bEnableFallDetection = false;
@@ -70,7 +67,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (EditCondition = "bEnableContactEvents", AdvancedDisplay))
 	TArray<FName> MonitoredBones;
 
-	// === Advanced ===
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", meta = (ClampMin = "0.0", ClampMax = "1.0", AdvancedDisplay))
 	float ActionBlendWeight = 1.0f;
@@ -84,7 +80,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", meta = (AdvancedDisplay))
 	bool bStrictPhysicsTimingCheck = false;
 
-	// === Delegates ===
 
 	UPROPERTY(BlueprintAssignable, Category = "Robot|Events")
 	FUERLRobotFallenSignature OnRobotFallen;
@@ -104,7 +99,6 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Robot|Events")
 	FUERLRobotCommandTimeoutSignature OnCommandTimeout;
 
-	// === Blueprint / Runtime API ===
 
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
 	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior, float BlendTime = -1.0f);

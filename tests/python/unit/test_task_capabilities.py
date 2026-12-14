@@ -1,5 +1,3 @@
-"""Verify preflight status distinguishes runnable Tasks from exportable plans."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -15,8 +13,6 @@ from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg,
 
 
 class _ManagerTaskWithPythonObservation(ManagerBasedTask):
-    """Wrap a compiled observation path so equivalence cannot be inferred."""
-
     def __init__(self) -> None:
         config = CartPoleTaskConfig()
         super().__init__(

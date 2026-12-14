@@ -1,13 +1,3 @@
-"""Verify formal Cart-Pole Task math without UE, Socket, or RSL-RL.
-
-CartPole reference values:
-- action 0.5 → target 50.0; clip ±1 then ×100 → ±100 / 25
-- action_clip=0.5 with input 2.0 → target 50.0
-- bounds: cart==3 / pole==π/2 not terminated; +eps is; no truncated
-- timeout after 300 completed control steps (5 s at 60 Hz)
-- rewards alive [1.0, -0.04]; terminal [-2.0, -0.04]
-"""
-
 from __future__ import annotations
 
 import math
@@ -51,7 +41,6 @@ def _context(
     state: torch.Tensor,
     episode_steps: torch.Tensor | None = None,
 ) -> StepContext:
-    """Build a compact valid-row context from the Cart-Pole observation order."""
 
     fields = task.observation_groups["policy"]
     values = {name: state[:, index : index + 1] for index, name in enumerate(fields)}
@@ -154,7 +143,6 @@ def test_cartpole_robot_observation_values_follow_declared_order() -> None:
 
 
 def test_cartpole_schema_and_robot_action_scale_are_stable() -> None:
-    """Verify names, clipping, and Newton action scaling."""
 
     task = _make_task()
     commands = task.preprocess_actions(torch.tensor([[-2.0], [0.25], [2.0]]), {})
@@ -171,7 +159,6 @@ def test_cartpole_schema_and_robot_action_scale_are_stable() -> None:
 
 
 def test_cartpole_bounds_trigger_only_physical_termination() -> None:
-    """Verify strict cart and pole thresholds without a timeout."""
 
     state = torch.zeros(4, 4)
     state[0, 2] = 3.0
@@ -190,7 +177,6 @@ def test_cartpole_bounds_trigger_only_physical_termination() -> None:
 
 
 def test_cartpole_timeout_is_separate_from_termination() -> None:
-    """Verify the configured episode limit produces truncation only."""
 
     task = _make_task()
     state = torch.zeros(3, 4)
@@ -203,7 +189,6 @@ def test_cartpole_timeout_is_separate_from_termination() -> None:
 
 
 def test_cartpole_reward_uses_pre_reset_transition_state() -> None:
-    """Verify alive, terminal, and shaping terms from the transition batch."""
 
     task = _make_task()
     state = torch.tensor([[0.0, 0.0, 0.0, 0.0], [1.0, 4.0, 0.0, 2.0]])
@@ -224,7 +209,6 @@ def test_cartpole_reward_uses_pre_reset_transition_state() -> None:
 
 
 def test_cartpole_config_factory_preserves_typed_parameters() -> None:
-    """Verify per-Run config parameters remain typed and immutable."""
 
     config = CartPoleTaskConfig(action_clip=0.5)
     task = _make_task(config)
@@ -235,7 +219,6 @@ def test_cartpole_config_factory_preserves_typed_parameters() -> None:
 
 
 def test_cartpole_generic_config_preserves_explicit_zero_timeout() -> None:
-    """Preserve the Direct Config meaning of zero: no timeout."""
 
     task = _make_task(DirectTaskConfig(max_episode_steps=0))
 

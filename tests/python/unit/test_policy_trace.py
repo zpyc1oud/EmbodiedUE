@@ -1,5 +1,3 @@
-"""Verify Task/UE decision trace files and conservative pairing."""
-
 from __future__ import annotations
 
 from copy import deepcopy
@@ -238,9 +236,6 @@ def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extr
     task_state = {
         str(field["name"]): [float(index + 1)] * prod(field["shape"]) for index, field in enumerate(schema_fields)
     }
-    # Task-only fields remain in the trace for inspection and do not gate a
-    # deployment pair. They are intentionally non-finite to prove they are not
-    # silently included in policy-input comparisons.
     task_only_fields = set(task_state) - set(deployment_fields)
     assert len(task_only_fields) == 7
     for name in task_only_fields:
@@ -424,7 +419,7 @@ def test_task_worker_fault_marks_the_pair_report_faulted(tmp_path: Path) -> None
     assert report["status"] == "faulted"
     assert report["faulted_sources"] == ["task"]
     pair = cast(list[dict[str, Any]], report["pairs"])[0]
-    assert pair["comparable"] is True  # The captured input/action pair remains useful diagnostic evidence.
+    assert pair["comparable"] is True
     assert pair["events"]["task"][0]["event"] == "worker_fault"
 
 
@@ -449,7 +444,7 @@ def test_unmarked_bootstrap_event_attaches_to_the_affected_frame(tmp_path: Path)
 
     pair = cast(list[dict[str, Any]], report["pairs"])[0]
     assert pair["events"]["ue"][0]["event"] == "unmarked_bootstrap_boundary"
-    assert pair["comparable"] is False  # The bootstrap phase still prevents a false alignment.
+    assert pair["comparable"] is False
 
 
 def test_incomplete_trace_cannot_be_compared_as_complete(tmp_path: Path) -> None:
@@ -531,8 +526,6 @@ def test_clock_pairing_accepts_accumulated_float32_solver_dt(
     tmp_path: Path,
     episode_step: int,
 ) -> None:
-    # Chaos accumulates its binary32 solver dt in a double clock. At these
-    # boundaries, casting the elapsed total to binary32 differs from Task time.
     solver_dt = 0.004999999888241291
     task_path = tmp_path / "task.yaml"
     ue_path = tmp_path / "ue.yaml"
@@ -571,7 +564,6 @@ def test_clock_pairing_accepts_accumulated_float32_solver_dt(
     assert pair["comparable"] is True, pair["reasons"]
     assert pair["successor"]["status"] == "comparable"
 
-    # Losing one real solver step remains a pairing error, including at 20s.
     frames[0]["clocks"]["episode_elapsed_s"] += solver_dt
     ue_path.write_text(yaml.safe_dump(ue), encoding="utf-8")
     mismatched = compare_policy_traces(task_path, ue_path)
