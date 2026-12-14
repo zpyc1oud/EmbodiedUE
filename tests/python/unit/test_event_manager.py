@@ -1,4 +1,4 @@
-"""Ticket 30: EventManager mode scheduling, reset parity, and Session-only effects."""
+"""EventManager mode scheduling, reset parity, and Session-only effects."""
 
 from __future__ import annotations
 
@@ -103,12 +103,12 @@ def _record_call(
     **_params: object,
 ) -> None:
     del generator
-    # Stage a sentinel tensor so AC_006 can prove Session-bridge-only mutation.
+    # A sentinel detects mutations outside the Session bridge.
     bridge.write_robot_reset_values(torch.full((mask.numel(), 1), value), mask)
 
 
 def test_modes_fire_at_correct_timing() -> None:
-    """AC_PY_UNIT_EVTMGR_001: each mode fires on apply; available_modes filters empty."""
+    """Each mode fires on apply; available_modes filters empty."""
 
     fired: list[str] = []
 
@@ -150,7 +150,7 @@ def test_modes_fire_at_correct_timing() -> None:
 
 
 def test_reset_sampling_bit_identical() -> None:
-    """AC_PY_UNIT_EVTMGR_002: event reset path matches direct sample bit-for-bit."""
+    """Event reset path matches direct sample bit-for-bit."""
 
     semantics, spec = _cartpole_bundle()
     run_seed = 42
@@ -192,7 +192,7 @@ def test_reset_sampling_bit_identical() -> None:
 
 
 def test_interval_timers_are_slot_independent() -> None:
-    """AC_PY_UNIT_EVTMGR_003: interval countdowns differ across ≥4 Slots."""
+    """Interval countdowns differ across ≥4 Slots."""
 
     def _noop(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
         del bridge, mask, kwargs
@@ -215,7 +215,7 @@ def test_interval_timers_are_slot_independent() -> None:
 
 
 def test_seeded_sequences_reproduce() -> None:
-    """AC_PY_UNIT_EVTMGR_004: same seed → same interval fire sequence."""
+    """Same seed → same interval fire sequence."""
 
     def _mark(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
         del kwargs
@@ -248,7 +248,7 @@ def test_seeded_sequences_reproduce() -> None:
 
 
 def test_reset_mask_selects_rows() -> None:
-    """AC_PY_UNIT_EVTMGR_005: reset apply only touches selected Slots."""
+    """Reset apply only touches selected Slots."""
 
     seen_masks: list[torch.Tensor] = []
 
@@ -267,7 +267,7 @@ def test_reset_mask_selects_rows() -> None:
 
 
 def test_events_only_use_session_bridge() -> None:
-    """AC_PY_UNIT_EVTMGR_006: mutations appear only as Session bridge calls."""
+    """Mutations appear only as Session bridge calls."""
 
     cfg = EventCfg(
         terms={

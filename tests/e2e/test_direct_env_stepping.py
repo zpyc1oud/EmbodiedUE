@@ -245,7 +245,7 @@ def test_cartpole_completes_real_ue_lifecycle(
         torch.testing.assert_close(first_obs["rays"][1:], first_terminal[1:], atol=0, rtol=0)
         assert not second_info["slot_fault_code"].any()
     assert raw_session.state is SessionState.CLOSED  # type: ignore[comparison-overlap]
-    print("[VERIFY] AC-UE-GENERIC-013: slots=64 action=nonzero step=2 sparse_reset=1 shutdown=PASS")
+    print("[VERIFY] slots=64 action=nonzero step=2 sparse_reset=1 shutdown=PASS")
 
 
 def _assert_ground_height(rays: torch.Tensor, pose: torch.Tensor) -> None:

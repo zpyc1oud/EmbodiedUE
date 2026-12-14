@@ -49,7 +49,7 @@ reset:
 
 
 def test_process_caches_for_applied() -> None:
-    """AC_PY_UNIT_ACTMGR_001: process evaluates the plan; applied returns the cache."""
+    """Process evaluates the plan; applied returns the cache."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -71,7 +71,7 @@ def test_process_caches_for_applied() -> None:
 
 
 def test_applied_does_not_reevaluate() -> None:
-    """AC_PY_UNIT_ACTMGR_002: three applied() calls leave plan execute count at 1."""
+    """Three applied() calls leave plan execute count at 1."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -96,7 +96,7 @@ def test_applied_does_not_reevaluate() -> None:
 
 
 def test_clipping_preserves_raw_input() -> None:
-    """AC_PY_UNIT_ACTMGR_003: clip the physical command, not the policy output."""
+    """Clip the physical command, not the policy output."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -119,7 +119,7 @@ def test_clipping_preserves_raw_input() -> None:
 
 
 def test_exported_plan_matches_manager_commands() -> None:
-    """AC_PY_UNIT_ACTMGR_004: the exposed plan reproduces the live command."""
+    """The exposed plan reproduces the live command."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -145,7 +145,7 @@ def test_exported_plan_matches_manager_commands() -> None:
 
 
 def test_position_and_effort_coexist() -> None:
-    """AC_PY_UNIT_ACTMGR_005: position + effort terms produce distinct command fields."""
+    """Position + effort terms produce distinct command fields."""
 
     spec = _two_joint_spec()
     manager = ActionManager(

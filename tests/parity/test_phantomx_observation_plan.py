@@ -31,7 +31,7 @@ def _case_files() -> list[Path]:
     return sorted(_CASES.glob("recorded_*.json"))
 
 
-def test_phantomx_115_corpus_present() -> None:
+def test_phantomx_recorded_observation_corpus_has_five_cases() -> None:
     assert _CASES.is_dir()
     assert len(_case_files()) == 5
 
@@ -52,29 +52,28 @@ def test_walk_plan_has_root_relative_contract_and_width_111() -> None:
 
 
 @pytest.mark.parametrize(
-    ("case_path", "ac"),
+    "case_path",
     [
-        (_CASES / "recorded_flat_01.json", "AC_PARITY_PLAN_001"),
-        (_CASES / "recorded_contact_02.json", "AC_PARITY_PLAN_002"),
-        (_CASES / "recorded_airborne_03.json", "AC_PARITY_PLAN_003"),
-        (_CASES / "recorded_tilted_04.json", "AC_PARITY_PLAN_004"),
-        (_CASES / "recorded_moving_05.json", "AC_PARITY_PLAN_004"),
+        _CASES / "recorded_flat_01.json",
+        _CASES / "recorded_contact_02.json",
+        _CASES / "recorded_airborne_03.json",
+        _CASES / "recorded_tilted_04.json",
+        _CASES / "recorded_moving_05.json",
     ],
-    ids=lambda value: value if isinstance(value, str) else value.stem,
+    ids=lambda path: path.stem,
 )
-def test_python_matches_handwritten(case_path: Path, ac: str) -> None:
-    """AC_PARITY_PLAN_001–004: policy output equals the handwritten vector without contact force."""
+def test_python_matches_handwritten(case_path: Path) -> None:
+    """Policy output equals the handwritten vector without contact force."""
 
-    del ac
     payload = json.loads(case_path.read_text(encoding="utf-8"))
     contacts = payload["contacts"]
     on = sum(1 for value in contacts if value > 0.5)
     if case_path.name == "recorded_flat_01.json":
-        assert on == len(contacts), "AC_001 requires flat standing (all feet down)"
+        assert on == len(contacts), "flat standing requires all feet down"
     if case_path.name == "recorded_contact_02.json":
-        assert on == len(contacts), "AC_002 requires multi-foot contact"
+        assert on == len(contacts), "contact recording requires all feet down"
     if case_path.name == "recorded_airborne_03.json":
-        assert 0 < on < len(contacts), "AC_003 requires partial foot contact"
+        assert 0 < on < len(contacts), "airborne recording requires partial foot contact"
 
     recorded = ObservationPlan.from_json(payload["plan"])
     plan = _walk_plan()

@@ -76,7 +76,7 @@ def _constant_term(value: float) -> object:
 
 
 def test_weighted_sum_with_negative_weight() -> None:
-    """AC_PY_UNIT_REWMGR_001: three terms combine; negative weight reduces total."""
+    """Three terms combine; negative weight reduces total."""
 
     spec = _tiny_spec()
     manager = RewardManager(
@@ -97,7 +97,7 @@ def test_weighted_sum_with_negative_weight() -> None:
 
 
 def test_reward_is_independent_of_physics_dt() -> None:
-    """AC_PY_UNIT_REWMGR_002: one transition has one reward regardless of physical dt."""
+    """One transition has one reward regardless of physical dt."""
 
     spec = _tiny_spec()
     cfg = RewardCfg(terms={"track": RewTermCfg(func=_constant_term(1.0), weight=3.0)})
@@ -140,7 +140,7 @@ def test_rate_reward_requires_reference_interval_at_assembly() -> None:
 
 
 def test_partial_reset_clears_selected_rows() -> None:
-    """AC_PY_UNIT_REWMGR_003: episode sums accumulate; reset(mask) clears only selected rows."""
+    """Episode sums accumulate; reset(mask) clears only selected rows."""
 
     spec = _tiny_spec()
     manager = RewardManager(
@@ -162,7 +162,7 @@ def test_partial_reset_clears_selected_rows() -> None:
 
 
 def test_episode_log_keys_exact() -> None:
-    """AC_PY_UNIT_REWMGR_004: episode log keys match the explicit expected set."""
+    """Episode log keys match the explicit expected set."""
 
     spec = _tiny_spec()
     manager = RewardManager(
@@ -201,7 +201,7 @@ def test_sparse_valid_rows_accumulate_on_stable_slot_ids() -> None:
 
 
 def test_empty_and_duplicate_name_rejected() -> None:
-    """AC_PY_UNIT_REWMGR_005: zero terms and duplicate names fail at assemble."""
+    """Zero terms and duplicate names fail at assemble."""
 
     spec = _tiny_spec()
     with pytest.raises(ConfigError) as empty:
@@ -273,7 +273,7 @@ def test_phantomx_isaac_lab_signed_weights_sum_cleanly() -> None:
     assert float(total.item()) == pytest.approx(expected_total, abs=1e-6)
 
 
-def test_reward_lib_new_isaac_lab_primitives() -> None:
+def test_yaw_tracking_and_velocity_penalties_match_reference_values() -> None:
     spec = _tiny_spec()
     base = RobotEntityCfg(body_names="base")
     base.resolve(spec)
@@ -454,7 +454,7 @@ def test_reward_lib_joint_torque_l2() -> None:
 
 
 def test_action_rate_is_the_squared_change_for_any_interval() -> None:
-    """AC_PY_UNIT_DTNORM_001: the term is sum((a_k - a_(k-1))²), never divided by dt."""
+    """The term is sum((a_k - a_(k-1))²), never divided by dt."""
 
     ctx = _context(
         rows=2,
@@ -469,7 +469,7 @@ def test_action_rate_is_the_squared_change_for_any_interval() -> None:
 
 
 def test_phantomx_exploration_noise_is_a_small_action_rate_cost() -> None:
-    """AC_PY_UNIT_DTNORM_002: action_rate_l2 scales strictly by completed interval."""
+    """Action_rate_l2 scales strictly by completed interval."""
 
     training = load_phantomx_training_config()
     sigma = float(cast(float, training.runner.parameters["init_std"]))

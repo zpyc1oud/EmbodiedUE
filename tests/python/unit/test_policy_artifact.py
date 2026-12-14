@@ -27,7 +27,7 @@ _CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol"
 
 
 def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
-    """AC_PY_UNIT_ARTIFACT_001: write→read preserves fields and ONNX bytes bitwise."""
+    """Write→read preserves fields and ONNX bytes bitwise."""
 
     # Arrange
     original = build_sample_policy_artifact()
@@ -55,7 +55,7 @@ def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
 
 
 def test_validate_detects_width_mismatches() -> None:
-    """AC_PY_UNIT_ARTIFACT_002: validate catches obs and action width mismatches."""
+    """Validate catches obs and action width mismatches."""
 
     # Arrange — obs group width disagrees with ONNX input.
     obs_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(8, 2))
@@ -73,7 +73,7 @@ def test_validate_detects_width_mismatches() -> None:
 
 
 def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
-    """AC_PY_UNIT_ARTIFACT_003: four corruptions each raise a typed ConfigError."""
+    """Four corruptions each raise a typed ConfigError."""
 
     # Arrange
     good = build_sample_policy_artifact()
@@ -112,7 +112,7 @@ def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
 
 
 def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
-    """AC_PY_UNIT_ARTIFACT_004: arbitrary ONNX-segment bytes are not accepted."""
+    """Arbitrary ONNX-segment bytes are not accepted."""
 
     # Arrange — build a structurally valid container whose ONNX segment is garbage.
     artifact = build_sample_policy_artifact()

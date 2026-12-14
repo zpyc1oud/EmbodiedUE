@@ -52,7 +52,7 @@ def _valid_observation_payload() -> dict[str, Any]:
 
 
 def test_to_json_from_json_round_trip_preserves_op_sequence() -> None:
-    """AC_PY_UNIT_PLAN_001: round-trip is identical, including ops sequence."""
+    """Round-trip is identical, including ops sequence."""
 
     # Arrange
     original = ObservationPlan.from_json(_valid_observation_payload())
@@ -71,7 +71,7 @@ def test_to_json_from_json_round_trip_preserves_op_sequence() -> None:
 
 
 def test_validate_detects_cycle() -> None:
-    """AC_PY_UNIT_PLAN_002: cyclic op dependencies raise PLAN_CYCLE at construction."""
+    """Cyclic op dependencies raise PLAN_CYCLE at construction."""
 
     # Arrange / Act / Assert
     with pytest.raises(ConfigError) as exc_info:
@@ -89,7 +89,7 @@ def test_validate_detects_cycle() -> None:
 
 
 def test_validate_detects_non_topological_order() -> None:
-    """AC_PY_UNIT_PLAN_003: forward references raise PLAN_NOT_TOPOLOGICAL."""
+    """Forward references raise PLAN_NOT_TOPOLOGICAL."""
 
     # Arrange / Act / Assert
     with pytest.raises(ConfigError) as exc_info:
@@ -107,7 +107,7 @@ def test_validate_detects_non_topological_order() -> None:
 
 
 def test_validate_detects_duplicate_unknown_and_group_width() -> None:
-    """AC_PY_UNIT_PLAN_004: duplicate slots, dangling refs, and group width mismatches."""
+    """Duplicate slots, dangling refs, and group width mismatches."""
 
     # Arrange / Act / Assert — duplicate output
     with pytest.raises(ConfigError) as duplicate:
@@ -144,7 +144,7 @@ def test_validate_detects_duplicate_unknown_and_group_width() -> None:
 
 
 def test_plan_version_mismatch_rejects_without_parsing() -> None:
-    """AC_PY_UNIT_PLAN_005: unsupported plan_version raises before accepting ops."""
+    """Unsupported plan_version raises before accepting ops."""
 
     # Arrange
     payload = _valid_observation_payload()

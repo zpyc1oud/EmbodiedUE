@@ -220,7 +220,7 @@ def test_terrain_level_term_ignores_motion_under_a_standing_command() -> None:
 
 
 def test_terrain_level_term_matches_curriculum_promote_demote_and_cap() -> None:
-    """AC_PY_UNIT_CURRMGR_003: term outcomes match TerrainCurriculum, including cap."""
+    """Term outcomes match TerrainCurriculum, including cap."""
 
     oracle = TerrainCurriculum(num_levels=3, num_envs=1, terrain_size_x=30.0)
     term = TerrainLevelTerm(
@@ -258,7 +258,7 @@ def test_terrain_level_term_matches_curriculum_promote_demote_and_cap() -> None:
 
 
 def test_terrain_level_term_checkpoint_round_trip() -> None:
-    """AC_PY_UNIT_CURRMGR_004: terrain term state_dict restores levels and accumulators."""
+    """Terrain term state_dict restores levels and accumulators."""
 
     term = TerrainLevelTerm(
         num_levels=4,
@@ -309,8 +309,8 @@ def test_rejects_prior_checkpoint_without_progress_state() -> None:
         )
 
 
-def test_terrain_log_keys_match_pre_migration_names() -> None:
-    """AC_PY_UNIT_CURRMGR_005: Curriculum/terrain/* keys are character-identical."""
+def test_terrain_logs_report_next_and_completed_episode_levels() -> None:
+    """Curriculum/terrain/* keys are character-identical."""
 
     term = TerrainLevelTerm(
         num_levels=2,

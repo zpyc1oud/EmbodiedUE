@@ -27,7 +27,7 @@ def _select_concat_plan() -> ObservationPlan:
 
 
 def test_select_by_field_missing_raises() -> None:
-    """AC_PY_UNIT_OPS_002: select by field name; missing field raises (no zero-fill)."""
+    """Select by field name; missing field raises (no zero-fill)."""
 
     # Arrange
     plan = ObservationPlan(
@@ -53,7 +53,7 @@ def test_select_by_field_missing_raises() -> None:
 
 
 def test_concat_order_with_distinguishable_widths() -> None:
-    """AC_PY_UNIT_OPS_003: concat preserves input order (not only total width)."""
+    """Concat preserves input order (not only total width)."""
 
     # Arrange — three distinguishable widths with unique marker values
     plan = ObservationPlan(
@@ -83,7 +83,7 @@ def test_concat_order_with_distinguishable_widths() -> None:
 
 
 def test_declared_vs_actual_width_mismatch_raises() -> None:
-    """AC_PY_UNIT_OPS_004: declared width vs actual output mismatch raises."""
+    """Declared width vs actual output mismatch raises."""
 
     # Arrange / Act / Assert — construct-time: concat derived width != declared
     with pytest.raises(ConfigError) as construct:
@@ -120,7 +120,7 @@ def test_declared_vs_actual_width_mismatch_raises() -> None:
 
 
 def test_batch_dim_single_and_multi_row() -> None:
-    """AC_PY_UNIT_OPS_005: multi-row equals stacked single-row evaluations."""
+    """Multi-row equals stacked single-row evaluations."""
 
     # Arrange
     executor = PlanExecutor(_select_concat_plan())
@@ -262,7 +262,7 @@ def _control_frame_dt_plan(scale: float = 100.0, width: int = 1) -> ObservationP
 
 
 def test_control_frame_dt_source_is_stateless_and_scaled() -> None:
-    """AC-019/022: source maps each supplied interval independently."""
+    """Source maps each supplied interval independently."""
 
     executor = PlanExecutor(_control_frame_dt_plan())
     first = torch.tensor([[0.005], [0.035]])
@@ -280,7 +280,7 @@ def test_control_frame_dt_source_is_stateless_and_scaled() -> None:
 
 @pytest.mark.parametrize("scale", [0.0, float("nan"), float("inf")])
 def test_control_frame_dt_rejects_invalid_scale_at_compile(scale: float) -> None:
-    """AC-020: scale must be finite and non-zero at Compile."""
+    """Scale must be finite and non-zero at Compile."""
 
     with pytest.raises(ConfigError, match=r"control_frame_dt.*scale"):
         PlanExecutor(_control_frame_dt_plan(scale))
@@ -304,7 +304,7 @@ def test_control_frame_dt_missing_scale_rejected_at_compile() -> None:
 def test_control_frame_dt_rejects_missing_or_invalid_runtime_value(
     value: torch.Tensor | None,
 ) -> None:
-    """AC-021: missing, non-finite, and non-positive intervals fail at Execute."""
+    """Missing, non-finite, and non-positive intervals fail at Execute."""
 
     executor = PlanExecutor(_control_frame_dt_plan())
     with pytest.raises(ConfigError, match="control_frame_dt"):

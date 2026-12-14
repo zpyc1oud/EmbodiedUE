@@ -106,7 +106,7 @@ def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> Non
     assert config_payload["task_id"] == "task"
     assert not (run_directory / "resolved_config.json").exists()
     assert not (run_directory / "manifest.json").exists()
-    print(f"[VERIFY] VC-002: yaml_config_and_manifest=WRITTEN hash={manifest_hash}")
+    print(f"[VERIFY] yaml_config_and_manifest=WRITTEN hash={manifest_hash}")
 
 
 @pytest.mark.parametrize("enclosing_checkout", [False, True], ids=["outside-checkout", "inside-unrelated-checkout"])

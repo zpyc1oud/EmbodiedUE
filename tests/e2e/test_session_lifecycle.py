@@ -195,5 +195,5 @@ def test_formal_session_completes_real_ue_initialize_step_reset_shutdown(tmp_pat
     ):
         assert first_manifest[key] == second_manifest[key]
     assert first_response["effective_worker_config_hash"] == second_response["effective_worker_config_hash"]
-    print("[VERIFY] VC-006: init=1 step=2 reset=1 shutdown=1 sparse_reset=VERIFIED")
-    print("[VERIFY] VC-009: config_hash=EQUAL manifest_contract=EQUAL seed_derivation=EQUAL")
+    print("[VERIFY] init=1 step=2 reset=1 shutdown=1 sparse_reset=VERIFIED")
+    print("[VERIFY] config_hash=EQUAL manifest_contract=EQUAL seed_derivation=EQUAL")

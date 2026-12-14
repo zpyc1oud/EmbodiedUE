@@ -58,7 +58,7 @@ def _local_test_targets(path: str, *, deleted: bool) -> set[str]:
     if path.startswith("tests/python/"):
         targets = set(_PYTHON_SUITES)
         if path in {"tests/python/builders.py", "tests/python/unit/robot_shape_fixtures.py"}:
-            targets.add("tests/parity/test_phantomx_109_plan.py")
+            targets.add("tests/parity/test_phantomx_observation_plan.py")
         return targets
     if path.startswith("tests/protocol/"):
         return set(_PROTOCOL_TARGETS)

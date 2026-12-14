@@ -326,7 +326,7 @@ def test_session_persists_manifest_before_ready_and_closes_in_order(tmp_path: Pa
     assert bridge.events == ["connect", "describe", "initialize", "ready", "step", "reset", "shutdown", "close"]
     assert session.state.value == SessionState.CLOSED.value
     assert session.manifest_hash is not None
-    print("[VERIFY] VC-006: init=1 step=1 reset=1 shutdown=1 in_flight_max=1")
+    print("[VERIFY] init=1 step=1 reset=1 shutdown=1 in_flight_max=1")
 
 
 def test_manifest_write_failure_fails_before_ready(tmp_path: Path) -> None:

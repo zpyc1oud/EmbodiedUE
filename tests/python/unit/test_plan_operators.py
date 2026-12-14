@@ -17,7 +17,7 @@ from uerl.errors import ConfigError
 
 
 def test_duplicate_register_and_unregistered_at_construction() -> None:
-    """AC_PY_UNIT_OPS_001: duplicate register raises; unknown op fails at construct."""
+    """Duplicate register raises; unknown op fails at construct."""
 
     # Arrange / Act / Assert — duplicate name
     with pytest.raises(ConfigError) as duplicate:

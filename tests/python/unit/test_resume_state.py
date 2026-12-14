@@ -75,7 +75,7 @@ def test_legacy_checkpoint_without_training_options_is_rejected(tmp_path: Path) 
         inspect_resume_checkpoint(config)
 
 
-def test_new_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: Path) -> None:
+def test_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: Path) -> None:
     config, payload = _checkpoint(tmp_path)
     del payload["infos"]["uerl_curriculum"]["terrain"]
     payload["infos"][TRAINING_OPTIONS_KEY] = TrainingOptions(2, True).to_dict()

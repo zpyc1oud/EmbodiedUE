@@ -85,11 +85,11 @@ def test_parent_paths_are_not_repo_files(path: str) -> None:
     [
         (
             "tests/python/builders.py",
-            ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_109_plan.py"],
+            ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_observation_plan.py"],
         ),
         (
             "tests/python/unit/robot_shape_fixtures.py",
-            ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_109_plan.py"],
+            ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_observation_plan.py"],
         ),
         (
             "tests/python/run_config_files.py",
@@ -171,10 +171,10 @@ def test_shared_changes_cover_their_consumers_without_running_helpers(path: str,
 
 
 def test_mixed_files_preserve_the_union_and_never_restore_deleted_targets() -> None:
-    removed = "tests/parity/test_phantomx_109_plan.py"
+    removed = "tests/parity/test_phantomx_observation_plan.py"
     plan = plan_impacted_tests(
         ["tests/python/builders.py", "./tests/terrain.py", removed, "README.md"],
-        deleted=[r".\tests\parity\test_phantomx_109_plan.py"],
+        deleted=[r".\tests\parity\test_phantomx_observation_plan.py"],
     )
     assert plan.run_docs_check
     assert removed not in plan.pytest_targets
