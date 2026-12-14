@@ -300,7 +300,7 @@ def test_session_completes_u4_sequence_with_one_in_flight() -> None:
     assert session.in_flight_max == 1
     assert session.state.value == "closed"
     assert transport.closed
-    print("[VERIFY] VC-005: protocol=U4 sequence=PASS layout_hash=PASS")
+    print("[VERIFY] protocol=U4 sequence=PASS layout_hash=PASS")
 
 
 def test_session_exchanges_ready_event_control_frame() -> None:

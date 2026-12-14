@@ -61,7 +61,7 @@ class RequiredOuterCfg:
 
 @configspec
 class SampleCfg:
-    """Representative constrained fields from the ticket sample."""
+    """Constrained fields for validating inclusive and exclusive bounds."""
 
     learning_rate: float = spec_field(default=MISSING, gt=0.0, finite=True)
     num_steps: int = spec_field(default=MISSING, gt=0, integral=True)
@@ -87,7 +87,7 @@ class OptionalCfg:
 
 
 def test_nested_defaults_apply_from_mapping() -> None:
-    """AC_PY_UNIT_CFGSPEC_001: nested three-level mapping uses each layer's defaults."""
+    """Nested three-level mapping uses each layer's defaults."""
 
     # Arrange
     payload: dict[str, Any] = {"child": {"child": {}}}
@@ -103,7 +103,7 @@ def test_nested_defaults_apply_from_mapping() -> None:
 
 
 def test_missing_required_field_reports_full_path() -> None:
-    """AC_PY_UNIT_CFGSPEC_002: MISSING fields raise CONFIG_MISSING_FIELD with full path."""
+    """MISSING fields raise CONFIG_MISSING_FIELD with full path."""
 
     # Arrange
     payload: dict[str, Any] = {"inner": {}}
@@ -117,7 +117,7 @@ def test_missing_required_field_reports_full_path() -> None:
 
 
 def test_unknown_key_reports_path() -> None:
-    """AC_PY_UNIT_CFGSPEC_003: unknown keys raise CONFIG_UNKNOWN_KEY at that path."""
+    """Unknown keys raise CONFIG_UNKNOWN_KEY at that path."""
 
     # Arrange
     payload = {"alpha": 1, "unexpected": True}
@@ -143,7 +143,7 @@ def test_nested_unknown_key_reports_path() -> None:
 
 
 def test_type_mismatch() -> None:
-    """AC_PY_UNIT_CFGSPEC_004: wrong types raise CONFIG_TYPE_MISMATCH."""
+    """Wrong types raise CONFIG_TYPE_MISMATCH."""
 
     with pytest.raises(ConfigError) as raised:
         from_mapping(SampleCfg, {"learning_rate": "fast", "num_steps": 1})
@@ -153,7 +153,7 @@ def test_type_mismatch() -> None:
 
 
 def test_bound_semantics() -> None:
-    """AC_PY_UNIT_CFGSPEC_005: gt/ge/lt/le accept or reject values exactly on the bound."""
+    """Gt/ge/lt/le accept or reject values exactly on the bound."""
 
     # Arrange / Act — values just inside each bound succeed
     ok = from_mapping(
@@ -193,7 +193,7 @@ def test_bound_semantics() -> None:
 
 
 def test_finite_rejects_non_finite() -> None:
-    """AC_PY_UNIT_CFGSPEC_006: finite=True rejects nan/inf/-inf with CONFIG_NOT_FINITE."""
+    """Finite=True rejects nan/inf/-inf with CONFIG_NOT_FINITE."""
 
     for bad in (math.nan, math.inf, -math.inf):
         with pytest.raises(ConfigError) as raised:
@@ -203,7 +203,7 @@ def test_finite_rejects_non_finite() -> None:
 
 
 def test_integral_rejects_bool() -> None:
-    """AC_PY_UNIT_CFGSPEC_007: integral=True rejects bool even though bool subclasses int."""
+    """Integral=True rejects bool even though bool subclasses int."""
 
     with pytest.raises(ConfigError) as raised:
         from_mapping(SampleCfg, {"learning_rate": 0.1, "num_steps": True})
@@ -213,7 +213,7 @@ def test_integral_rejects_bool() -> None:
 
 
 def test_to_dict_canonical_round_trip() -> None:
-    """AC_PY_UNIT_CFGSPEC_008: to_dict feeds canonical/hash and round-trips to the same instance."""
+    """To_dict feeds canonical/hash and round-trips to the same instance."""
 
     # Arrange
     cfg = from_mapping(

@@ -39,32 +39,32 @@ def test_normal_worker_step_reset_chain(shared_ue_host: SharedWorkerPool) -> Non
     assert stats["steps"] == 200
     assert cast(int, stats["resets"]) > 0
     assert cast(float, stats["max_cart_pos"]) > 0.01
-    print("[VERIFY] AC-UE-001: real Cart-Pole Step/Reset chain completes")
+    print("[VERIFY] real Cart-Pole Step/Reset chain completes")
 
 
 def test_invalid_physics_gate_is_rejected() -> None:
     """Reject invalid Worker physics configuration with a stable Initialize error."""
     assert run_negative_gate() is True
-    print("[VERIFY] AC-UE-002: invalid physics gate is rejected")
+    print("[VERIFY] invalid physics gate is rejected")
 
 
 def test_same_input_is_repeatable(shared_ue_host: SharedWorkerPool) -> None:
     """Verify three same-machine runs stay within the documented tolerance."""
     assert run_repeat(runs=3, steps=120, shared_host=shared_ue_host) is True
-    print("[VERIFY] AC-UE-003: repeated runs are deterministic within tolerance")
+    print("[VERIFY] repeated runs are deterministic within tolerance")
 
 
 def test_long_running_worker_remains_stable(shared_ue_host: SharedWorkerPool) -> None:
     """Verify a bounded long run stays alive and observes physical motion."""
     assert run_stability(steps=600, shared_host=shared_ue_host) is True
-    print("[VERIFY] AC-UE-004: bounded long-run stability holds")
+    print("[VERIFY] bounded long-run stability holds")
 
 
 def test_destructive_envelope_errors_are_stable(shared_ue_host: SharedWorkerPool) -> None:
     """Verify malformed envelope, config, and state requests return stable errors."""
 
     run_envelope_error_matrix(shared_host=shared_ue_host)
-    print("[VERIFY] AC-U4-005: state, sequence, session, config, key, and layout errors are stable")
+    print("[VERIFY] state, sequence, session, config, key, and layout errors are stable")
 
 
 def test_timeout_and_half_close_fail_fast() -> None:
@@ -74,7 +74,7 @@ def test_timeout_and_half_close_fail_fast() -> None:
     assert run_pre_ready_shutdown() <= 2.5
     assert run_post_ready_disconnect() <= 2.5
     assert run_active_step_timeout() <= 6.0
-    print("[VERIFY] AC-U4-006: timeout, half-close, disconnect, and active cancellation fail fast")
+    print("[VERIFY] timeout, half-close, disconnect, and active cancellation fail fast")
 
 
 def test_none_and_viewport_share_one_physics_path() -> None:
@@ -91,7 +91,7 @@ def test_none_and_viewport_share_one_physics_path() -> None:
     assert viewport["rhi"] == "D3D"
     assert viewport["viewport_window"] is True
     assert headless["return_code"] == viewport["return_code"] == 0
-    print("[VERIFY] AC-U5-007: NONE and VIEWPORT produce the same fixed-step trajectory")
+    print("[VERIFY] NONE and VIEWPORT produce the same fixed-step trajectory")
 
 
 def test_attached_shutdown_preserves_host_process() -> None:
@@ -100,7 +100,7 @@ def test_attached_shutdown_preserves_host_process() -> None:
 
     assert stats["host_survived_shutdown"] is True
     assert stats["port_released"] is True
-    print("[VERIFY] AC-U5-008: attached Shutdown leaves the UE host alive")
+    print("[VERIFY] attached Shutdown leaves the UE host alive")
 
 
 def test_failure_cleanup_respects_process_ownership() -> None:
@@ -109,10 +109,10 @@ def test_failure_cleanup_respects_process_ownership() -> None:
     assert run_reset_failure(attached=False) is True
     assert run_reset_failure(attached=True) is True
     assert run_invalid_attached_config() is True
-    print("[VERIFY] AC-U5-009: WorkerFatal and invalid attach close only owned resources")
+    print("[VERIFY] WorkerFatal and invalid attach close only owned resources")
 
 
 def test_editor_pie_attach_can_restart_session() -> None:
     """Verify public StartAttached works in a real PIE GameInstance and can be reused."""
     assert run_pie_attach() is True
-    print("[VERIFY] AC-U5-010: Editor/PIE attach public surface is reusable")
+    print("[VERIFY] Editor/PIE attach public surface is reusable")

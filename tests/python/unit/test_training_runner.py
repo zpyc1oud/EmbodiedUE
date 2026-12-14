@@ -37,7 +37,7 @@ def test_parse_config_options_uses_direct_path_value_syntax() -> None:
         "worker.slot_count": "32",
         "runner.max_iterations": "150",
     }
-    print("[VERIFY] VC-002: direct_path=PASS raw_values=PASS")
+    print("[VERIFY] direct_path=PASS raw_values=PASS")
 
 
 @pytest.mark.parametrize(
@@ -72,7 +72,7 @@ def test_build_run_config_resolves_max_iterations_as_typed_field(tmp_path: Path)
     assert "max_iterations" not in config.runner.parameters
     assert config.logging.run_directory == tmp_path / "run"
     assert len(config.normalized_hash) == 64
-    print(f"[VERIFY] VC-002: max_iterations={config.runner.max_iterations} hash=PASS")
+    print(f"[VERIFY] max_iterations={config.runner.max_iterations} hash=PASS")
 
 
 def test_launch_overrides_keep_worker_port_in_launch_arguments(tmp_path: Path) -> None:
@@ -170,7 +170,7 @@ def test_rsl_rl_config_derives_generic_names_and_ignores_dynamic_iterations(tmp_
     assert train_config["experiment_name"] == "example"
     assert train_config["run_name"] == "example_task_v0"
     assert "max_iterations" not in train_config
-    print("[VERIFY] VC-005: task_neutral_names=PASS dynamic_iterations=IGNORED")
+    print("[VERIFY] task_neutral_names=PASS dynamic_iterations=IGNORED")
 
 
 def _make_recording_runner(
@@ -280,7 +280,7 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     assert result.checkpoint.is_file()
     vec_env.close.assert_called_once_with("training_complete")
     assert "[CAPABILITY] train=supported evaluate=supported export=supported" in capsys.readouterr().out
-    print("[VERIFY] VC-004: max_iterations=7 source=runner.max_iterations")
+    print("[VERIFY] max_iterations=7 source=runner.max_iterations")
 
 
 def test_run_training_preflights_missing_task_methods_before_opening_session(
@@ -490,7 +490,7 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
         run_training(replace(config, runner=replace(config.runner, checkpoint=None)))
 
     raw_session.close.assert_called_once_with("training_setup_failed")
-    print("[VERIFY] VC-008: failure_cleanup=PASS")
+    print("[VERIFY] failure_cleanup=PASS")
 
 
 def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(

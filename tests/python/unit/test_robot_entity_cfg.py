@@ -144,7 +144,7 @@ def _phantomx_robot_spec() -> RobotSpec:
 
 
 def test_single_regex_topology_order() -> None:
-    """AC_PY_UNIT_ENTITY_001: single regex hits follow topology order."""
+    """Single regex hits follow topology order."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names=".*_thigh")
@@ -160,7 +160,7 @@ def test_single_regex_topology_order() -> None:
 
 
 def test_preserve_order_swaps_with_list() -> None:
-    """AC_PY_UNIT_ENTITY_002: list order changes result order when preserve_order."""
+    """List order changes result order when preserve_order."""
 
     spec = _small_robot_spec()
     forward = RobotEntityCfg(joint_names=("a_thigh", "z_thigh"), preserve_order=True)
@@ -174,7 +174,7 @@ def test_preserve_order_swaps_with_list() -> None:
 
 
 def test_zero_hit_lists_available_names() -> None:
-    """AC_PY_UNIT_ENTITY_003: zero hit fails in resolve with available names."""
+    """Zero hit fails in resolve with available names."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names="no_such_.*")
@@ -186,7 +186,7 @@ def test_zero_hit_lists_available_names() -> None:
 
 
 def test_joint_and_body_resolve_independently() -> None:
-    """AC_PY_UNIT_ENTITY_004: joint_names and body_names do not cross-contaminate."""
+    """Joint_names and body_names do not cross-contaminate."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names=".*_thigh", body_names="link_.*")
@@ -206,7 +206,7 @@ def test_joint_and_body_resolve_independently() -> None:
 
 
 def test_resolve_idempotent_and_unread_before() -> None:
-    """AC_PY_UNIT_ENTITY_005: unread before resolve errors; resolve is idempotent."""
+    """Unread before resolve errors; resolve is idempotent."""
 
     spec = _small_robot_spec()
     entity = RobotEntityCfg(joint_names="j_a")
@@ -221,7 +221,7 @@ def test_resolve_idempotent_and_unread_before() -> None:
 
 
 def test_phantomx_regex_matches_explicit_names() -> None:
-    """AC_PY_UNIT_ENTITY_006: regex and explicit PhantomX thigh names yield same fields."""
+    """Regex and explicit PhantomX thigh names yield same fields."""
 
     spec = _phantomx_robot_spec()
     thigh_names = tuple(name for name in PHANTOMX_JOINTS if name.startswith("thigh_"))

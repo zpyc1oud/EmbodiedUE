@@ -28,7 +28,7 @@ def _tiny_spec() -> RobotSpec:
 
 
 def test_timeout_and_failure_masks_per_row() -> None:
-    """AC_PY_UNIT_DONEMGR_001: terminated/truncated masks do not cross-contaminate."""
+    """Terminated/truncated masks do not cross-contaminate."""
 
     spec = _tiny_spec()
     manager = TerminationManager(
@@ -57,7 +57,7 @@ def test_timeout_and_failure_masks_per_row() -> None:
 
 
 def test_entity_resolved_at_assemble() -> None:
-    """AC_PY_UNIT_DONEMGR_002: RobotEntityCfg in params resolves during manager init."""
+    """RobotEntityCfg in params resolves during manager init."""
 
     spec = _tiny_spec()
     entity = RobotEntityCfg(body_names="base")
@@ -86,7 +86,7 @@ def test_entity_resolved_at_assemble() -> None:
 
 
 def test_reason_keys_exact() -> None:
-    """AC_PY_UNIT_DONEMGR_003: reason keys match declared term names exactly."""
+    """Reason keys match declared term names exactly."""
 
     spec = _tiny_spec()
     expected = ("base_contact", "timeout")
@@ -105,7 +105,7 @@ def test_reason_keys_exact() -> None:
 
 
 def test_shape_check_still_enforced() -> None:
-    """AC_PY_UNIT_DONEMGR_004: combiner shape validation still fires through the manager."""
+    """Combiner shape validation still fires through the manager."""
 
     spec = _tiny_spec()
     manager = TerminationManager(

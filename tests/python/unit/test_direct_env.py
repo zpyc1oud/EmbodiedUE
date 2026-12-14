@@ -719,8 +719,8 @@ def test_terrain_curriculum_does_not_promote_external_truncation_without_a_horiz
     assert torch.equal(info["terrain_level"], torch.zeros(2, dtype=torch.uint16))
 
 
-def test_vc003_step_keeps_terminal_transition_and_sparse_reset() -> None:
-    """Verify VC-003 / VC-005: math sees Transition and observations see Post-Reset."""
+def test_step_keeps_terminal_transition_and_sparse_reset() -> None:
+    """Math sees Transition and observations see Post-Reset."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
@@ -748,8 +748,8 @@ def test_vc003_step_keeps_terminal_transition_and_sparse_reset() -> None:
     actions.zero_()  # Reusing the caller's buffer cannot change the next reward's history.
     env.step(actions)
     torch.testing.assert_close(task.reward_previous_actions[1], torch.tensor([[0.0], [0.8]]))
-    print("[VERIFY] VC-003: transition_and_post_reset_sources=PASS sparse_reset=PASS")
-    print("[VERIFY] VC-005: terminal_source=transition next_obs_source=post_reset")
+    print("[VERIFY] transition_and_post_reset_sources=PASS sparse_reset=PASS")
+    print("[VERIFY] terminal_source=transition next_obs_source=post_reset")
 
 
 @pytest.mark.parametrize(
@@ -936,8 +936,8 @@ def test_curriculum_manager_transforms_task_state_and_updates_before_sparse_rese
     assert info["episode_metrics"]["Curriculum/offset/completed"].item() == 1.0
 
 
-def test_vc004_fault_rows_are_not_sent_to_task_math() -> None:
-    """Verify VC-004: invalid and fault rows receive fixed handling and still reset."""
+def test_fault_rows_are_not_sent_to_task_math() -> None:
+    """Invalid and fault rows receive fixed handling and still reset."""
 
     session = _FakeDirectSession(
         _state([99.0, 0.2], valid=[False, True], faults=[9, 0]),
@@ -957,11 +957,11 @@ def test_vc004_fault_rows_are_not_sent_to_task_math() -> None:
     assert torch.equal(info["terminal_observation_valid"], torch.tensor([False, True]))
     assert torch.equal(info["terminal_raw_state"]["state.value"], torch.tensor([[99.0], [0.2]]))
     assert torch.equal(info["slot_fault_code"], torch.tensor([9, 0], dtype=torch.uint16))
-    print("[VERIFY] VC-004: fault_rows=isolated reward=fault terminated=true")
+    print("[VERIFY] fault_rows=isolated reward=fault terminated=true")
 
 
 def test_rewards_use_pre_reset_transition_values() -> None:
-    """AC_PY_UNIT_ENV_001: reward/termination see Worker transition, not post-reset."""
+    """Reward/termination see Worker transition, not post-reset."""
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
@@ -972,8 +972,6 @@ def test_rewards_use_pre_reset_transition_values() -> None:
     assert torch.equal(task.reward_transition_values[0], torch.tensor([1.5, 0.2]))
     assert torch.equal(rewards, torch.tensor([-2.0, 1.0]))
     assert torch.equal(terminated, torch.tensor([True, False]))
-    # Post-reset values must not have been visible to reward math.
-    assert not torch.equal(task.reward_transition_values[0], torch.tensor([0.1, 0.3]))
 
 
 def test_episode_reward_metrics_are_collected_before_sparse_reset() -> None:
@@ -1093,7 +1091,7 @@ def test_random_initial_length_staggers_simulated_time_timeouts() -> None:
 
 
 def test_fault_rows_are_compacted_out_of_task_math() -> None:
-    """AC_PY_UNIT_ENV_002: fault/invalid rows never enter compute_rewards context."""
+    """Fault/invalid rows never enter compute_rewards context."""
 
     session = _FakeDirectSession(
         _state([99.0, 0.2], valid=[False, True], faults=[9, 0]),
@@ -1113,7 +1111,7 @@ def test_fault_rows_are_compacted_out_of_task_math() -> None:
 
 
 def test_terminal_observation_backfill_uses_previous_valid_frame() -> None:
-    """Ticket 29: invalid-row terminal obs comes from prior valid frame, not fault data."""
+    """Invalid-row terminal obs comes from prior valid frame, not fault data."""
 
     session = _FakeDirectSession(
         _state([99.0, 0.2], valid=[False, True], faults=[9, 0]),
@@ -1135,8 +1133,8 @@ def test_terminal_observation_backfill_uses_previous_valid_frame() -> None:
     assert not torch.equal(info["terminal_observation"]["policy"][0], torch.tensor([99.0]))
 
 
-def test_ac003_mixed_slots_cover_termination_timeout_and_fault() -> None:
-    """Verify AC-003: one four-slot run covers every terminal category and sparse masks."""
+def test_mixed_slots_cover_termination_timeout_and_fault() -> None:
+    """One four-slot run covers every terminal category and sparse masks."""
 
     session = _FakeDirectSession(
         _state([1.5, 0.2, 0.2, 0.2], valid=[True, True, False, True], faults=[0, 0, 9, 0]),
@@ -1158,11 +1156,11 @@ def test_ac003_mixed_slots_cover_termination_timeout_and_fault() -> None:
     assert torch.equal(second_truncated, torch.tensor([False, True, False, True]))
     assert torch.equal(session.reset_masks[2], torch.ones(4, dtype=torch.bool))
     assert task.valid_context_rows == [3, 3]
-    print("[VERIFY] AC-003: mixed_termination_timeout_fault=sparse_reset=PASS")
+    print("[VERIFY] mixed_termination_timeout_fault=sparse_reset=PASS")
 
 
-def test_vc006_reset_all_slots_zeroes_counter_and_close_is_idempotent() -> None:
-    """Verify VC-006: explicit reset uses one full mask and close has one ownership call."""
+def test_reset_all_slots_zeroes_counter_and_close_is_idempotent() -> None:
+    """Explicit reset uses one full mask and close has one ownership call."""
 
     session = _FakeDirectSession(_state([0.0, 0.0]), _post_reset([0.1, 0.2]))
     resolved_config = _resolved_config(run_seed=123)
@@ -1182,11 +1180,11 @@ def test_vc006_reset_all_slots_zeroes_counter_and_close_is_idempotent() -> None:
     assert env.resolved_config is not None
     assert env.resolved_config.worker.run_seed == run_seed_before == 123
     assert session.close_calls == 1
-    print("[VERIFY] VC-006: reset_calls=1 episode_steps=0 seed_unchanged=true")
+    print("[VERIFY] reset_calls=1 episode_steps=0 seed_unchanged=true")
 
 
-def test_vc002_initialization_failure_closes_session() -> None:
-    """Verify VC-002: a failed initialize cannot expose a half-ready environment."""
+def test_initialization_failure_closes_session() -> None:
+    """A failed initialize cannot expose a half-ready environment."""
 
     class FailingSession:
         """Reject Initialize so the environment's close-on-construction path is observable."""
@@ -1251,11 +1249,11 @@ def test_vc002_initialization_failure_closes_session() -> None:
         UERLDirectEnv(session, _LifecycleTask())
 
     assert session.close_calls == 1
-    print("[VERIFY] VC-002: ready_before_reset=true init_failure_close=1")
+    print("[VERIFY] ready_before_reset=true init_failure_close=1")
 
 
-def test_vc002_ready_failure_closes_session() -> None:
-    """Verify VC-002: a failed ReadyAck also closes the typed Session."""
+def test_ready_failure_closes_session() -> None:
+    """A failed ReadyAck also closes the typed Session."""
 
     class ReadyFailingSession(_FakeDirectSession):
         """Fail the Ready transition after returning a valid InitialState."""
@@ -1270,11 +1268,11 @@ def test_vc002_ready_failure_closes_session() -> None:
         UERLDirectEnv(session, _LifecycleTask())
 
     assert session.close_calls == 1
-    print("[VERIFY] VC-002: ready_failure_close=1 step_blocked=true")
+    print("[VERIFY] ready_failure_close=1 step_blocked=true")
 
 
 def test_startup_event_randomizes_terrain_levels_before_first_reset() -> None:
-    """Ticket 30: startup events run after Ready and stage terrain for first reset."""
+    """Startup events run after Ready and stage terrain for first reset."""
 
     from uerl.core.config.robot import ConstraintFrame, JointTopology, RobotSpec, RobotTopology
     from uerl.core.mdp.lib.events import randomize_initial_terrain_levels

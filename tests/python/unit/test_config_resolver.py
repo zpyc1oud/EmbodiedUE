@@ -82,7 +82,7 @@ def test_resolve_applies_typed_overrides_and_computes_hash() -> None:
     assert result.worker.slot_count == 4
     assert result.worker.environment_config["gravity"] == 9.8
     assert len(result.normalized_hash) == 64
-    print(f"[VERIFY] VC-001: config_hash={result.normalized_hash}")
+    print(f"[VERIFY] config_hash={result.normalized_hash}")
 
 
 @pytest.mark.parametrize(

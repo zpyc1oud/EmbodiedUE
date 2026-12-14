@@ -372,7 +372,7 @@ The Chaos fixtures and predictions are project-specific.
 
 1. Exercise implemented behavior through executable entry points.
    Do not define acceptance or performance requirements for hypothetical features.
-2. Use the existing acceptance-case identifier convention and a behavior-based test name.
+2. Name Python tests for the observable behavior, not a ticket number.
    Organize the case as Arrange, Act, and Assert.
 3. Use assertions to determine the result.
    Use `[VERIFY]` output only for supplementary observations.
@@ -470,7 +470,6 @@ For example, a new plan operator needs Python, C++, parity, and applicable engin
 Obey the operator admission procedure (independent expected values, parity coverage, and Python/C++ registry alignment).
 
 Native C++ files belong in their UBT module.
-The directory `tests/ue/unit/` contains an index, not a separate C++ build target.
 
 <a id="write-tests-write-a-python-unit-test"></a>
 ### Write a Python unit test
@@ -478,7 +477,7 @@ The directory `tests/ue/unit/` contains an index, not a separate C++ build targe
 Use the existing file when it owns the behavior.
 Use a new `test_*.py` file for a separate component.
 Name each function after the behavior and its condition.
-Keep an existing acceptance-case identifier when that suite uses one.
+Use descriptive parameter IDs to distinguish scenarios in pytest output.
 
 Separate these parts:
 

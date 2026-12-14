@@ -249,7 +249,7 @@ def test_terminations_contact_force_scalar_and_vector_and_ground_clearance() -> 
     ]
 
 
-def test_reward_lib_new_locomotion_terms_and_pd_effort_fallback() -> None:
+def test_locomotion_rewards_and_pd_effort_fallback_match_reference() -> None:
     spec = _biped_spec()
     joints = RobotEntityCfg(joint_names=("hip_l", "hip_r"))
     joints.resolve(spec)

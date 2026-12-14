@@ -140,7 +140,7 @@ def test_obs_reward_termination_parity() -> None:
 
 
 def test_metric_keys_match_task() -> None:
-    """AC_PY_UNIT_PHANTOMX_003: phantomx/* metric key sets are identical."""
+    """Phantomx/* metric key sets are identical."""
 
     params = PhantomXTaskConfig()
     spec = _robot_spec()
@@ -153,7 +153,7 @@ def test_metric_keys_match_task() -> None:
     assert composed_keys == task_keys
     assert set(PHANTOMX_METRIC_OWNERSHIP) == composed_keys
     assert set(PHANTOMX_METRIC_OWNERSHIP.values()) <= {"lib", "reward_manager", "task"}
-    # Ticket 29: Episode_Termination/* is named by DirectTask, not the env.
+    # Episode_Termination/* is named by DirectTask, not the env.
     assert {"Episode_Termination/base_contact", "Episode_Termination/timeout"} <= set(task.collect_metrics(ctx, terms))
 
 

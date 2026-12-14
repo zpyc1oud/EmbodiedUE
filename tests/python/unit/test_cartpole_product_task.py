@@ -1,6 +1,6 @@
 """Verify formal Cart-Pole Task math without UE, Socket, or RSL-RL.
 
-Assertion对照 (ticket 26 — same numeric expectations as pre-migration):
+CartPole reference values:
 - action 0.5 → target 50.0; clip ±1 then ×100 → ±100 / 25
 - action_clip=0.5 with input 2.0 → target 50.0
 - bounds: cart==3 / pole==π/2 not terminated; +eps is; no truncated
@@ -220,7 +220,7 @@ def test_cartpole_reward_uses_pre_reset_transition_state() -> None:
 
     torch.testing.assert_close(alive, torch.tensor([1.0, -0.04]))
     torch.testing.assert_close(terminal, torch.tensor([-2.0, -0.04]))
-    print(f"[VERIFY] VC-007: task_id={CARTPOLE_TASK_ID} math=PASS")
+    print(f"[VERIFY] task_id={CARTPOLE_TASK_ID} math=PASS")
 
 
 def test_cartpole_config_factory_preserves_typed_parameters() -> None:

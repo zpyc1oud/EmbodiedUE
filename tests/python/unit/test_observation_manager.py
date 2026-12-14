@@ -76,7 +76,7 @@ def _phantomx_spec() -> RobotSpec:
 
 
 def test_scale_then_clip_order() -> None:
-    """AC_PY_UNIT_OBSMGR_001: scale→clip; 0.6 with scale=2 clip[0,1] → 1.0 ≠ reverse 1.2."""
+    """Scale→clip; 0.6 with scale=2 clip[0,1] → 1.0 ≠ reverse 1.2."""
 
     spec = _two_joint_spec()
     manager = ObservationManager(
@@ -111,7 +111,7 @@ def test_scale_then_clip_order() -> None:
 
 
 def test_entity_expands_in_resolve_order() -> None:
-    """AC_PY_UNIT_OBSMGR_002: entity → selects + concat in entity resolve order."""
+    """Entity → selects + concat in entity resolve order."""
 
     spec = _two_joint_spec()
     entity = RobotEntityCfg(joint_names=("knee", "hip"), preserve_order=True)
@@ -173,7 +173,7 @@ def test_entity_expands_in_resolve_order() -> None:
 
 
 def test_policy_and_critic_groups() -> None:
-    """AC_PY_UNIT_OBSMGR_004: policy and critic coexist with independent widths."""
+    """Policy and critic coexist with independent widths."""
 
     spec = _two_joint_spec()
     manager = ObservationManager(
@@ -300,7 +300,7 @@ def test_compile_errors(
     build_cfg: object,
     match: str,
 ) -> None:
-    """AC_PY_UNIT_OBSMGR_006: missing op / entity miss / bad member / width fail."""
+    """Missing op / entity miss / bad member / width fail."""
 
     spec = _two_joint_spec()
     cfg_factory = cast(Callable[[], ObservationCfg], build_cfg)

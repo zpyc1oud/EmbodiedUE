@@ -38,7 +38,7 @@ def test_action_plan_parity_corpus_is_present() -> None:
 
 @pytest.mark.parametrize("case_path", _action_case_files(), ids=lambda path: path.stem)
 def test_python_matches_expected(case_path: Path) -> None:
-    """AC_PARITY_ACTION_*: ActionPlanExecutor matches reviewed expected, or expected_error."""
+    """ActionPlanExecutor matches reviewed expected, or expected_error."""
 
     try:
         payload = json.loads(case_path.read_text(encoding="utf-8"))

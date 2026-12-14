@@ -99,8 +99,8 @@ class _FakeTask(DirectTask):
         return context.transition_state["robot.position"].flatten()
 
 
-def test_ac001_vc001_direct_task_exposes_named_batch_contract() -> None:
-    """Verify AC-001 / VC-001: Task methods operate on named batched tensors."""
+def test_direct_task_exposes_named_batch_contract() -> None:
+    """Task methods operate on named batched tensors."""
 
     task = _FakeTask()
     state = {"robot.position": torch.tensor([[0.0], [0.5]])}
@@ -132,11 +132,11 @@ def test_ac001_vc001_direct_task_exposes_named_batch_contract() -> None:
     assert torch.equal(terminations.terminated, torch.tensor([False, True]))
     assert torch.equal(rewards, torch.tensor([0.2, 1.2]))
     assert observations["policy"].shape == (2, 1)
-    print("[VERIFY] VC-001: task_contract=batch_only product_imports=direct")
+    print("[VERIFY] task_contract=batch_only product_imports=direct")
 
 
-def test_ac001_named_batch_mapping_is_not_replaceable() -> None:
-    """Verify AC-001: DTO field maps are fixed after crossing the typed seam."""
+def test_named_batch_mapping_is_not_replaceable() -> None:
+    """DTO field maps are fixed after crossing the typed seam."""
 
     batch = PhysicalCommandBatch({"robot.force": torch.zeros(1, 1)})
     values = cast(MutableMapping[str, torch.Tensor], batch.values)
@@ -145,8 +145,8 @@ def test_ac001_named_batch_mapping_is_not_replaceable() -> None:
         values["new.field"] = torch.ones(1, 1)
 
 
-def test_ac001_schema_metadata_is_immutable() -> None:
-    """Verify AC-001 / VC-001: schema metadata stays frozen after construction."""
+def test_schema_metadata_is_immutable() -> None:
+    """Schema metadata stays frozen after construction."""
 
     shape = [1]
     descriptor = {"name": "robot.position", "shape": shape}

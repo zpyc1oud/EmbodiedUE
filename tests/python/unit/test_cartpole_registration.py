@@ -41,4 +41,4 @@ def test_default_registry_resolves_cartpole_factories_per_run() -> None:
     assert isinstance(resolved_task.config, CartPoleTaskConfig)
     assert resolved_task.config.action_clip == 1.0
     assert first_task.schema.as_request() == {"state_requirements": [], "action_schema": []}
-    print(f"[VERIFY] VC-007: task_id={CARTPOLE_TASK_ID} factory=PASS binding=PASS")
+    print(f"[VERIFY] task_id={CARTPOLE_TASK_ID} factory=PASS binding=PASS")

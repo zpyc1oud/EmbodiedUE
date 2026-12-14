@@ -219,7 +219,7 @@ def test_command_curriculum_does_not_promote_when_timeout_overlaps_failure() -> 
 
 
 def test_command_channel_matches_recorded_injection_sequence() -> None:
-    """AC_PY_UNIT_CURRMGR_001: channels match independently recorded inject values.
+    """Channels match independently recorded inject values.
 
     Expected tensors are produced by the same seeded ``random.Random`` formula the
     curriculum used before CommandSource existed — not by reading ``current()``

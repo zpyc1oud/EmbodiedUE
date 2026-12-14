@@ -236,7 +236,7 @@ def test_empty_command_source_rejects_command_op() -> None:
 
 
 def test_cartpole_numerical_parity() -> None:
-    """Frozen expectations from pre-migration CartPoleTask (tolerance 1e-6)."""
+    """CartPole reference values (tolerance 1e-6)."""
 
     import math
 

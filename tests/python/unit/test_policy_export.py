@@ -122,7 +122,7 @@ def _make_rsl_deterministic_export(
 def test_rsl_onnx_is_bitwise_stable_for_nonzero_observation(
     tmp_path: Path,
 ) -> None:
-    """AC_PY_UNIT_EXPORT_006: repeated ONNX inference is byte-identical."""
+    """Repeated ONNX inference is byte-identical."""
 
     session, observation, reference, std, _ = _make_rsl_deterministic_export(tmp_path)
     outputs = [session.run(["actions"], {"obs": observation})[0] for _ in range(3)]
@@ -134,7 +134,7 @@ def test_rsl_onnx_is_bitwise_stable_for_nonzero_observation(
 
 
 def test_deterministic_reference_rejects_fixed_noise(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_007: ONNX matches PyTorch, while injected noise does not."""
+    """ONNX matches PyTorch, while injected noise does not."""
 
     session, observation, reference, _, onnx_model = _make_rsl_deterministic_export(tmp_path)
     output = session.run(["actions"], {"obs": observation})[0]
@@ -212,7 +212,7 @@ class _FakeOnnxRunner:
 
 
 def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_001: exported artifact is readable/valid; widths match ONNX."""
+    """Exported artifact is readable/valid; widths match ONNX."""
 
     # Arrange
     task = _bound_manager_task()
@@ -249,7 +249,7 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
 
 
 def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_002: returned and saved plans preserve the supported Task declaration."""
+    """Returned and saved plans preserve the supported Task declaration."""
 
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
@@ -311,7 +311,7 @@ def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
 def test_same_checkpoint_yields_identical_artifact_bytes(
     tmp_path: Path,
 ) -> None:
-    """AC_PY_UNIT_EXPORT_003: identical inputs → bitwise-identical artifact bytes.
+    """Identical inputs → bitwise-identical artifact bytes.
 
     ArtifactMetadata has no timestamps; fixed metadata + fixed ONNX bytes make
     byte identity the primary criterion (no degradation to inference-output
@@ -357,7 +357,7 @@ def test_same_checkpoint_yields_identical_artifact_bytes(
 
 
 def test_onnx_segment_matches_runner_file_bytes(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_004: artifact ONNX bytes == runner.export_policy_to_onnx output.
+    """Artifact ONNX bytes == runner.export_policy_to_onnx output.
 
     Proves the exporter did not re-serialize, quantize, or otherwise transform
     weights between RSL-RL's file and the artifact segment.
@@ -394,7 +394,7 @@ def test_temp_files_cleaned_on_success_and_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AC_PY_UNIT_EXPORT_005: temporary export directory is removed on both paths."""
+    """Temporary export directory is removed on both paths."""
 
     import tempfile
 
