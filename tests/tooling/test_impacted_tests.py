@@ -50,6 +50,7 @@ def test_cli_json_output_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
             "pytest_targets": ["tests/tooling"],
             "run_ue_automation": True,
             "run_e2e_smoke": False,
+            "e2e_targets": [],
             "run_docs_check": False,
             "run_boundary_check": True,
         }
@@ -90,7 +91,19 @@ def test_parent_paths_are_not_repo_files(path: str) -> None:
             "tests/python/unit/robot_shape_fixtures.py",
             ["tests/python/unit", "tests/python/integration", "tests/parity/test_phantomx_109_plan.py"],
         ),
-        ("tests/python/conftest.py", ["tests/python/unit", "tests/python/integration"]),
+        (
+            "tests/python/run_config_files.py",
+            ["tests/python/unit/test_training_runner.py", "tests/python/unit/test_phantomx_training_events.py"],
+        ),
+        (
+            "tests/python/unit/task_fixtures.py",
+            ["tests/python/unit/test_task_capabilities.py", "tests/python/unit/test_policy_trace.py"],
+        ),
+        ("tests/e2e/support/physical_probe.py", ["tests/tooling/test_physical_probe_config.py"]),
+        (
+            "tests/e2e/test_phantomx_physical_response.py",
+            ["tests/tooling/test_physical_probe_config.py", "tests/python/unit/test_physical_oracles.py"],
+        ),
         ("tests/terrain.py", ["tests/python/unit/test_resume_state.py", "tests/python/unit/test_training_runner.py"]),
         ("tests/parity/cases/scale/scalar.json", ["tests/parity/test_operator_parity.py"]),
         (
@@ -250,6 +263,74 @@ def test_unknown_shared_inputs_do_not_produce_an_empty_or_unrelated_plan(path: s
 
 
 @pytest.mark.parametrize(
+    ("source", "targets"),
+    [
+        (
+            "src/uerl/policy/reference.py",
+            ["tests/parity/test_deploy_parity.py", "tests/parity/test_deploy_variable_dt.py"],
+        ),
+        ("src/uerl/core/mdp/managers/reward.py", ["tests/python/unit/test_reward_manager.py"]),
+        (
+            "src/uerl/core/mdp/lib/rewards.py",
+            ["tests/python/unit/test_reward_manager.py", "tests/python/unit/test_mdp_building_blocks.py"],
+        ),
+    ],
+)
+def test_changed_behavior_reaches_its_pytest_consumers(source: str, targets: list[str]) -> None:
+    plan = plan_impacted_tests([source])
+    for target in targets:
+        assert any(target == root or target.startswith(root + "/") for root in plan.pytest_targets), target
+
+
+def test_changed_e2e_files_extend_smoke_without_duplicates_or_deleted_files() -> None:
+    changed = "tests/e2e/test_cartpole_worker.py"
+    removed = "tests/e2e/test_deleted.py"
+    smoke = ["tests/e2e/test_direct_env_stepping.py", "tests/e2e/test_session_lifecycle.py"]
+    plan = plan_impacted_tests([*smoke, changed, removed], deleted=[removed])
+    assert sorted(plan.e2e_targets) == sorted([*smoke, changed])
+    assert not plan.pytest_targets
+
+
+@pytest.mark.parametrize(("child_exit", "expected_exit"), [(0, 2), (7, 7)])
+def test_execute_preserves_python_failure_before_pending_ue(
+    monkeypatch: pytest.MonkeyPatch,
+    child_exit: int,
+    expected_exit: int,
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, child_exit)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert main(["--files", "src/uerl/core/mdp/managers/reward.py", "--execute"]) == expected_exit
+    assert len(commands) == 1
+    assert "--strict-config" in commands[0] and "--strict-markers" in commands[0]
+    assert any(target in commands[0] for target in ("tests/python/unit", "tests/python/unit/test_reward_manager.py"))
+
+
+@pytest.mark.parametrize(
+    ("path", "consumers"),
+    [
+        ("tests/terrain.py", {"test_event_manager.py", "test_phantomx_worker.py", "test_terrain_curriculum.py"}),
+        ("tests/e2e/support/physical_oracles.py", {"test_phantomx_physical_response.py"}),
+        ("tests/e2e/support/physical_probe.py", {"test_phantomx_physical_response.py"}),
+        ("tests/e2e/support/socket_negative.py", {"test_cartpole_worker.py"}),
+        ("tests/e2e/support/phase1.py", {"test_cartpole_worker.py"}),
+        ("tests/protocol/support/socket_client.py", {"test_cartpole_worker.py"}),
+        ("tests/e2e/conftest.py", {"test_cartpole_worker.py", "test_terrain_curriculum.py"}),
+        ("tests/e2e/support/shared_host.py", {"test_phantomx_physical_response.py", "test_event_manager.py"}),
+        ("tests/e2e/support/worker_runner.py", {"test_fresh_policy_game.py", "test_phantomx_walk_export.py"}),
+    ],
+)
+def test_shared_helpers_route_to_their_real_worker_consumers(path: str, consumers: set[str]) -> None:
+    plan = plan_impacted_tests([path])
+    assert {f"tests/e2e/{name}" for name in consumers} <= set(plan.e2e_targets)
+    assert plan.run_e2e_smoke
+
+
+@pytest.mark.parametrize(
     ("changed", "child_status", "expected_status", "message"),
     [
         (["README.md"], 0, 2, "No Python tests"),
@@ -276,7 +357,13 @@ def test_impacted_execution_reports_only_completed_python_work(
     monkeypatch.setattr(subprocess, "run", run)
     inputs = [arg for path in changed for arg in ("--files", path)]
     assert dev.main(["test", "impacted", *inputs, "--execute"]) == expected_status
-    error = capsys.readouterr().err
+    output = capsys.readouterr()
+    error = output.err
+    if message == "UE checks":
+        assert "not run" in error
+        assert "--ue-automation-only" in error
+        assert "test e2e --files" in error and changed[0] in error
+        assert all(path in output.out for path in changed)
     if message:
         assert message in error
     else:

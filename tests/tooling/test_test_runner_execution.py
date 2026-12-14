@@ -503,7 +503,7 @@ def test_progress_parsers_and_formatter_handle_automation_and_pytest() -> None:
 def test_e2e_shard_planner_isolates_terrain_heavy_files_and_covers_all_files() -> None:
     assert run_e2e.plan_e2e_shards("all", 1) == [["tests/e2e"]]
     expected_files = sorted(
-        path.relative_to(run_e2e.REPO_ROOT).as_posix() for path in (run_e2e.REPO_ROOT / "tests/e2e").glob("test_*.py")
+        path.relative_to(run_e2e.REPO_ROOT).as_posix() for path in (run_e2e.REPO_ROOT / "tests/e2e").rglob("test_*.py")
     )
     shards_2 = run_e2e.plan_e2e_shards("all", 2)
     assert len(shards_2) == 2
@@ -648,3 +648,37 @@ def test_full_runner_fast_preset_uses_parallel_shards(
     )
     assert serial_calls == [0, 1, 2, 3]
     assert e2e_batches == [2]
+
+
+def test_explicit_e2e_files_reach_one_host_configured_pytest_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    files = ["tests/e2e/test_cartpole_worker.py", "tests/e2e/test_fresh_policy_game.py"]
+    host = Mock(return_value=True)
+    execute = Mock(return_value=7)
+    monkeypatch.setattr(TestRun, "configure_host", host)
+    monkeypatch.setattr(TestRun, "run", execute)
+    args = ["--files", *files, "--files", files[1], "-k", "worker", "--output-dir", str(tmp_path)]
+    assert run_e2e.main(args) == 7
+    host.assert_called_once()
+    execute.assert_called_once_with(0, [sys.executable, "-m", "pytest", "-v", "-s", *files, "-k", "worker"])
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["tests/e2e/../tooling/test_dev_cli.py"],
+        ["tests/e2e/test_missing.py"],
+        ["tests/e2e/support/host.py"],
+        ["tests/e2e/test_cartpole_worker.py", "--suite", "worker"],
+        ["tests/e2e/test_cartpole_worker.py", "--jobs", "2"],
+    ],
+)
+def test_invalid_e2e_files_do_not_launch_a_host(arguments: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    host = Mock()
+    monkeypatch.setattr(TestRun, "configure_host", host)
+    with pytest.raises(SystemExit) as error:
+        run_e2e.main(["--files", *arguments])
+    assert error.value.code == 2
+    host.assert_not_called()

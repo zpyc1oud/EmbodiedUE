@@ -49,12 +49,12 @@ def _has_heavy_memory_marker(relative_path: str) -> bool:
     return any(isinstance(node, ast.Attribute) and node.attr == "heavy_memory" for node in ast.walk(tree))
 
 
-def _expand_e2e_targets(suite: str) -> list[str]:
+def expand_e2e_targets(suite: str) -> list[str]:
     files: list[str] = []
     for raw in PYTEST_TARGETS[suite]:
         candidate = REPO_ROOT / raw
         if candidate.is_dir():
-            for child in sorted(candidate.glob("test_*.py")):
+            for child in sorted(candidate.rglob("test_*.py")):
                 files.append(child.relative_to(REPO_ROOT).as_posix())
         else:
             files.append(raw)
@@ -66,7 +66,7 @@ def plan_e2e_shards(suite: str, jobs: int) -> list[list[str]]:
 
     if jobs <= 1:
         return [list(PYTEST_TARGETS[suite])]
-    files = _expand_e2e_targets(suite)
+    files = expand_e2e_targets(suite)
     if len(files) <= 1:
         return [files]
 
@@ -97,10 +97,14 @@ def _parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="python scripts/dev.py test e2e",
-        usage="%(prog)s [--suite SUITE] [-k EXPR] [options]",
+        usage="%(prog)s [--suite SUITE | --files PATH ...] [-k EXPR] [options]",
         description="Run real UE end-to-end tests. Example: %(prog)s --suite worker -k physical",
     )
-    parser.add_argument("--suite", choices=tuple(PYTEST_TARGETS), default="all", help="Test group (default: all).")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--suite", choices=tuple(PYTEST_TARGETS), default="all", help="Test group (default: all).")
+    selection.add_argument(
+        "--files", action="extend", nargs="+", help="Run specific tests/e2e/test_*.py files serially."
+    )
     parser.add_argument("-k", "--keyword", dest="keyword", help="Select a pytest expression.")
     parser.add_argument(
         "-j",
@@ -113,8 +117,8 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def pytest_command(suite: str, keyword: str | None = None) -> list[str]:
-    command = [sys.executable, "-m", "pytest", "-v", "-s", *PYTEST_TARGETS[suite]]
+def pytest_command(suite: str, keyword: str | None = None, *, files: list[str] | None = None) -> list[str]:
+    command = [sys.executable, "-m", "pytest", "-v", "-s", *(files or PYTEST_TARGETS[suite])]
     if keyword:
         command.extend(["-k", keyword])
     return command
@@ -148,6 +152,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     reject_collection_only(parser)
+    if args.files:
+        if args.jobs != 1:
+            parser.error("--files requires --jobs 1")
+        args.files = list(dict.fromkeys(Path(path).as_posix() for path in args.files))
+        allowed = set(expand_e2e_targets("all"))
+        for path in args.files:
+            if path not in allowed:
+                parser.error(f"Unknown E2E test file: {path}")
     shards = plan_e2e_shards(args.suite, args.jobs)
     if len(shards) <= 1:
         run = TestRun(
@@ -158,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not run.configure_host(args, 0):
             return 2
-        return run.run(0, pytest_command(args.suite, args.keyword))
+        return run.run(0, pytest_command(args.suite, args.keyword, files=args.files))
 
     stage_names = [f"UE E2E [{idx + 1}/{len(shards)}]" for idx in range(len(shards))]
     run = TestRun(

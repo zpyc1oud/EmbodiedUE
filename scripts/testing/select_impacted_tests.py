@@ -14,6 +14,8 @@ from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from scripts.testing.run_e2e import PYTEST_TARGETS, expand_e2e_targets
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _PYTHON_SUITES = ("tests/python/unit", "tests/python/integration")
 _NON_UE_ROOTS = (*_PYTHON_SUITES, "tests/protocol", "tests/parity", "tests/tooling")
@@ -34,6 +36,7 @@ class ImpactedTestPlan:
     pytest_targets: tuple[str, ...]
     run_ue_automation: bool
     run_e2e_smoke: bool
+    e2e_targets: tuple[str, ...]
     run_docs_check: bool
     run_boundary_check: bool
 
@@ -71,8 +74,6 @@ def _local_test_targets(path: str, *, deleted: bool) -> set[str]:
         return targets
     if path.startswith("tests/tooling/"):
         return {"tests/tooling"}
-    if path == "tests/terrain.py":
-        return {"tests/python/unit/test_resume_state.py", "tests/python/unit/test_training_runner.py"}
     return set(_NON_UE_ROOTS)
 
 
@@ -84,6 +85,7 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
     pytest_targets: set[str] = set()
     run_ue_automation = False
     run_e2e_smoke = False
+    e2e_targets: set[str] = set()
     run_docs_check = False
     run_boundary_check = False
 
@@ -127,13 +129,15 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
         elif path.startswith("src/uerl/core/mdp/"):
             run_boundary_check = True
             run_ue_automation = True
-            pytest_targets.update(
-                {"tests/parity", "tests/python/unit/test_plan_operators.py", "tests/python/unit/test_plan_executor.py"}
-            )
+            pytest_targets.add("tests/parity")
+            pytest_targets.update(_PYTHON_SUITES)
         elif path.startswith("src/uerl/policy/"):
             run_boundary_check = True
             run_ue_automation = True
-            pytest_targets.update({"tests/parity/test_artifact_parity.py", "tests/python/unit/test_policy_artifact.py"})
+            pytest_targets.add("tests/python/unit/test_policy_artifact.py")
+            pytest_targets.add(
+                "tests/parity" if path.endswith("/reference.py") else "tests/parity/test_artifact_parity.py"
+            )
         elif path.startswith("src/uerl/"):
             run_boundary_check = True
             pytest_targets.update(_PYTHON_SUITES)
@@ -141,14 +145,41 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
                 pytest_targets.add("tests/parity")
             if path.startswith("src/uerl/runtime/session/"):
                 pytest_targets.add("tests/protocol")
+        elif path == "tests/terrain.py":
+            pytest_targets.update(
+                {"tests/python/unit/test_resume_state.py", "tests/python/unit/test_training_runner.py"}
+            )
+            run_e2e_smoke = True
+            e2e_targets.update(
+                {
+                    "tests/e2e/test_event_manager.py",
+                    "tests/e2e/test_phantomx_worker.py",
+                    "tests/e2e/test_terrain_curriculum.py",
+                }
+            )
+        elif path.startswith("tests/protocol/support/"):
+            pytest_targets.update(_PROTOCOL_TARGETS)
+            run_e2e_smoke = True
+            e2e_targets.add("tests/e2e/test_cartpole_worker.py")
         elif path.startswith("tests/e2e/"):
             run_ue_automation = True
             run_e2e_smoke = True
-            if path in {"tests/e2e/support/physical_oracles.py", "tests/e2e/test_phantomx_physical_response.py"}:
+            if path in {
+                "tests/e2e/support/physical_oracles.py",
+                "tests/e2e/support/physical_probe.py",
+                "tests/e2e/test_phantomx_physical_response.py",
+            }:
+                e2e_targets.add("tests/e2e/test_phantomx_physical_response.py")
                 pytest_targets.update(
                     {"tests/python/unit/test_physical_oracles.py", "tests/tooling/test_physical_probe_config.py"}
                 )
-            elif path.startswith("tests/e2e/support/"):
+            elif PurePosixPath(path).match("test_*.py"):
+                e2e_targets.add(path)
+            elif path in {"tests/e2e/support/phase1.py", "tests/e2e/support/socket_negative.py"}:
+                e2e_targets.add("tests/e2e/test_cartpole_worker.py")
+                pytest_targets.add("tests/tooling")
+            elif path.startswith("tests/e2e/support/") or path == "tests/e2e/conftest.py":
+                e2e_targets.update(expand_e2e_targets("all"))
                 pytest_targets.update({"tests/tooling", "tests/python/unit/test_physical_oracles.py"})
         elif path.startswith("tests/") and not is_doc:
             pytest_targets.update(_local_test_targets(path, deleted=path in removed))
@@ -171,11 +202,15 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
 
     # Other changes in this diff can also select the removed file indirectly.
     pytest_targets.difference_update(removed)
+    if run_e2e_smoke:
+        e2e_targets.update(PYTEST_TARGETS["smoke"])
+    e2e_targets.difference_update(removed)
     return ImpactedTestPlan(
         changed_files=normalized,
         pytest_targets=tuple(sorted(pytest_targets)),
         run_ue_automation=run_ue_automation,
         run_e2e_smoke=run_e2e_smoke,
+        e2e_targets=tuple(sorted(e2e_targets)),
         run_docs_check=run_docs_check,
         run_boundary_check=run_boundary_check,
     )
@@ -230,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
             f"  boundary_check: {plan.run_boundary_check} | docs_check: {plan.run_docs_check} | "
             f"ue_automation: {plan.run_ue_automation} | e2e_smoke: {plan.run_e2e_smoke}"
         )
+        if plan.e2e_targets:
+            print(f"  e2e: {' '.join(plan.e2e_targets)}")
         if plan.pytest_targets:
             print(f"  pytest: {' '.join(plan.pytest_targets)}")
 
@@ -257,11 +294,11 @@ def main(argv: list[str] | None = None) -> int:
         if result.returncode:
             return result.returncode
     if plan.run_ue_automation or plan.run_e2e_smoke:
-        print("UE checks still required on a configured Windows host:", file=sys.stderr)
+        print("UE checks not run by --execute. Pending on a configured Windows host:", file=sys.stderr)
         if plan.run_ue_automation:
             print("  python scripts/dev.py test all --ue-automation-only", file=sys.stderr)
-        if plan.run_e2e_smoke:
-            print("  python scripts/dev.py test e2e", file=sys.stderr)
+        if plan.e2e_targets:
+            print("  python scripts/dev.py test e2e --files", *plan.e2e_targets, file=sys.stderr)
         return 2
     if not plan.pytest_targets:
         print("No Python tests selected; no tests run.", file=sys.stderr)
