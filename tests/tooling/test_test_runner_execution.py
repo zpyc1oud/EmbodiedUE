@@ -672,11 +672,12 @@ def test_explicit_e2e_files_reach_one_host_configured_pytest_command(
         ["tests/e2e/test_missing.py"],
         ["tests/e2e/support/host.py"],
         ["tests/e2e/test_cartpole_worker.py", "--suite", "worker"],
+        ["tests/e2e/test_cartpole_worker.py", "--suite", "all"],
         ["tests/e2e/test_cartpole_worker.py", "--jobs", "2"],
     ],
 )
 def test_invalid_e2e_files_do_not_launch_a_host(arguments: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    host = Mock()
+    host = Mock(return_value=False)
     monkeypatch.setattr(TestRun, "configure_host", host)
     with pytest.raises(SystemExit) as error:
         run_e2e.main(["--files", *arguments])
