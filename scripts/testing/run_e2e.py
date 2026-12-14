@@ -101,7 +101,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Run real UE end-to-end tests. Example: %(prog)s --suite worker -k physical",
     )
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--suite", choices=tuple(PYTEST_TARGETS), default="all", help="Test group (default: all).")
+    selection.add_argument("--suite", choices=tuple(PYTEST_TARGETS), help="Test group (default: all).")
     selection.add_argument(
         "--files", action="extend", nargs="+", help="Run specific tests/e2e/test_*.py files serially."
     )
@@ -160,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         for path in args.files:
             if path not in allowed:
                 parser.error(f"Unknown E2E test file: {path}")
-    shards = plan_e2e_shards(args.suite, args.jobs)
+    suite = args.suite or "all"
+    shards = plan_e2e_shards(suite, args.jobs)
     if len(shards) <= 1:
         run = TestRun(
             args.output_dir,
@@ -170,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not run.configure_host(args, 0):
             return 2
-        return run.run(0, pytest_command(args.suite, args.keyword, files=args.files))
+        return run.run(0, pytest_command(suite, args.keyword, files=args.files))
 
     stage_names = [f"UE E2E [{idx + 1}/{len(shards)}]" for idx in range(len(shards))]
     run = TestRun(
