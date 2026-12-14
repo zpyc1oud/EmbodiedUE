@@ -204,7 +204,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--files", action="extend", nargs="+", help="Changed paths, including uncommitted files, instead of Git diff."
     )
-    parser.add_argument("--json", action="store_true", help="Emit the impacted test plan as JSON.")
+    parser.add_argument(
+        "--json", action="store_true", help="Print only the JSON plan to stdout; test logs go to stderr."
+    )
     parser.add_argument(
         "--execute", action="store_true", help="Run non-UE pytest only; exit 2 for pending UE or no Python tests."
     )
@@ -234,6 +236,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.execute:
         return 0
     if plan.pytest_targets:
+        from scripts.testing.test_runner_support import reject_collection_only
+
+        reject_collection_only(parser)
         result = subprocess.run(
             [
                 sys.executable,
@@ -247,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
                 *plan.pytest_targets,
             ],
             cwd=REPO_ROOT,
+            stdout=sys.stderr if args.json else None,
         )
         if result.returncode:
             return result.returncode

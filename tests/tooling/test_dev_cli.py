@@ -153,3 +153,45 @@ def test_dev_cli_forwards_arguments_to_leaf_parser(args: list[str], code: int, m
     )
     assert completed.returncode == code, completed.stdout + completed.stderr
     assert message in (completed.stdout if code == 0 else completed.stderr)
+
+
+@pytest.mark.parametrize(
+    ("command", "options"),
+    [
+        ("check static", "--co"),
+        ("test all", "--collectonly"),
+        ("test e2e", '--color=no "--collect-only"'),
+        ("test impacted --execute --files tests/python/unit/test_cartpole_registration.py", "--collect-only"),
+        ("check static", '"unterminated'),
+    ],
+)
+def test_collection_cannot_replace_managed_pytest_execution(
+    command: str, options: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.testing.test_runner_support import TestRun
+
+    def unexpected_run(*args: object, **kwargs: object) -> None:
+        pytest.fail("invalid pytest options reached execution")
+
+    monkeypatch.setenv("PYTEST_ADDOPTS", options)
+    monkeypatch.setattr(TestRun, "__init__", unexpected_run)
+    monkeypatch.setattr(subprocess, "run", unexpected_run)
+    with pytest.raises(SystemExit) as error:
+        dev.main(command.split())
+    assert error.value.code == 2
+    assert "PYTEST_ADDOPTS" in capsys.readouterr().err
+
+
+def test_impacted_json_stays_parseable_while_running_pytest() -> None:
+    target = "tests/python/unit/test_cartpole_registration.py"
+    result = subprocess.run(
+        [sys.executable, "scripts/dev.py", "test", "impacted", "--files", target, "--json", "--execute"],
+        cwd=REPO,
+        env={**os.environ, "PYTEST_ADDOPTS": "-p no:cacheprovider"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["pytest_targets"] == [target]
+    assert "passed" in result.stderr

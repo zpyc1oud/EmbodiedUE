@@ -34,7 +34,9 @@ Record the exact combined revision; a different subset does not inherit its acce
 
 `test impacted` compares **committed** changes with local `main` by default.
 For working-tree edits, pass the changed paths instead, e.g. `test impacted --files tests/python/unit/test_reward_manager.py`.
-Use `--json` for the plan. Neither planning nor pytest collection runs tests.
+Use `--json` for the plan. With `--execute`, test logs go to stderr so stdout stays valid JSON.
+Neither planning nor pytest collection runs tests. Use `pytest --collect-only` directly to list cases.
+Commands that run pytest reject `--co`, `--collectonly` and `--collect-only` in `PYTEST_ADDOPTS`.
 `--execute` runs only selected non-UE pytest targets. A pytest failure keeps its exit code.
 Pending UE checks or an empty Python selection return 2. Run any listed docs and boundary checks separately.
 
