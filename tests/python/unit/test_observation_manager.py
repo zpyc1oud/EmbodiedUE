@@ -221,8 +221,6 @@ def test_policy_and_critic_groups() -> None:
 
 
 def test_reset_is_noop_without_history() -> None:
-    """AC_PY_UNIT_OBSMGR_005 (superseded by ticket 10): reset is a documented no-op."""
-
     spec = _two_joint_spec()
     manager = ObservationManager(
         ObservationCfg(
@@ -241,8 +239,12 @@ def test_reset_is_noop_without_history() -> None:
         policy_width=1,
         observation_shapes=SCALAR_SHAPES,
     )
-    manager.reset(torch.tensor([True, False]))
-    manager.reset(None)
+    expected = torch.tensor([[0.25], [-0.5]])
+    inputs = PlanInputs(raw_state={"robot.joint.hip.joint_position": expected.clone()})
+    torch.testing.assert_close(manager.compute(inputs)["policy"], expected)
+    for mask in (torch.tensor([True, False]), None):
+        assert manager.reset(mask) == {}
+        torch.testing.assert_close(manager.compute(inputs)["policy"], expected)
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,8 @@ import argparse
 import sys
 from typing import TYPE_CHECKING, cast
 
+import numpy as np
+
 from tests.e2e.support.host import worker_log_path
 from tests.e2e.support.worker_runner import SEED, N, _free_port, _launch, _stop_process, run_session
 from tests.protocol.support.socket_client import SocketBridgeClient, SocketBridgeError
@@ -51,24 +53,22 @@ def run_repeat(
     *,
     shared_host: SharedWorkerPool | None = None,
 ) -> bool:
-    """Compare bounded same-machine runs against the documented spread tolerance.
-
-    Args:
-        runs: Number of independent Worker runs.
-        steps: Steps executed by each run.
-        shared_host: Optional persistent host pool for reusing one UE process.
-
-    Returns:
-        ``True`` when every run completes and maximum-cart-position spread is
-        within the repeatability tolerance.
-    """
-
     results = [run_session(num_steps=steps, shared_host=shared_host) for _ in range(runs)]
-    positions = [float(cast(float, result["max_cart_pos"])) for result in results]
-    spread = max(positions) - min(positions)
-    relative = spread / max(abs(max(positions)), 1e-9)
-    print(f"[VERIFY] repeatability relative spread={relative:.2e}")
-    return all(result["steps"] == steps for result in results) and relative <= 1e-2
+    frames = [cast(tuple[bytes, ...], result["trajectory"]) for result in results]
+    masks = [cast(tuple[bytes, ...], result["reset_masks"]) for result in results]
+    if any(result["steps"] != steps for result in results) or any(len(run) != steps + 1 for run in frames):
+        return False
+    if any(len(run) != steps or run != masks[0] for run in masks):
+        return False
+    traces = np.stack([np.frombuffer(b"".join(run), dtype=np.float32).reshape(steps + 1, N, 4) for run in frames])
+    if not np.isfinite(traces).all():
+        return False
+    peaks = [cast(float, result["max_cart_pos"]) for result in results]
+    peak_spread = (max(peaks) - min(peaks)) / max(max(peaks), 1e-9)
+    scale = np.maximum(np.abs(traces).max(axis=(0, 1)), 1e-9)
+    relative = (np.ptp(traces, axis=0) / scale).max()
+    print(f"[VERIFY] peak spread={peak_spread:.2e}, maximum per-slot, per-channel spread={relative:.2e}")
+    return peak_spread <= 1e-2 and bool(relative <= 1e-2)
 
 
 def run_stability(
