@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 import torch
 
+from tests.python.run_config_files import build_training_config
 from uerl import UEWorkerSession
 from uerl.core.config.robot import RobotSpec, RobotTopology
 from uerl.core.mdp.lib.events import RecordingEventBridge
@@ -115,9 +116,7 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
     monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=Mock()))
     monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
 
-    from tests.python.unit.test_training_runner import _config
-
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))
     run_training(config)
 

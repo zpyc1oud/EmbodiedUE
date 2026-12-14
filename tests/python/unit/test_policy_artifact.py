@@ -8,21 +8,7 @@ from pathlib import Path
 import onnx
 import pytest
 
-from tests.python.builders import (
-    build_sample_action_plan as _action_plan,
-)
-from tests.python.builders import (
-    build_sample_observation_plan as _observation_plan,
-)
-from tests.python.builders import (
-    build_sample_policy_metadata as _metadata,
-)
-from tests.python.builders import (
-    build_sample_robot_runtime as _robot_runtime,
-)
-from tests.python.builders import (
-    build_tiny_mlp_onnx,
-)
+from tests.python.builders import build_sample_observation_plan, build_sample_policy_artifact, build_tiny_mlp_onnx
 from uerl.core.mdp.plan import PLAN_VERSION, ObservationPlan, PlanOp
 from uerl.errors import ConfigError
 from uerl.policy.artifact import (
@@ -40,39 +26,11 @@ _PARITY_DIR = Path(__file__).resolve().parents[2] / "parity" / "cases" / "artifa
 _CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol"
 
 
-def _make_onnx(input_width: int, output_width: int) -> bytes:
-    return build_tiny_mlp_onnx(input_width, output_width)
-
-
-def _make_artifact(
-    *,
-    obs_width: int = 4,
-    act_width: int = 2,
-    onnx_bytes: bytes | None = None,
-    control_interface: ControlInterface | None = None,
-    observation_plan: ObservationPlan | None = None,
-) -> PolicyArtifact:
-    return PolicyArtifact(
-        format_version=ARTIFACT_FORMAT_VERSION,
-        task_id="cartpole.balance",
-        robot_id="cartpole",
-        observation_plan=observation_plan if observation_plan is not None else _observation_plan(obs_width),
-        action_plan=_action_plan(act_width),
-        robot_runtime=_robot_runtime(actuator_count=act_width),
-        control_interface=(
-            control_interface if control_interface is not None else ControlInterface(kind="custom", channels=())
-        ),
-        onnx=onnx_bytes if onnx_bytes is not None else _make_onnx(obs_width, act_width),
-        metadata=_metadata(),
-        timing=ArtifactTiming(1.0 / 60.0, 1, 1),
-    )
-
-
 def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
     """AC_PY_UNIT_ARTIFACT_001: write→read preserves fields and ONNX bytes bitwise."""
 
     # Arrange
-    original = _make_artifact()
+    original = build_sample_policy_artifact()
     path = tmp_path / "policy.uerlpol"
     second = tmp_path / "policy_rewritten.uerlpol"
 
@@ -100,9 +58,9 @@ def test_validate_detects_width_mismatches() -> None:
     """AC_PY_UNIT_ARTIFACT_002: validate catches obs and action width mismatches."""
 
     # Arrange — obs group width disagrees with ONNX input.
-    obs_mismatch = _make_artifact(obs_width=4, act_width=2, onnx_bytes=_make_onnx(8, 2))
+    obs_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(8, 2))
     # Arrange — action plan width disagrees with ONNX output.
-    act_mismatch = _make_artifact(obs_width=4, act_width=2, onnx_bytes=_make_onnx(4, 3))
+    act_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(4, 3))
 
     # Act / Assert
     with pytest.raises(ConfigError) as obs_info:
@@ -118,7 +76,7 @@ def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
     """AC_PY_UNIT_ARTIFACT_003: four corruptions each raise a typed ConfigError."""
 
     # Arrange
-    good = _make_artifact()
+    good = build_sample_policy_artifact()
     good_path = tmp_path / "good.uerlpol"
     good.write(good_path)
     good_bytes = good_path.read_bytes()
@@ -157,7 +115,7 @@ def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
     """AC_PY_UNIT_ARTIFACT_004: arbitrary ONNX-segment bytes are not accepted."""
 
     # Arrange — build a structurally valid container whose ONNX segment is garbage.
-    artifact = _make_artifact()
+    artifact = build_sample_policy_artifact()
     path = tmp_path / "fake_onnx.uerlpol"
     artifact.write(path)
     data = bytearray(path.read_bytes())
@@ -178,7 +136,7 @@ def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
 def test_artifact_has_no_architecture_or_weight_fields() -> None:
     """Artifact JSON payload excludes topology / weight / normalizer fields."""
 
-    artifact = _make_artifact()
+    artifact = build_sample_policy_artifact()
     payload = artifact._json_payload()
     assert "architecture" not in payload
     assert "layers" not in payload
@@ -212,14 +170,14 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
 def test_matching_artifact_passes_validate() -> None:
     """Happy-path validate succeeds when plan widths match ONNX shapes."""
 
-    artifact = _make_artifact(obs_width=4, act_width=2)
+    artifact = build_sample_policy_artifact(obs_width=4, act_width=2)
     artifact.validate()
 
 
 def test_artifact_timing_rejects_missing_or_invalid_values() -> None:
     """Timing is required on the wire and validates both derived intervals."""
 
-    artifact = _make_artifact()
+    artifact = build_sample_policy_artifact()
     payload = artifact._json_payload()
     payload.pop("timing")
     with pytest.raises(ConfigError) as missing:
@@ -344,10 +302,12 @@ def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path
     cases = [
         ("planar_3dof", planar_3dof, _observation_plan_with_command("velocity", 3, total_width=4)),
         ("planar_2dof", planar_2dof, _observation_plan_with_command("velocity", 2, total_width=4)),
-        ("custom_empty", custom_empty, _observation_plan(4)),
+        ("custom_empty", custom_empty, build_sample_observation_plan(4)),
     ]
     for label, ci, obs_plan in cases:
-        original = _make_artifact(obs_width=4, act_width=2, control_interface=ci, observation_plan=obs_plan)
+        original = build_sample_policy_artifact(
+            obs_width=4, act_width=2, control_interface=ci, observation_plan=obs_plan
+        )
         path = tmp_path / f"{label}.uerlpol"
         original.write(path)
         restored = PolicyArtifact.read(path)
@@ -359,7 +319,7 @@ def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path
 def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
     """Missing or malformed control_interface fields and mismatched command ops fail cleanly."""
 
-    artifact = _make_artifact()
+    artifact = build_sample_policy_artifact()
     payload = artifact._json_payload()
     payload.pop("control_interface")
     with pytest.raises(ConfigError) as missing:
@@ -471,7 +431,7 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
     assert custom_loco.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
     # ObservationPlan command op missing channel or mismatched width fails PolicyArtifact.validate()
-    missing_cmd_channel = _make_artifact(
+    missing_cmd_channel = build_sample_policy_artifact(
         obs_width=4,
         act_width=2,
         control_interface=ControlInterface(kind="custom", channels=()),
@@ -481,7 +441,7 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         missing_cmd_channel.validate()
     assert cmd_missing.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    width_mismatch_channel = _make_artifact(
+    width_mismatch_channel = build_sample_policy_artifact(
         obs_width=4,
         act_width=2,
         control_interface=ControlInterface(
@@ -539,7 +499,7 @@ def test_artifact_validate_rejects_non_policy_observation_groups() -> None:
         group_widths={"policy": 4, "critic": 7},
         plan_version=PLAN_VERSION,
     )
-    artifact = _make_artifact(obs_width=4, act_width=2, observation_plan=leaked_plan)
+    artifact = build_sample_policy_artifact(obs_width=4, act_width=2, observation_plan=leaked_plan)
     with pytest.raises(ConfigError) as exc_info:
         artifact.validate()
     assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"

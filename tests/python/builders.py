@@ -13,7 +13,15 @@ from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec
 from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
 from uerl.core.direct.types import PhysicalCommandBatch, StepContext
 from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-from uerl.policy.artifact import ArtifactMetadata, RobotRuntime, RobotRuntimeActuator
+from uerl.policy.artifact import (
+    ARTIFACT_FORMAT_VERSION,
+    ArtifactMetadata,
+    ArtifactTiming,
+    ControlInterface,
+    PolicyArtifact,
+    RobotRuntime,
+    RobotRuntimeActuator,
+)
 from uerl.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_JOINTS,
@@ -24,6 +32,14 @@ _IDENTITY_FRAME: dict[str, list[float]] = {
     "position_metres": [0.0, 0.0, 0.0],
     "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
 }
+
+CARTPOLE_SHAPES = ObservationShapeTable(
+    {
+        ObsType.JOINT_POSITION: (),
+        ObsType.JOINT_VELOCITY: (),
+    }
+)
+
 
 _CARTPOLE_SPEC_YAML = """
 actuators:
@@ -322,6 +338,30 @@ def build_sample_policy_metadata() -> ArtifactMetadata:
     return ArtifactMetadata(
         run_hash="a" * 64,
         git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},
+    )
+
+
+def build_sample_policy_artifact(
+    *,
+    obs_width: int = 4,
+    act_width: int = 2,
+    onnx_bytes: bytes | None = None,
+    control_interface: ControlInterface | None = None,
+    observation_plan: ObservationPlan | None = None,
+) -> PolicyArtifact:
+    return PolicyArtifact(
+        format_version=ARTIFACT_FORMAT_VERSION,
+        task_id="cartpole.balance",
+        robot_id="cartpole",
+        observation_plan=observation_plan if observation_plan is not None else build_sample_observation_plan(obs_width),
+        action_plan=build_sample_action_plan(act_width),
+        robot_runtime=build_sample_robot_runtime(actuator_count=act_width),
+        control_interface=(
+            control_interface if control_interface is not None else ControlInterface(kind="custom", channels=())
+        ),
+        onnx=onnx_bytes if onnx_bytes is not None else build_tiny_mlp_onnx(obs_width, act_width),
+        metadata=build_sample_policy_metadata(),
+        timing=ArtifactTiming(1.0 / 60.0, 1, 1),
     )
 
 

@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from tests.python.unit.test_phantomx_task import SHAPES, _robot_spec, _state
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from uerl.cli import export, play, train
 from uerl.core.config.canonical import to_jsonable
 from uerl.errors import ConfigError
@@ -299,8 +300,10 @@ def test_custom_controller_publishes_its_velocity_into_the_policy_observation(mo
     replacement = create_play_controller("scripted-velocity", task, 1)
     assert replacement is not None
     task.use_command_source(replacement)
-    task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
-    state = _state(task, initial_command=torch.tensor([[0.9, 0.9]]))
+    spec = build_phantomx_robot_spec()
+    shapes = generic_robot_observation_shapes()
+    task.bind_robot_spec(spec, observation_shapes=shapes)
+    state = build_phantomx_state(spec, shapes, initial_command=torch.tensor([[0.9, 0.9]]))
 
     command = task.build_observations(state, torch.ones(1, dtype=torch.bool), torch.zeros(1, 18))["policy"][:, 9:12]
 
@@ -326,4 +329,4 @@ def test_custom_controller_width_mismatch_fails_at_assembly(monkeypatch: pytest.
     task.use_command_source(replacement)
 
     with pytest.raises(ConfigError, match="width"):
-        task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
+        task.bind_robot_spec(build_phantomx_robot_spec(), observation_shapes=generic_robot_observation_shapes())
