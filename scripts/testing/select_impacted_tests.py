@@ -147,7 +147,11 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
                 pytest_targets.add("tests/protocol")
         elif path == "tests/terrain.py":
             pytest_targets.update(
-                {"tests/python/unit/test_resume_state.py", "tests/python/unit/test_training_runner.py"}
+                {
+                    "tests/python/unit/test_resume_state.py",
+                    "tests/python/unit/test_training_runner.py",
+                    "tests/tooling/test_test_runner_paths.py",
+                }
             )
             run_e2e_smoke = True
             e2e_targets.update(
@@ -175,6 +179,13 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
                 )
             elif PurePosixPath(path).match("test_*.py"):
                 e2e_targets.add(path)
+                if path in {
+                    "tests/e2e/test_phantomx_worker.py",
+                    "tests/e2e/test_event_manager.py",
+                    "tests/e2e/test_terrain_curriculum.py",
+                    "tests/e2e/test_phantomx_walk_export.py",
+                }:
+                    pytest_targets.add("tests/tooling/test_test_runner_paths.py")
             elif path in {"tests/e2e/support/phase1.py", "tests/e2e/support/socket_negative.py"}:
                 e2e_targets.add("tests/e2e/test_cartpole_worker.py")
                 pytest_targets.add("tests/tooling")
