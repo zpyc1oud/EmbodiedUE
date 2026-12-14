@@ -10,8 +10,9 @@ from typing import cast
 import numpy as np
 import pytest
 
-from tests.e2e.test_phantomx_physical_response import JOINTS, _assert_native_exchange, _config, _wire_state
+from tests.e2e.support.physical_probe import JOINTS, assert_native_exchange, build_probe_config, decode_wire_state
 from uerl.core.codec.batch import Layout, Segment
+from uerl.core.config import LaunchMode
 
 
 @pytest.mark.parametrize("slots", [1, 2])
@@ -19,14 +20,13 @@ from uerl.core.codec.batch import Layout, Segment
 @pytest.mark.parametrize("generated", [False, True])
 def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     slots: int,
     decimation: int,
     generated: bool,
 ) -> None:
-    del monkeypatch
     # Configuration-only check: reserve no socket and launch no process.
-    config = _config(tmp_path / "run", slots, decimation, generated_flat=generated)
+    config = build_probe_config(tmp_path / "run", slots, decimation, generated_flat=generated)
+    assert config.session.mode == LaunchMode.LAUNCH
     assert config.worker.slot_count == slots
     assert config.worker.decimation == (decimation, decimation)
     assert config.worker.physics_dt == pytest.approx(0.005)
@@ -50,6 +50,14 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
         assert not config.worker.terrain_config
 
 
+@pytest.mark.parametrize("generated", [False, True])
+def test_physical_probe_attaches_to_the_port_selected_by_the_shared_host(tmp_path: Path, generated: bool) -> None:
+    config = build_probe_config(tmp_path, 1, 4, generated_flat=generated, attach_port=45454)
+    assert config.session.mode == LaunchMode.ATTACH
+    assert config.session.port == 45454
+    assert config.session.map_path == ("/Engine/Maps/Entry" if generated else "/Game/Maps/NewMap")
+
+
 @pytest.mark.parametrize("valid,fault", [(1, 0), (0, 0), (1, 3)])
 def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault: int) -> None:
     # This tests the capture's acceptance logic, not layout negotiation or UE.
@@ -70,10 +78,10 @@ def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault
     struct.pack_into("<2f", payload, 16, 0.25, -0.5)
     names = ("robot.joint.test.joint_position",)
     if valid == 1 and fault == 0:
-        assert _wire_state(bytes(payload), layout, names, 2)[names[0]].tolist() == [[0.25], [-0.5]]
+        assert decode_wire_state(bytes(payload), layout, names, 2)[names[0]].tolist() == [[0.25], [-0.5]]
     else:
         with pytest.raises(AssertionError):
-            _wire_state(bytes(payload), layout, names, 2)
+            decode_wire_state(bytes(payload), layout, names, 2)
 
 
 _POSITION = "robot.joint.c1_rf.joint_position"
@@ -161,7 +169,7 @@ def test_native_exchange_oracle_rejects_corrupted_physical_capture(
     with path.open("w", newline="", encoding="utf-8") as stream:
         csv.writer(stream).writerows(rows)
     if reason is None:
-        _assert_native_exchange(path, exchanges, decimation)
+        assert_native_exchange(path, exchanges, decimation)
     else:
         with pytest.raises(AssertionError, match=reason):
-            _assert_native_exchange(path, exchanges, decimation)
+            assert_native_exchange(path, exchanges, decimation)

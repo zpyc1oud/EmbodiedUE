@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from tests.python.builders import build_chain_topology
+from tests.python.builders import build_cartpole_robot_spec, build_chain_topology
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec, parse_robot_config
 from uerl.core.direct.manager_task import ManagerBasedTask
@@ -240,10 +240,8 @@ def test_cartpole_numerical_parity() -> None:
 
     import math
 
-    from tests.python.unit.test_cartpole_product_task import _robot_spec
-
     task = create_cartpole_task(CartPoleTaskConfig())
-    task.bind_robot_spec(_robot_spec(), observation_shapes=SCALAR_SHAPES)
+    task.bind_robot_spec(build_cartpole_robot_spec(), observation_shapes=SCALAR_SHAPES)
     commands = task.preprocess_actions(torch.tensor([[0.5], [-1.0], [1.0]]), {})
     torch.testing.assert_close(
         commands["robot.actuator.target"],

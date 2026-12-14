@@ -10,7 +10,9 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from tests.python.unit.test_phantomx_task import SHAPES, TRAINING_PATH, _robot_spec
+from tests.python.builders import build_phantomx_robot_spec
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
+from tests.python.unit.task_fixtures import PythonOnlyTask
 from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from uerl.tasks.phantomx.config import load_phantomx_training_config
@@ -213,14 +215,14 @@ def test_trace_pairing_accepts_empty_command_channels(tmp_path: Path) -> None:
 def test_phantomx_comparison_uses_deployment_plan_fields_and_preserves_task_extras(
     tmp_path: Path,
 ) -> None:
-    training = load_phantomx_training_config(TRAINING_PATH)
+    training = load_phantomx_training_config()
     bound_task = PhantomXTask(
         training.task,
-        robot_spec=_robot_spec(),
+        robot_spec=build_phantomx_robot_spec(),
         control_dt=0.035,
         batch_size=1,
         device="cpu",
-        observation_shapes=SHAPES,
+        observation_shapes=generic_robot_observation_shapes(),
     )
     width = bound_task.observation_plan.group_widths["policy"]
     assert width == 111
@@ -582,7 +584,6 @@ def test_python_only_task_trace_rejects_before_worker_launch(
 ) -> None:
     from types import SimpleNamespace
 
-    from tests.python.unit.test_task_capabilities import _PythonTask
     from uerl.errors import ConfigError
     from uerl.runtime.session import UERLSession
     from uerl.tasks.cartpole import CARTPOLE_TASK_ID
@@ -593,7 +594,7 @@ def test_python_only_task_trace_rejects_before_worker_launch(
     checkpoint = tmp_path / "model.pt"
     checkpoint.write_bytes(b"preflight precedes checkpoint loading")
     registry = SimpleNamespace(
-        create_task=lambda *args: _PythonTask(),
+        create_task=lambda *args: PythonOnlyTask(),
         create_curriculum=lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)

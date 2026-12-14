@@ -13,7 +13,7 @@ from typing import Any, TypeVar, cast
 import pytest
 import torch
 
-from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
+from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
 from uerl import UERLDirectEnv, UEWorkerSession
 from uerl.core.config.models import DirectTaskConfig
 from uerl.core.config.robot import RobotSpec
@@ -128,7 +128,7 @@ class _ScriptedCartPoleSession:
     def __init__(self, *, expected_decimation: int = 1) -> None:
         self.expected_decimation = expected_decimation
         self.num_slots = _SLOT_COUNT
-        self.robot_spec = _robot_spec()
+        self.robot_spec = build_cartpole_robot_spec()
         self.observation_shapes = CARTPOLE_SHAPES
         self.descriptor = {
             "available_state_schema": list(robot_observation_schema(self.robot_spec, self.observation_shapes)),

@@ -22,12 +22,16 @@ import torch
 import yaml
 
 from tests.e2e.support.physical_oracles import joint_consistency
+from tests.e2e.support.physical_probe import (
+    DEFAULTS,
+    JOINTS,
+    assert_native_exchange,
+    build_probe_config,
+    decode_wire_state,
+)
 from tests.e2e.support.shared_host import SharedWorkerPool
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
-from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.application.run_config import load_run_config_source
+from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.codec import Layout
-from uerl.core.config import PresentationMode
 from uerl.core.direct import (
     ObservationShapeTable,
     SessionSchema,
@@ -37,90 +41,7 @@ from uerl.core.direct import (
 from uerl.core.inputs import InputSpec, RayGroundFactory
 from uerl.runtime.session import WorkerProcessController
 from uerl.tasks.registry import create_default_registry
-from uerl.training import build_launch_overrides, build_run_config
-
-# Literal contract, independent of the production observation/action builder.
-JOINTS = tuple(
-    f"{segment}_{leg}" for leg in ("rf", "rm", "rr", "lf", "lm", "lr") for segment in ("c1", "thigh", "tibia")
-)
-DEFAULTS = (0.0, 0.15, -0.30) * 6
-
-
-def _config(
-    directory: Path,
-    slots: int,
-    decimation: int,
-    *,
-    generated_flat: bool = False,
-    attach_port: int | None = None,
-) -> ResolvedRunConfig:
-    base = build_run_config("UERL-PhantomX-Walk-v0")
-    overrides = {
-        **build_launch_overrides(
-            ue_executable=Path(UE_CMD),
-            project=Path(UPROJECT),
-            map_name="/Engine/Maps/Entry" if generated_flat else base.session.map_path,
-            port=attach_port,
-            presentation=PresentationMode.NONE,
-        ),
-        **({"session.mode": "attach"} if attach_port is not None else {}),
-        "worker.slot_count": str(slots),
-        "worker.run_seed": "0",
-        "worker.decimation": f"[{decimation},{decimation}]",
-        "task.max_episode_duration_s": "20",
-        "logging.run_directory": str(directory),
-    }
-    source = load_run_config_source("UERL-PhantomX-Walk-v0", None)
-    if generated_flat:
-        # The production lattice is sized for many robots. Center this small
-        # probe explicitly inside its independently declared 24 m flat patch.
-        worker = source.registration.worker_config_factory()
-        flat = {
-            "num_levels": 1,
-            "cell_size": [24.0, 24.0],
-            "border_width": 1.0,
-            "physics_collision": True,
-            "tiers": [{"level": 0, "primitive": "plane", "seed": "0", "platform_width": 0.0, "params": {}}],
-        }
-        # A test-local environment declaration goes through the normal typed
-        # resolver. It does not alter the registered production Task.
-        source = replace(
-            source,
-            registration=replace(
-                source.registration,
-                worker_config_factory=lambda: replace(
-                    worker,
-                    terrain_config=flat,
-                    environment_config={
-                        **worker.environment_config,
-                        "environment.columns": float(slots),
-                        "environment.spacing_x_m": 1.5,
-                        "environment.spacing_y_m": 1.5,
-                        "environment.origin_x_m": -0.75 * (slots - 1),
-                        "environment.origin_y_m": 0.0,
-                    },
-                ),
-            ),
-        )
-    return source.resolve(overrides).config
-
-
-def _wire_state(payload: bytes, layout: Layout, names: tuple[str, ...], slots: int) -> dict[str, np.ndarray[Any, Any]]:
-    result = {}
-    assert len(payload) == layout.payload_length
-    if layout.kind == "step_result":
-        valid = layout.segment("system.state_valid")
-        faults = layout.segment("system.slot_fault_code")
-        assert struct.unpack_from(f"<{slots}B", payload, valid.offset) == (1,) * slots
-        assert struct.unpack_from(f"<{slots}H", payload, faults.offset) == (0,) * slots
-    for name in names:
-        segment = layout.segment(name)
-        count = segment.byte_length // 4
-        # Independent literal float32 decode, not the Session adapter decoder.
-        values = struct.unpack_from(f"<{count}f", payload, segment.offset)
-        result[name] = np.asarray(values).reshape(slots, -1)
-        assert np.isfinite(result[name]).all(), name
-    return result
+from uerl.training import build_run_config
 
 
 def _direct_trace(
@@ -132,7 +53,7 @@ def _direct_trace(
 ) -> dict[str, np.ndarray[Any, Any]]:
     map_name = "/Engine/Maps/Entry" if generated_flat else build_run_config("UERL-PhantomX-Walk-v0").session.map_path
     with shared_host.session(map_name) as port:
-        config = _config(directory, 1, decimation, generated_flat=generated_flat, attach_port=port)
+        config = build_probe_config(directory, 1, decimation, generated_flat=generated_flat, attach_port=port)
         registry = create_default_registry()
         task = registry.create_task(config.task_id, config.task)
         curriculum = registry.create_curriculum(config.task_id, config.task, num_envs=1, device="cpu", run_seed=0)
@@ -185,7 +106,7 @@ def _direct_trace(
                 writer = csv.writer(stream)
                 writer.writerow(("time_s", "decimation", "joint", "target_rad", "q_rad", "qd_rad_s"))
                 for index, (row, payload) in enumerate(zip(rows, wire, strict=True)):
-                    state = _wire_state(payload, layout, state_names, 1)
+                    state = decode_wire_state(payload, layout, state_names, 1)
                     transition = row["transition"]
                     assert transition["state_valid"] and transition["fault_code"] == 0
                     assert not transition["terminated"] and not transition["truncated"]
@@ -262,7 +183,7 @@ def _sparse_sequence(
 ) -> list[dict[str, np.ndarray[Any, Any]]]:
     map_name = build_run_config("UERL-PhantomX-Walk-v0").session.map_path
     with shared_host.session(map_name) as port:
-        config = _config(directory, 2, 1, attach_port=port)
+        config = build_probe_config(directory, 2, 1, attach_port=port)
         session = UERLSession.open(config, process_controller=WorkerProcessController())
         try:
             session.describe(SessionSchema((), ()).as_request())
@@ -308,7 +229,7 @@ def _sparse_sequence(
                     reset = bytearray(initial_reset)
                     reset[mask.offset] = 1
                     _, payload = session.reset(reset_layout.layout_id, bytes(reset))
-                    reset_state = _wire_state(payload, layouts["reset_result"], names, 2)
+                    reset_state = decode_wire_state(payload, layouts["reset_result"], names, 2)
                     for joint, expected in zip(JOINTS, DEFAULTS, strict=True):
                         assert reset_state[f"robot.joint.{joint}.joint_position"][0, 0] == pytest.approx(
                             expected, abs=1e-4
@@ -329,7 +250,7 @@ def _sparse_sequence(
                 struct.pack_into("<36f", action, targets.offset, *values)
                 struct.pack_into("<i", action, action_layout.segment("step_decimation").offset, 1)
                 _, payload = session.step(action_layout.layout_id, bytes(action))
-                states.append(_wire_state(payload, layouts["step_result"], names, 2))
+                states.append(decode_wire_state(payload, layouts["step_result"], names, 2))
             return states
         finally:
             session.close("physical_sparse_reset_complete")
@@ -388,63 +309,13 @@ def test_phantomx_physical_state_on_authored_and_generated_flat_ground(
     )
 
 
-def _assert_native_exchange(
-    path: Path,
-    exchanges: list[tuple[int, str, dict[str, np.ndarray[Any, Any]]]],
-    decimation: int,
-) -> None:
-    """Match independent native geometry, staged values and the same wire sequence."""
-    required = {
-        f"robot.joint.{joint}.{quantity}" for joint in JOINTS for quantity in ("joint_position", "joint_velocity")
-    }
-    required.update(
-        f"robot.body.{joint}.{quantity}[{component}]"
-        for joint in JOINTS
-        for quantity, width in (("body_pose", 7), ("body_linear_velocity", 3), ("body_angular_velocity", 3))
-        for component in range(width)
-    )
-    with path.open(newline="", encoding="utf-8") as stream:
-        columns = ("sequence", "frame", "time", "dt", "phase", "field", "native", "staged")
-        rows = list(csv.DictReader(stream, fieldnames=columns))
-    assert len(rows) == len(exchanges) * len(required), "missing or extra native physical rows"
-    previous_frame: int | None = None
-    previous_time: float | None = None
-    for index, (sequence, phase, state) in enumerate(exchanges):
-        batch = rows[index * len(required) : (index + 1) * len(required)]
-        assert {row["field"] for row in batch} == required, "missing or duplicate physical fields"
-        assert {int(row["sequence"]) for row in batch} == {sequence}, "wrong physical transaction"
-        assert phase in ("step", "reset") and {row["phase"] for row in batch} == {phase}
-        frames = {int(row["frame"]) for row in batch}
-        times = {float(row["time"]) for row in batch}
-        assert len(frames) == len(times) == 1, "mixed solver snapshots"
-        frame, timestamp = frames.pop(), times.pop()
-        assert math.isfinite(timestamp)
-        if previous_frame is not None and previous_time is not None:
-            expected_steps = decimation if phase == "step" else 0
-            assert frame - previous_frame == expected_steps, "wrong completed solver-frame count"
-            assert timestamp - previous_time == pytest.approx(0.005 * expected_steps, abs=1e-6)
-        previous_frame, previous_time = frame, timestamp
-        for row in batch:
-            assert float(row["dt"]) == pytest.approx(0.005, abs=1e-7)
-            native, staged = float(row["native"]), float(row["staged"])
-            assert math.isfinite(native) and math.isfinite(staged)
-            field, component = row["field"], 0
-            if field.endswith("]"):
-                field, suffix = field.rsplit("[", 1)
-                component = int(suffix[:-1])
-            received = float(state[field][0, component])
-            # 17 decimal digits preserve the exact staged float32 promoted to double.
-            assert staged == received, f"staging/wire mismatch: {row['field']}"
-            assert native == pytest.approx(received, abs=1e-5, rel=1e-6), row["field"]
-
-
 @pytest.mark.parametrize("decimation", [1, 4])
 def test_phantomx_native_completed_state_matches_same_session_exchange(tmp_path: Path, decimation: int) -> None:
     """A rotated robot and reversed schema expose frame, permutation and stale-state errors."""
     directory = tmp_path / f"native-wire-d{decimation}"
     directory.mkdir(parents=True)
     capture = directory / "native-physical-feedback.csv"
-    config = _config(directory, 1, decimation, generated_flat=True)
+    config = build_probe_config(directory, 1, decimation, generated_flat=True)
     config = replace(
         config,
         session=replace(
@@ -490,12 +361,14 @@ def test_phantomx_native_completed_state_matches_same_session_exchange(tmp_path:
         struct.pack_into(f"<{len(values)}f", reset, reset_layout.segment("robot.reset.values").offset, *values)
         names = tuple(str(field["name"]) for field in schema.state_requirements)
         header, state = session.reset(reset_layout.layout_id, bytes(reset))
-        exchanges.append((header.sequence, "reset", _wire_state(state, layouts["reset_result"], names, 1)))
+        exchanges.append((header.sequence, "reset", decode_wire_state(state, layouts["reset_result"], names, 1)))
         action_layout = layouts["step_action"]
         for step in range(64):
             if step == 32:
                 header, state = session.reset(reset_layout.layout_id, bytes(reset))
-                exchanges.append((header.sequence, "reset", _wire_state(state, layouts["reset_result"], names, 1)))
+                exchanges.append(
+                    (header.sequence, "reset", decode_wire_state(state, layouts["reset_result"], names, 1))
+                )
             payload = bytearray(action_layout.payload_length)
             targets = [
                 DEFAULTS[JOINTS.index(a.joint)] + 0.01 * math.sin(step * 0.13 + i * 0.4)
@@ -505,10 +378,10 @@ def test_phantomx_native_completed_state_matches_same_session_exchange(tmp_path:
             struct.pack_into("<18f", payload, action_layout.segment("robot.actuator.target").offset, *targets)
             struct.pack_into("<i", payload, action_layout.segment("step_decimation").offset, decimation)
             header, state = session.step(action_layout.layout_id, bytes(payload))
-            exchanges.append((header.sequence, "step", _wire_state(state, layouts["step_result"], names, 1)))
+            exchanges.append((header.sequence, "step", decode_wire_state(state, layouts["step_result"], names, 1)))
     finally:
         session.close("native_physical_feedback_complete")
-    _assert_native_exchange(capture, exchanges, decimation)
+    assert_native_exchange(capture, exchanges, decimation)
 
 
 def test_declared_rays_refresh_after_step_and_sparse_height_reset(
@@ -525,7 +398,7 @@ def test_declared_rays_refresh_after_step_and_sparse_height_reset(
         )
     )
     with shared_ue_host.session("/Engine/Maps/Entry") as port:
-        config = _config(tmp_path / "ray-height", 2, 1, generated_flat=True, attach_port=port)
+        config = build_probe_config(tmp_path / "ray-height", 2, 1, generated_flat=True, attach_port=port)
         config = replace(config, worker=replace(config.worker, inputs=(ray.spec,)))
         session = UERLSession.open(config, process_controller=WorkerProcessController())
         try:
@@ -557,14 +430,14 @@ def test_declared_rays_refresh_after_step_and_sparse_height_reset(
             struct.pack_into(f"<{len(values)}f", reset, segment.offset, *values)
             _, payload = session.reset(reset_layout.layout_id, bytes(reset))
             names = ("robot.body.base_link.body_pose", "input.probe.height")
-            initial = _wire_state(payload, layouts["reset_result"], names, 2)
+            initial = decode_wire_state(payload, layouts["reset_result"], names, 2)
             np.testing.assert_allclose(initial[names[1]], [[-0.3, -0.3], [-0.6, -0.6]], atol=1e-5, rtol=0)
             action_layout = layouts["step_action"]
             action = bytearray(action_layout.payload_length)
             struct.pack_into("<36f", action, action_layout.segment("robot.actuator.target").offset, *(DEFAULTS * 2))
             struct.pack_into("<i", action, action_layout.segment("step_decimation").offset, 1)
             _, payload = session.step(action_layout.layout_id, bytes(action))
-            stepped = _wire_state(payload, layouts["step_result"], names, 2)
+            stepped = decode_wire_state(payload, layouts["step_result"], names, 2)
             # In free fall, the completed-window heights must change on both Slots.
             assert np.all(stepped[names[1]] > initial[names[1]] + 1e-4)
             np.testing.assert_allclose(
@@ -572,12 +445,12 @@ def test_declared_rays_refresh_after_step_and_sparse_height_reset(
             )
             reset[mask.offset] = 1
             _, payload = session.reset(reset_layout.layout_id, bytes(reset))
-            restored = _wire_state(payload, layouts["reset_result"], names, 2)
+            restored = decode_wire_state(payload, layouts["reset_result"], names, 2)
             np.testing.assert_allclose(restored[names[1]][0], [-0.3, -0.3], atol=1e-5, rtol=0)
             # Reset wire rows outside the mask are zero; DirectEnv merges only selected rows.
             np.testing.assert_array_equal(restored[names[1]][1], [0.0, 0.0])
             _, payload = session.step(action_layout.layout_id, bytes(action))
-            continued = _wire_state(payload, layouts["step_result"], names, 2)
+            continued = decode_wire_state(payload, layouts["step_result"], names, 2)
             np.testing.assert_allclose(
                 continued[names[1]], np.repeat(-continued[names[0]][:, 2:3], 2, axis=1), atol=1e-5, rtol=0
             )

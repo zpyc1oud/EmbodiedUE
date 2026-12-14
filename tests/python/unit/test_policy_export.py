@@ -15,6 +15,11 @@ from rsl_rl.models.mlp_model import MLPModel
 from tensordict import TensorDict
 
 from tests.python.builders import (
+    CARTPOLE_SHAPES,
+    build_cartpole_robot_spec,
+    build_tiny_mlp_onnx,
+)
+from tests.python.builders import (
     build_sample_action_plan as _action_plan,
 )
 from tests.python.builders import (
@@ -25,9 +30,6 @@ from tests.python.builders import (
 )
 from tests.python.builders import (
     build_sample_robot_runtime as _robot_runtime,
-)
-from tests.python.builders import (
-    build_tiny_mlp_onnx,
 )
 from uerl.application.run_config import build_run_config
 from uerl.core.direct.manager_task import ManagerBasedTask
@@ -176,11 +178,10 @@ def _timing() -> ArtifactTiming:
 def _bound_manager_task() -> ManagerBasedTask:
     """Create a real Manager Task whose capability can safely authorize export."""
 
-    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
 
     task = create_cartpole_task(CartPoleTaskConfig())
-    task.bind_robot_spec(_robot_spec(), observation_shapes=CARTPOLE_SHAPES)
+    task.bind_robot_spec(build_cartpole_robot_spec(), observation_shapes=CARTPOLE_SHAPES)
     return task
 
 
@@ -250,11 +251,10 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
 def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
     """AC_PY_UNIT_EXPORT_002: returned and saved plans preserve the supported Task declaration."""
 
-    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
     # A supported Manager declaration deliberately differs from CartPole defaults.
-    spec = _robot_spec()
+    spec = build_cartpole_robot_spec()
     cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), spec)
     policy = cfg.observations.groups["policy"]
     policy = replace(
@@ -774,10 +774,9 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
 def test_cartpole_composed_cfg_declares_custom_empty_control_interface() -> None:
     """CartPole composed config explicitly declares a zero-channel custom ControlInterface."""
 
-    from tests.python.unit.test_cartpole_product_task import _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
-    cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), _robot_spec())
+    cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), build_cartpole_robot_spec())
     assert cfg.control_interface == ControlInterface(kind="custom", channels=())
 
 
@@ -839,10 +838,9 @@ def test_export_contract_round_trips_control_interface_v3(tmp_path: Path) -> Non
 def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Path) -> None:
     """Tasks without DirectTaskCfg.control_interface fail export unless explicitly provided."""
 
-    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
-    spec = _robot_spec()
+    spec = build_cartpole_robot_spec()
     cfg = replace(build_cartpole_composed_cfg(CartPoleTaskConfig(), spec), control_interface=None)
     task = ManagerBasedTask(cfg, robot_spec=spec, observation_shapes=CARTPOLE_SHAPES)
 

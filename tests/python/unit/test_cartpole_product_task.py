@@ -17,13 +17,11 @@ from typing import Any
 import pytest
 import torch
 
-from tests.python.builders import build_cartpole_robot_spec
+from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
 from uerl import ConfigError, UERLDirectEnv
-from uerl.core.config import DirectTaskConfig, ObsType
-from uerl.core.config.robot import RobotSpec
+from uerl.core.config import DirectTaskConfig
 from uerl.core.direct import (
     InitialState,
-    ObservationShapeTable,
     StepContext,
     TerminationResult,
     robot_actuator_action_schema,
@@ -39,22 +37,11 @@ from uerl.tasks.cartpole import (
     create_cartpole_task,
 )
 
-CARTPOLE_SHAPES = ObservationShapeTable(
-    {
-        ObsType.JOINT_POSITION: (),
-        ObsType.JOINT_VELOCITY: (),
-    }
-)
-
-
-def _robot_spec() -> RobotSpec:
-    return build_cartpole_robot_spec()
-
 
 def _make_task(config: CartPoleTaskConfig | DirectTaskConfig | None = None) -> DirectTask:
     return create_cartpole_task(
         CartPoleTaskConfig() if config is None else config,
-        robot_spec=_robot_spec(),
+        robot_spec=build_cartpole_robot_spec(),
         observation_shapes=CARTPOLE_SHAPES,
     )
 
@@ -94,7 +81,7 @@ class _RobotSpecBindingSession:
 
     def __init__(self) -> None:
         self.close_calls = 0
-        spec = _robot_spec()
+        spec = build_cartpole_robot_spec()
         self.descriptor = {
             "available_state_schema": list(robot_observation_schema(spec, CARTPOLE_SHAPES)),
             "available_action_schema": list(robot_actuator_action_schema(spec)),
@@ -102,7 +89,7 @@ class _RobotSpecBindingSession:
 
     def initialize_with_robot_spec(self, schema: Any, bind_robot_spec: Any) -> InitialState:
         del schema
-        spec = _robot_spec()
+        spec = build_cartpole_robot_spec()
         bound_schema = bind_robot_spec(spec, CARTPOLE_SHAPES)
         names = tuple(str(item["name"]) for item in bound_schema.as_request()["state_requirements"])
         return InitialState(
