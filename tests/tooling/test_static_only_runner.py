@@ -55,11 +55,11 @@ def test_static_only_executes_stages_and_stops_on_first_failure(
     def fake_run(self: TestRun, index: int, command: list[str], **_kwargs: object) -> int:
         del self
         executed.append((index, command))
-        return 1 if index == 1 else 0
+        return 7 if index == 1 else 0
 
     monkeypatch.setattr(TestRun, "run", fake_run)
     rc = dev.main(["check", "static", "--no-progress", "--output-dir", str(tmp_path / "run")])
-    assert rc == 1
+    assert rc == 7
     assert [idx for idx, _ in executed] == [0, 1]
 
 

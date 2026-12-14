@@ -143,9 +143,11 @@ def pytest_shard_command(
 
 
 def main(argv: list[str] | None = None) -> int:
-    from scripts.testing.test_runner_support import TestRun
+    from scripts.testing.test_runner_support import TestRun, reject_collection_only
 
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    reject_collection_only(parser)
     shards = plan_e2e_shards(args.suite, args.jobs)
     if len(shards) <= 1:
         run = TestRun(

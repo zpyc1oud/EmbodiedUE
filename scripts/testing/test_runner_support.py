@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -53,6 +54,15 @@ def positive_int(value: str) -> int:
     if parsed <= 0:
         raise argparse.ArgumentTypeError("count must be a positive integer")
     return parsed
+
+
+def reject_collection_only(parser: argparse.ArgumentParser) -> None:
+    try:
+        options = shlex.split(os.environ.get("PYTEST_ADDOPTS", ""))
+    except ValueError as error:
+        parser.error(f"Invalid PYTEST_ADDOPTS: {error}")
+    if {"--co", "--collect-only", "--collectonly"}.intersection(options):
+        parser.error("Remove collection-only flags from PYTEST_ADDOPTS or run pytest --collect-only directly.")
 
 
 def add_runner_flags(parser: argparse.ArgumentParser) -> None:

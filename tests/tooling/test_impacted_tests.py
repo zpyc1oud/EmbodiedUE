@@ -281,4 +281,5 @@ def test_impacted_execution_reports_only_completed_python_work(
         assert message in error
     else:
         assert not error
-    assert [cmd[-1] for cmd in commands] == [path for path in changed if path.startswith("tests/python/")]
+    targets = [path for path in changed if path.startswith("tests/python/")]
+    assert [[arg for arg in cmd if arg.startswith("tests/")] for cmd in commands] == ([targets] if targets else [])

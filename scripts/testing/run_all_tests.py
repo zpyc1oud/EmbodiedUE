@@ -136,7 +136,7 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
 
 
 def static_main(argv: list[str] | None = None) -> int:
-    from scripts.testing.test_runner_support import TestRun, add_report_flags
+    from scripts.testing.test_runner_support import TestRun, add_report_flags, reject_collection_only
 
     parser = argparse.ArgumentParser(
         prog="python scripts/dev.py check static",
@@ -146,6 +146,7 @@ def static_main(argv: list[str] | None = None) -> int:
     if argv and "--ue-automation-only" in argv:
         parser.error("For UE Automation use: python scripts/dev.py test all --ue-automation-only")
     args = parser.parse_args(argv)
+    reject_collection_only(parser)
     stages = static_only_commands(sys.executable)
     run = TestRun(args.output_dir, [name for name, _ in stages], args.timeout, show_progress=not args.no_progress)
     for idx, (_, command) in enumerate(stages):
@@ -157,7 +158,7 @@ def static_main(argv: list[str] | None = None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     from scripts.testing.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
-    from scripts.testing.test_runner_support import TestRun, add_runner_flags, positive_int
+    from scripts.testing.test_runner_support import TestRun, add_runner_flags, positive_int, reject_collection_only
 
     parser = argparse.ArgumentParser(
         prog="python scripts/dev.py test all",
@@ -195,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.ue_automation_only and (args.fast or args.python_jobs or args.e2e_jobs):
         parser.error("--ue-automation-only does not run Python or E2E; omit --fast, --python-jobs and --e2e-jobs")
+    if not args.ue_automation_only:
+        reject_collection_only(parser)
     python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
     required_cases = selected_automation_cases()
 
