@@ -217,6 +217,7 @@ def run_session(
         "host_survived_shutdown": False,
     }
     trajectory: list[bytes] = []
+    reset_masks: list[bytes] = []
     with (
         tempfile.TemporaryDirectory(prefix="uerl-worker-run-") as run_directory,
         shared_host.session(TRAIN_MAP) if shared_host is not None else nullcontext(_free_port()) as port,
@@ -313,6 +314,7 @@ def run_session(
                     assert tuple(state.shape) == (N, 4)
                     assert state.dtype == torch.float32
                     done = terminated | truncated
+                    reset_masks.append(done.contiguous().numpy().tobytes())
                     if bool(done.any()):
                         reset_count += int(done.sum().item())
                         post_reset = state[done]
@@ -356,6 +358,7 @@ def run_session(
     if not attached and not use_shared and return_code != 0:
         raise RuntimeError(f"UE Worker exited abnormally with code {return_code}; see {log_path}")
     stats["trajectory"] = tuple(trajectory)
+    stats["reset_masks"] = tuple(reset_masks)
     stats["return_code"] = return_code
     if use_shared:
         stats["rhi"] = "Null"

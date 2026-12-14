@@ -123,23 +123,17 @@ def test_shape_check_still_enforced() -> None:
 
 
 def test_duplicate_name_still_enforced() -> None:
-    """AC_PY_UNIT_DONEMGR_004: combiner duplicate-name check still fires through the manager."""
+    from uerl.core.direct.termination import TerminationTerm, combine_termination_terms
 
-    from uerl.core.direct.termination import TerminationTerm
+    def timeout(context: StepContext) -> torch.Tensor:
+        return term_lib.time_out(context, max_steps=1)
 
-    spec = _tiny_spec()
-    manager = TerminationManager(
-        TerminationCfg(terms={"timeout": DoneTermCfg(func=term_lib.time_out, time_out=True, params={"max_steps": 1})}),
-        spec,
-    )
-    # Dict configs cannot express duplicate keys; inject through the manager wrap.
-    evaluate = manager._terms[0].evaluate
-    manager._terms = (
-        TerminationTerm(name="dup", time_out=False, evaluate=evaluate),
-        TerminationTerm(name="dup", time_out=True, evaluate=evaluate),
+    terms = (
+        TerminationTerm(name="dup", time_out=False, evaluate=timeout),
+        TerminationTerm(name="dup", time_out=True, evaluate=timeout),
     )
     with pytest.raises(ValueError, match="more than once"):
-        manager.compute(_context(steps=torch.zeros(1, dtype=torch.long)))
+        combine_termination_terms(terms, _context(steps=torch.zeros(1, dtype=torch.long)))
 
 
 def test_termination_lib_time_out_inclusive_boundary() -> None:

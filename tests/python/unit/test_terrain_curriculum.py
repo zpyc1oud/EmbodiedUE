@@ -121,12 +121,14 @@ def _step(
     transition_dt: float = 10.0,
     speed: float = 1.0,
     terminated: bool = False,
+    truncated: bool = True,
 ) -> CurriculumStep:
     return _transition(
         _pose_at(x, num_envs=num_envs),
         [[speed, 0.0]] * num_envs,
         transition_dt=transition_dt,
         terminated=[terminated] * num_envs,
+        truncated=[truncated] * num_envs,
     )
 
 
@@ -388,7 +390,14 @@ def test_terminated_episode_uses_command_progress() -> None:
     assert torch.equal(term.levels(), torch.ones(1, dtype=torch.uint16))
 
 
-def test_physical_failure_with_large_progress_promotes_terrain_level() -> None:
+@pytest.mark.parametrize(
+    ("terminated", "truncated", "expected_level"),
+    [(True, False, 2), (False, True, 2), (True, True, 2), (False, False, 1)],
+    ids=["failure", "timeout", "failure-at-timeout", "ongoing"],
+)
+def test_large_progress_promotes_terrain_only_at_episode_end(
+    terminated: bool, truncated: bool, expected_level: int
+) -> None:
     term = TerrainLevelTerm(num_levels=3, num_envs=1, terrain_size_x=10.0)
     manager = CurriculumManager({"terrain": term})
     term.reset(torch.ones(1, dtype=torch.bool), _pose_at(0.0))
@@ -396,6 +405,6 @@ def test_physical_failure_with_large_progress_promotes_terrain_level() -> None:
     assert term.levels().tolist() == [1]
 
     term.reset(torch.ones(1, dtype=torch.bool), _pose_at(0.0))
-    manager.update(_step(100.0, terminated=True))
+    manager.update(_step(100.0, terminated=terminated, truncated=truncated))
 
-    assert term.levels().tolist() == [2]
+    assert term.levels().tolist() == [expected_level]

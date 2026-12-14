@@ -128,8 +128,11 @@ uv run python scripts/dev.py test e2e --suite session
 # One-iteration CartPole training smoke test; this starts UE and trains.
 uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
 
-# Direct orchestration entry points.
+# CartPole: 200 steps on the shared pytest host, or a fresh Worker process.
+uv run python scripts/dev.py test e2e --suite worker -k normal_worker_step_reset_chain
 uv run python -m tests.e2e.support.worker_runner
+
+# Includes the 1,000-step stability check; the pytest stability case runs 600 steps.
 uv run python -m tests.e2e.support.phase1 all
 
 # Protocol rejection cases.
@@ -138,6 +141,13 @@ uv run python scripts/dev.py test e2e --suite worker -k "destructive_envelope_er
 # Presentation, ownership, failure cleanup, and PIE attach.
 uv run python scripts/dev.py test e2e --suite worker -k "none_and_viewport or attached_shutdown or failure_cleanup or editor_pie_attach"
 ```
+
+CartPole repeatability compares three runs. Alongside the 1% cart-position peak
+spread limit, every reset mask (`terminated | truncated`) must match and every
+returned policy observation must be finite. For reset slots this compares the
+post-reset observation, not the terminal observation or the termination cause.
+For each slot and channel, divide the largest per-frame spread by its peak absolute
+value over all frames and runs (floored at `1e-9`); the ratio must not exceed 1%.
 
 For a custom host, use the same profile as the product CLI:
 
