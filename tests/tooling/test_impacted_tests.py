@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import dev
 from scripts.testing.select_impacted_tests import main, plan_impacted_tests
 
 
@@ -246,3 +247,38 @@ def test_unknown_shared_inputs_do_not_produce_an_empty_or_unrelated_plan(path: s
     assert {"tests/python/unit", "tests/python/integration", "tests/protocol", "tests/parity", "tests/tooling"} <= set(
         plan_impacted_tests([path]).pytest_targets
     )
+
+
+@pytest.mark.parametrize(
+    ("changed", "child_status", "expected_status", "message"),
+    [
+        (["README.md"], 0, 2, "No Python tests"),
+        (["tests/e2e/test_fresh_policy_game.py"], 0, 2, "UE checks"),
+        (["tests/e2e/test_fresh_policy_game.py", "tests/python/unit/test_reward_manager.py"], 0, 2, "UE checks"),
+        (["tests/e2e/test_fresh_policy_game.py", "tests/python/unit/test_reward_manager.py"], 5, 5, ""),
+        (["tests/python/unit/test_reward_manager.py"], 0, 0, ""),
+    ],
+)
+def test_impacted_execution_reports_only_completed_python_work(
+    changed: list[str],
+    child_status: int,
+    expected_status: int,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, child_status)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    inputs = [arg for path in changed for arg in ("--files", path)]
+    assert dev.main(["test", "impacted", *inputs, "--execute"]) == expected_status
+    error = capsys.readouterr().err
+    if message:
+        assert message in error
+    else:
+        assert not error
+    assert [cmd[-1] for cmd in commands] == [path for path in changed if path.startswith("tests/python/")]

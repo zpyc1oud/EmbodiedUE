@@ -95,8 +95,12 @@ def plan_e2e_shards(suite: str, jobs: int) -> list[list[str]]:
 def _parser() -> argparse.ArgumentParser:
     from scripts.testing.test_runner_support import add_runner_flags, positive_int
 
-    parser = argparse.ArgumentParser(description="Run real external-process end-to-end tests.")
-    parser.add_argument("--suite", choices=tuple(PYTEST_TARGETS), default="all")
+    parser = argparse.ArgumentParser(
+        prog="python scripts/dev.py test e2e",
+        usage="%(prog)s [--suite SUITE] [-k EXPR] [options]",
+        description="Run real UE end-to-end tests. Example: %(prog)s --suite worker -k physical",
+    )
+    parser.add_argument("--suite", choices=tuple(PYTEST_TARGETS), default="all", help="Test group (default: all).")
     parser.add_argument("-k", "--keyword", dest="keyword", help="Select a pytest expression.")
     parser.add_argument(
         "-j",

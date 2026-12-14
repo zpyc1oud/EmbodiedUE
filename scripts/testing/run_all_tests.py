@@ -124,8 +124,6 @@ def _resolve_jobs(args: argparse.Namespace) -> tuple[int, int, int]:
 
 
 def static_only_commands(python_executable: str = sys.executable) -> list[tuple[str, list[str]]]:
-    """Return the CI-equivalent static verification stages for ``--static-only``."""
-
     return [
         ("Arch Boundaries", [python_executable, "scripts/dev.py", "check", "boundaries"]),
         ("Docs", [python_executable, "scripts/dev.py", "check", "docs"]),
@@ -137,59 +135,66 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
     ]
 
 
+def static_main(argv: list[str] | None = None) -> int:
+    from scripts.testing.test_runner_support import TestRun, add_report_flags
+
+    parser = argparse.ArgumentParser(
+        prog="python scripts/dev.py check static",
+        description="Run boundaries, docs, protocol, Ruff, formatting, Mypy and non-UE pytest. No UE host required.",
+    )
+    add_report_flags(parser)
+    if argv and "--ue-automation-only" in argv:
+        parser.error("For UE Automation use: python scripts/dev.py test all --ue-automation-only")
+    args = parser.parse_args(argv)
+    stages = static_only_commands(sys.executable)
+    run = TestRun(args.output_dir, [name for name, _ in stages], args.timeout, show_progress=not args.no_progress)
+    for idx, (_, command) in enumerate(stages):
+        status = run.run(idx, command)
+        if status:
+            return status
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     from scripts.testing.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
     from scripts.testing.test_runner_support import TestRun, add_runner_flags, positive_int
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_runner_flags(parser)
+    parser = argparse.ArgumentParser(
+        prog="python scripts/dev.py test all",
+        usage="%(prog)s [--fast | --ue-automation-only] [options]",
+        description="Run Python, UE Automation and E2E serially. Example: %(prog)s --fast --timeout 2400",
+    )
+    parser.add_argument("--fast", action="store_true", help="Default to two E2E shards without skipping tests.")
     parser.add_argument(
+        "--ue-automation-only",
+        action="store_true",
+        help="Run native Unit and Integration groups only, verifying case names.",
+    )
+    jobs = parser.add_argument_group("Advanced: parallelism")
+    jobs.add_argument(
         "--python-jobs",
         type=positive_int,
         default=None,
         help="Run non-UE pytest across N parallel shards (default: 1).",
     )
-    parser.add_argument(
+    jobs.add_argument(
         "--automation-jobs",
         type=positive_int,
         default=None,
         help="Run UE Automation groups across up to N parallel Editor processes (default: 1).",
     )
-    parser.add_argument(
+    jobs.add_argument(
         "--e2e-jobs",
         type=positive_int,
         default=None,
         help="Run UE E2E test files across N parallel worker shards (default: 1, or 2 with --fast).",
     )
-    parser.add_argument(
-        "--fast",
-        action="store_true",
-        help="Preset parallel test execution (--e2e-jobs 2; keeps Python and UE Automation serial for 16 GB hosts).",
-    )
-    parser.add_argument(
-        "--static-only",
-        action="store_true",
-        help="Run the CI-equivalent static gates (boundaries, docs, ruff, mypy, non-UE pytest) without UE.",
-    )
-    parser.add_argument(
-        "--ue-automation-only",
-        action="store_true",
-        help="Run all registered UE Automation groups (Unit + Integration) with case-name verification.",
-    )
+    add_runner_flags(parser)
+    if argv and "--static-only" in argv:
+        parser.error("For static checks use: python scripts/dev.py check static")
     args = parser.parse_args(argv)
-    if args.static_only:
-        static_stages = static_only_commands(sys.executable)
-        static_run = TestRun(
-            args.output_dir,
-            [name for name, _ in static_stages],
-            args.timeout,
-            show_progress=not args.no_progress,
-        )
-        for idx, (_, command) in enumerate(static_stages):
-            status = static_run.run(idx, command)
-            if status:
-                return status
-        return 0
+    if args.ue_automation_only and (args.fast or args.python_jobs or args.e2e_jobs):
+        parser.error("--ue-automation-only does not run Python or E2E; omit --fast, --python-jobs and --e2e-jobs")
     python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
     required_cases = selected_automation_cases()
 

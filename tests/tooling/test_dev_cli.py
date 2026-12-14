@@ -54,7 +54,6 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     assert dev.main(["check", "protocol"]) == 0
     assert dev.main(["gen", "protocol"]) == 0
     assert dev.main(["test", "e2e", "--suite", "worker"]) == 0
-    assert dev.main(["check", "static", "--no-progress"]) == 0
     assert dev.main(["evidence", "render", "--summary", "summary.yaml"]) == 0
     assert dev.main(["evidence", "contact-sheet", "walk.mp4"]) == 0
     assert captured == [
@@ -62,7 +61,6 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
         ("scripts.checks.generate_protocol", ["--check"]),
         ("scripts.checks.generate_protocol", []),
         ("scripts.testing.run_e2e", ["--suite", "worker"]),
-        ("scripts.testing.run_all_tests", ["--static-only", "--no-progress"]),
         ("scripts.reports.generate_pr_evidence", ["--summary", "summary.yaml"]),
         ("scripts.reports.make_contact_sheet", ["walk.mp4"]),
     ]
@@ -140,6 +138,10 @@ assert "torch" not in sys.modules
     [
         (["check", "docs"], 0, "project Markdown files"),
         (["check", "docs", "--help"], 0, "Check project Markdown links"),
+        (["check", "static", "--help"], 0, "scripts/dev.py check static"),
+        (["test", "all", "--help"], 0, "scripts/dev.py test all"),
+        (["test", "e2e", "--help"], 0, "scripts/dev.py test e2e"),
+        (["test", "impacted", "--help"], 0, "scripts/dev.py test impacted"),
         (["check", "docs", "--unknown"], 2, "--unknown"),
         (["evidence", "contact-sheet", "--help"], 0, "--cols"),
         (["evidence", "contact-sheet"], 2, "video, output"),

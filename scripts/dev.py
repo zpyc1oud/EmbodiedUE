@@ -22,7 +22,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "boundaries": ("scripts.checks.check_arch_boundaries", "Run strict architectural boundary checks."),
         "docs": ("scripts.checks.check_docs", "Verify documentation links and CLI references."),
         "protocol": ("scripts.checks.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
-        "static": ("scripts.testing.run_all_tests", "Run CI checks and the non-UE Python test suite."),
+        "static": ("scripts.testing.run_all_tests:static_main", "Run CI checks and the non-UE Python test suite."),
     },
     "gen": {
         "protocol": ("scripts.checks.generate_protocol", "Regenerate Python and C++ protocol files from JSON schema."),
@@ -50,7 +50,6 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
 
 _DEFAULT_FLAGS: dict[tuple[str, str], tuple[str, ...]] = {
     ("check", "boundaries"): ("--strict",),
-    ("check", "static"): ("--static-only",),
     ("check", "protocol"): ("--check",),
 }
 
@@ -72,12 +71,13 @@ def _print_group_help(group: str) -> None:
         print(f"  {name:<12} {desc}")
 
 
-def _dispatch(module_name: str, argv: list[str]) -> int:
+def _dispatch(target: str, argv: list[str]) -> int:
     for path in (_REPO_ROOT, _REPO_ROOT / "src"):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
+    module_name, _, entry_name = target.partition(":")
     module = importlib.import_module(module_name)
-    entry = cast(_EntryFn, module.main)
+    entry = cast(_EntryFn, getattr(module, entry_name or "main"))
     return int(entry(argv))
 
 
@@ -142,11 +142,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    module_name, _ = subcommands[subcommand]
+    target, _ = subcommands[subcommand]
     forwarded = rest[1:]
     defaults = _DEFAULT_FLAGS.get((group, subcommand), ())
     prefix = [flag for flag in defaults if flag not in forwarded]
-    return _dispatch(module_name, [*prefix, *forwarded])
+    return _dispatch(target, [*prefix, *forwarded])
 
 
 if __name__ == "__main__":

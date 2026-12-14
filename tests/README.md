@@ -23,6 +23,24 @@ For several reviewed features, follow [batch validation](../CONTRIBUTING.md#batc
 Run early checks per feature and shared UE checks on the frozen integration candidate.
 Record the exact combined revision; a different subset does not inherit its acceptance automatically.
 
+### Choose one scope
+
+| Goal | Command |
+|---|---|
+| Run all seven local gates, including non-UE pytest | `uv run python scripts/dev.py check static` |
+| Preview the test plan for a branch | `uv run python scripts/dev.py test impacted --base origin/main` |
+| Run all real UE end-to-end tests | `uv run python scripts/dev.py test e2e` |
+| Run Python, UE Automation and E2E on a built Windows host | `uv run python scripts/dev.py test all --fast --timeout 2400` |
+
+`test impacted` compares **committed** changes with local `main` by default.
+For working-tree edits, pass the changed paths instead, e.g. `test impacted --files tests/python/unit/test_reward_manager.py`.
+Use `--json` for the plan. Neither planning nor pytest collection runs tests.
+`--execute` runs only selected non-UE pytest targets. A pytest failure keeps its exit code.
+Pending UE checks or an empty Python selection return 2. Run any listed docs and boundary checks separately.
+
+Use `check static` instead of the retired `test all --static-only`.
+`test all` does not run lint, type checks, docs, protocol generation checks or architecture checks.
+
 <a id="test-suites-test-layers"></a>
 ### Test layers
 
@@ -86,14 +104,14 @@ The default project remains `engine/UERLHost.uproject`.
 The runner prints the selected paths and their sources.
 
 ```powershell
-# Python, UE Automation, and real UE E2E.
-uv run python scripts/dev.py test all
+# Native Unit and Integration groups only. Only --automation-jobs controls parallelism here.
+uv run python scripts/dev.py test all --ue-automation-only
 
 # Real Worker tests.
 uv run python scripts/dev.py test e2e --suite worker
 
-# All real UE suites; missing UE dependencies fail rather than silently skip.
-uv run python scripts/dev.py test e2e --suite all
+# Session and DirectEnv smoke subset only.
+uv run python scripts/dev.py test e2e --suite smoke
 
 # Typed DirectEnv stepping lifecycle.
 uv run python scripts/dev.py test e2e --suite direct-env
@@ -109,10 +127,10 @@ uv run python -m tests.e2e.support.worker_runner
 uv run python -m tests.e2e.support.phase1 all
 
 # Protocol rejection cases.
-uv run python scripts/dev.py test e2e --suite worker -k "u4_005 or u4_006"
+uv run python scripts/dev.py test e2e --suite worker -k "destructive_envelope_errors or timeout_and_half_close"
 
 # Presentation, ownership, failure cleanup, and PIE attach.
-uv run python scripts/dev.py test e2e --suite worker -k "u5_007 or u5_008 or u5_009 or u5_010"
+uv run python scripts/dev.py test e2e --suite worker -k "none_and_viewport or attached_shutdown or failure_cleanup or editor_pie_attach"
 ```
 
 For a custom host, use the same profile as the product CLI:
@@ -123,7 +141,7 @@ uv run python scripts/dev.py test all --host-profile E:/uerl/host.toml --timeout
 
 # Live progress is enabled by default; add --fast to run E2E across 2 shards.
 uv run python scripts/dev.py test all --fast
-uv run python scripts/dev.py test e2e --suite all --jobs 2
+uv run python scripts/dev.py test e2e --jobs 2
 ```
 
 `--timeout` limits each stage in seconds; its default is 1800.
@@ -141,7 +159,7 @@ By default, `python scripts/dev.py test all` and `python scripts/dev.py test e2e
 Optional concurrency flags (`--fast`, `--e2e-jobs N`, `--python-jobs N`, `--automation-jobs N`, and `python scripts/dev.py test e2e --jobs N`) trade memory for shorter wall time:
 
 - **`--fast` preset (`--e2e-jobs 2`, Python and Automation serial):** On a 16 GB RAM Windows host, UE E2E accounts for most of the runtime and speeds up cleanly with 2 parallel shards. Keep `--python-jobs 1` and `--automation-jobs 1` on 16 GB hosts: multiple concurrent `pytest` processes repeat `torch+cu128` DLL cold loads, and running 3 concurrent UE Editor Automation processes causes RAM, Chaos thread, and AssetRegistry contention that slows both stages down compared to serial runs. Higher-memory workstations (32–64 GB+) can override `--python-jobs` and `--automation-jobs` explicitly.
-- **Process isolation in parallel E2E:** E2E tests do not share or reuse one long-lived UE 5.8 process across cases because cases validate distinct launch flags, maps, viewport/PIE modes, and fresh-session determinism. Parallel E2E instead overlaps UE cold starts across separate `pytest` shard processes with staggered launches (2 s), `-p no:cacheprovider`, and per-shard `--basetemp` directories.
+- **Process isolation in parallel E2E:** Each pytest shard has its own temporary directory and process. Cases that request `shared_ue_host` can reuse a headless host per map within that shard. Process-ownership and presentation tests launch their own hosts.
 - **Heavy-memory co-location:** The E2E shard planner detects modules marked with `pytest.mark.heavy_memory` (such as 64-slot procedural terrain workers) and serializes them in one shard to bound peak RAM usage.
 - **Headless trace disabled:** Headless UE Automation and E2E Worker launches pass `-notraceserver -trace=none -traceautostart=false` to avoid Unreal Trace Server port-1985 contention across concurrent workers.
 
@@ -163,7 +181,7 @@ Python subprocess tests do not establish Windows process-tree or Unreal behavior
 For direct UE Automation, run the complete core and extended filters.
 Use a separate Editor process for each group.
 A fresh terrain process prevents order-dependent preview-scene physics.
-The command `python scripts/dev.py test e2e --suite all` includes `PIEAttach` and supplies its port and Python client.
+The command `python scripts/dev.py test e2e` includes `PIEAttach` and supplies its port and Python client.
 
 ```powershell
 $automationGroups = @(
@@ -694,7 +712,6 @@ Run commands from the repository root.
    ```
 
 Default pytest collection excludes real UE E2E.
-GitHub CI currently runs Ruff and Mypy only.
 A green static check is not runtime evidence.
 
 On a built Windows/UE host, select the applicable engine scope:
@@ -702,7 +719,7 @@ On a built Windows/UE host, select the applicable engine scope:
 ```powershell
 uv run python scripts/dev.py test e2e --suite worker
 uv run python scripts/dev.py test e2e --suite direct-env
-uv run python scripts/dev.py test e2e --suite all
+uv run python scripts/dev.py test e2e
 uv run python scripts/dev.py test all
 ```
 

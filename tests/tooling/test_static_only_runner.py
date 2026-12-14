@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import dev
 from scripts.testing import run_all_tests
 from scripts.testing.test_runner_support import TestRun
 
@@ -57,6 +58,32 @@ def test_static_only_executes_stages_and_stops_on_first_failure(
         return 1 if index == 1 else 0
 
     monkeypatch.setattr(TestRun, "run", fake_run)
-    rc = run_all_tests.main(["--static-only", "--no-progress", "--output-dir", str(tmp_path / "run")])
+    rc = dev.main(["check", "static", "--no-progress", "--output-dir", str(tmp_path / "run")])
     assert rc == 1
     assert [idx for idx, _ in executed] == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("command", "hint"),
+    [
+        ("check static --ue-automation-only", "test all --ue-automation-only"),
+        ("check static --project host.uproject", "--project"),
+        ("check static --fast", "--fast"),
+        ("test all --static-only", "check static"),
+        ("test all --static-only --ue-automation-only", "check static"),
+        ("test all --ue-automation-only --fast", "--fast"),
+        ("test all --python-jobs 1 --ue-automation-only", "--python-jobs"),
+        ("test all --ue-automation-only --e2e-jobs 2", "--e2e-jobs"),
+    ],
+)
+def test_mismatched_scope_is_rejected_before_creating_a_run(
+    command: str, hint: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unexpected_run(*args: object, **kwargs: object) -> None:
+        pytest.fail("invalid scope created a test run")
+
+    monkeypatch.setattr(TestRun, "__init__", unexpected_run)
+    with pytest.raises(SystemExit) as error:
+        dev.main(command.split())
+    assert error.value.code == 2
+    assert hint in capsys.readouterr().err
