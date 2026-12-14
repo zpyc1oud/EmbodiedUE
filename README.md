@@ -136,7 +136,7 @@ Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>`
 Run static gates and the Python test suite locally without UE:
 
 ```powershell
-uv run python scripts/dev.py check static   # or: uv run pytest -q
+uv run python scripts/dev.py check static
 ```
 
 ## License

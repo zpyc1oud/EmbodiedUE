@@ -196,11 +196,18 @@ def _git_changed_files(repo_root: Path, base: str) -> tuple[list[str], set[str]]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="main", help="Git ref to diff against (default: main).")
-    parser.add_argument("--files", nargs="+", default=None, help="Explicit list of changed files (overrides git diff).")
+    parser = argparse.ArgumentParser(
+        prog="python scripts/dev.py test impacted",
+        description="Print a plan without running tests. Example: %(prog)s --base origin/main --json",
+    )
+    parser.add_argument("--base", default="main", help="Compare committed changes to this ref (default: main).")
+    parser.add_argument(
+        "--files", action="extend", nargs="+", help="Changed paths, including uncommitted files, instead of Git diff."
+    )
     parser.add_argument("--json", action="store_true", help="Emit the impacted test plan as JSON.")
-    parser.add_argument("--execute", action="store_true", help="Run the selected Python pytest targets immediately.")
+    parser.add_argument(
+        "--execute", action="store_true", help="Run non-UE pytest only; exit 2 for pending UE or no Python tests."
+    )
     args = parser.parse_args(argv)
 
     changed, deleted = _git_changed_files(REPO_ROOT, args.base) if args.files is None else (args.files, set())
@@ -224,9 +231,33 @@ def main(argv: list[str] | None = None) -> int:
         if plan.pytest_targets:
             print(f"  pytest: {' '.join(plan.pytest_targets)}")
 
-    if args.execute and plan.pytest_targets:
+    if not args.execute:
+        return 0
+    if plan.pytest_targets:
         result = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-o", "addopts=", *plan.pytest_targets], cwd=REPO_ROOT
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "--strict-markers",
+                "--strict-config",
+                "-o",
+                "addopts=",
+                *plan.pytest_targets,
+            ],
+            cwd=REPO_ROOT,
         )
-        return result.returncode
+        if result.returncode:
+            return result.returncode
+    if plan.run_ue_automation or plan.run_e2e_smoke:
+        print("UE checks still required on a configured Windows host:", file=sys.stderr)
+        if plan.run_ue_automation:
+            print("  python scripts/dev.py test all --ue-automation-only", file=sys.stderr)
+        if plan.run_e2e_smoke:
+            print("  python scripts/dev.py test e2e", file=sys.stderr)
+        return 2
+    if not plan.pytest_targets:
+        print("No Python tests selected; no tests run.", file=sys.stderr)
+        return 2
     return 0

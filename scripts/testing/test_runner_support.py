@@ -56,7 +56,11 @@ def positive_int(value: str) -> int:
 
 
 def add_runner_flags(parser: argparse.ArgumentParser) -> None:
-    add_host_flags(parser)
+    add_host_flags(parser.add_argument_group("Advanced: UE host"))
+    add_report_flags(parser.add_argument_group("Advanced: timeout and output"))
+
+
+def add_report_flags(parser: argparse._ActionsContainer) -> None:
     parser.add_argument(
         "--timeout",
         type=positive_seconds,
