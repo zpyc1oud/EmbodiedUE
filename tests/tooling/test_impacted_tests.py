@@ -104,7 +104,18 @@ def test_parent_paths_are_not_repo_files(path: str) -> None:
             "tests/e2e/test_phantomx_physical_response.py",
             ["tests/tooling/test_physical_probe_config.py", "tests/python/unit/test_physical_oracles.py"],
         ),
-        ("tests/terrain.py", ["tests/python/unit/test_resume_state.py", "tests/python/unit/test_training_runner.py"]),
+        (
+            "tests/terrain.py",
+            [
+                "tests/python/unit/test_resume_state.py",
+                "tests/python/unit/test_training_runner.py",
+                "tests/tooling/test_test_runner_paths.py",
+            ],
+        ),
+        ("tests/e2e/test_phantomx_worker.py", ["tests/tooling/test_test_runner_paths.py"]),
+        ("tests/e2e/test_event_manager.py", ["tests/tooling/test_test_runner_paths.py"]),
+        ("tests/e2e/test_terrain_curriculum.py", ["tests/tooling/test_test_runner_paths.py"]),
+        ("tests/e2e/test_phantomx_walk_export.py", ["tests/tooling/test_test_runner_paths.py"]),
         ("tests/parity/cases/scale/scalar.json", ["tests/parity/test_operator_parity.py"]),
         (
             "tests/parity/cases/inputs/contract.json",
