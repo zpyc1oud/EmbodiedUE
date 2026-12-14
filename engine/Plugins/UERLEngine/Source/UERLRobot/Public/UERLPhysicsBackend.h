@@ -63,15 +63,6 @@ public:
 		const FUERLSlotResetBatch& Batch,
 		FString& OutError) = 0;
 
-	/**
-	 * Enqueue NumSubsteps solver advances before the host engine frame ticks
-	 * (used by UERLStepPipeline single-frame headless substepping; flushed by EndFrame).
-	 */
-	virtual bool StepSubsteps(
-		int32 NumSubsteps,
-		double DtSeconds,
-		FString& OutError) = 0;
-
 	/** Batch-read SI body/joint state and atomic solver clock under a single physics read lock. */
 	virtual bool ReadBatchState(
 		TConstArrayView<int32> SlotIndices,

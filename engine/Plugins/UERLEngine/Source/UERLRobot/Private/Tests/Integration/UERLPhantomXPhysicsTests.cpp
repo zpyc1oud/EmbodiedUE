@@ -200,6 +200,7 @@ bool FUERLPhantomXPhysicalInventoryTest::RunTest(const FString& Parameters)
 			*Setup->BoneName.ToString(), Mass, *I.ToString(), *Body->GetCOMPosition().ToString(),
 			*Body->GetMassSpaceLocal().ToString(), *Body->GetBodyBounds().ToString()));
 	}
+	if (!Tick(*this, *World, 0.005)) { return false; }
 	TSet<FName> Joints;
 	for (FConstraintInstance* C : Mesh->Constraints)
 	{
@@ -242,24 +243,35 @@ bool FUERLPhantomXPhysicalInventoryTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("each constraint refers to physical bodies"), Names.Contains(C->ConstraintBone1) && Names.Contains(C->ConstraintBone2));
 		TestTrue(TEXT("each live joint has a declared actuator"), RobotConfig.Actuators.ContainsByPredicate(
 			[C](const FUERLSkeletalMeshRuntimeActuator& A) { return A.JointName == C->JointName; }));
-		const auto& Drive = C->ProfileInstance.AngularDrive;
-		const auto& AxisDrive = C->GetAngularTwistMotion() != EAngularConstraintMotion::ACM_Locked
-			? Drive.TwistDrive : Drive.SwingDrive;
-		const double ActualKp = AxisDrive.Stiffness * Chaos::ConstraintSettings::AngularDriveStiffnessScale() / 10000.0;
-		const double ActualKd = AxisDrive.Damping * Chaos::ConstraintSettings::AngularDriveDampingScale() / 10000.0;
+		const FPhysicsConstraintHandle& Ref = C->GetPhysicsConstraintRef();
+		const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
+			? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+		const auto* SolverJoint = Proxy ? Proxy->GetHandle() : nullptr;
+		if (!TestNotNull(TEXT("every live PhantomX joint reaches Chaos PT drive handle"), SolverJoint)) { return false; }
+		const Chaos::FPBDJointSettings& JointSettings = SolverJoint->GetSettings();
+		const bool bTwist = C->GetAngularTwistMotion() != EAngularConstraintMotion::ACM_Locked;
+		TestTrue(TEXT("PT drive enable flags match single revolute coordinate"),
+			JointSettings.bAngularTwistPositionDriveEnabled == bTwist
+			&& JointSettings.bAngularSwingPositionDriveEnabled == !bTwist
+			&& JointSettings.bAngularTwistVelocityDriveEnabled == bTwist
+			&& JointSettings.bAngularSwingVelocityDriveEnabled == !bTwist
+			&& !JointSettings.bAngularSLerpPositionDriveEnabled
+			&& !JointSettings.bAngularSLerpVelocityDriveEnabled);
+		const double ActualKp = JointSettings.AngularDriveStiffness.X / 10000.0;
+		const double ActualKd = JointSettings.AngularDriveDamping.X / 10000.0;
+		const double ActualMaxTorque = JointSettings.AngularDriveMaxTorque.X / 10000.0;
 		AddInfo(FString::Printf(TEXT("[PHYSICS_INVENTORY] joint=%s motions_xyz=%d,%d,%d swing1=%d swing2=%d limits_deg=%.6f,%.6f,%.6f"),
 			*C->JointName.ToString(), int32(C->GetLinearXMotion()), int32(C->GetLinearYMotion()), int32(C->GetLinearZMotion()),
 			int32(C->GetAngularSwing1Motion()), int32(C->GetAngularSwing2Motion()), C->GetAngularTwistLimit(),
 			C->GetAngularSwing1Limit(), C->GetAngularSwing2Limit()));
-		TestTrue(TEXT("declared SI stiffness reaches every PhantomX joint drive"), FMath::Abs(ActualKp - 25.0) < 1.0e-4);
-		TestTrue(TEXT("declared SI damping reaches every PhantomX joint drive"), FMath::Abs(ActualKd - 0.5) < 1.0e-5);
-		TestTrue(TEXT("every live drive uses the declared force-mode torque cap"),
-			!Drive.bAccelerationMode && FMath::Abs(AxisDrive.MaxForce / 10000.0 - 2.8) < 1.0e-5);
+		TestTrue(TEXT("declared SI stiffness reaches every PhantomX PT joint drive"), FMath::Abs(ActualKp - 25.0) < 1.0e-4);
+		TestTrue(TEXT("declared SI damping reaches every PhantomX PT joint drive"), FMath::Abs(ActualKd - 0.5) < 1.0e-5);
+		TestTrue(TEXT("every live PT drive uses the declared force-mode torque cap"),
+			JointSettings.AngularDriveForceMode == Chaos::EJointForceMode::Force
+			&& FMath::Abs(ActualMaxTorque - 2.8) < 1.0e-5);
 		AddInfo(FString::Printf(TEXT("[PHYSICS_INVENTORY] joint=%s effective_kp_nm_rad=%.9f effective_kd_nm_s_rad=%.9f cap_nm=%.9f target=%s"),
-			*C->JointName.ToString(), ActualKp, ActualKd, AxisDrive.MaxForce / 10000.0, *Drive.OrientationTarget.ToString()));
-		FVector SolverTarget;
-		FPhysicsInterface::GetDriveAngularVelocity(C->GetPhysicsConstraintRef(), SolverTarget);
-		TestTrue(TEXT("zero requested drive speed reaches the solver"), SolverTarget.Size() < 1.0e-8);
+			*C->JointName.ToString(), ActualKp, ActualKd, ActualMaxTorque, *JointSettings.AngularDrivePositionTarget.ToString()));
+		TestTrue(TEXT("zero requested drive speed reaches the solver"), JointSettings.AngularDriveVelocityTarget.Size() < 1.0e-8);
 		TestFalse(TEXT("Robot physics disables position-only joint projection"), C->IsProjectionEnabled());
 		AddInfo(FString::Printf(TEXT("[PHYSICS_INVENTORY] joint=%s child=%s parent=%s twist_motion=%d twist_limit_deg=%.6f projection=%d mass_conditioning=%d frame1=%s frame2=%s"),
 			*C->JointName.ToString(), *C->ConstraintBone1.ToString(), *C->ConstraintBone2.ToString(),

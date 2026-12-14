@@ -58,22 +58,7 @@ namespace
 			mutable TArray<FVector> GroundClearanceWorldHits;
 			mutable TArray<uint8> GroundClearanceHitValid;
 			bool bOwnsActor = true;
-			bool bPreserveOwnerTransform = false;
-			bool bPreservedAuthoredCollisionProfile = false;
-			FTransform ClaimedTransform = FTransform::Identity;
-			TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;
-			TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = ECollisionEnabled::NoCollision;
-			FName ClaimedCollisionProfile = NAME_None;
-			bool bClaimedNotifyRigidBodyCollision = false;
-			bool bClaimedGravityEnabled = true;
-			bool bClaimedTickEnabled = true;
-			bool bHasClaimedSettings = false;
-			TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
-			FTransform ClaimedRelativeTransform = FTransform::Identity;
-			bool bClaimedSimulatePhysics = false;
-			TArray<TPair<int32, bool>> ClaimedProjection;
-			TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
-			TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
+			FUERLGenericRobotComponentLease ComponentLease;
 		};
 
 	public:
@@ -205,22 +190,7 @@ namespace
 				Slot.GroundClearanceWorldHits.SetNumZeroed(Topology.BodyNames.Num());
 				Slot.GroundClearanceHitValid.SetNumZeroed(Topology.BodyNames.Num());
 				Slot.bOwnsActor = Item.bOwnsActor;
-				Slot.bPreserveOwnerTransform = Item.bPreserveOwnerTransform;
-				Slot.bPreservedAuthoredCollisionProfile = Item.bPreservedAuthoredCollisionProfile;
-				Slot.ClaimedTransform = Item.ClaimedTransform;
-				Slot.ClaimedMobility = Item.ClaimedMobility;
-				Slot.ClaimedCollisionEnabled = Item.ClaimedCollisionEnabled;
-				Slot.ClaimedCollisionProfile = Item.ClaimedCollisionProfile;
-				Slot.bClaimedNotifyRigidBodyCollision = Item.bClaimedNotifyRigidBodyCollision;
-				Slot.bClaimedGravityEnabled = Item.bClaimedGravityEnabled;
-				Slot.bClaimedTickEnabled = Item.bClaimedTickEnabled;
-				Slot.bHasClaimedSettings = Item.bHasClaimedSettings;
-				Slot.bClaimedSimulatePhysics = Item.bClaimedSimulatePhysics;
-				Slot.ClaimedAttachParent = Item.ClaimedAttachParent;
-				Slot.ClaimedRelativeTransform = Item.ClaimedRelativeTransform;
-				Slot.ClaimedProjection = MoveTemp(Item.ClaimedProjection);
-				Slot.ClaimedAngularDrives = MoveTemp(Item.ClaimedAngularDrives);
-				Slot.ClaimedPhysMaterialOverride = MoveTemp(Item.ClaimedPhysMaterialOverride);
+				Slot.ComponentLease = MoveTemp(Item.ComponentLease);
 			}
 			PhysicsBackend = CreateUERLChaosPhysicsBackend(&World);
 			TArray<FUERLSlotRuntimeBinding> Bindings;
@@ -484,7 +454,7 @@ namespace
 				Ref.Component = Slot.Component.Get();
 				Ref.ConstraintIndices = &Slot.ConstraintIndices;
 				Ref.CanonicalBodies = &Slot.CanonicalBodies;
-				Ref.bPreserveOwnerTransform = Slot.bPreserveOwnerTransform;
+				Ref.bPreserveOwnerTransform = Slot.ComponentLease.bPreserveOwnerTransform;
 			}
 			FUERLSlotResetBatch BackendBatch;
 			TArray<FUERLStagedSlotResetCommit> StagedCommits;
@@ -640,6 +610,11 @@ namespace
 				}
 			}
 			return true;
+		}
+
+		virtual bool RefreshPhysicsState(const TArray<int32>& SlotIds, FString& OutError) const override
+		{
+			return RefreshBatchPhysicsState(SlotIds, OutError);
 		}
 
 		virtual bool TryCollectState(
@@ -808,22 +783,7 @@ namespace
 				Item.Owner = Slot.Owner;
 				Item.Component = Slot.Component;
 				Item.bOwnsActor = Slot.bOwnsActor;
-				Item.bPreserveOwnerTransform = Slot.bPreserveOwnerTransform;
-				Item.bPreservedAuthoredCollisionProfile = Slot.bPreservedAuthoredCollisionProfile;
-				Item.ClaimedTransform = Slot.ClaimedTransform;
-				Item.ClaimedMobility = Slot.ClaimedMobility;
-				Item.ClaimedCollisionEnabled = Slot.ClaimedCollisionEnabled;
-				Item.ClaimedCollisionProfile = Slot.ClaimedCollisionProfile;
-				Item.bClaimedNotifyRigidBodyCollision = Slot.bClaimedNotifyRigidBodyCollision;
-				Item.bClaimedGravityEnabled = Slot.bClaimedGravityEnabled;
-				Item.bClaimedTickEnabled = Slot.bClaimedTickEnabled;
-				Item.bHasClaimedSettings = Slot.bHasClaimedSettings;
-				Item.bClaimedSimulatePhysics = Slot.bClaimedSimulatePhysics;
-				Item.ClaimedAttachParent = Slot.ClaimedAttachParent;
-				Item.ClaimedRelativeTransform = Slot.ClaimedRelativeTransform;
-				Item.ClaimedProjection = MoveTemp(Slot.ClaimedProjection);
-				Item.ClaimedAngularDrives = MoveTemp(Slot.ClaimedAngularDrives);
-				Item.ClaimedPhysMaterialOverride = MoveTemp(Slot.ClaimedPhysMaterialOverride);
+				Item.ComponentLease = MoveTemp(Slot.ComponentLease);
 			}
 			Slots.Reset();
 			DestroyGenericRobotSpawnedSlots(Spawned);
@@ -899,9 +859,19 @@ namespace
 				OutError = FString::Printf(TEXT("generic Robot Slot %d has no active physics state"), SlotId);
 				return false;
 			}
-			const bool bNeedsRead = CachedPhysicsState.NumSlots != Slots.Num()
+			bool bNeedsRead = CachedPhysicsState.NumSlots != Slots.Num()
 				|| !CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(SlotId)
 				|| CachedPhysicsState.SlotUpdatedFrame[SlotId] < 0;
+			if (!bNeedsRead && PhysicsBackend.IsValid())
+			{
+				FUERLSolverClockSnapshot LiveClock;
+				FString ClockError;
+				if (!PhysicsBackend->ReadStepClock(LiveClock, ClockError)
+					|| CachedPhysicsState.SlotUpdatedFrame[SlotId] != LiveClock.Frame)
+				{
+					bNeedsRead = true;
+				}
+			}
 			if (bNeedsRead)
 			{
 				if (!PhysicsBackend.IsValid())
@@ -951,7 +921,7 @@ namespace
 						: FTransform::Identity);
 
 				FUERLCollisionIsolation Isolation;
-				if (Slot.bPreservedAuthoredCollisionProfile)
+				if (Slot.ComponentLease.bPreservedAuthoredCollisionProfile)
 				{
 					Isolation.Mode = EUERLCollisionIsolationMode::PreserveAuthored;
 				}
@@ -979,7 +949,7 @@ namespace
 				Binding.TerrainQueryPurpose = Slot.TerrainQueryPurpose;
 				Binding.GroundTraceChannel = Slot.GroundTraceChannel;
 				Binding.bClaimedAuthoredActor = bClaimAuthoredActor;
-				Binding.bPreserveAuthoredCollisionProfile = Slot.bPreservedAuthoredCollisionProfile;
+				Binding.bPreserveAuthoredCollisionProfile = Slot.ComponentLease.bPreservedAuthoredCollisionProfile;
 			}
 		}
 

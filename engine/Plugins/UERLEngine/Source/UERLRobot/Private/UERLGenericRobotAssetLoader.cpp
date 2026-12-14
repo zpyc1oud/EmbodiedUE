@@ -1,7 +1,6 @@
 #include "UERLGenericRobotAssetLoader.h"
 
 #include "Chaos/UERLChaosSlotRegistry.h"
-#include "UERLGenericRobotCommandApplier.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 
@@ -12,7 +11,6 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
-#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"
@@ -22,17 +20,37 @@ namespace UERLGenericRobotAssetLoaderDetail
 {
 	struct FClaimedComponentSnapshot
 	{
-		FTransform ClaimedTransform = FTransform::Identity;
-		FName ClaimedCollisionProfile = NAME_None;
-		TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;
-		TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = ECollisionEnabled::NoCollision;
-		bool bClaimedNotifyRigidBodyCollision = false;
-		bool bClaimedGravityEnabled = false;
-		bool bClaimedTickEnabled = false;
-		bool bClaimedSimulatePhysics = false;
-		USceneComponent* ClaimedAttachParent = nullptr;
-		FTransform ClaimedRelativeTransform = FTransform::Identity;
+		FName CollisionProfile = NAME_None;
+		TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
+		TEnumAsByte<ECollisionEnabled::Type> CollisionEnabled = ECollisionEnabled::NoCollision;
+		bool bNotifyRigidBodyCollision = false;
+		bool bGravityEnabled = false;
+		bool bTickEnabled = false;
+		bool bSimulatePhysics = false;
+		USceneComponent* AttachParent = nullptr;
+		FName AttachSocketName = NAME_None;
+		FTransform RelativeTransform = FTransform::Identity;
 	};
+
+	void RestoreClaimedLinearDrive(FConstraintInstance& Constraint, const FLinearDriveConstraint& Drive)
+	{
+		Constraint.ProfileInstance.LinearDrive = Drive;
+		Constraint.SetLinearPositionDrive(
+			Drive.XDrive.bEnablePositionDrive,
+			Drive.YDrive.bEnablePositionDrive,
+			Drive.ZDrive.bEnablePositionDrive);
+		Constraint.SetLinearVelocityDrive(
+			Drive.XDrive.bEnableVelocityDrive,
+			Drive.YDrive.bEnableVelocityDrive,
+			Drive.ZDrive.bEnableVelocityDrive);
+		Constraint.SetLinearPositionTarget(Drive.PositionTarget);
+		Constraint.SetLinearVelocityTarget(Drive.VelocityTarget);
+		Constraint.SetLinearDriveParams(
+			FVector(Drive.XDrive.Stiffness, Drive.YDrive.Stiffness, Drive.ZDrive.Stiffness),
+			FVector(Drive.XDrive.Damping, Drive.YDrive.Damping, Drive.ZDrive.Damping),
+			FVector(Drive.XDrive.MaxForce, Drive.YDrive.MaxForce, Drive.ZDrive.MaxForce));
+		Constraint.SetLinearDriveAccelerationMode(Drive.bAccelerationMode);
+	}
 
 	void RestoreClaimedAngularDrive(FConstraintInstance& Constraint, const FAngularDriveConstraint& Drive)
 	{
@@ -60,45 +78,40 @@ namespace UERLGenericRobotAssetLoaderDetail
 	void RestoreClaimedSlotSettings(const FUERLGenericRobotSpawnedSlot& Slot)
 	{
 		USkeletalMeshComponent* Component = Slot.Component.Get();
-		if (Component->GetPhysicsMaterialOverride() != Slot.ClaimedPhysMaterialOverride.Get())
+		const FUERLGenericRobotComponentLease& Lease = Slot.ComponentLease;
+		Component->SetSimulatePhysics(Lease.bSimulatePhysics);
+		Component->SetComponentTickEnabled(Lease.bTickEnabled);
+		Component->SetEnableGravity(Lease.bGravityEnabled);
+		Component->SetNotifyRigidBodyCollision(Lease.bNotifyRigidBodyCollision);
+		Component->SetCollisionEnabled(Lease.CollisionEnabled);
+		if (!Lease.bPreservedAuthoredCollisionProfile && !Lease.CollisionProfile.IsNone())
 		{
-			Component->SetPhysMaterialOverride(Slot.ClaimedPhysMaterialOverride.Get());
+			Component->SetCollisionProfileName(Lease.CollisionProfile);
 		}
-		Component->SetSimulatePhysics(Slot.bClaimedSimulatePhysics);
-		Component->SetComponentTickEnabled(Slot.bClaimedTickEnabled);
-		Component->SetEnableGravity(Slot.bClaimedGravityEnabled);
-		Component->SetNotifyRigidBodyCollision(Slot.bClaimedNotifyRigidBodyCollision);
-		Component->SetCollisionEnabled(Slot.ClaimedCollisionEnabled);
-		if (!Slot.bPreservedAuthoredCollisionProfile && !Slot.ClaimedCollisionProfile.IsNone())
+		Component->SetMobility(Lease.Mobility);
+		for (const FUERLGenericRobotClaimedConstraintState& Saved : Lease.Constraints)
 		{
-			Component->SetCollisionProfileName(Slot.ClaimedCollisionProfile);
-		}
-		Component->SetMobility(Slot.ClaimedMobility);
-		for (const TPair<int32, bool>& Projection : Slot.ClaimedProjection)
-		{
-			if (FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(Projection.Key))
+			if (FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(Saved.ConstraintIndex))
 			{
-				if (Projection.Value) { Constraint->EnableProjection(); }
-				else { Constraint->DisableProjection(); }
+				if (Saved.bProjectionEnabled)
+				{
+					Constraint->EnableProjection();
+				}
+				else
+				{
+					Constraint->DisableProjection();
+				}
+				RestoreClaimedLinearDrive(*Constraint, Saved.LinearDrive);
+				RestoreClaimedAngularDrive(*Constraint, Saved.AngularDrive);
 			}
 		}
-		for (const FUERLGenericRobotClaimedAngularDrive& SavedDrive : Slot.ClaimedAngularDrives)
-		{
-			if (FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(SavedDrive.ConstraintIndex))
-			{
-				RestoreClaimedAngularDrive(*Constraint, SavedDrive.AngularDrive);
-			}
-		}
-		if (Slot.bPreserveOwnerTransform && Slot.ClaimedAttachParent.IsValid())
+		if (Lease.bPreserveOwnerTransform && Lease.AttachParent.IsValid())
 		{
 			Component->AttachToComponent(
-				Slot.ClaimedAttachParent.Get(),
-				FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-			Component->SetRelativeTransform(Slot.ClaimedRelativeTransform);
-		}
-		if (Slot.bPreserveOwnerTransform && Slot.Owner.IsValid())
-		{
-			Slot.Owner->SetActorTransform(Slot.ClaimedTransform, false, nullptr, ETeleportType::TeleportPhysics);
+				Lease.AttachParent.Get(),
+				FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+				Lease.AttachSocketName);
+			Component->SetRelativeTransform(Lease.RelativeTransform);
 		}
 	}
 
@@ -153,21 +166,21 @@ namespace UERLGenericRobotAssetLoaderDetail
 	}
 
 	FClaimedComponentSnapshot CaptureComponentSnapshot(
-		const AActor& Owner,
+		const AActor&,
 		const USkeletalMeshComponent& Component,
 		bool bOwnsActor)
 	{
 		FClaimedComponentSnapshot Snapshot;
-		Snapshot.ClaimedTransform = bOwnsActor ? FTransform::Identity : Owner.GetActorTransform();
-		Snapshot.ClaimedCollisionProfile = bOwnsActor ? NAME_None : Component.GetCollisionProfileName();
-		Snapshot.ClaimedMobility = Component.Mobility;
-		Snapshot.ClaimedCollisionEnabled = Component.GetCollisionEnabled();
-		Snapshot.bClaimedNotifyRigidBodyCollision = ReadUERLChaosRootNotifyRigidBodyCollision(&Component);
-		Snapshot.bClaimedGravityEnabled = Component.IsGravityEnabled();
-		Snapshot.bClaimedTickEnabled = Component.IsComponentTickEnabled();
-		Snapshot.bClaimedSimulatePhysics = Component.IsSimulatingPhysics();
-		Snapshot.ClaimedAttachParent = Component.GetAttachParent();
-		Snapshot.ClaimedRelativeTransform = Component.GetRelativeTransform();
+		Snapshot.CollisionProfile = bOwnsActor ? NAME_None : Component.GetCollisionProfileName();
+		Snapshot.Mobility = Component.Mobility;
+		Snapshot.CollisionEnabled = Component.GetCollisionEnabled();
+		Snapshot.bNotifyRigidBodyCollision = ReadUERLChaosRootNotifyRigidBodyCollision(&Component);
+		Snapshot.bGravityEnabled = Component.IsGravityEnabled();
+		Snapshot.bTickEnabled = Component.IsComponentTickEnabled();
+		Snapshot.bSimulatePhysics = Component.IsSimulatingPhysics();
+		Snapshot.AttachParent = Component.GetAttachParent();
+		Snapshot.AttachSocketName = Component.GetAttachSocketName();
+		Snapshot.RelativeTransform = Component.GetRelativeTransform();
 		return Snapshot;
 	}
 
@@ -249,20 +262,20 @@ namespace UERLGenericRobotAssetLoaderDetail
 		InOutSlot.Owner = Owner;
 		InOutSlot.Component = Component;
 		InOutSlot.bOwnsActor = bOwnsActor;
-		InOutSlot.bPreserveOwnerTransform = !bOwnsActor && !bComponentIsOwnerRoot;
-		InOutSlot.bPreservedAuthoredCollisionProfile = !bAppliedDefaultCollision;
-		InOutSlot.ClaimedTransform = Snapshot.ClaimedTransform;
-		InOutSlot.ClaimedMobility = Snapshot.ClaimedMobility;
-		InOutSlot.ClaimedCollisionEnabled = Snapshot.ClaimedCollisionEnabled;
-		InOutSlot.ClaimedCollisionProfile = Snapshot.ClaimedCollisionProfile;
-		InOutSlot.bClaimedNotifyRigidBodyCollision = Snapshot.bClaimedNotifyRigidBodyCollision;
-		InOutSlot.bClaimedGravityEnabled = Snapshot.bClaimedGravityEnabled;
-		InOutSlot.bClaimedTickEnabled = Snapshot.bClaimedTickEnabled;
-		InOutSlot.bHasClaimedSettings = !bOwnsActor;
-		InOutSlot.bClaimedSimulatePhysics = Snapshot.bClaimedSimulatePhysics;
-		InOutSlot.ClaimedAttachParent = Snapshot.ClaimedAttachParent;
-		InOutSlot.ClaimedRelativeTransform = Snapshot.ClaimedRelativeTransform;
-		InOutSlot.ClaimedPhysMaterialOverride.Reset(bOwnsActor ? nullptr : Component->GetPhysicsMaterialOverride());
+		FUERLGenericRobotComponentLease& Lease = InOutSlot.ComponentLease;
+		Lease.bActive = !bOwnsActor;
+		Lease.bPreserveOwnerTransform = !bOwnsActor && !bComponentIsOwnerRoot;
+		Lease.bPreservedAuthoredCollisionProfile = !bAppliedDefaultCollision;
+		Lease.Mobility = Snapshot.Mobility;
+		Lease.CollisionEnabled = Snapshot.CollisionEnabled;
+		Lease.CollisionProfile = Snapshot.CollisionProfile;
+		Lease.bNotifyRigidBodyCollision = Snapshot.bNotifyRigidBodyCollision;
+		Lease.bGravityEnabled = Snapshot.bGravityEnabled;
+		Lease.bTickEnabled = Snapshot.bTickEnabled;
+		Lease.bSimulatePhysics = Snapshot.bSimulatePhysics;
+		Lease.AttachParent = Snapshot.AttachParent;
+		Lease.AttachSocketName = Snapshot.AttachSocketName;
+		Lease.RelativeTransform = Snapshot.RelativeTransform;
 		InOutSlot.Origin = PlacementOrigin;
 		InOutSlot.GroundRotation = SlotGroundRotation;
 		InOutSlot.CollisionProfile = Context.CollisionProfile;
@@ -313,10 +326,11 @@ namespace UERLGenericRobotAssetLoaderDetail
 			checkf(Constraint, TEXT("generic Robot runtime constraint %d is missing"), ConstraintIndex);
 			if (!bOwnsActor)
 			{
-				InOutSlot.ClaimedProjection.Emplace(ConstraintIndex, Constraint->IsProjectionEnabled());
-				FUERLGenericRobotClaimedAngularDrive& SavedDrive = InOutSlot.ClaimedAngularDrives.AddDefaulted_GetRef();
-				SavedDrive.ConstraintIndex = ConstraintIndex;
-				SavedDrive.AngularDrive = Constraint->ProfileInstance.AngularDrive;
+				FUERLGenericRobotClaimedConstraintState& SavedConstraint = InOutSlot.ComponentLease.Constraints.AddDefaulted_GetRef();
+				SavedConstraint.ConstraintIndex = ConstraintIndex;
+				SavedConstraint.bProjectionEnabled = Constraint->IsProjectionEnabled();
+				SavedConstraint.LinearDrive = Constraint->ProfileInstance.LinearDrive;
+				SavedConstraint.AngularDrive = Constraint->ProfileInstance.AngularDrive;
 			}
 			Constraint->DisableProjection();
 			Constraint->SetLinearPositionDrive(false, false, false);
@@ -326,7 +340,6 @@ namespace UERLGenericRobotAssetLoaderDetail
 			Constraint->SetAngularVelocityDriveTwistAndSwing(false, false);
 			Constraint->SetAngularVelocityDriveSLERP(false);
 		}
-		ConfigureGenericRobotRevoluteAngularDrives(Component, InOutSlot.ConstraintIndices, Actuators);
 		Component.WakeAllRigidBodies();
 		if (!FApp::CanEverRender())
 		{
@@ -498,7 +511,7 @@ void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots
 {
 	for (const FUERLGenericRobotSpawnedSlot& Slot : Slots)
 	{
-		if (Slot.bHasClaimedSettings && Slot.Component.IsValid())
+		if (Slot.ComponentLease.bActive && Slot.Component.IsValid())
 		{
 			UERLGenericRobotAssetLoaderDetail::RestoreClaimedSlotSettings(Slot);
 		}

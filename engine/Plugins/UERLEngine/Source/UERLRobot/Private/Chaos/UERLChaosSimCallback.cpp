@@ -93,6 +93,7 @@ namespace
 		bool bTargetsUpdated = false;
 		bool bWrenchesUpdated = false;
 		bool bTorqueScalesUpdated = false;
+		bool bUnregisterRequested = false;
 
 		void Reset()
 		{
@@ -123,6 +124,7 @@ namespace
 			bTargetsUpdated = false;
 			bWrenchesUpdated = false;
 			bTorqueScalesUpdated = false;
+			bUnregisterRequested = false;
 		}
 	};
 
@@ -215,15 +217,11 @@ namespace
 			Settings.bAngularSwingPositionDriveEnabled = !Drive.bTwist;
 			Settings.bAngularTwistVelocityDriveEnabled = Drive.bTwist;
 			Settings.bAngularSwingVelocityDriveEnabled = !Drive.bTwist;
-			const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
-			const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
-			const double Scale = (TorqueScale == 1.0f) ? 1.0 : static_cast<double>(TorqueScale);
-			const float StiffnessGT = static_cast<float>((Drive.Stiffness * Scale) * 10000.0 / StiffnessScale);
-			const float DampingGT = static_cast<float>((Drive.Damping * Scale) * 10000.0 / DampingScale);
-			const float MaxTorqueGT = static_cast<float>((Drive.EffortLimit * Scale) * 10000.0);
-			Settings.AngularDriveStiffness = StiffnessScale * Chaos::FVec3(StiffnessGT, StiffnessGT, StiffnessGT);
-			Settings.AngularDriveDamping = DampingScale * Chaos::FVec3(DampingGT, DampingGT, DampingGT);
-			Settings.AngularDriveMaxTorque = Chaos::FVec3(MaxTorqueGT, MaxTorqueGT, MaxTorqueGT);
+			const FUERLChaosAngularDriveGains Gains = ComputeUERLChaosAngularDriveGains(
+				Drive.Stiffness, Drive.Damping, Drive.EffortLimit, TorqueScale);
+			Settings.AngularDriveStiffness = Gains.StiffnessScale * Chaos::FVec3(Gains.StiffnessGT, Gains.StiffnessGT, Gains.StiffnessGT);
+			Settings.AngularDriveDamping = Gains.DampingScale * Chaos::FVec3(Gains.DampingGT, Gains.DampingGT, Gains.DampingGT);
+			Settings.AngularDriveMaxTorque = Chaos::FVec3(Gains.MaxTorqueGT, Gains.MaxTorqueGT, Gains.MaxTorqueGT);
 		}
 		HandlePT.SetSettings(Settings);
 	}
@@ -618,6 +616,34 @@ namespace
 
 		void ConsumeInputPT(const FSimInput& Input)
 		{
+			if (Input.bUnregisterRequested)
+			{
+				bRetiredPT = true;
+				NumSlots = 0;
+				BodiesPerSlot = 0;
+				JointsPerSlot = 0;
+				TargetsPerSlot = 0;
+				BodyProxies.Reset();
+				FlatGroundUniqueIds.Reset();
+				SlotGroundOffsets.Reset();
+				SlotGroundUps.Reset();
+				SlotRequireGroundWhitelist.Reset();
+				SlotIsolationModes.Reset();
+				DriveActuators.Reset();
+				EffortActuators.Reset();
+				LastAppliedDriveTargets.Reset();
+				Targets.Reset();
+				VelocityTargets.Reset();
+				FeedforwardEfforts.Reset();
+				BodyForcesN.Reset();
+				BodyTorquesNm.Reset();
+				SlotTorqueScales.Reset();
+				LatestJointTorques.Reset();
+				SlotInvalidatedPT.Reset();
+				bDriveParamsDirty = false;
+				bTargetsDirty = false;
+				return;
+			}
 			if (Input.bTopologyUpdated)
 			{
 				NumSlots = Input.NumSlots;
@@ -765,6 +791,10 @@ namespace
 			{
 				ConsumeInputPT(*Input);
 			}
+			if (bRetiredPT)
+			{
+				return;
+			}
 			for (float& Torque : LatestJointTorques)
 			{
 				Torque = 0.0f;
@@ -798,7 +828,7 @@ namespace
 		virtual void OnParticleUnregistered_Internal(
 			TArray<TTuple<Chaos::FUniqueIdx, Chaos::FSingleParticlePhysicsProxy*>>& UnregisteredProxies) override
 		{
-			if (UnregisteredProxies.IsEmpty() || BodyProxies.IsEmpty() || BodiesPerSlot <= 0 || NumSlots <= 0)
+			if (bRetiredPT || UnregisteredProxies.IsEmpty() || BodyProxies.IsEmpty() || BodiesPerSlot <= 0 || NumSlots <= 0)
 			{
 				return;
 			}
@@ -833,6 +863,10 @@ namespace
 
 		virtual void OnPostSolve_Internal() override
 		{
+			if (bRetiredPT)
+			{
+				return;
+			}
 			const double StepDt = static_cast<double>(GetDeltaTime_Internal());
 			if (!FMath::IsFinite(StepDt) || StepDt <= 0.0)
 			{
@@ -970,6 +1004,7 @@ namespace
 		TArray<uint8> SlotInvalidatedPT;
 		bool bDriveParamsDirty = false;
 		bool bTargetsDirty = false;
+		bool bRetiredPT = false;
 	};
 
 	double ResolveActuatorOverride(TConstArrayView<float> Overrides, int32 FlatIndex, double Fallback)
@@ -1410,6 +1445,10 @@ void FUERLChaosSimCallbackHost::Unregister()
 	{
 		if (Chaos::FPhysicsSolver* Solver = ResolveWorldSolver(Impl->World.Get()))
 		{
+			if (FSimInput* Input = Impl->Callback->GetProducerInputData_External())
+			{
+				Input->bUnregisterRequested = true;
+			}
 			Solver->UnregisterAndFreeSimCallbackObject_External(Impl->Callback);
 		}
 		Impl->Callback = nullptr;

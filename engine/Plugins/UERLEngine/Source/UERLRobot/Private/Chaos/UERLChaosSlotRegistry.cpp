@@ -366,15 +366,31 @@ bool FUERLChaosSlotRegistry::Bind(
 			FConstraintInstance* Constraint = (ConstraintIdx != INDEX_NONE)
 				? Binding.Component->GetConstraintInstanceByIndex(ConstraintIdx)
 				: nullptr;
-			Cache.Constraints[JointIdx] = Constraint;
-			if (Constraint)
+			if (!Constraint)
 			{
-				Cache.BoundJointProxies[JointIdx] = ResolveJointProxyIdentity(*Constraint);
+				OutError = FString::Printf(
+					TEXT("Chaos backend BindSlots missing constraint for Slot %d Joint %d (index %d)"),
+					SlotIdx, JointIdx, ConstraintIdx);
+				Unbind();
+				return false;
 			}
-			if (SlotIdx == 0 && Constraint)
+			Cache.Constraints[JointIdx] = Constraint;
+			Cache.BoundJointProxies[JointIdx] = ResolveJointProxyIdentity(*Constraint);
+			const FTransform ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
+			const FTransform ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+			if (SlotIdx == 0)
 			{
-				CachedModel.JointChildRefFrame[JointIdx] = Constraint->GetRefFrame(EConstraintFrame::Frame1);
-				CachedModel.JointParentRefFrame[JointIdx] = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+				CachedModel.JointChildRefFrame[JointIdx] = ChildRefFrame;
+				CachedModel.JointParentRefFrame[JointIdx] = ParentRefFrame;
+			}
+			else if (!ChildRefFrame.Equals(CachedModel.JointChildRefFrame[JointIdx], 1.0e-3)
+				|| !ParentRefFrame.Equals(CachedModel.JointParentRefFrame[JointIdx], 1.0e-3))
+			{
+				OutError = FString::Printf(
+					TEXT("Chaos backend BindSlots detected reference frame mismatch on Slot %d Joint %d"),
+					SlotIdx, JointIdx);
+				Unbind();
+				return false;
 			}
 		}
 		Cache.CachedTargets.Init(0.0f, CachedModel.Actuators.Num());
@@ -929,6 +945,31 @@ void FinalizeUERLChaosHeadlessBodyBlend(USkeletalMeshComponent& Component)
 	Component.SetAllBodiesPhysicsBlendWeight(0.0f);
 }
 
+FUERLChaosAngularDriveGains ComputeUERLChaosAngularDriveGains(
+	double StiffnessSI,
+	double DampingSI,
+	double EffortLimitSI,
+	float TorqueScale)
+{
+	const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
+	const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
+	checkf(FMath::IsFinite(StiffnessScale) && StiffnessScale > 0.0
+		&& FMath::IsFinite(DampingScale) && DampingScale > 0.0,
+		TEXT("generic Robot SI angular drive gains require positive finite Chaos gain scales"));
+	FUERLChaosAngularDriveGains Gains;
+	Gains.StiffnessScale = StiffnessScale;
+	Gains.DampingScale = DampingScale;
+	if (TorqueScale <= 0.0f)
+	{
+		return Gains;
+	}
+	const double Scale = (TorqueScale == 1.0f) ? 1.0 : static_cast<double>(TorqueScale);
+	Gains.StiffnessGT = static_cast<float>((StiffnessSI * Scale) * 10000.0 / StiffnessScale);
+	Gains.DampingGT = static_cast<float>((DampingSI * Scale) * 10000.0 / DampingScale);
+	Gains.MaxTorqueGT = static_cast<float>((EffortLimitSI * Scale) * 10000.0);
+	return Gains;
+}
+
 bool IsGenericRobotDriveActuator(const FUERLActuatorConfig& Actuator)
 {
 	return Actuator.TargetMode == TEXT("position") && Actuator.CoordinateType == TEXT("revolute");
@@ -951,37 +992,8 @@ void ConfigureGenericRobotRevoluteAngularDrive(
 	}
 	Constraint.SetOrientationDriveTwistAndSwing(bTwist, !bTwist);
 	Constraint.SetAngularVelocityDriveTwistAndSwing(bTwist, !bTwist);
-	const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
-	const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
-	checkf(FMath::IsFinite(StiffnessScale) && StiffnessScale > 0.0
-		&& FMath::IsFinite(DampingScale) && DampingScale > 0.0,
-		TEXT("generic Robot SI angular drive gains require positive finite Chaos gain scales"));
-	const double Scale = (TorqueScale == 1.0f) ? 1.0 : static_cast<double>(TorqueScale);
-	Constraint.SetAngularDriveParams(
-		static_cast<float>((Actuator.Stiffness * Scale) * 10000.0 / StiffnessScale),
-		static_cast<float>((Actuator.Damping * Scale) * 10000.0 / DampingScale),
-		static_cast<float>((Actuator.EffortLimit * Scale) * 10000.0));
+	const FUERLChaosAngularDriveGains Gains = ComputeUERLChaosAngularDriveGains(
+		Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit, TorqueScale);
+	Constraint.SetAngularDriveParams(Gains.StiffnessGT, Gains.DampingGT, Gains.MaxTorqueGT);
 	Constraint.SetAngularDriveAccelerationMode(false);
-}
-
-void ConfigureGenericRobotRevoluteAngularDrives(
-	USkeletalMeshComponent& Component,
-	const TArray<int32>& ConstraintIndices,
-	TConstArrayView<FUERLActuatorConfig> Actuators,
-	float TorqueScale)
-{
-	for (const FUERLActuatorConfig& Actuator : Actuators)
-	{
-		if (!IsGenericRobotDriveActuator(Actuator))
-		{
-			continue;
-		}
-		checkf(
-			ConstraintIndices.IsValidIndex(Actuator.JointIndex),
-			TEXT("generic Robot revolute drive has invalid joint index %d"), Actuator.JointIndex);
-		FConstraintInstance* Constraint = Component.GetConstraintInstanceByIndex(
-			ConstraintIndices[Actuator.JointIndex]);
-		checkf(Constraint, TEXT("generic Robot revolute drive has no runtime constraint"));
-		ConfigureGenericRobotRevoluteAngularDrive(*Constraint, Actuator, TorqueScale);
-	}
 }

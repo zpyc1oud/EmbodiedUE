@@ -151,14 +151,23 @@ _CPP_CHAOS_ALLOWED_FILES = frozenset(
     {
         "engine/Plugins/UERLEngine/Source/UERLProvider/Public/UERLSlotCollisionPlan.h",
         "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
+        "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp",
     }
 )
 _CPP_CHAOS_NAMESPACE_ALLOWED_PREFIXES: tuple[str, ...] = ("engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/",)
 _CPP_CHAOS_NAMESPACE_ALLOWED_FILES = frozenset(
     {
         "engine/Plugins/UERLEngine/Source/UERLProvider/Private/UERLSlotCollisionPlan.cpp",
+        "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp",
     }
 )
+_CPP_ADVANCE_ALLOWED_FILES = frozenset(
+    {
+        "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp",
+        "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosTestStepHelper.cpp",
+    }
+)
+_CPP_ADVANCE_RE = re.compile(r"\bAdvanceAndDispatch_External\b")
 _PY_BARE_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore(?!\s*\[)")
 _PY_TYPE_IGNORE_WITH_REASON_RE = re.compile(r"#\s*type:\s*ignore\s*\[[^\]]+\]\s*#\s*\S")
 _PY_ANY_NOQA_RE = re.compile(r"#\s*(?:ruff:\s*)?noqa\b", re.IGNORECASE)
@@ -735,10 +744,23 @@ def _check_cpp_chaos_confinement(repo_root: Path) -> list[BoundaryViolation]:
         rel = _rel(repo_root, path)
         allow_surface = _is_chaos_surface_allowed(rel)
         allow_namespace = _is_chaos_namespace_allowed(rel)
-        if allow_surface and allow_namespace:
+        allow_advance = rel in _CPP_ADVANCE_ALLOWED_FILES
+        if allow_surface and allow_namespace and allow_advance:
             continue
         cleaned = _strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig"))
         for line_no, line in enumerate(cleaned.splitlines(), 1):
+            if not allow_advance and _CPP_ADVANCE_RE.search(line):
+                violations.append(
+                    BoundaryViolation(
+                        RULE_CPP_CHAOS_CONFINEMENT,
+                        "error",
+                        rel,
+                        line_no,
+                        "Direct 'AdvanceAndDispatch_External' is confined to UERLWorkerChaosStepper.cpp.",
+                        "Keep world solver stepping out of UERLEngine; use UERLWorkerChaosStepper in UERLTraining.",
+                    )
+                )
+                continue
             if not allow_namespace:
                 ns_match = _CPP_CHAOS_NAMESPACE_RE.search(line)
                 if ns_match:

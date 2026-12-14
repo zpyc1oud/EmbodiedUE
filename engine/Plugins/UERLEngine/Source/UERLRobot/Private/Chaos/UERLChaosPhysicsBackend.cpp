@@ -722,42 +722,6 @@ namespace
 			return ExecuteChaosResetSlots(*World, Registry, Batch, OutError);
 		}
 
-		bool StepSubsteps(
-			int32 NumSubsteps,
-			double DtSeconds,
-			FString& OutError) override
-		{
-			if (NumSubsteps <= 0)
-			{
-				OutError.Reset();
-				return true;
-			}
-			if (!FMath::IsFinite(DtSeconds) || DtSeconds <= 0.0)
-			{
-				OutError = TEXT("Chaos backend StepSubsteps requires a positive finite DtSeconds");
-				return false;
-			}
-			UWorld* World = BoundWorld.Get();
-			FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
-			Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
-			if (!Solver)
-			{
-				OutError = TEXT("Chaos physics backend has no active solver for StepSubsteps");
-				return false;
-			}
-			if (Registry.IsBound())
-			{
-				Registry.InvalidateStaleSlots();
-			}
-			const Chaos::FReal StepDt = static_cast<Chaos::FReal>(static_cast<float>(DtSeconds));
-			for (int32 Substep = 0; Substep < NumSubsteps; ++Substep)
-			{
-				Solver->AdvanceAndDispatch_External(StepDt);
-			}
-			OutError.Reset();
-			return true;
-		}
-
 		bool ReadBatchState(
 			TConstArrayView<int32> SlotIndices,
 			FUERLPhysicsState& OutState,

@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 
+#include "Chaos/UERLChaosTestStepHelper.h"
 #include "UERLPhysicsBackend.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -94,14 +95,14 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 
 	Error.Reset();
 	TestFalse(
-		TEXT("Null-world Chaos backend rejects StepSubsteps cleanly"),
-		ChaosBackend->StepSubsteps(1, 0.005, Error));
-	TestFalse(TEXT("StepSubsteps failure populates OutError"), Error.IsEmpty());
+		TEXT("Null-world Chaos test stepper rejects null World cleanly"),
+		AdvanceUERLTestWorldChaosSubsteps(nullptr, 1, 0.005, Error));
+	TestFalse(TEXT("Chaos test stepper failure populates OutError"), Error.IsEmpty());
 
 	Error.Reset();
 	TestTrue(
-		TEXT("StepSubsteps with zero substeps is a no-op"),
-		ChaosBackend->StepSubsteps(0, 0.005, Error));
+		TEXT("Chaos test stepper with zero substeps is a no-op"),
+		AdvanceUERLTestWorldChaosSubsteps(nullptr, 0, 0.005, Error));
 
 	Error.Reset();
 	FUERLPhysicsState OutState;

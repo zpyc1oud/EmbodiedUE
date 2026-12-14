@@ -485,6 +485,10 @@ bool FUERLEnvironmentPool::CollectState(
 			Environment->CollectState(SlotIds, SourceWriter);
 			if (!Robot->TryCollectState(SlotIds, SourceWriter, OutError)) { return false; }
 		}
+		else if (Robot && !Robot->RefreshPhysicsState(SlotIds, OutError))
+		{
+			return false;
+		}
 		for (int32 SlotId : SlotIds)
 		{
 			TArray<float> Values;

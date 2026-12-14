@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 
+#include "Chaos/UERLChaosTestStepHelper.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -8,6 +9,8 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PreviewScene.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLInputProvider.h"
@@ -206,7 +209,7 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 
 	FUERLSolverClockSnapshot ClockBefore;
 	TestTrue(TEXT("ReadStepClock before stepping succeeds"), Backend->ReadStepClock(ClockBefore, Error));
-	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances Chaos solver"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.034f);
 	++GFrameCounter;
 	FUERLSolverClockSnapshot ClockAfter;
@@ -329,7 +332,7 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 
 	auto StepAndTick = [&]()
 	{
-		TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(TEXT("StepSubsteps advances Chaos solver"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 		++GFrameCounter;
 	};
@@ -584,7 +587,7 @@ bool FUERLChaosBackendDestroyedTerrainOwnerTest::RunTest(const FString& Paramete
 
 	Floor->Destroy();
 	TestTrue(TEXT("StepSubsteps stays safe on PT after terrain owner destruction"),
-		Backend->StepSubsteps(2, 0.005, Error));
+		AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 	Error.Reset();
@@ -643,7 +646,7 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 	const FVector PosDeltaMps(2.5, 0.0, 0.0);
 	TestTrue(TEXT("Positive ApplyRootImpulses succeeds"),
 		Backend->ApplyRootImpulses({ 0 }, { PosDeltaMps }, Error));
-	TestTrue(TEXT("StepSubsteps advances after positive impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances after positive impulse"), AdvanceUERLTestWorldChaosSubsteps(World, 1, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
@@ -656,7 +659,7 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 	const FVector NegDeltaMps(-5.0, 0.0, 0.0);
 	TestTrue(TEXT("Negative ApplyRootImpulses succeeds"),
 		Backend->ApplyRootImpulses({ 0 }, { NegDeltaMps }, Error));
-	TestTrue(TEXT("StepSubsteps advances after negative impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances after negative impulse"), AdvanceUERLTestWorldChaosSubsteps(World, 1, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
@@ -767,7 +770,7 @@ bool FUERLChaosBackendSingleLockResetVelocityTest::RunTest(const FString& Parame
 
 	TestTrue(TEXT("Perturb root velocity before reset"),
 		Backend->ApplyRootImpulses({ 0 }, { FVector(4.0, 0.0, 0.0) }, Error));
-	TestTrue(TEXT("StepSubsteps moves robot"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps moves robot"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -943,7 +946,7 @@ bool FUERLChaosBackendPerSlotActuatorGainsAndTorqueReadbackTest::RunTest(const F
 	Control.TargetsPerSlot = 1;
 	Control.JointTargets = { 0.5f, 0.5f };
 	TestTrue(TEXT("WriteControl publishes targets"), Backend->WriteControl(Control, Error));
-	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances Chaos solver"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1019,7 +1022,7 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 	ForceControl.BodyForceNewtons.Init(FVector::ZeroVector, Model.BodiesPerSlot);
 	ForceControl.BodyForceNewtons[PoleIdx] = FVector(120.0, 0.0, 0.0);
 	TestTrue(TEXT("WriteControl accepts force-only wrench"), Backend->WriteControl(ForceControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with external force"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances with external force"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1042,7 +1045,7 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 	TorqueControl.BodyTorqueNm.Init(FVector::ZeroVector, Model.BodiesPerSlot);
 	TorqueControl.BodyTorqueNm[PoleIdx] = FVector(0.0, 25.0, 0.0);
 	TestTrue(TEXT("WriteControl accepts torque-only wrench"), Backend->WriteControl(TorqueControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with external torque"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances with external torque"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1052,7 +1055,7 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("External +Y torque induces positive Y angular velocity"), AngAfter.Y > 0.1);
 
 	TestTrue(TEXT("ResetSlots clears cached external wrenches"), Backend->ResetSlots(ResetBatch, Error));
-	TestTrue(TEXT("StepSubsteps after wrench reset advances cleanly"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps after wrench reset advances cleanly"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1129,7 +1132,7 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 	FfControl.JointTargets = { 0.0f };
 	FfControl.JointFeedforwardEfforts = { 50.0f };
 	TestTrue(TEXT("WriteControl accepts pure feedforward"), Backend->WriteControl(FfControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(8, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances with feedforward"), AdvanceUERLTestWorldChaosSubsteps(World, 8, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.04f);
 	++GFrameCounter;
 
@@ -1158,7 +1161,7 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 	VelControl.JointTargets = { 0.0f };
 	VelControl.JointVelocityTargets = { 1.5f };
 	TestTrue(TEXT("WriteControl accepts velocity target"), Backend->WriteControl(VelControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with velocity target"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps advances with velocity target"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1209,7 +1212,7 @@ bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FStrin
 		return false;
 	}
 
-	TestTrue(TEXT("StepSubsteps establishes ground contact"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps establishes ground contact"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1227,7 +1230,7 @@ bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FStrin
 		AddError(Error);
 		return false;
 	}
-	TestTrue(TEXT("StepSubsteps establishes obstacle contact"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("StepSubsteps establishes obstacle contact"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1281,12 +1284,12 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 			return false;
 		}
 
-		TestTrue(TEXT("Step 1 on ground succeeds"), Backend->StepSubsteps(1, 0.005, Error));
+		TestTrue(TEXT("Step 1 on ground succeeds"), AdvanceUERLTestWorldChaosSubsteps(World, 1, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
 		Fix.Mesh->SetWorldLocation(FVector(0.0, 0.0, 1200.0), false, nullptr, ETeleportType::TeleportPhysics);
-		TestTrue(TEXT("Airborne substeps succeed"), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(TEXT("Airborne substeps succeed"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
@@ -1352,7 +1355,7 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 
 		TestTrue(TEXT("Apply +X velocity into ground wall"),
 			Backend->ApplyRootImpulses({ 0 }, { FVector(2.0, 0.0, 0.0) }, Error));
-		TestTrue(TEXT("Step physics against wall + obstacle floor"), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(TEXT("Step physics against wall + obstacle floor"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
@@ -1490,7 +1493,7 @@ bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FS
 
 	TestTrue(TEXT("Apply distinct root velocities"),
 		Backend->ApplyRootImpulses({ 0, 1, 2 }, { FVector(1.0, 0.0, 0.0), FVector(0.0, 1.5, 0.0), FVector(-1.0, 0.0, 0.0) }, Error));
-	TestTrue(TEXT("Step 3 slots"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Step 3 slots"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
@@ -1611,7 +1614,7 @@ bool FUERLChaosBackendSharedMapFloorWorldStaticResponseTest::RunTest(const FStri
 			AddError(Error);
 			return false;
 		}
-		TestTrue(FString::Printf(TEXT("%s: StepSubsteps succeeds"), Label), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(FString::Printf(TEXT("%s: StepSubsteps succeeds"), Label), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 		++GFrameCounter;
 
@@ -1679,7 +1682,7 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 		AddError(Error);
 		return false;
 	}
-	TestTrue(TEXT("Initial StepSubsteps succeeds"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Initial StepSubsteps succeeds"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1739,13 +1742,176 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	TestFalse(TEXT("Body-override ResetSlots populates stale-binding error"), BodyResetErr.IsEmpty());
 
 	TestTrue(TEXT("StepSubsteps after slot 1 forced reinit exits safely without UAF"),
-		Backend->StepSubsteps(2, 0.005, Error));
+		AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
 	FUERLPhysicsState Slot0State;
 	TestTrue(TEXT("Untouched slot 0 ReadBatchState still succeeds"),
 		Backend->ReadBatchState({ 0 }, Slot0State, Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendConstraintRefFrameMismatchTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.RejectsSlotConstraintRefFrameMismatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendConstraintRefFrameMismatchTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	if (!TestNotNull(TEXT("mismatch preview world"), World))
+	{
+		return false;
+	}
+
+	FCartPoleFixture Fix0;
+	FCartPoleFixture Fix1;
+	FString Error;
+	if (!SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix0, Error)
+		|| !SpawnCartPoleFixture(*World, FVector(400.0, 0.0, 200.0), Fix1, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix0, Fix1 }, Plan, nullptr, true, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const int32 PerturbedIdx = Bindings[1].ConstraintIndices[0];
+	FConstraintInstance* Constraint1 = Fix1.Mesh->GetConstraintInstanceByIndex(PerturbedIdx);
+	if (!TestNotNull(TEXT("slot 1 constraint exists"), Constraint1))
+	{
+		return false;
+	}
+	FTransform PerturbedFrame1 = Constraint1->GetRefFrame(EConstraintFrame::Frame1);
+	PerturbedFrame1.AddToTranslation(FVector(0.0, 0.0, 10.0));
+	Constraint1->SetRefFrame(EConstraintFrame::Frame1, PerturbedFrame1);
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	FString BindError;
+	TestFalse(TEXT("BindSlots rejects slot 1 constraint Frame1 mismatch"),
+		Backend->BindSlots(Model, Bindings, BindError));
+	TestFalse(TEXT("BindSlots failure populates reference frame mismatch error"), BindError.IsEmpty());
+
+	const FBodyInstance* Slot0Root = Fix0.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+	const FPhysicsActorHandle Slot0Handle = Slot0Root ? Slot0Root->GetPhysicsActorHandle() : nullptr;
+	TestTrue(TEXT("failed BindSlots rolls back slot 0 lease"),
+		!Slot0Handle || Slot0Handle->GetGameThreadAPI().SleepType() != Chaos::ESleepType::NeverSleep);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosAsyncUnregisterDestroySafetyTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.AsyncUnregisterAndDestroySafety",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Parameters)
+{
+	UPhysicsSettings* PhysicsSettings = GetMutableDefault<UPhysicsSettings>();
+	const bool OldTickAsync = PhysicsSettings->bTickPhysicsAsync;
+	const float OldAsyncDt = PhysicsSettings->AsyncFixedTimeStepSize;
+	const bool OldSubstepping = PhysicsSettings->bSubstepping;
+	const bool OldSubsteppingAsync = PhysicsSettings->bSubsteppingAsync;
+	PhysicsSettings->bTickPhysicsAsync = true;
+	PhysicsSettings->AsyncFixedTimeStepSize = 0.005f;
+	PhysicsSettings->bSubstepping = false;
+	PhysicsSettings->bSubsteppingAsync = false;
+
+	auto RestoreSettings = [PhysicsSettings, OldTickAsync, OldAsyncDt, OldSubstepping, OldSubsteppingAsync]()
+	{
+		PhysicsSettings->bTickPhysicsAsync = OldTickAsync;
+		PhysicsSettings->AsyncFixedTimeStepSize = OldAsyncDt;
+		PhysicsSettings->bSubstepping = OldSubstepping;
+		PhysicsSettings->bSubsteppingAsync = OldSubsteppingAsync;
+	};
+
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	if (!TestNotNull(TEXT("async unregister preview world"), World))
+	{
+		RestoreSettings();
+		return false;
+	}
+
+	FCartPoleFixture Fix0;
+	FCartPoleFixture Fix1;
+	FString Error;
+	if (!SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix0, Error)
+		|| !SpawnCartPoleFixture(*World, FVector(400.0, 0.0, 200.0), Fix1, Error))
+	{
+		AddError(Error);
+		Scene.Reset();
+		RestoreSettings();
+		return false;
+	}
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix0, Fix1 }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		Scene.Reset();
+		RestoreSettings();
+		return false;
+	}
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!TestTrue(TEXT("async unregister BindSlots succeeds"), Backend->BindSlots(Model, Bindings, Error)))
+	{
+		AddError(Error);
+		Backend.Reset();
+		Scene.Reset();
+		RestoreSettings();
+		return false;
+	}
+
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 2;
+	Control.TargetsPerSlot = Model.Actuators.Num();
+	Control.JointTargets.Init(0.35f, Control.NumSlots * Control.TargetsPerSlot);
+	TestTrue(TEXT("async initial WriteControl succeeds"), Backend->WriteControl(Control, Error));
+
+	for (int32 TickIdx = 0; TickIdx < 6; ++TickIdx)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	}
+
+	Control.JointTargets.Init(-0.45f, Control.NumSlots * Control.TargetsPerSlot);
+	TestTrue(TEXT("async queued WriteControl before immediate unregister succeeds"), Backend->WriteControl(Control, Error));
+	Backend->UnbindSlots();
+	if (Fix0.Owner)
+	{
+		Fix0.Owner->Destroy();
+	}
+	if (Fix1.Owner)
+	{
+		Fix1.Owner->Destroy();
+	}
+
+	for (int32 TickIdx = 0; TickIdx < 10; ++TickIdx)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	}
+	TestTrue(TEXT("async post-unregister substeps exit cleanly"),
+		AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
+
+	Backend.Reset();
+	Scene.Reset();
+	RestoreSettings();
 	return true;
 }
 
