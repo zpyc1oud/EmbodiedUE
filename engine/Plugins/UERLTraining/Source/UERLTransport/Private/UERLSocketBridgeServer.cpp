@@ -135,6 +135,7 @@ public:
 		if (!Transport || !Transport->Accept(Config.HandshakeTimeoutMs, bStopRequested, AcceptError))
 		{
 			if (!bStopRequested) { UE_LOG(LogUERLTransport, Error, TEXT("[VERIFY] SocketBridge accept failed: %s"), *AcceptError); }
+			CloseActiveTransport();
 			if (!bStopRequested && Handler) { Handler->NotifyBridgeDisconnected(); }
 			return 1;
 		}
@@ -152,10 +153,11 @@ public:
 			if (!ProcessFrame(Header, ReceiveBuffer)) { break; }
 		}
 
-		if (bTerminalErrorResponseSent && !bStopRequested && Transport)
+		if ((bTerminalErrorResponseSent || bGracefulShutdown) && !bStopRequested && Transport)
 		{
 			Transport->WaitForPeerClose(FMath::Min(Config.RequestTimeoutMs, 100u), bStopRequested);
 		}
+		CloseActiveTransport();
 		if (Handler)
 		{
 			if (bGracefulShutdown) { Handler->NotifyBridgeShutdownComplete(); }
@@ -171,10 +173,17 @@ private:
 		if (Transport) { Transport->Interrupt(); }
 	}
 
-	void CloseTransport()
+	// Close sockets on IO loop exit without resetting Transport before Shutdown() joins.
+	void CloseActiveTransport()
 	{
 		BoundPort.Store(0);
-		if (Transport) { Transport->Close(); Transport.Reset(); }
+		if (Transport) { Transport->Close(); }
+	}
+
+	void CloseTransport()
+	{
+		CloseActiveTransport();
+		Transport.Reset();
 		ReceiveBuffer.Empty();
 	}
 
