@@ -39,6 +39,10 @@ Neither planning nor pytest collection runs tests. Use `pytest --collect-only` d
 Commands that run pytest reject `--co`, `--collectonly` and `--collect-only` in `PYTEST_ADDOPTS`.
 `--execute` runs only selected non-UE pytest targets. A pytest failure keeps its exit code.
 Pending UE checks or an empty Python selection return 2. Run any listed docs and boundary checks separately.
+For a configured Windows host, the plan's `e2e_targets` lists smoke tests, changed E2E files and known
+consumers of shared helpers. Use `test e2e --files tests/e2e/test_cartpole_worker.py` for specific files
+instead of `--suite`. File selection is serial; both commands combine repeated `--files` groups without
+duplicates. The Windows PR workflow still runs only the smoke suite when its E2E step is enabled.
 
 Use `check static` instead of the retired `test all --static-only`.
 `test all` does not run lint, type checks, docs, protocol generation checks or architecture checks.
