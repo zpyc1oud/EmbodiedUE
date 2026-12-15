@@ -503,6 +503,87 @@ bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchInContactTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchDuringContact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchInContactTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLRobotMovementTestsPrivate;
+	FSyncPhysicsGuard PhysicsGuard;
+	UUERLPolicyAsset* Asset = LoadPhantomXPolicyAsset(*this);
+	UUERLPolicyAsset* Next = LoadPhantomXPolicyAsset(*this);
+	if (!Asset || !Next)
+	{
+		return false;
+	}
+
+	FPreviewScene Scene(FPreviewScene::ConstructionValues()
+		.SetCreateDefaultLighting(false).SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));
+	UWorld* World = Scene.GetWorld();
+	if (!World || !SpawnGroundBox(*World))
+	{
+		return false;
+	}
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("spawned robot"), Pawn))
+	{
+		return false;
+	}
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+
+	FUERLPolicyRuntimeHost Host;
+	FUERLPolicyRuntimeSettings Settings;
+	Settings.bEnableContactEvents = true;
+	FUERLPolicyRuntimeCallbacks Callbacks;
+	constexpr float TickSeconds = 0.010f;
+	int32 Events = 0;
+	float FirstNewObservationSeconds = 0.0f;
+	FString Error;
+	Callbacks.OnPreControlStep = [&](float ObservationSeconds)
+	{
+		if (Events > 0 && FirstNewObservationSeconds == 0.0f)
+		{
+			FirstNewObservationSeconds = ObservationSeconds;
+		}
+	};
+	Callbacks.OnFootContactChanged = [&](FName Bone, bool, float)
+	{
+		if (++Events == 1)
+		{
+			FUERLPolicyRuntimeSettings NextSettings = Settings;
+			NextSettings.MonitoredBones = { Bone };
+			TestTrue(TEXT("switch during contact succeeds"),
+				Host.SwitchBehavior(*World, *Pawn, *Next, NextSettings, Error));
+		}
+	};
+	if (!TestTrue(TEXT("started contact host"),
+		Host.Start(*World, *Pawn, *Pawn->RobotMesh, *Asset, Settings, Callbacks, Error)))
+	{
+		return false;
+	}
+	Host.Tick(*World, *Pawn, TickSeconds, true, Settings);
+	for (int32 Frame = 0; Frame < 12 && !Events; ++Frame)
+	{
+		TickWorld(World, TickSeconds);
+		Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	}
+	TestEqual(TEXT("old contact dispatch stops when behavior switches"), Events, 1);
+	TestEqual(TEXT("new asset active"), Host.GetActiveAsset(), Next);
+	for (int32 Frame = 0; Frame < 5; ++Frame)
+	{
+		TickWorld(World, TickSeconds);
+		Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	}
+	TestTrue(TEXT("new behavior still receives contacts"), Events > 1);
+	TestTrue(TEXT("first new observation excludes the old step"),
+		FMath::IsNearlyEqual(FirstNewObservationSeconds, TickSeconds, 1.e-4f));
+	Host.Stop();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLRobotMovementAsyncAndStrictGateTest,
 	"UERL.Integration.Policy.RobotMovement.AsyncPhysicsAndStrictGate",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
