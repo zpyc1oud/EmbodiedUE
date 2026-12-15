@@ -67,8 +67,12 @@ namespace
 				static_cast<float>(Values[3]),
 				static_cast<float>(Values[4]),
 				static_cast<float>(Values[5]));
-			TargetRoot.LinearVelocity = SlotGroundRotation.RotateVector(LocalLinear);
+			// Root input is measured at the mesh origin; rebase operates at body transform origins.
+			const FTransform MeshWorld = RecoverGenericRobotRootWorld(
+				(*Slot.CanonicalBodies)[Topology.RootBodyIndex].SlotTransform, TargetRoot.Transform);
 			TargetRoot.AngularVelocity = SlotGroundRotation.RotateVector(LocalAngular);
+			TargetRoot.LinearVelocity = SlotGroundRotation.RotateVector(LocalLinear) + FVector::CrossProduct(
+				TargetRoot.AngularVelocity, TargetRoot.Transform.GetLocation() - MeshWorld.GetLocation());
 		}
 		for (int32 BodyIndex = 0; BodyIndex < InOutBodies.Num(); ++BodyIndex)
 		{

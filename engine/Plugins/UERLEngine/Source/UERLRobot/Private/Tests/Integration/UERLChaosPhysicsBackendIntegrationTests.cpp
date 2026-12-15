@@ -757,6 +757,77 @@ bool FUERLChaosBackendDestroyedTerrainOwnerTest::RunTest(const FString& Paramete
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendMeshVelocityTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.MeshOriginVelocityWithRotatingOffset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendMeshVelocityTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fix;
+	FString Error;
+	if (!World || !SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 500.0), Fix, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	Fix.Mesh->SetAllBodiesSimulatePhysics(true);
+	FUERLSlotCollisionPlan Plan;
+	FUERLCompiledRobotModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	if (Model.Topology.BodyMotionTypes.IsValidIndex(Model.RootBodyIndex))
+	{
+		Model.Topology.BodyMotionTypes[Model.RootBodyIndex] = EUERLBodyMotionType::Simulated;
+	}
+	Model.SlotRootCanonicalTransform[0] = FTransform(FQuat(FVector::UpVector, 0.4), FVector(41.0, -12.0, 7.0));
+	FUERLBoundRobotBatch Batch(World);
+	if (!Batch.Bind(*World, Model, Bindings, Error)) { AddError(Error); return false; }
+
+	FBodyInstance* Body = Fix.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
+	if (!TestNotNull(TEXT("root exists"), Body)) { return false; }
+	Body->SetLinearVelocity(FVector(100.0, -20.0, 30.0), false);
+	Body->SetAngularVelocityInRadians(FVector(0.0, 0.0, 2.0), false);
+	if (!Batch.CaptureState({ 0 }, Error)) { AddError(Error); return false; }
+	const auto& State = Batch.LatestFrame().State;
+	const int32 Root = State.BodyOffset(0, Model.RootBodyIndex);
+	const FVector COMVelocity = Body->GetUnrealWorldVelocity() * 0.01;
+	const FVector Offset = State.BodyPosMeters[Root] - Body->GetCOMPosition() * 0.01;
+	const FVector Correction = FVector::CrossProduct(Body->GetUnrealWorldAngularVelocityInRadians(), Offset);
+	TestTrue(TEXT("COM-only velocity is observably wrong"), Correction.Size() > 0.1);
+	TestTrue(TEXT("velocity is evaluated at recovered mesh origin"),
+		State.BodyLinVelMeters[Root].Equals(COMVelocity + Correction, 1.e-5));
+
+	FUERLSlotResetBatch Reset;
+	FUERLSlotResetEntry& Entry = Reset.Entries.AddDefaulted_GetRef();
+	Entry.SlotIndex = 0;
+	Entry.BodyLinVelMeters.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	Entry.BodyAngVelRad.Init(FVector::ZeroVector, Model.BodiesPerSlot);
+	for (const FName Name : Model.BodyNames)
+	{
+		Entry.BodyWorldTransforms.Add(Fix.Mesh->GetBodyInstance(Name)->GetUnrealWorldTransform());
+	}
+	const FVector MeshVelocity(-0.5, 0.3, 0.1);
+	const FVector Omega(1.0, -1.0, 2.0);
+	const FTransform RootTM = Entry.BodyWorldTransforms[Model.RootBodyIndex];
+	const FVector MeshOrigin = RecoverGenericRobotRootWorld(Model.SlotRootCanonicalTransform[0], RootTM).GetLocation();
+	Entry.BodyLinVelMeters[Model.RootBodyIndex] = MeshVelocity
+		+ FVector::CrossProduct(Omega, RootTM.GetLocation() - MeshOrigin) * 0.01;
+	Entry.BodyAngVelRad[Model.RootBodyIndex] = Omega;
+	if (!Batch.ResetSlots(Reset, Error) || !Batch.CaptureState({ 0 }, Error)) { AddError(Error); return false; }
+	TestTrue(TEXT("reset converts origin velocity to COM and back"),
+		Batch.LatestFrame().State.BodyLinVelMeters[Root].Equals(MeshVelocity, 1.e-5));
+	Batch.Unbind();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLChaosBackendRootImpulseTest,
 	"UERL.Integration.Robot.ChaosPhysicsBackend.ApplyRootImpulsesChangesVelocity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

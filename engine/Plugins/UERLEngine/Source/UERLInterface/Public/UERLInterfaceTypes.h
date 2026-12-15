@@ -66,7 +66,7 @@ struct FUERLActuatorConfig
 	/** Identify the reflected coordinate type and coordinate name. */
 	FString CoordinateType;
 	FString Coordinate;
-	/** Identify the target unit and derived control mode. */
+	/** Identify the target unit and explicit control mode. */
 	FString Unit;
 	FString TargetMode;
 	/** Store the unified actuator law coefficients in SI units. */

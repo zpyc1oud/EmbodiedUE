@@ -747,25 +747,30 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		{
 			return ArtifactFail(OutError, FString::Printf(TEXT("robot_runtime.actuators[%d].%s missing or invalid"), Index, Field));
 		};
-		double Column = 0.0;
-		if (!Object.HasTypedField<EJson::Number>(TEXT("index")) || !Object.TryGetNumberField(TEXT("index"), Column) || Column != Index)
+		const auto StringField = [&Object](const TCHAR* Name, FString& Value)
 		{
-			return Invalid(TEXT("index"));
-		}
+			return Object.HasTypedField<EJson::String>(Name) && Object.TryGetStringField(Name, Value);
+		};
+		const auto NumberField = [&Object](const TCHAR* Name, double& Value)
+		{
+			return Object.HasTypedField<EJson::Number>(Name) && Object.TryGetNumberField(Name, Value);
+		};
+		double Column = 0.0;
+		if (!NumberField(TEXT("index"), Column) || Column != Index) { return Invalid(TEXT("index")); }
 		FUERLPolicyRobotRuntimeActuator& Actuator = ParsedRuntime.Actuators.AddDefaulted_GetRef();
 		FString JointText;
-		if (!Object.TryGetStringField(TEXT("joint"), JointText)) { return Invalid(TEXT("joint")); }
+		if (!StringField(TEXT("joint"), JointText)) { return Invalid(TEXT("joint")); }
 		Actuator.JointName = FName(*JointText);
 		if (SeenJoints.Contains(Actuator.JointName)) { return Invalid(TEXT("joint")); }
 		SeenJoints.Add(Actuator.JointName);
-		if (!Object.HasTypedField<EJson::String>(TEXT("coordinate")) || !Object.TryGetStringField(TEXT("coordinate"), Actuator.Coordinate)) { return Invalid(TEXT("coordinate")); }
-		if (!Object.HasTypedField<EJson::String>(TEXT("axis")) || !Object.TryGetStringField(TEXT("axis"), Actuator.Axis)) { return Invalid(TEXT("axis")); }
-		if (!Object.HasTypedField<EJson::String>(TEXT("target_mode")) || !Object.TryGetStringField(TEXT("target_mode"), Actuator.TargetMode)) { return Invalid(TEXT("target_mode")); }
-		if (!Object.HasTypedField<EJson::String>(TEXT("unit")) || !Object.TryGetStringField(TEXT("unit"), Actuator.Unit)) { return Invalid(TEXT("unit")); }
-		if (!Object.HasTypedField<EJson::Number>(TEXT("stiffness")) || !Object.TryGetNumberField(TEXT("stiffness"), Actuator.Stiffness)) { return Invalid(TEXT("stiffness")); }
-		if (!Object.HasTypedField<EJson::Number>(TEXT("damping")) || !Object.TryGetNumberField(TEXT("damping"), Actuator.Damping)) { return Invalid(TEXT("damping")); }
-		if (!Object.HasTypedField<EJson::Number>(TEXT("effort_limit")) || !Object.TryGetNumberField(TEXT("effort_limit"), Actuator.EffortLimit)) { return Invalid(TEXT("effort_limit")); }
-		if (!Object.HasTypedField<EJson::Number>(TEXT("default_position")) || !Object.TryGetNumberField(TEXT("default_position"), Actuator.DefaultPosition)) { return Invalid(TEXT("default_position")); }
+		if (!StringField(TEXT("coordinate"), Actuator.Coordinate)) { return Invalid(TEXT("coordinate")); }
+		if (!StringField(TEXT("axis"), Actuator.Axis)) { return Invalid(TEXT("axis")); }
+		if (!StringField(TEXT("target_mode"), Actuator.TargetMode)) { return Invalid(TEXT("target_mode")); }
+		if (!StringField(TEXT("unit"), Actuator.Unit)) { return Invalid(TEXT("unit")); }
+		if (!NumberField(TEXT("stiffness"), Actuator.Stiffness)) { return Invalid(TEXT("stiffness")); }
+		if (!NumberField(TEXT("damping"), Actuator.Damping)) { return Invalid(TEXT("damping")); }
+		if (!NumberField(TEXT("effort_limit"), Actuator.EffortLimit)) { return Invalid(TEXT("effort_limit")); }
+		if (!NumberField(TEXT("default_position"), Actuator.DefaultPosition)) { return Invalid(TEXT("default_position")); }
 		if (const TCHAR* Field = Actuator.InvalidField()) { return Invalid(Field); }
 		if (Object.Values.Num() != 10) { return Invalid(TEXT("unknown_field")); }
 	}
@@ -779,6 +784,19 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	if (!ParsedAction.ParseJson(ActionObject->ToSharedRef(), OutError))
 	{
 		return false;
+	}
+
+	int64 Columns = 0;
+	for (const FName Field : ParsedAction.CommandFields)
+	{
+		const FUERLPlanOp* Op = ParsedAction.Ops.FindByPredicate(
+			[Field](const FUERLPlanOp& Candidate) { return Candidate.OutputName == Field; });
+		if (!Op) { return ArtifactFail(OutError, TEXT("invalid action_plan.command_fields")); }
+		Columns += Op->Width;
+	}
+	if (Columns != ParsedRuntime.Actuators.Num())
+	{
+		return ArtifactFail(OutError, TEXT("robot_runtime.actuators count differs from action_plan.command_fields width"));
 	}
 
 	for (int32 OpIndex = 0; OpIndex < ParsedObservation.Ops.Num(); ++OpIndex)

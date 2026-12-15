@@ -222,6 +222,10 @@ class RobotRuntimeActuator:
                     code="ARTIFACT_MISSING_FIELD",
                     path=f"{path}.{key}",
                 )
+        if type(mapping["index"]) is not int or mapping["index"] < 0:
+            raise ConfigError(
+                f"invalid actuator binding at {path}.index", code="ARTIFACT_TYPE_MISMATCH", path=f"{path}.index"
+            )
         return cls(
             index=mapping["index"],
             joint=mapping["joint"],

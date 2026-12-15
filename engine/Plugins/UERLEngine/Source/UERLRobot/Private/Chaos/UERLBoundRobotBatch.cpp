@@ -175,8 +175,11 @@ namespace
 				Particle.SetKinematicTarget(Chaos::FKinematicTarget());
 			}
 			FPhysicsInterface::SetGlobalPose_AssumesLocked(Handle, Entry.BodyWorldTransforms[BodyIdx], false);
-			FPhysicsInterface::SetLinearVelocity_AssumesLocked(
-				Handle, Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, true);
+			const FVector COMOffset = Entry.BodyWorldTransforms[BodyIdx].TransformVectorNoScale(
+				FPhysicsInterface::GetComTransformLocal_AssumesLocked(Handle).GetLocation());
+			const FVector COMVelocity = Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm
+				+ FVector::CrossProduct(Entry.BodyAngVelRad[BodyIdx], COMOffset);
+			FPhysicsInterface::SetLinearVelocity_AssumesLocked(Handle, COMVelocity, true);
 			FPhysicsInterface::SetAngularVelocity_AssumesLocked(Handle, Entry.BodyAngVelRad[BodyIdx], true);
 			FPhysicsInterface::WakeUp_AssumesLocked(Handle);
 		}

@@ -367,6 +367,14 @@ class PolicyArtifact:
                 code="ARTIFACT_OBS_WIDTH_MISMATCH",
                 path="observation_plan.group_widths.policy",
             )
+        widths = {op.output: op.width for op in self.action_plan.ops}
+        columns = sum(widths[name] for name in self.action_plan.command_fields)
+        if columns != len(self.robot_runtime.actuators):
+            raise ConfigError(
+                f"action plan produces {columns} columns for {len(self.robot_runtime.actuators)} actuators",
+                code="ARTIFACT_ACTION_WIDTH_MISMATCH",
+                path="robot_runtime.actuators",
+            )
         if output_width != self.action_plan.policy_width:
             raise ConfigError(
                 f"ONNX output dim {output_width} != action_plan.policy_width {self.action_plan.policy_width}",

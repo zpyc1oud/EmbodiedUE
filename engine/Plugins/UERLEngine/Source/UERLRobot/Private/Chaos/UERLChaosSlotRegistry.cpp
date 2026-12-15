@@ -992,8 +992,10 @@ bool InitializeUERLChaosRobotBodies(
 	{
 		FBodyInstance* Body = BodyInstances[BodyIndex];
 		FUERLGenericRobotCanonicalBody& Canonical = OutCanonicalBodies.AddDefaulted_GetRef();
-		Canonical.SlotTransform = Body->GetUnrealWorldTransform().GetRelativeTransform(CanonicalFrame);
-		Canonical.SlotLinearVelocity = InvGroundRot.RotateVector(Body->GetUnrealWorldVelocity());
+		const FTransform BodyWorld = Body->GetUnrealWorldTransform();
+		Canonical.SlotTransform = BodyWorld.GetRelativeTransform(CanonicalFrame);
+		Canonical.SlotLinearVelocity = InvGroundRot.RotateVector(
+			Body->GetUnrealWorldVelocityAtPoint(BodyWorld.GetLocation()));
 		Canonical.SlotAngularVelocity = InvGroundRot.RotateVector(Body->GetUnrealWorldAngularVelocityInRadians());
 	}
 	return true;

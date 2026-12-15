@@ -305,7 +305,9 @@ def export_policy_offline(
                     mismatch += f"[{i}].{field}"
                     break
             raise ConfigError(
-                f"{mismatch} differs from the training export binding", code="EXPORT_CONTRACT_MISMATCH", path=mismatch
+                f"robot runtime differs from the training export binding at {mismatch}",
+                code="EXPORT_CONTRACT_MISMATCH",
+                path=mismatch,
             )
     if (
         config.task_id != contract.task_id
