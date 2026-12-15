@@ -155,7 +155,7 @@ def _action_columns(plan: ActionPlan, runtime: RobotRuntime) -> list[dict[str, A
             path="action_plan.ops",
         )
 
-    columns = []
+    columns: list[dict[str, Any]] = []
     for field in plan.command_fields:
         for offset in range(producers[field].width):
             joint = runtime.actuators[len(columns)].joint
