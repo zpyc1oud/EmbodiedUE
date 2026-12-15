@@ -584,6 +584,94 @@ bool FUERLRobotMovementSwitchInContactTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchInOverrunTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchDuringOverrun",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchInOverrunTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLRobotMovementTestsPrivate;
+	FSyncPhysicsGuard PhysicsGuard;
+	UUERLPolicyAsset* Asset = LoadPhantomXPolicyAsset(*this);
+	UUERLPolicyAsset* Next = LoadPhantomXPolicyAsset(*this);
+	if (!Asset || !Next)
+	{
+		return false;
+	}
+
+	FPreviewScene Scene(FPreviewScene::ConstructionValues()
+		.SetCreateDefaultLighting(false).SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));
+	UWorld* World = Scene.GetWorld();
+	if (!World || !SpawnGroundBox(*World))
+	{
+		return false;
+	}
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("spawned robot"), Pawn))
+	{
+		return false;
+	}
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+
+	FUERLPolicyRuntimeHost Host;
+	FUERLPolicyRuntimeSettings Settings;
+	FUERLPolicyRuntimeCallbacks Callbacks;
+	constexpr float TickSeconds = 0.010f;
+	constexpr float OverrunSeconds = 0.050f;
+	int32 Overruns = 0;
+	TArray<double> CompletedObservations;
+	FString Error;
+	Callbacks.OnOverrun = [&](float, float, float)
+	{
+		++Overruns;
+		UUERLPolicyAsset& Replacement = Host.GetActiveAsset() == Asset ? *Next : *Asset;
+		TestTrue(TEXT("overrun handler switches to a compatible policy"),
+			Host.SwitchBehavior(*World, *Pawn, Replacement, Settings, Error));
+	};
+	if (!TestTrue(TEXT("started overrun host"),
+		Host.Start(*World, *Pawn, *Pawn->RobotMesh, *Asset, Settings, Callbacks, Error)))
+	{
+		return false;
+	}
+	Host.GetController().SetTraceStepCallback([&](const FUERLPolicyStepTrace& Trace)
+	{
+		if (!Trace.bBootstrap)
+		{
+			CompletedObservations.Add(Trace.ObservationDtSeconds);
+		}
+	});
+	Host.Tick(*World, *Pawn, TickSeconds, true, Settings);
+
+	TickWorld(World, TickSeconds);
+	Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	TestEqual(TEXT("control completes before the overrun"), CompletedObservations.Num(), 1);
+	CompletedObservations.Reset();
+
+	TickWorld(World, OverrunSeconds);
+	Host.Tick(*World, *Pawn, OverrunSeconds, false, Settings);
+	TestEqual(TEXT("one overrun switches behavior"), Overruns, 1);
+	TestEqual(TEXT("replacement active after overrun"), Host.GetActiveAsset(), Next);
+	TestTrue(TEXT("neither behavior consumes the interrupted observation"), CompletedObservations.IsEmpty());
+
+	for (int32 Frame = 0; Frame < 3; ++Frame)
+	{
+		TickWorld(World, TickSeconds);
+		Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	}
+	TestEqual(TEXT("overrun is not repeated on normal ticks"), Overruns, 1);
+	TestEqual(TEXT("replacement completes all three normal steps"), CompletedObservations.Num(), 3);
+	for (double Seconds : CompletedObservations)
+	{
+		TestTrue(TEXT("replacement observes only the new solver window"),
+			FMath::IsNearlyEqual(Seconds, static_cast<double>(TickSeconds), 1.e-4));
+	}
+	TestEqual(TEXT("replacement remains active"), Host.GetActiveAsset(), Next);
+	Host.Stop();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLRobotMovementAsyncAndStrictGateTest,
 	"UERL.Integration.Policy.RobotMovement.AsyncPhysicsAndStrictGate",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
