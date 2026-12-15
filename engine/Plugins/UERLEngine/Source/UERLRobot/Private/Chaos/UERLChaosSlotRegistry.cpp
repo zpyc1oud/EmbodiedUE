@@ -54,7 +54,7 @@ namespace
 		return true;
 	}
 
-	bool ValidateActuatorOverrides(const FUERLPhysicsModel& Model, FString& OutError)
+	bool ValidateActuatorOverrides(const FUERLCompiledRobotModel& Model, FString& OutError)
 	{
 		const int32 Expected = Model.NumSlots * Model.Actuators.Num();
 		return ValidateNonNegativeFloatArray(Model.ActuatorStiffness, Expected, false, TEXT("ActuatorStiffness"), OutError)
@@ -62,7 +62,7 @@ namespace
 			&& ValidateNonNegativeFloatArray(Model.ActuatorEffortLimit, Expected, false, TEXT("ActuatorEffortLimit"), OutError);
 	}
 
-	bool ValidateMassOverrides(const FUERLPhysicsModel& Model, FString& OutError)
+	bool ValidateMassOverrides(const FUERLCompiledRobotModel& Model, FString& OutError)
 	{
 		const int32 Expected = Model.NumSlots * Model.BodiesPerSlot;
 		if (!ValidateNonNegativeFloatArray(Model.BodyMassScales, Expected, true, TEXT("BodyMassScales"), OutError))
@@ -113,7 +113,7 @@ namespace
 	}
 
 	FUERLCollisionIsolation ResolveSlotCollisionIsolation(
-		const FUERLPhysicsModel& Model,
+		const FUERLCompiledRobotModel& Model,
 		int32 SlotIdx,
 		const FUERLSlotRuntimeBinding& Binding)
 	{
@@ -302,19 +302,19 @@ FUERLChaosSlotRegistry::~FUERLChaosSlotRegistry()
 
 bool FUERLChaosSlotRegistry::Bind(
 	UWorld& World,
-	const FUERLPhysicsModel& InModel,
+	const FUERLCompiledRobotModel& InModel,
 	TConstArrayView<FUERLSlotRuntimeBinding> Bindings,
 	FString& OutError)
 {
 	Unbind();
 	if (InModel.NumSlots <= 0 || Bindings.Num() != InModel.NumSlots)
 	{
-		OutError = TEXT("Chaos backend BindSlots requires matching positive NumSlots and Bindings");
+		OutError = TEXT("Chaos batch Bind requires matching positive NumSlots and Bindings");
 		return false;
 	}
 	if (InModel.BodiesPerSlot <= 0 || InModel.BodyNames.Num() != InModel.BodiesPerSlot)
 	{
-		OutError = TEXT("Chaos backend BindSlots requires valid BodyNames matching BodiesPerSlot");
+		OutError = TEXT("Chaos batch Bind requires valid BodyNames matching BodiesPerSlot");
 		return false;
 	}
 
@@ -322,6 +322,8 @@ bool FUERLChaosSlotRegistry::Bind(
 	CachedModel.JointChildRefFrame.Init(FTransform::Identity, CachedModel.JointsPerSlot);
 	CachedModel.JointParentRefFrame.Init(FTransform::Identity, CachedModel.JointsPerSlot);
 	SlotCaches.SetNum(InModel.NumSlots);
+	FlatTargetsBuffer.Init(0.0f, InModel.NumSlots * CachedModel.Actuators.Num());
+	FlatTorqueScalesBuffer.Init(1.0f, InModel.NumSlots);
 
 	for (int32 SlotIdx = 0; SlotIdx < InModel.NumSlots; ++SlotIdx)
 	{
@@ -399,8 +401,6 @@ bool FUERLChaosSlotRegistry::Bind(
 				return false;
 			}
 		}
-		Cache.CachedTargets.Init(0.0f, CachedModel.Actuators.Num());
-		Cache.ContactAgeSteps.SetNumZeroed(CachedModel.BodiesPerSlot);
 		RefreshPermittedGroundComponents(Cache);
 	}
 
@@ -415,7 +415,8 @@ bool FUERLChaosSlotRegistry::Bind(
 		|| !CachedModel.BodyComOffsetsMeters.IsEmpty();
 	if (!ValidateActuatorOverrides(CachedModel, OutError)
 		|| (bHasInitialMassOverrides && !ApplyMassProperties(CachedModel, OutError))
-		|| !SimCallbackHost.Register(World, CachedModel, SlotCaches, OutError))
+		|| !SimCallbackHost.Register(
+			World, CachedModel, SlotCaches, FlatTargetsBuffer, FlatTorqueScalesBuffer, OutError))
 	{
 		Unbind();
 		return false;
@@ -486,7 +487,9 @@ void FUERLChaosSlotRegistry::Unbind()
 		Cache.FrictionMaterial.Reset();
 	}
 	SlotCaches.Reset();
-	CachedModel = FUERLPhysicsModel();
+	FlatTargetsBuffer.Reset();
+	FlatTorqueScalesBuffer.Reset();
+	CachedModel = FUERLCompiledRobotModel();
 	bBound = false;
 }
 
@@ -610,47 +613,50 @@ void FUERLChaosSlotRegistry::InvalidateStaleSlots()
 
 namespace
 {
-	void ResizeSlotActuatorCaches(TArray<FUERLChaosSlotCache>& SlotCaches, int32 NewActuatorCount)
+	void ResizeFlatTargetBuffer(TArray<float>& Buffer, int32 NumSlots, int32 OldActuatorCount, int32 NewActuatorCount)
 	{
-		for (FUERLChaosSlotCache& Cache : SlotCaches)
+		if (OldActuatorCount == NewActuatorCount)
 		{
-			if (Cache.CachedTargets.Num() != NewActuatorCount)
+			return;
+		}
+		TArray<float> Resized;
+		Resized.SetNumZeroed(FMath::Max(0, NumSlots * NewActuatorCount));
+		const int32 CopyCount = FMath::Min(OldActuatorCount, NewActuatorCount);
+		if (CopyCount > 0)
+		{
+			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 			{
-				Cache.CachedTargets.SetNumZeroed(NewActuatorCount);
-			}
-			if (!Cache.CachedVelocityTargets.IsEmpty() && Cache.CachedVelocityTargets.Num() != NewActuatorCount)
-			{
-				Cache.CachedVelocityTargets.SetNumZeroed(NewActuatorCount);
-			}
-			if (!Cache.CachedFeedforwardEfforts.IsEmpty() && Cache.CachedFeedforwardEfforts.Num() != NewActuatorCount)
-			{
-				Cache.CachedFeedforwardEfforts.SetNumZeroed(NewActuatorCount);
+				FMemory::Memcpy(
+					Resized.GetData() + SlotIdx * NewActuatorCount,
+					Buffer.GetData() + SlotIdx * OldActuatorCount,
+					static_cast<SIZE_T>(CopyCount) * sizeof(float));
 			}
 		}
+		Buffer = MoveTemp(Resized);
 	}
 }
 
 bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 	UWorld& World,
 	EUERLPhysicsModelFlags Flags,
-	const FUERLPhysicsModel& NewModel,
+	const FUERLCompiledRobotModel& NewModel,
 	FString& OutError)
 {
 	if (!bBound)
 	{
-		OutError = TEXT("Chaos backend NotifyModelChanged called before BindSlots");
+		OutError = TEXT("Chaos batch UpdateModel called before Bind");
 		return false;
 	}
 	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
 	{
-		if (!ValidateSlotBinding(SlotIdx, TEXT("NotifyModelChanged"), OutError))
+		if (!ValidateSlotBinding(SlotIdx, TEXT("UpdateModel"), OutError))
 		{
 			SlotCaches[SlotIdx].bBindingInvalidated = true;
 			SimCallbackHost.InvalidateSlots({ SlotIdx });
 			return false;
 		}
 	}
-	FUERLPhysicsModel StagedModel = CachedModel;
+	FUERLCompiledRobotModel StagedModel = CachedModel;
 	bool bCallbackTopologyDirty = false;
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
@@ -682,16 +688,22 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 		StagedModel.SlotCollisionIsolation = NewModel.SlotCollisionIsolation;
 		bCallbackTopologyDirty = true;
 	}
+	TArray<float> StagedTargets = FlatTargetsBuffer;
+	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
+	{
+		ResizeFlatTargetBuffer(StagedTargets, SlotCaches.Num(), CachedModel.Actuators.Num(), StagedModel.Actuators.Num());
+	}
 	if (bCallbackTopologyDirty)
 	{
-		if (!SimCallbackHost.UpdateTopology(World, StagedModel, SlotCaches, OutError))
+		if (!SimCallbackHost.UpdateTopology(
+			World, StagedModel, SlotCaches, StagedTargets, FlatTorqueScalesBuffer, OutError))
 		{
 			return false;
 		}
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
-		ResizeSlotActuatorCaches(SlotCaches, StagedModel.Actuators.Num());
+		FlatTargetsBuffer = MoveTemp(StagedTargets);
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Mass))
 	{
@@ -756,7 +768,7 @@ void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSl
 	});
 }
 
-bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model, FString& OutError)
+bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLCompiledRobotModel& Model, FString& OutError)
 {
 	if (!ValidateMassOverrides(Model, OutError))
 	{

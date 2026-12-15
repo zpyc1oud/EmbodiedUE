@@ -424,28 +424,21 @@ bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Pa
 		return false;
 	}
 
-	bool bImmediate = false;
-	if (!TestTrue(TEXT("Crossfade BeginHotSwap starts"),
-		Controller.BeginHotSwap(*World, ValidBytes, Config, 0.02f, bImmediate, Error)))
-	{
-		AddError(Error);
-		return false;
-	}
-	TestFalse(TEXT("Crossfade is not immediate"), bImmediate);
-	TestTrue(TEXT("Controller reports crossfading"), Controller.IsCrossfading());
+	const TArray<uint8> InvalidBytes = { 0x01, 0x02, 0x03 };
+	FString RejectErr;
+	TestFalse(
+		TEXT("HotSwap rejects malformed candidate bytes atomically"),
+		Controller.HotSwap(*World, InvalidBytes, Config, RejectErr));
+	TestTrue(TEXT("Rejected HotSwap keeps controller initialized"), Controller.IsInitialized());
+	TestTrue(
+		TEXT("Active controller continues stepping after rejected HotSwap"),
+		Controller.Step(Commands, { 0.02, 0.005 }, Error, true, false));
 
-	Controller.SetTraceStepCallback([RobotActor](const FUERLPolicyStepTrace&)
-	{
-		if (IsValid(RobotActor))
-		{
-			RobotActor->Destroy();
-		}
-	});
-	FString StepErr;
-	const bool bStepOk = Controller.Step(Commands, { 0.02, 0.005 }, StepErr, true, false);
-	TestFalse(TEXT("Step fails when final crossfade ReconfigureInPlace fails"), bStepOk);
-	TestFalse(TEXT("Failed crossfade commit clears crossfading state"), Controller.IsCrossfading());
-	TestFalse(TEXT("Failed crossfade commit marks controller uninitialized/faulted instead of claiming recovery"),
+	RobotActor->Destroy();
+	FString SwapErr;
+	const bool bSwapOk = Controller.HotSwap(*World, ValidBytes, Config, SwapErr);
+	TestFalse(TEXT("HotSwap fails when live binding was destroyed before reconfigure"), bSwapOk);
+	TestFalse(TEXT("Failed HotSwap shuts down controller instead of claiming recovery"),
 		Controller.IsInitialized());
 	return true;
 }

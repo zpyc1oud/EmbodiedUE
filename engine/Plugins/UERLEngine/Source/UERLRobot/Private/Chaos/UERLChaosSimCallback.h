@@ -19,23 +19,25 @@ public:
 
 	bool Register(
 		UWorld& World,
-		const FUERLPhysicsModel& Model,
+		const FUERLCompiledRobotModel& Model,
 		TConstArrayView<FUERLChaosSlotCache> Slots,
+		TConstArrayView<float> FlatTargets,
+		TConstArrayView<float> FlatTorqueScales,
 		FString& OutError);
 
 	bool UpdateTopology(
 		UWorld& World,
-		const FUERLPhysicsModel& Model,
+		const FUERLCompiledRobotModel& Model,
 		TConstArrayView<FUERLChaosSlotCache> Slots,
+		TConstArrayView<float> FlatTargets,
+		TConstArrayView<float> FlatTorqueScales,
 		FString& OutError);
 
 	void Unregister();
 	bool IsRegistered() const;
 
-	void PublishControl(
-		TConstArrayView<FUERLChaosSlotCache> Slots,
-		int32 TargetsPerSlot,
-		bool bTorqueScalesChanged);
+	void PublishTargets(TConstArrayView<float> FlatTargets);
+	void PublishTorqueScales(TConstArrayView<float> SlotTorqueScales);
 
 	void MarkSlotsReset(
 		TConstArrayView<int32> ResetSlotIndices,
@@ -52,7 +54,7 @@ public:
 	bool ConsumeContacts(
 		TConstArrayView<int32> SlotIndices,
 		double FallbackStepSeconds,
-		TArray<FUERLChaosSlotCache>& Slots,
+		TConstArrayView<FUERLChaosSlotCache> Slots,
 		FUERLPhysicsContacts& OutContacts,
 		FString& OutError);
 

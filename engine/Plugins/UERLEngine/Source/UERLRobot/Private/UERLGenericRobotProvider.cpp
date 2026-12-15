@@ -7,7 +7,7 @@
 #include "UERLGenericRobotObservationSampler.h"
 #include "UERLGenericRobotResetApplier.h"
 #include "UERLGenericRobotStateFields.h"
-#include "UERLPhysicsBackend.h"
+#include "UERLBoundRobotBatch.h"
 #include "UERLRobotLog.h"
 #include "UERLRobotObservationPlan.h"
 
@@ -51,7 +51,6 @@ namespace
 			mutable bool bHasRootTransformCheck = false;
 			mutable bool bLastRootTransformValid = true;
 			TArray<FUERLGenericRobotCanonicalBody> CanonicalBodies;
-			TArray<float> Targets;
 			mutable TArray<float> TerrainHeightValues;
 			mutable TArray<FVector> TerrainHeightWorldHits;
 			mutable TArray<uint8> TerrainHeightHitValid;
@@ -183,7 +182,6 @@ namespace
 				Slot.TerrainBoundsOriginOffset = Item.TerrainBoundsOriginOffset;
 				Slot.bTerrainBoundsValid = Item.bTerrainBoundsValid;
 				Slot.CanonicalBodies = MoveTemp(Item.CanonicalBodies);
-				Slot.Targets = MoveTemp(Item.Targets);
 				Slot.TerrainHeightValues.SetNumUninitialized(UERLTerrainHeightScanWidth);
 				Slot.TerrainHeightWorldHits.SetNumZeroed(UERLTerrainHeightScanWidth);
 				Slot.TerrainHeightHitValid.SetNumZeroed(UERLTerrainHeightScanWidth);
@@ -192,16 +190,49 @@ namespace
 				Slot.bOwnsActor = Item.bOwnsActor;
 				Slot.ComponentLease = MoveTemp(Item.ComponentLease);
 			}
-			PhysicsBackend = CreateUERLChaosPhysicsBackend(&World);
+			const int32 TargetsPerSlot = Actuators.Num();
+			FlatTargets.SetNumZeroed(Slots.Num() * TargetsPerSlot);
+			FlatTorqueScales.Init(CurrentTorqueScale, Slots.Num());
+			for (int32 SlotId = 0; SlotId < Spawned.Num(); ++SlotId)
+			{
+				const int32 CopyCount = FMath::Min(TargetsPerSlot, Spawned[SlotId].Targets.Num());
+				if (CopyCount > 0)
+				{
+					FMemory::Memcpy(
+						FlatTargets.GetData() + SlotId * TargetsPerSlot,
+						Spawned[SlotId].Targets.GetData(),
+						static_cast<SIZE_T>(CopyCount) * sizeof(float));
+				}
+			}
+			PhysicsBatch = FUERLBoundRobotBatch(&World);
 			TArray<FUERLSlotRuntimeBinding> Bindings;
 			BuildPhysicsModelAndBindings(Bindings);
-			if (!PhysicsBackend->BindSlots(PhysicsModel, Bindings, OutError))
+			if (!PhysicsBatch.Bind(World, PhysicsModel, Bindings, OutError))
 			{
 				DestroySlots();
 				return false;
 			}
-			CachedPhysicsContacts.Resize(Slots.Num(), Topology.BodyNames.Num());
+			if (TargetsPerSlot > 0 && !PhysicsBatch.WriteTargets(FlatTargets, {}, OutError))
+			{
+				DestroySlots();
+				return false;
+			}
 			return true;
+		}
+
+		bool ApplyFlatTargets(TConstArrayView<float> Targets, FString& OutError)
+		{
+			if (!PhysicsBatch.IsBound() || Slots.Num() != 1 || Targets.Num() != Actuators.Num())
+			{
+				OutError = TEXT("generic SkeletalMesh Robot direct target write requires a bound single-slot batch matching actuator count");
+				return false;
+			}
+			FlatTargets.SetNumUninitialized(Targets.Num());
+			FMemory::Memcpy(
+				FlatTargets.GetData(),
+				Targets.GetData(),
+				static_cast<SIZE_T>(Targets.Num()) * sizeof(float));
+			return PhysicsBatch.WriteTargets(FlatTargets, {}, OutError);
 		}
 
 		virtual bool ApplyCommands(const FUERLNamedActionReader& Reader, FString& OutError) override
@@ -223,30 +254,22 @@ namespace
 				return false;
 			}
 			const int32 TargetsPerSlot = Actuators.Num();
-			CachedPhysicsControl.NumSlots = Slots.Num();
-			CachedPhysicsControl.TargetsPerSlot = TargetsPerSlot;
-			CachedPhysicsControl.JointTargets.SetNumUninitialized(Slots.Num() * TargetsPerSlot);
-			CachedPhysicsControl.SlotTorqueScale.Init(CurrentTorqueScale, Slots.Num());
-			CachedPhysicsControl.DirtySlotIndices.Reset();
+			if (ActionBinding->Field.Width != TargetsPerSlot)
+			{
+				OutError = TEXT("generic SkeletalMesh Robot actuator target width mismatch");
+				return false;
+			}
+			FlatTargets.SetNumUninitialized(Slots.Num() * TargetsPerSlot);
 			for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
 			{
-				FSlot& Slot = Slots[SlotId];
-				if (!Reader.ReadVector(SlotId, *ActionBinding, Slot.Targets))
+				TArrayView<float> SlotView(FlatTargets.GetData() + SlotId * TargetsPerSlot, TargetsPerSlot);
+				if (!Reader.ReadVector(SlotId, *ActionBinding, SlotView))
 				{
 					OutError = TEXT("generic SkeletalMesh Robot could not read robot.actuator.target");
 					return false;
 				}
-				if (Slot.Targets.Num() != TargetsPerSlot)
-				{
-					OutError = TEXT("generic SkeletalMesh Robot actuator target width mismatch");
-					return false;
-				}
-				FMemory::Memcpy(
-					CachedPhysicsControl.JointTargets.GetData() + SlotId * TargetsPerSlot,
-					Slot.Targets.GetData(),
-					static_cast<SIZE_T>(TargetsPerSlot) * sizeof(float));
 			}
-			return PhysicsBackend.IsValid() && PhysicsBackend->WriteControl(CachedPhysicsControl, OutError);
+			return PhysicsBatch.IsBound() && PhysicsBatch.WriteTargets(FlatTargets, {}, OutError);
 		}
 
 		virtual bool SetTorqueScale(float Scale, FString& OutError) override
@@ -259,26 +282,10 @@ namespace
 			}
 			const float Clamped = FMath::Clamp(Scale, 0.0f, 2.0f);
 			CurrentTorqueScale = Clamped;
-			if (PhysicsBackend.IsValid() && !Slots.IsEmpty())
+			if (PhysicsBatch.IsBound() && !Slots.IsEmpty())
 			{
-				const int32 TargetsPerSlot = Actuators.Num();
-				CachedPhysicsControl.NumSlots = Slots.Num();
-				CachedPhysicsControl.TargetsPerSlot = TargetsPerSlot;
-				CachedPhysicsControl.JointTargets.SetNumZeroed(Slots.Num() * TargetsPerSlot);
-				CachedPhysicsControl.SlotTorqueScale.Init(CurrentTorqueScale, Slots.Num());
-				CachedPhysicsControl.DirtySlotIndices.Reset();
-				for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
-				{
-					const int32 CopyCount = FMath::Min(TargetsPerSlot, Slots[SlotId].Targets.Num());
-					if (CopyCount > 0)
-					{
-						FMemory::Memcpy(
-							CachedPhysicsControl.JointTargets.GetData() + SlotId * TargetsPerSlot,
-							Slots[SlotId].Targets.GetData(),
-							static_cast<SIZE_T>(CopyCount) * sizeof(float));
-					}
-				}
-				return PhysicsBackend->WriteControl(CachedPhysicsControl, OutError);
+				FlatTorqueScales.Init(CurrentTorqueScale, Slots.Num());
+				return PhysicsBatch.SetTorqueScales(FlatTorqueScales, {}, OutError);
 			}
 			return true;
 		}
@@ -331,22 +338,23 @@ namespace
 				}
 			}
 
-			FUERLPhysicsModel CandidateModel = PhysicsModel;
+			FUERLCompiledRobotModel CandidateModel = PhysicsModel;
 			CandidateModel.Actuators.Reset(NewActuators.Num());
 			CandidateModel.Actuators.Append(NewActuators.GetData(), NewActuators.Num());
-			if (PhysicsBackend.IsValid()
-				&& !PhysicsBackend->NotifyModelChanged(EUERLPhysicsModelFlags::Actuators, CandidateModel, OutError))
+			if (PhysicsBatch.IsBound()
+				&& !PhysicsBatch.UpdateModel(EUERLPhysicsModelFlags::Actuators, CandidateModel, OutError))
 			{
 				return false;
 			}
 
 			PhysicsModel = MoveTemp(CandidateModel);
-			for (FSlot& Slot : Slots)
+			FlatTargets.SetNumUninitialized(Slots.Num() * NewActuators.Num());
+			for (int32 SlotId = 0; SlotId < Slots.Num(); ++SlotId)
 			{
-				Slot.Targets.SetNum(NewActuators.Num());
+				float* Dst = FlatTargets.GetData() + SlotId * NewActuators.Num();
 				for (int32 Index = 0; Index < NewActuators.Num(); ++Index)
 				{
-					Slot.Targets[Index] = NewActuators[Index].TargetMode == TEXT("position")
+					Dst[Index] = NewActuators[Index].TargetMode == TEXT("position")
 						? static_cast<float>(NewActuators[Index].DefaultPosition) : 0.0f;
 				}
 			}
@@ -361,7 +369,7 @@ namespace
 
 		virtual bool IsLiveBindingValid() const override
 		{
-			if (Slots.IsEmpty() || (PhysicsBackend.IsValid() && !PhysicsBackend->IsLiveBindingValid()))
+			if (Slots.IsEmpty() || (PhysicsBatch.IsBound() && !PhysicsBatch.IsLiveBindingValid()))
 			{
 				return false;
 			}
@@ -390,7 +398,7 @@ namespace
 			checkf(
 				FMath::IsFinite(SolverStepSeconds) && SolverStepSeconds > 0.0,
 				TEXT("generic Robot contact sample requires a positive solver-step dt"));
-			if (!PhysicsBackend.IsValid() || Slots.IsEmpty())
+			if (!PhysicsBatch.IsBound() || Slots.IsEmpty())
 			{
 				return;
 			}
@@ -401,9 +409,9 @@ namespace
 				AllSlotIds.Add(SlotId);
 			}
 			FString ContactError;
-			if (!PhysicsBackend->ReadBatchContacts(AllSlotIds, SolverStepSeconds, CachedPhysicsContacts, ContactError))
+			if (!PhysicsBatch.SampleContacts(AllSlotIds, SolverStepSeconds, ContactError))
 			{
-				UE_LOG(LogUERLRobot, Warning, TEXT("generic Robot ReadBatchContacts failed: %s"), *ContactError);
+				UE_LOG(LogUERLRobot, Warning, TEXT("generic Robot SampleContacts failed: %s"), *ContactError);
 			}
 		}
 
@@ -418,9 +426,9 @@ namespace
 				OutError = TEXT("generic SkeletalMesh Robot only accepts ground_friction and root_push events");
 				return false;
 			}
-			if (!PhysicsBackend.IsValid())
+			if (!PhysicsBatch.IsBound())
 			{
-				OutError = TEXT("generic SkeletalMesh Robot has no active physics backend for root_push");
+				OutError = TEXT("generic SkeletalMesh Robot has no active physics batch for root_push");
 				return false;
 			}
 			TArray<FVector, TInlineAllocator<64>> WorldDeltasMeters;
@@ -435,14 +443,14 @@ namespace
 				}
 				WorldDeltasMeters.Add(Slots[SlotId].GroundRotation.RotateVector(Event.Values[Row]));
 			}
-			return PhysicsBackend->ApplyRootImpulses(Event.SlotIds, WorldDeltasMeters, OutError);
+			return PhysicsBatch.ApplyRootDeltaVelocity(Event.SlotIds, WorldDeltasMeters, OutError);
 		}
 
 		virtual bool ResetSlots(const FUERLResetBatch& Reset, FString& OutError) override
 		{
-			if (!PhysicsBackend.IsValid())
+			if (!PhysicsBatch.IsBound())
 			{
-				OutError = TEXT("generic Robot has no active physics backend for ResetSlots");
+				OutError = TEXT("generic Robot has no active physics batch for ResetSlots");
 				return false;
 			}
 			TArray<FUERLRobotResetSlotRef> SlotRefs;
@@ -463,10 +471,11 @@ namespace
 			{
 				return false;
 			}
-			if (!BackendBatch.Entries.IsEmpty() && !PhysicsBackend->ResetSlots(BackendBatch, OutError))
+			if (!BackendBatch.Entries.IsEmpty() && !PhysicsBatch.ResetSlots(BackendBatch, OutError))
 			{
 				return false;
 			}
+			const int32 TargetsPerSlot = Actuators.Num();
 			for (FUERLStagedSlotResetCommit& Commit : StagedCommits)
 			{
 				if (!Slots.IsValidIndex(Commit.SlotId))
@@ -477,7 +486,15 @@ namespace
 				Slot.Origin = Commit.NewOrigin;
 				Slot.GroundRotation = Commit.NewGroundRotation;
 				Slot.bTerrainBoundary = false;
-				Slot.Targets = MoveTemp(Commit.NewTargets);
+				if (TargetsPerSlot > 0
+					&& Commit.NewTargets.Num() == TargetsPerSlot
+					&& FlatTargets.Num() >= (Commit.SlotId + 1) * TargetsPerSlot)
+				{
+					FMemory::Memcpy(
+						FlatTargets.GetData() + Commit.SlotId * TargetsPerSlot,
+						Commit.NewTargets.GetData(),
+						static_cast<SIZE_T>(TargetsPerSlot) * sizeof(float));
+				}
 			}
 			for (const FUERLResetRow& Row : Reset.Rows)
 			{
@@ -496,11 +513,6 @@ namespace
 				}
 				Slot.bHasRootTransformCheck = false;
 				Slot.bLastRootTransformValid = true;
-				CachedPhysicsContacts.ClearSlot(Row.SlotId);
-				if (CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(Row.SlotId))
-				{
-					CachedPhysicsState.SlotUpdatedFrame[Row.SlotId] = -1;
-				}
 			}
 			return true;
 		}
@@ -540,13 +552,13 @@ namespace
 
 		virtual bool ReadSolverStepClock(int32& OutCompletedSteps, double& OutSolverTime, double& OutLastDt) const override
 		{
-			if (!PhysicsBackend.IsValid())
+			if (!PhysicsBatch.IsBound())
 			{
 				return false;
 			}
 			FUERLSolverClockSnapshot Clock;
 			FString ClockError;
-			if (!PhysicsBackend->ReadStepClock(Clock, ClockError))
+			if (!PhysicsBatch.ReadStepClock(Clock, ClockError))
 			{
 				return false;
 			}
@@ -558,7 +570,7 @@ namespace
 
 		virtual void ClearContactState() override
 		{
-			CachedPhysicsContacts.ClearStep();
+			PhysicsBatch.ClearContacts();
 		}
 
 		virtual void ClearObservationCaches() override
@@ -592,21 +604,22 @@ namespace
 			{
 				return true;
 			}
-			if (!PhysicsBackend.IsValid())
+			if (!PhysicsBatch.IsBound())
 			{
-				OutError = TEXT("generic Robot has no active physics backend for ReadBatchState");
+				OutError = TEXT("generic Robot has no active physics batch for CaptureState");
 				return false;
 			}
-			if (!PhysicsBackend->ReadBatchState(SlotIds, CachedPhysicsState, OutError))
+			if (!PhysicsBatch.CaptureState(SlotIds, OutError))
 			{
 				return false;
 			}
+			const FUERLPhysicsState& State = PhysicsBatch.LatestFrame().State;
 			for (const int32 SlotId : SlotIds)
 			{
-				if (Slots.IsValidIndex(SlotId) && CachedPhysicsState.RootTransformValid.IsValidIndex(SlotId))
+				if (Slots.IsValidIndex(SlotId) && State.RootTransformValid.IsValidIndex(SlotId))
 				{
 					Slots[SlotId].bHasRootTransformCheck = true;
-					Slots[SlotId].bLastRootTransformValid = CachedPhysicsState.RootTransformValid[SlotId] != 0;
+					Slots[SlotId].bLastRootTransformValid = State.RootTransformValid[SlotId] != 0;
 				}
 			}
 			return true;
@@ -681,7 +694,7 @@ namespace
 				ActiveSlotIds, ActiveSlotViews, Topology, Plan, TerrainRequest, TerrainSlices))
 			{
 				FUERLTerrainQueryBatchResult TerrainResult;
-				if (!PhysicsBackend->QueryBatchTerrain(TerrainRequest, TerrainResult, OutError))
+				if (!PhysicsBatch.QueryBatchTerrain(TerrainRequest, TerrainResult, OutError))
 				{
 					return false;
 				}
@@ -770,11 +783,9 @@ namespace
 
 		virtual void DestroySlots() override
 		{
-			if (PhysicsBackend.IsValid())
-			{
-				PhysicsBackend->UnbindSlots();
-				PhysicsBackend.Reset();
-			}
+			PhysicsBatch.Unbind();
+			FlatTargets.Reset();
+			FlatTorqueScales.Reset();
 			TArray<FUERLGenericRobotSpawnedSlot> Spawned;
 			Spawned.Reserve(Slots.Num());
 			for (FSlot& Slot : Slots)
@@ -792,9 +803,9 @@ namespace
 	private:
 		bool ApplyGroundFriction(const FUERLEventBatch& Event, FString& OutError)
 		{
-			if (!PhysicsBackend.IsValid())
+			if (!PhysicsBatch.IsBound())
 			{
-				OutError = TEXT("generic SkeletalMesh Robot has no active physics backend for ground_friction");
+				OutError = TEXT("generic SkeletalMesh Robot has no active physics batch for ground_friction");
 				return false;
 			}
 			TArray<float, TInlineAllocator<64>> StaticFrictions;
@@ -806,16 +817,17 @@ namespace
 				StaticFrictions.Add(static_cast<float>(Event.Values[Row].X));
 				DynamicFrictions.Add(static_cast<float>(Event.Values[Row].Y));
 			}
-			return PhysicsBackend->SetSlotFriction(Event.SlotIds, StaticFrictions, DynamicFrictions, OutError);
+			return PhysicsBatch.SetSlotFriction(Event.SlotIds, StaticFrictions, DynamicFrictions, OutError);
 		}
 
 		FUERLRobotObservationSlotView MakeObservationSlotView(const FSlot& Slot) const
 		{
+			const FUERLPhysicsFrame& Frame = PhysicsBatch.LatestFrame();
 			FUERLRobotObservationSlotView View;
 			View.Component = Slot.Component.Get();
 			View.SlotIndex = static_cast<int32>(&Slot - Slots.GetData());
-			View.PhysicsState = (CachedPhysicsState.NumSlots == Slots.Num()) ? &CachedPhysicsState : nullptr;
-			View.PhysicsContacts = (CachedPhysicsContacts.NumSlots == Slots.Num()) ? &CachedPhysicsContacts : nullptr;
+			View.PhysicsState = (Frame.State.NumSlots == Slots.Num()) ? &Frame.State : nullptr;
+			View.PhysicsContacts = (Frame.Contacts.NumSlots == Slots.Num()) ? &Frame.Contacts : nullptr;
 			View.Origin = Slot.Origin;
 			View.GroundRotation = Slot.GroundRotation;
 			View.ObservationRotation = Slot.bWorldUpObservationFrame
@@ -859,29 +871,30 @@ namespace
 				OutError = FString::Printf(TEXT("generic Robot Slot %d has no active physics state"), SlotId);
 				return false;
 			}
-			bool bNeedsRead = CachedPhysicsState.NumSlots != Slots.Num()
-				|| !CachedPhysicsState.SlotUpdatedFrame.IsValidIndex(SlotId)
-				|| CachedPhysicsState.SlotUpdatedFrame[SlotId] < 0;
-			if (!bNeedsRead && PhysicsBackend.IsValid())
+			const FUERLPhysicsState& CachedState = PhysicsBatch.LatestFrame().State;
+			bool bNeedsRead = CachedState.NumSlots != Slots.Num()
+				|| !CachedState.SlotUpdatedFrame.IsValidIndex(SlotId)
+				|| CachedState.SlotUpdatedFrame[SlotId] < 0;
+			if (!bNeedsRead && PhysicsBatch.IsBound())
 			{
 				FUERLSolverClockSnapshot LiveClock;
 				FString ClockError;
-				if (!PhysicsBackend->ReadStepClock(LiveClock, ClockError)
-					|| CachedPhysicsState.SlotUpdatedFrame[SlotId] != LiveClock.Frame)
+				if (!PhysicsBatch.ReadStepClock(LiveClock, ClockError)
+					|| CachedState.SlotUpdatedFrame[SlotId] != LiveClock.Frame)
 				{
 					bNeedsRead = true;
 				}
 			}
 			if (bNeedsRead)
 			{
-				if (!PhysicsBackend.IsValid())
+				if (!PhysicsBatch.IsBound())
 				{
 					OutTransform = FTransform::Identity;
-					OutError = TEXT("generic Robot has no active physics backend for body transform read");
+					OutError = TEXT("generic Robot has no active physics batch for body transform read");
 					return false;
 				}
 				const int32 SingleSlot[1] = { SlotId };
-				if (!PhysicsBackend->ReadBatchState(SingleSlot, CachedPhysicsState, OutError))
+				if (!PhysicsBatch.CaptureState(SingleSlot, OutError))
 				{
 					OutTransform = FTransform::Identity;
 					return false;
@@ -901,7 +914,7 @@ namespace
 
 		void BuildPhysicsModelAndBindings(TArray<FUERLSlotRuntimeBinding>& OutBindings)
 		{
-			PhysicsModel = FUERLPhysicsModel();
+			PhysicsModel = FUERLCompiledRobotModel();
 			PhysicsModel.NumSlots = Slots.Num();
 			PhysicsModel.BodiesPerSlot = Topology.BodyNames.Num();
 			PhysicsModel.JointsPerSlot = Topology.Joints.Num();
@@ -953,11 +966,10 @@ namespace
 			}
 		}
 
-		TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
-		FUERLPhysicsModel PhysicsModel;
-		mutable FUERLPhysicsState CachedPhysicsState;
-		mutable FUERLPhysicsContacts CachedPhysicsContacts;
-		FUERLPhysicsControl CachedPhysicsControl;
+		mutable FUERLBoundRobotBatch PhysicsBatch;
+		FUERLCompiledRobotModel PhysicsModel;
+		TArray<float> FlatTargets;
+		TArray<float> FlatTorqueScales;
 
 		FString AssetPath;
 		FUERLRobotTopology Topology;
@@ -1019,4 +1031,12 @@ namespace
 TSharedRef<IUERLRobotFactory> UERLGenericRobot::MakeFactory()
 {
 	return MakeShared<FUERLGenericRobotFactory>();
+}
+
+bool UERLGenericRobot::ApplyActuatorTargets(
+	IUERLRobot& Robot,
+	TConstArrayView<float> Targets,
+	FString& OutError)
+{
+	return static_cast<FUERLGenericRobot&>(Robot).ApplyFlatTargets(Targets, OutError);
 }

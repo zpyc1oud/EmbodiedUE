@@ -311,7 +311,7 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("RecoverFromRagdoll restores Active state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 
 	UUERLPolicyAsset* AssetB = LoadPhantomXPolicyAsset(*this);
-	TestTrue(TEXT("SwitchBehavior crossfades cleanly"), Pawn->RobotMovement->SwitchBehavior(AssetB, 0.02f));
+	TestTrue(TEXT("SwitchBehavior swaps cleanly"), Pawn->RobotMovement->SwitchBehavior(AssetB));
 	for (int32 Frame = 0; Frame < 6; ++Frame)
 	{
 		TickWorld(World, 0.010f);
@@ -702,9 +702,11 @@ bool FUERLRobotMovementSwitchBehaviorFaultPropagationTest::RunTest(const FString
 	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
 	AddExpectedError(TEXT("rollback also failed; controller shut down"), EAutomationExpectedErrorFlags::Contains, 0);
 	TestFalse(TEXT("Pawn SwitchBehavior rejects bad candidate"),
-		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset, 0.0f));
+		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset));
 	TestEqual(TEXT("Normal Pawn SwitchBehavior rejection keeps state Active"),
 		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+	TestEqual(TEXT("Normal Pawn SwitchBehavior rejection keeps ActiveBehavior"),
+		Pawn->RobotMovement->GetActiveBehavior(), ActiveAsset);
 	TestTrue(TEXT("Normal Pawn SwitchBehavior rejection keeps component active"),
 		Pawn->RobotMovement->IsActive());
 	TickWorld(World, 0.010f);
@@ -729,7 +731,7 @@ bool FUERLRobotMovementSwitchBehaviorFaultPropagationTest::RunTest(const FString
 	FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
 
 	TestFalse(TEXT("Pawn SwitchBehavior fails when rollback also fails"),
-		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset, 0.0f));
+		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset));
 	TestEqual(TEXT("Rollback-shutdown failure moves Pawn RobotMovement to Faulted"),
 		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
 	TestFalse(TEXT("Rollback-shutdown failure deactivates Pawn RobotMovement"),
@@ -772,13 +774,12 @@ bool FUERLRobotMovementSwitchAfterForcedReinitTest::RunTest(const FString& Param
 	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
 	AddExpectedError(TEXT("Fault:"), EAutomationExpectedErrorFlags::Contains, 0);
 
-	for (const float BlendTime : { 0.0f, 0.05f })
 	{
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
 			AUERLRobotPawn::StaticClass(),
-			FVector(BlendTime * 1000.0, 0.0, 0.0),
+			FVector::ZeroVector,
 			FRotator::ZeroRotator,
 			SpawnParams);
 		if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn)) { return false; }
@@ -791,13 +792,13 @@ bool FUERLRobotMovementSwitchAfterForcedReinitTest::RunTest(const FString& Param
 		TickWorld(World, 0.010f);
 
 		TestFalse(TEXT("Normal bad candidate keeps Pawn Active"),
-			Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset, BlendTime));
+			Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset));
 		TestEqual(TEXT("Normal bad candidate keeps EUERLRobotState::Active"),
 			Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 
 		Pawn->RobotMesh->SetPhysicsAsset(Pawn->RobotMesh->GetPhysicsAsset(), true);
 		TestFalse(TEXT("Pawn SwitchBehavior with valid candidate after forced reinit returns false"),
-			Pawn->RobotMovement->SwitchBehavior(ValidAssetB, BlendTime));
+			Pawn->RobotMovement->SwitchBehavior(ValidAssetB));
 		TestEqual(TEXT("Forced reinit switch moves Pawn RobotMovement immediately to Faulted"),
 			Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
 		TestFalse(TEXT("Forced reinit switch deactivates Pawn RobotMovement"),

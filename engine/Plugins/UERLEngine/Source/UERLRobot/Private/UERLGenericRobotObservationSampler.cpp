@@ -390,7 +390,7 @@ bool WriteGenericRobotObservationFields(
 {
 	checkf(Slot.Component, TEXT("generic Robot cannot collect State without a component"));
 	checkf(Slot.PhysicsState && Slot.SlotIndex != INDEX_NONE,
-		TEXT("generic Robot observation requires populated FUERLPhysicsState from IUERLPhysicsBackend"));
+		TEXT("generic Robot observation requires populated FUERLPhysicsState from FUERLBoundRobotBatch"));
 	OutError.Reset();
 
 	const FVector OriginMeters = Slot.Origin * UERLPhysicsUnits::CmToMeters;

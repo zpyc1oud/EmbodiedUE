@@ -254,7 +254,6 @@ bool FUERLPolicyRuntimeHost::Start(
 	}
 
 	ActiveAsset = &PolicyAsset;
-	PendingSwitchAsset.Reset();
 	CachedTiming = Controller.ActiveTiming();
 	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
 	LatchedCommandsSI.Reset();
@@ -301,7 +300,6 @@ void FUERLPolicyRuntimeHost::Stop()
 	LatestTelemetry.State = RuntimeState;
 	StepAccumulator.SetBaseline(INDEX_NONE, 0.0);
 	ActiveAsset.Reset();
-	PendingSwitchAsset.Reset();
 	ActiveControlInterface.Reset();
 	ChannelSIUnits.Reset();
 	LatchedCommandsSI.Reset();
@@ -348,7 +346,6 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	UWorld& World,
 	AActor& Owner,
 	UUERLPolicyAsset& NewAsset,
-	float BlendDurationSeconds,
 	const FUERLPolicyRuntimeSettings& Settings,
 	FString& OutError)
 {
@@ -356,12 +353,6 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	if (!bRunning || bFaulted || !Controller.IsInitialized())
 	{
 		OutError = TEXT("SwitchBehavior requires an active policy");
-		LastError = OutError;
-		return false;
-	}
-	if (Controller.IsCrossfading())
-	{
-		OutError = TEXT("SwitchBehavior is already crossfading");
 		LastError = OutError;
 		return false;
 	}
@@ -408,13 +399,10 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	NewConfig.GroundTraceChannel = Settings.GroundTraceChannel;
 	NewConfig.bPreserveAuthoredCollisionProfile = true;
 
-	bool bCompletedImmediately = false;
-	if (!Controller.BeginHotSwap(
+	if (!Controller.HotSwap(
 		World,
 		NewAsset.ArtifactBytes,
 		NewConfig,
-		BlendDurationSeconds,
-		bCompletedImmediately,
 		OutError,
 		NewAsset.CookedModelData.Get()))
 	{
@@ -429,6 +417,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		return false;
 	}
 
+	ChannelSIUnits.Reset();
 	for (const FUERLControlChannelSpec& Spec : NewParsed.ControlInterface().Channels)
 	{
 		ChannelSIUnits.Add(Spec.Name, Spec.Units);
@@ -440,24 +429,15 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		}
 	}
 
-	if (bCompletedImmediately)
+	ActiveAsset = &NewAsset;
+	CachedTiming = Controller.ActiveTiming();
+	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
+	SyncLatchedChannelsToControlInterface(ActiveControlInterface);
+	RebuildStateFieldCaches(Settings);
+	RefreshRuntimeState();
+	if (Callbacks.OnBehaviorSwitched)
 	{
-		ActiveAsset = &NewAsset;
-		PendingSwitchAsset.Reset();
-		CachedTiming = Controller.ActiveTiming();
-		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
-		RebuildStateFieldCaches(Settings);
-		RefreshRuntimeState();
-		if (Callbacks.OnBehaviorSwitched)
-		{
-			Callbacks.OnBehaviorSwitched(&NewAsset);
-		}
-	}
-	else
-	{
-		PendingSwitchAsset = &NewAsset;
-		RefreshRuntimeState();
+		Callbacks.OnBehaviorSwitched(&NewAsset);
 	}
 	return true;
 }
@@ -548,7 +528,7 @@ bool FUERLPolicyRuntimeHost::SetChannelValuesSI(
 	}
 	if (Controller.IsInitialized())
 	{
-		const TArray<FUERLPolicyCommandChannel> Required = Controller.EffectiveRequiredCommands();
+		const TArray<FUERLPolicyCommandChannel>& Required = Controller.RequiredCommands();
 		const FUERLPolicyCommandChannel* Found = Required.FindByPredicate(
 			[ChannelName](const FUERLPolicyCommandChannel& Entry) { return Entry.Name == ChannelName; });
 		if (!Found)
@@ -747,22 +727,6 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
-	const bool bHotSwapFinished = Controller.ConsumeHotSwapCompleted();
-	UUERLPolicyAsset* CompletedNewAsset = nullptr;
-	if (bHotSwapFinished)
-	{
-		CompletedNewAsset = PendingSwitchAsset.Get();
-		if (CompletedNewAsset)
-		{
-			ActiveAsset = CompletedNewAsset;
-		}
-		PendingSwitchAsset.Reset();
-		CachedTiming = Controller.ActiveTiming();
-		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
-		RebuildStateFieldCaches(Settings);
-	}
-
 	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
 	{
 		const TArray<float>& RawState = Controller.LastRawState();
@@ -798,14 +762,6 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 
 	const bool bCompletedBootstrap = bBootstrapPending;
-	if (bHotSwapFinished && CompletedNewAsset && Callbacks.OnBehaviorSwitched)
-	{
-		Callbacks.OnBehaviorSwitched(CompletedNewAsset);
-		if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-		{
-			return;
-		}
-	}
 
 	bBootstrapPending = false;
 	if (Callbacks.OnBootstrapTickEnableChanged)

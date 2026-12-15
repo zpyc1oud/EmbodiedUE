@@ -101,10 +101,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float ActuatorStrengthScale = 1.0f;
 
-	/** Default crossfade blend time when switching behaviors via SwitchBehavior with a negative BlendTime. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (Units = "s", ClampMin = "0.0"))
-	float BehaviorBlendTime = 0.25f;
-
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (AdvancedDisplay))
 	bool bEnableFallDetection = false;
@@ -163,9 +159,9 @@ public:
 	FUERLRobotCommandTimeoutSignature OnCommandTimeout;
 
 
-	/** Hot-swap to another policy targeting the same SkeletalMesh topology. BlendTime < 0 uses BehaviorBlendTime. */
+	/** Hot-swap to another policy targeting the same SkeletalMesh topology. */
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
-	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior, float BlendTime = -1.0f);
+	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior);
 
 	/** Reset physical chassis and joints to neutral reference pose at current XY on the ground under GroundTraceChannel. */
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")

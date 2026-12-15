@@ -211,11 +211,11 @@ bool FUERLPolicyCoreUnitAndFallTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLPolicyCoreTargetsAndCrossfadeTest,
-	"UERL.Unit.Policy.Core.TargetsAndCrossfade",
+	FUERLPolicyCoreTargetsTest,
+	"UERL.Unit.Policy.Core.Targets",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
+bool FUERLPolicyCoreTargetsTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	FString Error;
@@ -225,18 +225,6 @@ bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
 	const TArray<float> BadVals = { 0.0f, std::numeric_limits<float>::quiet_NaN() };
 	TestFalse(TEXT("NaN fails finite validation"), ValidateUERLFiniteValues(BadVals, TEXT("targets"), Error));
 	TestTrue(TEXT("Error identifies index 1"), Error.Contains(TEXT("targets[1]")));
-
-	TestTrue(TEXT("Zero duration crossfade alpha is 1.0"), FMath::IsNearlyEqual(ComputeUERLCrossfadeAlpha(0.0f, 0.0f), 1.0f, 1e-5f));
-	TestTrue(TEXT("Halfway crossfade alpha is 0.5"), FMath::IsNearlyEqual(ComputeUERLCrossfadeAlpha(0.25f, 0.5f), 0.5f, 1e-4f));
-
-	const TArray<float> Active = { 0.0f, 10.0f };
-	const TArray<float> Pending = { 20.0f, 4.0f };
-	const TArray<int32> Remap = { 1, 0 };
-	TArray<float> Blended;
-	BlendUERLActuatorTargets(Active, Pending, Remap, 0.5f, Blended);
-	TestEqual(TEXT("Blended count matches Active"), Blended.Num(), 2);
-	TestTrue(TEXT("Remapped target 0 blends 0 -> 4"), FMath::IsNearlyEqual(Blended[0], 2.0f, 1e-5f));
-	TestTrue(TEXT("Remapped target 1 blends 10 -> 20"), FMath::IsNearlyEqual(Blended[1], 15.0f, 1e-5f));
 
 	const TArray<float> Baseline = { 1.0f, 2.0f };
 	TArray<float> Targets = { 5.0f, 6.0f };

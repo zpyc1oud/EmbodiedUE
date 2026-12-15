@@ -1599,4 +1599,54 @@ bool FUERLNonRootComponentLeaseReleaseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLGenericRobotMissingClaimedMeshRejectedTest,
+	"UERL.Integration.Robot.GenericRobot.ClaimedAuthoredRequiresExplicitClaimedMesh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLGenericRobotMissingClaimedMeshRejectedTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+	USkeletalMesh* MeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"));
+	if (!TestNotNull(TEXT("load PhantomX mesh"), MeshAsset))
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true)
+			.SetTransactional(false)
+			.SetEditor(false));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("preview world"), World))
+	{
+		return false;
+	}
+
+	AActor* UnclaimedActor = World->SpawnActor<AActor>(
+		AActor::StaticClass(), FVector(0.0, 0.0, 20.0), FRotator::ZeroRotator);
+	USkeletalMeshComponent* UnclaimedMesh = NewObject<USkeletalMeshComponent>(UnclaimedActor);
+	UnclaimedActor->SetRootComponent(UnclaimedMesh);
+	UnclaimedMesh->SetSkeletalMesh(MeshAsset);
+	UnclaimedMesh->RegisterComponent();
+
+	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector::ZeroVector);
+	Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = nullptr;
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	TestFalse(
+		TEXT("bClaimAuthoredActor without ClaimedMesh rejects instead of scanning World actors"),
+		Runtime.Initialize(*World, Config, Error));
+	TestTrue(TEXT("rejection mentions ClaimedMesh"), Error.Contains(TEXT("ClaimedMesh")));
+	TestFalse(TEXT("runtime remains uninitialized on rejection"), Runtime.IsInitialized());
+	return true;
+}
+
 #endif

@@ -14,4 +14,6 @@ namespace UERLGenericRobot
 	UERLROBOT_API extern const FName SolverStepCommands;
 
 	UERLROBOT_API TSharedRef<IUERLRobotFactory> MakeFactory();
+
+	bool ApplyActuatorTargets(IUERLRobot& Robot, TConstArrayView<float> Targets, FString& OutError);
 }

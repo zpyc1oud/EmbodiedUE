@@ -201,7 +201,7 @@ bool FUERLPhysicalControlCartPoleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("SoftReset succeeds"), Control->SoftReset());
 	TestTrue(TEXT("ResetPose succeeds on fixed-base rig"), Control->ResetPose());
 
-	TestTrue(TEXT("SwitchBehavior to 0-channel CartPole policy succeeds"), Control->SwitchBehavior(NoCmdAsset, 0.0f));
+	TestTrue(TEXT("SwitchBehavior to 0-channel CartPole policy succeeds"), Control->SwitchBehavior(NoCmdAsset));
 	TestEqual(TEXT("ActiveBehavior updated"), Control->GetActiveBehavior(), NoCmdAsset);
 	for (int32 Frame = 0; Frame < 4; ++Frame)
 	{
@@ -231,7 +231,7 @@ bool FUERLPhysicalControlCartPoleTest::RunTest(const FString& Parameters)
 				}
 			});
 		TestTrue(TEXT("SwitchBehavior from 0-channel to edited CustomChannelDefaults asset succeeds"),
-			Control->SwitchBehavior(CustomDefaultAsset, 0.0f));
+			Control->SwitchBehavior(CustomDefaultAsset));
 		for (int32 Frame = 0; Frame < 4; ++Frame)
 		{
 			TickWorld(World, 0.010f);
@@ -396,17 +396,43 @@ bool FUERLPhysicalControlSwitchBehaviorFaultPropagationTest::RunTest(const FStri
 	TickWorld(World, 0.010f);
 	TickWorld(World, 0.010f);
 
+	TestTrue(TEXT("SetChannelScalar latches custom velocity before SwitchBehavior rejection"),
+		Control->SetChannelScalar(TEXT("velocity"), 0.42f));
+	float TracedVelocityAfterReject = -999.0f;
+	Control->GetPolicyController().SetTraceStepCallback(
+		[&TracedVelocityAfterReject](const FUERLPolicyStepTrace& Trace)
+		{
+			if (Trace.Commands)
+			{
+				if (const TArray<float>* Vel = Trace.Commands->Find(TEXT("velocity")))
+				{
+					if (Vel->Num() == 1)
+					{
+						TracedVelocityAfterReject = (*Vel)[0];
+					}
+				}
+			}
+		});
+
 	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
 	AddExpectedError(TEXT("rollback also failed; controller shut down"), EAutomationExpectedErrorFlags::Contains, 0);
 	TestFalse(TEXT("SwitchBehavior rejects candidate with invalid CookedModelData"),
-		Control->SwitchBehavior(BadOnnxAsset, 0.0f));
+		Control->SwitchBehavior(BadOnnxAsset));
 	TestEqual(TEXT("Normal SwitchBehavior rejection keeps state Active"),
 		Control->GetRobotState(), EUERLRobotState::Active);
+	TestEqual(TEXT("Normal SwitchBehavior rejection keeps ActiveBehavior"),
+		Control->GetActiveBehavior(), ActiveAsset);
 	TestTrue(TEXT("Normal SwitchBehavior rejection keeps component active"), Control->IsActive());
-	TickWorld(World, 0.010f);
-	TickWorld(World, 0.010f);
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		TickWorld(World, 0.010f);
+	}
 	TestEqual(TEXT("Old policy still ticks cleanly after normal rejection"),
 		Control->GetRobotState(), EUERLRobotState::Active);
+	TestTrue(
+		FString::Printf(TEXT("Rejected SwitchBehavior preserves latched channel value (0.42 scalar, actual=%.4f)"), TracedVelocityAfterReject),
+		FMath::IsNearlyEqual(TracedVelocityAfterReject, 0.42f, 1e-4f));
+	Control->GetPolicyController().SetTraceStepCallback(nullptr);
 
 	FString ResolveErr;
 	TSharedPtr<IUERLInputFactory> SavedFactory = FUERLInputRegistry::Get().Resolve(TEXT("uerl.ray_ground"), 1, ResolveErr);
@@ -425,7 +451,7 @@ bool FUERLPhysicalControlSwitchBehaviorFaultPropagationTest::RunTest(const FStri
 	FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
 
 	TestFalse(TEXT("SwitchBehavior fails when both candidate compile and rollback fail"),
-		Control->SwitchBehavior(BadOnnxAsset, 0.0f));
+		Control->SwitchBehavior(BadOnnxAsset));
 	TestEqual(TEXT("Rollback-shutdown failure moves PhysicalControl to Faulted"),
 		Control->GetRobotState(), EUERLRobotState::Faulted);
 	TestFalse(TEXT("Rollback-shutdown failure deactivates PhysicalControl"), Control->IsActive());
@@ -454,13 +480,13 @@ bool FUERLPhysicalControlSwitchBehaviorFaultPropagationTest::RunTest(const FStri
 			return false;
 		}
 		FString SwErr;
-		TestFalse(TEXT("Host normal rejection returns false"), Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, 0.0f, Settings, SwErr));
+		TestFalse(TEXT("Host normal rejection returns false"), Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, Settings, SwErr));
 		TestEqual(TEXT("Host normal rejection does not fire OnFault"), FaultCount, 0);
 		TestTrue(TEXT("Host normal rejection stays running"), Host.IsRunning());
 
 		FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
 		SwErr.Reset();
-		TestFalse(TEXT("Host rollback-shutdown failure returns false"), Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, 0.0f, Settings, SwErr));
+		TestFalse(TEXT("Host rollback-shutdown failure returns false"), Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, Settings, SwErr));
 		TestEqual(TEXT("Host rollback-shutdown failure fires OnFault exactly once"), FaultCount, 1);
 		TestFalse(TEXT("Host rollback-shutdown failure stops running"), Host.IsRunning());
 		TestTrue(TEXT("Host rollback-shutdown failure sets IsFaulted"), Host.IsFaulted());
@@ -516,12 +542,12 @@ bool FUERLPhysicalControlSwitchAfterForcedReinitTest::RunTest(const FString& Par
 
 	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
 	AddExpectedError(TEXT("Fault:"), EAutomationExpectedErrorFlags::Contains, 0);
-	TestFalse(TEXT("Bad candidate rejection keeps component Active"), Control->SwitchBehavior(BadOnnxAsset, 0.0f));
+	TestFalse(TEXT("Bad candidate rejection keeps component Active"), Control->SwitchBehavior(BadOnnxAsset));
 	TestEqual(TEXT("Bad candidate keeps EUERLRobotState::Active"), Control->GetRobotState(), EUERLRobotState::Active);
 
 	CartMesh->SetPhysicsAsset(CartMesh->GetPhysicsAsset(), true);
 	TestFalse(TEXT("SwitchBehavior with valid candidate after forced reinit returns false"),
-		Control->SwitchBehavior(NoCmdAsset, 0.0f));
+		Control->SwitchBehavior(NoCmdAsset));
 	TestEqual(TEXT("Forced reinit switch moves PhysicalControl immediately to Faulted"),
 		Control->GetRobotState(), EUERLRobotState::Faulted);
 	TestFalse(TEXT("Forced reinit switch deactivates PhysicalControl"), Control->IsActive());
@@ -529,10 +555,9 @@ bool FUERLPhysicalControlSwitchAfterForcedReinitTest::RunTest(const FString& Par
 	TickWorld(World, 0.010f);
 	TestEqual(TEXT("Subsequent tick stays Faulted"), Control->GetRobotState(), EUERLRobotState::Faulted);
 
-	for (const float BlendTime : { 0.0f, 0.05f })
 	{
 		AActor* HostActor = World->SpawnActor<AActor>(
-			AActor::StaticClass(), FVector(200.0 + BlendTime * 1000.0, 0.0, 0.0), FRotator::ZeroRotator);
+			AActor::StaticClass(), FVector(200.0, 0.0, 0.0), FRotator::ZeroRotator);
 		USkeletalMeshComponent* HostMesh = NewObject<USkeletalMeshComponent>(HostActor, TEXT("HostCartMesh"));
 		HostActor->SetRootComponent(HostMesh);
 		HostMesh->SetSkeletalMesh(CmdAsset->TargetMesh);
@@ -552,14 +577,14 @@ bool FUERLPhysicalControlSwitchAfterForcedReinitTest::RunTest(const FString& Par
 		TickWorld(World, 0.010f);
 		FString SwErr;
 		TestFalse(TEXT("Host normal bad-candidate rejection fails cleanly"),
-			Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, BlendTime, Settings, SwErr));
+			Host.SwitchBehavior(*World, *HostActor, *BadOnnxAsset, Settings, SwErr));
 		TestEqual(TEXT("Host normal rejection fires 0 OnFault"), FaultCount, 0);
 		TestTrue(TEXT("Host normal rejection stays running"), Host.IsRunning());
 
 		HostMesh->SetPhysicsAsset(HostMesh->GetPhysicsAsset(), true);
 		SwErr.Reset();
 		TestFalse(TEXT("Host valid SwitchBehavior after forced reinit returns false"),
-			Host.SwitchBehavior(*World, *HostActor, *NoCmdAsset, BlendTime, Settings, SwErr));
+			Host.SwitchBehavior(*World, *HostActor, *NoCmdAsset, Settings, SwErr));
 		TestEqual(TEXT("Host forced-reinit SwitchBehavior fires OnFault exactly once"), FaultCount, 1);
 		TestFalse(TEXT("Host stops running immediately"), Host.IsRunning());
 		TestTrue(TEXT("Host sets IsFaulted immediately"), Host.IsFaulted());

@@ -19,7 +19,7 @@ def test_codec_edit_routes_protocol_ue_automation_and_e2e_smoke() -> None:
 
 
 def test_cpp_robot_edit_routes_ue_automation_without_e2e_smoke() -> None:
-    plan = plan_impacted_tests(["engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosPhysicsBackend.cpp"])
+    plan = plan_impacted_tests(["engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLBoundRobotBatch.cpp"])
     assert plan.run_ue_automation is True
     assert plan.run_e2e_smoke is False
     assert "tests/tooling/test_arch_boundaries.py" in plan.pytest_targets

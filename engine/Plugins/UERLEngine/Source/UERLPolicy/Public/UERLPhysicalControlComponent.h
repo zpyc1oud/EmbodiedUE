@@ -42,9 +42,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float ActuatorStrengthScale = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (Units = "s", ClampMin = "0.0"))
-	float BehaviorBlendTime = 0.25f;
-
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (AdvancedDisplay))
 	bool bEnableFallDetection = false;
@@ -101,7 +98,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
-	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior, float BlendTime = -1.0f);
+	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior);
 
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
 	bool ResetPose();

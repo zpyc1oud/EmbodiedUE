@@ -8,7 +8,6 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "PhysicsEngine/ConstraintInstance.h"
@@ -116,39 +115,20 @@ namespace UERLGenericRobotAssetLoaderDetail
 			OutError = TEXT("authored generic Robot requires exactly one Slot");
 			return false;
 		}
-		if (ExplicitClaimedComponent)
+		if (!ExplicitClaimedComponent)
 		{
-			if (ExplicitClaimedComponent->GetWorld() != &World
-				|| ExplicitClaimedComponent->GetSkeletalMeshAsset() != Mesh)
-			{
-				OutError = TEXT("explicit claimed SkeletalMesh component does not belong to the World or asset");
-				return false;
-			}
-			OutComponent = ExplicitClaimedComponent;
-			OutOwner = ExplicitClaimedComponent->GetOwner();
-		}
-		for (TActorIterator<AActor> ActorIt(&World); !OutComponent && ActorIt; ++ActorIt)
-		{
-			TInlineComponentArray<USkeletalMeshComponent*> Components(*ActorIt);
-			for (USkeletalMeshComponent* Candidate : Components)
-			{
-				if (Candidate && Candidate->GetSkeletalMeshAsset() == Mesh)
-				{
-					if (OutComponent)
-					{
-						OutError = TEXT("authored generic Robot found more than one matching SkeletalMesh component");
-						return false;
-					}
-					OutOwner = *ActorIt;
-					OutComponent = Candidate;
-				}
-			}
-		}
-		if (!OutOwner || !OutComponent)
-		{
-			OutError = TEXT("authored generic Robot found no matching SkeletalMesh component");
+			OutError = TEXT("authored generic Robot requires an explicit ClaimedMesh component");
 			return false;
 		}
+		if (ExplicitClaimedComponent->GetWorld() != &World
+			|| ExplicitClaimedComponent->GetSkeletalMeshAsset() != Mesh
+			|| !ExplicitClaimedComponent->GetOwner())
+		{
+			OutError = TEXT("explicit claimed SkeletalMesh component does not belong to the World, owner Actor, or asset");
+			return false;
+		}
+		OutComponent = ExplicitClaimedComponent;
+		OutOwner = ExplicitClaimedComponent->GetOwner();
 		return true;
 	}
 

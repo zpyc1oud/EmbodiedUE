@@ -311,17 +311,6 @@ bool FUERLPolicyCore::Step(
 	return true;
 }
 
-void FUERLPolicyCore::CopyStateFromUnion(TConstArrayView<float> UnionRawState)
-{
-	for (const FStateCopySpan& Span : UnionStateCopyMap)
-	{
-		FMemory::Memcpy(
-			RawState.GetData() + Span.DstOffset,
-			UnionRawState.GetData() + Span.SrcOffset,
-			Span.Width * sizeof(float));
-	}
-}
-
 void FUERLPolicyCore::CommitActionHistory()
 {
 	PreviousAction = Action;
@@ -350,8 +339,6 @@ void FUERLPolicyCore::Reset()
 	Action.Reset();
 	Targets.Reset();
 	PreviousAction.Reset();
-	UnionStateCopyMap.Reset();
-	ActuatorRemap.Reset();
 }
 
 void FUERLScalarBlendRamp::Reset(float InitialValue)
@@ -620,29 +607,6 @@ bool ValidateUERLFiniteValues(
 		}
 	}
 	return true;
-}
-
-float ComputeUERLCrossfadeAlpha(float ElapsedSeconds, float DurationSeconds)
-{
-	const float RawT = DurationSeconds > 0.0f
-		? FMath::Clamp(ElapsedSeconds / DurationSeconds, 0.0f, 1.0f)
-		: 1.0f;
-	return FMath::SmoothStep(0.0f, 1.0f, RawT);
-}
-
-void BlendUERLActuatorTargets(
-	TConstArrayView<float> ActiveTargets,
-	TConstArrayView<float> PendingTargets,
-	TConstArrayView<int32> PendingRemap,
-	float Alpha,
-	TArray<float>& OutBlended)
-{
-	OutBlended.SetNumUninitialized(ActiveTargets.Num());
-	for (int32 Index = 0; Index < ActiveTargets.Num(); ++Index)
-	{
-		const int32 PendingIdx = PendingRemap[Index];
-		OutBlended[Index] = FMath::Lerp(ActiveTargets[Index], PendingTargets[PendingIdx], Alpha);
-	}
 }
 
 void BlendUERLTargetsWithBaseline(

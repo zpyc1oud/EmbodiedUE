@@ -299,7 +299,6 @@ public:
 	int32 SourceWidth = 0;
 	TArray<FUERLFieldDescriptor> SelectedStateFields;
 	TArray<float> State;
-	TArray<float> Actions;
 	int32 StateWidth = 0;
 	int32 ActuatorCount = 0;
 };
@@ -430,7 +429,6 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	Impl->ActuatorCount = Schema.ActionWidth;
 	Impl->SelectedStateFields = MoveTemp(SelectedStateFields);
 	Impl->State.SetNumZeroed(Impl->SourceWidth);
-	Impl->Actions.SetNumZeroed(Impl->ActuatorCount);
 	return true;
 }
 
@@ -553,12 +551,7 @@ bool FUERLSkeletalMeshRobotRuntime::ApplyActuatorTargets(
 		OutError = TEXT("in-game SkeletalMesh robot target width does not match its actuators");
 		return false;
 	}
-	Impl->Actions.SetNumUninitialized(Targets.Num());
-	FMemory::Memcpy(Impl->Actions.GetData(), Targets.GetData(), Targets.Num() * sizeof(float));
-	const FUERLNamedActionReader Reader(
-		Impl->Binding,
-		{ Impl->Actions.GetData(), 1, Impl->ActuatorCount });
-	return Impl->Robot->ApplyCommands(Reader, OutError);
+	return UERLGenericRobot::ApplyActuatorTargets(*Impl->Robot, Targets, OutError);
 }
 
 bool FUERLSkeletalMeshRobotRuntime::SetTorqueScale(float Scale, FString& OutError)
@@ -665,7 +658,6 @@ bool FUERLSkeletalMeshRobotRuntime::ReconfigureInPlace(
 	Impl->ActuatorCount = Schema.ActionWidth;
 	Impl->SelectedStateFields = MoveTemp(SelectedStateFields);
 	Impl->State.SetNumZeroed(Impl->SourceWidth);
-	Impl->Actions.SetNumZeroed(Impl->ActuatorCount);
 	if (!Impl->ReferenceReset.Rows.IsEmpty())
 	{
 		FUERLResetRow& RefRow = Impl->ReferenceReset.Rows[0];
@@ -807,7 +799,6 @@ void FUERLSkeletalMeshRobotRuntime::Reset()
 		Impl->Binding.Reset();
 		Impl->SelectedStateFields.Reset();
 		Impl->State.Reset();
-		Impl->Actions.Reset();
 		Impl->StateWidth = 0;
 		Impl->ActuatorCount = 0;
 	}

@@ -64,7 +64,6 @@ public:
 		UWorld& World,
 		AActor& Owner,
 		UUERLPolicyAsset& NewAsset,
-		float BlendDurationSeconds,
 		const FUERLPolicyRuntimeSettings& Settings,
 		FString& OutError);
 
@@ -134,7 +133,6 @@ private:
 	FUERLPolicyController Controller;
 	FUERLPolicyRuntimeCallbacks Callbacks;
 	TWeakObjectPtr<UUERLPolicyAsset> ActiveAsset;
-	TWeakObjectPtr<UUERLPolicyAsset> PendingSwitchAsset;
 	FUERLPolicyArtifactTiming CachedTiming;
 	FUERLControlInterface ActiveControlInterface;
 	TMap<FName, TArray<FName>> ChannelSIUnits;

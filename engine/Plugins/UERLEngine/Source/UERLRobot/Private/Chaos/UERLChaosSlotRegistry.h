@@ -70,13 +70,6 @@ struct FUERLChaosSlotCache
 	TArray<FConstraintInstance*> Constraints;
 	TArray<const void*> BoundJointProxies;
 	TArray<int32> ConstraintIndices;
-	TArray<float> CachedTargets;
-	TArray<float> CachedVelocityTargets;
-	TArray<float> CachedFeedforwardEfforts;
-	TArray<FVector> CachedBodyForcesN;
-	TArray<FVector> CachedBodyTorquesNm;
-	TArray<int32> ContactAgeSteps;
-	int32 LastContactFrame = INDEX_NONE;
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedGroundComponents;
@@ -85,7 +78,6 @@ struct FUERLChaosSlotCache
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	FUERLSlotCollisionProfile CollisionProfile;
 	FUERLCollisionIsolation CollisionIsolation;
-	float TorqueScale = 1.0f;
 	TStrongObjectPtr<UPhysicalMaterial> FrictionMaterial;
 	FUERLChaosSlotLease Lease;
 	bool bBindingInvalidated = false;
@@ -98,7 +90,7 @@ public:
 
 	bool Bind(
 		UWorld& World,
-		const FUERLPhysicsModel& InModel,
+		const FUERLCompiledRobotModel& InModel,
 		TConstArrayView<FUERLSlotRuntimeBinding> Bindings,
 		FString& OutError);
 	void Unbind();
@@ -106,7 +98,7 @@ public:
 	bool ApplyModelUpdate(
 		UWorld& World,
 		EUERLPhysicsModelFlags Flags,
-		const FUERLPhysicsModel& NewModel,
+		const FUERLCompiledRobotModel& NewModel,
 		FString& OutError);
 
 	bool ValidateSlotBinding(int32 SlotIdx, const TCHAR* Context, FString& OutError) const;
@@ -114,23 +106,29 @@ public:
 	void InvalidateStaleSlots();
 
 	bool IsBound() const { return bBound; }
-	const FUERLPhysicsModel& Model() const { return CachedModel; }
+	const FUERLCompiledRobotModel& Model() const { return CachedModel; }
 	TArray<FUERLChaosSlotCache>& Slots() { return SlotCaches; }
 	const TArray<FUERLChaosSlotCache>& Slots() const { return SlotCaches; }
+	TArray<float>& FlatTargets() { return FlatTargetsBuffer; }
+	const TArray<float>& FlatTargets() const { return FlatTargetsBuffer; }
+	TArray<float>& FlatTorqueScales() { return FlatTorqueScalesBuffer; }
+	const TArray<float>& FlatTorqueScales() const { return FlatTorqueScalesBuffer; }
 	FUERLChaosSimCallbackHost& SimCallback() { return SimCallbackHost; }
 	const FUERLChaosSimCallbackHost& SimCallback() const { return SimCallbackHost; }
 
 private:
 	void ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const;
-	bool ApplyMassProperties(const FUERLPhysicsModel& Model, FString& OutError);
+	bool ApplyMassProperties(const FUERLCompiledRobotModel& Model, FString& OutError);
 	void RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const;
 
 	bool bBound = false;
 	TWeakObjectPtr<UWorld> BoundWorld;
 	FDelegateHandle DestroyPhysicsDelegateHandle;
 	FDelegateHandle PhysScenePreTickHandle;
-	FUERLPhysicsModel CachedModel;
+	FUERLCompiledRobotModel CachedModel;
 	TArray<FUERLChaosSlotCache> SlotCaches;
+	TArray<float> FlatTargetsBuffer;
+	TArray<float> FlatTorqueScalesBuffer;
 	FUERLChaosSimCallbackHost SimCallbackHost;
 };
 

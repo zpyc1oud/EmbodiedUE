@@ -471,8 +471,8 @@ def test_advance_and_dispatch_is_forbidden_in_policy_robot_public_and_robot_back
     tmp_path: Path,
 ) -> None:
     policy_src = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyStepper.cpp"
-    robot_pub = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLPhysicsBackend.h"
-    robot_chaos = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosPhysicsBackend.cpp"
+    robot_pub = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLBoundRobotBatch.h"
+    robot_chaos = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLBoundRobotBatch.cpp"
     worker_stepper = tmp_path / "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp"
     for path in (policy_src, robot_pub, robot_chaos, worker_stepper):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -490,6 +490,6 @@ def test_advance_and_dispatch_is_forbidden_in_policy_robot_public_and_robot_back
     assert not report.ok
     paths = {item.path for item in report.violations}
     assert "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyStepper.cpp" in paths
-    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLPhysicsBackend.h" in paths
-    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosPhysicsBackend.cpp" in paths
+    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLBoundRobotBatch.h" in paths
+    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLBoundRobotBatch.cpp" in paths
     assert "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp" not in paths

@@ -602,15 +602,14 @@ bool UUERLRobotMovementComponent::EstimateNavPropsFromMesh()
 	return true;
 }
 
-bool UUERLRobotMovementComponent::SwitchBehavior(UUERLPolicyAsset* NewBehavior, float BlendTime)
+bool UUERLRobotMovementComponent::SwitchBehavior(UUERLPolicyAsset* NewBehavior)
 {
 	if (!Host.IsValid() || !NewBehavior || !GetWorld() || !GetOwner())
 	{
 		return false;
 	}
-	const float EffectiveBlend = BlendTime < 0.0f ? BehaviorBlendTime : BlendTime;
 	FString Error;
-	return Host->SwitchBehavior(*GetWorld(), *GetOwner(), *NewBehavior, EffectiveBlend, BuildRuntimeSettings(), Error);
+	return Host->SwitchBehavior(*GetWorld(), *GetOwner(), *NewBehavior, BuildRuntimeSettings(), Error);
 }
 
 bool UUERLRobotMovementComponent::ResetPose()
