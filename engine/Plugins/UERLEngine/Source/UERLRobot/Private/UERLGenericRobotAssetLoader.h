@@ -9,6 +9,7 @@
 class AActor;
 class USkeletalMeshComponent;
 class UWorld;
+struct FProxyTimestampBase;
 
 struct FUERLGenericRobotCanonicalBody
 {
@@ -20,6 +21,7 @@ struct FUERLGenericRobotCanonicalBody
 struct FUERLGenericRobotClaimedConstraintState
 {
 	int32 ConstraintIndex = INDEX_NONE;
+	TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> JointLifetime;
 	bool bProjectionEnabled = false;
 	FLinearDriveConstraint LinearDrive;
 	FAngularDriveConstraint AngularDrive;

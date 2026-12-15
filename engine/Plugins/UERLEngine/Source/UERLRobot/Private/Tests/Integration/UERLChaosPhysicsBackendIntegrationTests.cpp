@@ -1,17 +1,22 @@
 #include "Misc/AutomationTest.h"
 
+#include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/UERLChaosTestStepHelper.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "PBDRigidsSolver.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PreviewScene.h"
+#include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLInputProvider.h"
 #include "UERLPhysicsBackend.h"
@@ -139,6 +144,46 @@ namespace
 			OutBindings.Add(MoveTemp(Binding));
 		}
 		return true;
+	}
+
+	bool AddPoleDrive(FUERLPhysicsModel& Model)
+	{
+		const int32 JointIdx = Model.Topology.Joints.IndexOfByPredicate([](const FUERLJointTopology& Joint)
+		{
+			return Joint.CoordinateType == EUERLJointCoordinateType::Revolute;
+		});
+		if (JointIdx == INDEX_NONE)
+		{
+			return false;
+		}
+		const FUERLJointTopology& Joint = Model.Topology.Joints[JointIdx];
+		Model.Actuators.Add(FUERLActuatorConfig{
+			0, JointIdx, Joint.Name, TEXT("revolute"), UERLJointCoordinateName(Joint.Coordinate),
+			TEXT("rad"), TEXT("position"), 25.0, 0.5, 10.0, 0.0 });
+		return true;
+	}
+
+	bool PoleDriveHasTarget(const FCartPoleFixture& Fix, const FUERLPhysicsModel& Model, float Target)
+	{
+		const FUERLJointTopology& Joint = Model.Topology.Joints[Model.Actuators[0].JointIndex];
+		const FConstraintInstance* Constraint = Fix.Mesh->FindConstraintInstance(Joint.Name);
+		if (!Constraint)
+		{
+			return false;
+		}
+		const FPhysicsConstraintHandle& Ref = Constraint->GetPhysicsConstraintRef();
+		const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
+			? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+		const auto* SolverJoint = Proxy ? Proxy->GetHandle() : nullptr;
+		if (!SolverJoint)
+		{
+			return false;
+		}
+		const Chaos::FPBDJointSettings& Settings = SolverJoint->GetSettings();
+		const bool bEnabled = Joint.Coordinate == EUERLJointCoordinate::Twist
+			? Settings.bAngularTwistPositionDriveEnabled : Settings.bAngularSwingPositionDriveEnabled;
+		return bEnabled && Settings.AngularDriveStiffness.X > 0.0
+			&& Settings.AngularDrivePositionTarget.Equals(FQuat(GenericJointCoordinateAxis(Joint.Coordinate), Target), 1.0e-5);
 	}
 }
 
@@ -1676,8 +1721,16 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	AActor* Floor = SpawnWorldStaticFloor(*World, FloorZ);
 	for (int32 S = 0; S < 2; ++S) { Bindings[S].TerrainQueryActors.Add(Floor); }
 
+	if (!TestTrue(TEXT("CartPole exposes a revolute drive"), AddPoleDrive(Model)))
+	{
+		return false;
+	}
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
-	if (!Backend->BindSlots(Model, Bindings, Error))
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 2;
+	Control.TargetsPerSlot = 1;
+	Control.JointTargets = { 0.35f, -0.35f };
+	if (!Backend->BindSlots(Model, Bindings, Error) || !Backend->WriteControl(Control, Error))
 	{
 		AddError(Error);
 		return false;
@@ -1686,6 +1739,11 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
+	if (!TestTrue(TEXT("slot 1 has a live driven PT joint before rebuild"),
+		PoleDriveHasTarget(Fixes[1], Model, -0.35f)))
+	{
+		return false;
+	}
 	const FTransform Slot0OwnerBefore = Fixes[0].Owner->GetActorTransform();
 	Fixes[1].Mesh->SetPhysicsAsset(Fixes[1].Mesh->GetPhysicsAsset(), true);
 	TestTrue(TEXT("Slot 1 still reports IsPhysicsStateCreated() after SetPhysicsAsset(same, true)"),
@@ -1693,9 +1751,8 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	TestFalse(TEXT("IsLiveBindingValid becomes false after forced PhysicsAsset reinit"),
 		Backend->IsLiveBindingValid());
 
-	FUERLPhysicsControl StaleAllControl;
-	StaleAllControl.NumSlots = 2;
-	StaleAllControl.TargetsPerSlot = 0;
+	FUERLPhysicsControl StaleAllControl = Control;
+	StaleAllControl.JointTargets = { -0.45f, 0.45f };
 	StaleAllControl.SlotTorqueScale = { 0.25f, 0.25f };
 	FString WriteErr;
 	TestFalse(TEXT("WriteControl rejects stale slot 1 across batch before ReadBatchState"),
@@ -1747,6 +1804,8 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	++GFrameCounter;
 
 	FUERLPhysicsState Slot0State;
+	TestTrue(TEXT("slot 0 PT drive receives the new target after slot 1 rebuild"),
+		PoleDriveHasTarget(Fixes[0], Model, -0.45f));
 	TestTrue(TEXT("Untouched slot 0 ReadBatchState still succeeds"),
 		Backend->ReadBatchState({ 0 }, Slot0State, Error));
 	return true;
@@ -1786,6 +1845,20 @@ bool FUERLChaosBackendConstraintRefFrameMismatchTest::RunTest(const FString& Par
 		return false;
 	}
 
+	const FBodyInstance* Pole = Fix0.Mesh->GetBodyInstance(FName(TEXT("pole")));
+	const FPhysicsActorHandle Handle = Pole ? Pole->GetPhysicsActorHandle() : nullptr;
+	auto* Particle = Handle ? Handle->GetParticle_LowLevel()->CastToRigidParticle() : nullptr;
+	if (!TestNotNull(TEXT("slot 0 has a live pole particle"), Particle))
+	{
+		return false;
+	}
+	const int32 OriginalGroup = Particle->CollisionGroup();
+	const auto OriginalSleep = Handle->GetGameThreadAPI().SleepType();
+	if (!TestNotEqual(TEXT("binding would change the original group"), OriginalGroup, Plan.Profile(0).CollisionGroup()))
+	{
+		return false;
+	}
+
 	const int32 PerturbedIdx = Bindings[1].ConstraintIndices[0];
 	FConstraintInstance* Constraint1 = Fix1.Mesh->GetConstraintInstanceByIndex(PerturbedIdx);
 	if (!TestNotNull(TEXT("slot 1 constraint exists"), Constraint1))
@@ -1800,12 +1873,10 @@ bool FUERLChaosBackendConstraintRefFrameMismatchTest::RunTest(const FString& Par
 	FString BindError;
 	TestFalse(TEXT("BindSlots rejects slot 1 constraint Frame1 mismatch"),
 		Backend->BindSlots(Model, Bindings, BindError));
-	TestFalse(TEXT("BindSlots failure populates reference frame mismatch error"), BindError.IsEmpty());
-
-	const FBodyInstance* Slot0Root = Fix0.Mesh->GetBodyInstance(Model.BodyNames[Model.RootBodyIndex]);
-	const FPhysicsActorHandle Slot0Handle = Slot0Root ? Slot0Root->GetPhysicsActorHandle() : nullptr;
-	TestTrue(TEXT("failed BindSlots rolls back slot 0 lease"),
-		!Slot0Handle || Slot0Handle->GetGameThreadAPI().SleepType() != Chaos::ESleepType::NeverSleep);
+	TestTrue(TEXT("BindSlots reports the slot 1 reference frame mismatch"),
+		BindError.Contains(TEXT("reference frame mismatch on Slot 1")));
+	TestEqual(TEXT("failed BindSlots preserves slot 0 collision group"), Particle->CollisionGroup(), OriginalGroup);
+	TestTrue(TEXT("failed BindSlots preserves slot 0 sleep type"), Handle->GetGameThreadAPI().SleepType() == OriginalSleep);
 
 	return true;
 }
@@ -1874,6 +1945,12 @@ bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Paramete
 		return false;
 	}
 
+	auto* Solver = World->GetPhysicsScene() ? World->GetPhysicsScene()->GetSolver() : nullptr;
+	if (!TestTrue(TEXT("test solver uses async physics"), Solver && Solver->IsUsingAsyncResults())
+		|| !TestTrue(TEXT("CartPole exposes a revolute drive"), AddPoleDrive(Model)))
+	{
+		return false;
+	}
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
 	if (!TestTrue(TEXT("async unregister BindSlots succeeds"), Backend->BindSlots(Model, Bindings, Error)))
 	{
@@ -1883,8 +1960,8 @@ bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Paramete
 
 	FUERLPhysicsControl Control;
 	Control.NumSlots = 2;
-	Control.TargetsPerSlot = Model.Actuators.Num();
-	Control.JointTargets.Init(0.35f, Control.NumSlots * Control.TargetsPerSlot);
+	Control.TargetsPerSlot = 1;
+	Control.JointTargets = { 0.35f, -0.35f };
 	TestTrue(TEXT("async initial WriteControl succeeds"), Backend->WriteControl(Control, Error));
 
 	for (int32 TickIdx = 0; TickIdx < 6; ++TickIdx)
@@ -1893,7 +1970,11 @@ bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Paramete
 		++GFrameCounter;
 	}
 
-	Control.JointTargets.Init(-0.45f, Control.NumSlots * Control.TargetsPerSlot);
+	Solver->WaitOnPendingTasks_External();
+	TestTrue(TEXT("async slot 0 PT drive receives the positive command"), PoleDriveHasTarget(Fix0, Model, 0.35f));
+	TestTrue(TEXT("async slot 1 PT drive receives the negative command"), PoleDriveHasTarget(Fix1, Model, -0.35f));
+
+	Control.JointTargets = { -0.45f, 0.45f };
 	TestTrue(TEXT("async queued WriteControl before immediate unregister succeeds"), Backend->WriteControl(Control, Error));
 	Backend->UnbindSlots();
 	if (Fix0.Owner)
@@ -1912,6 +1993,7 @@ bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Paramete
 	}
 	TestTrue(TEXT("async post-unregister substeps exit cleanly"),
 		AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
+	Solver->WaitOnPendingTasks_External();
 
 	return true;
 }

@@ -13,6 +13,7 @@ class USkeletalMeshComponent;
 class UWorld;
 struct FBodyInstance;
 struct FConstraintInstance;
+struct FProxyTimestampBase;
 struct FUERLGenericRobotCanonicalBody;
 
 struct FUERLChaosSlotLease
@@ -132,6 +133,8 @@ private:
 	TArray<FUERLChaosSlotCache> SlotCaches;
 	FUERLChaosSimCallbackHost SimCallbackHost;
 };
+
+TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> GetUERLChaosJointLifetime(const FConstraintInstance& Constraint);
 
 bool ReadUERLChaosRootNotifyRigidBodyCollision(const USkeletalMeshComponent* Component);
 

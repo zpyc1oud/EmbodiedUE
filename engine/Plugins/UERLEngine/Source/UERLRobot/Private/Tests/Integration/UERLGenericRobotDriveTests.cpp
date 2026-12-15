@@ -13,6 +13,7 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -1550,6 +1551,50 @@ bool FUERLNonRootComponentLeaseReleaseTest::RunTest(const FString& Parameters)
 		RestoredC0->ProfileInstance.AngularDrive.TwistDrive.bEnablePositionDrive == 1
 		&& RestoredC0->ProfileInstance.AngularDrive.SwingDrive.bEnablePositionDrive == 1
 		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.AngularDrive.TwistDrive.Stiffness, 18.0f, 1.0e-4f));
+
+	for (const bool bChangeAsset : { false, true })
+	{
+		UPhysicsAsset* Asset = ChildMesh->GetPhysicsAsset();
+		if (!TestNotNull(TEXT("fixture physics asset"), Asset))
+		{
+			return false;
+		}
+		FConstraintInstance* Original = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("constraint before re-claim"), Original))
+		{
+			return false;
+		}
+		Original->EnableProjection();
+		Original->SetLinearPositionTarget(FVector(1.0, 2.0, 3.0));
+		Original->SetAngularDriveParams(18.0f, 2.5f, 33.0f);
+		if (!Runtime.Initialize(*World, Config, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		UPhysicsAsset* Replacement = bChangeAsset ? DuplicateObject<UPhysicsAsset>(Asset, GetTransientPackage()) : Asset;
+		ChildMesh->SetPhysicsAsset(Replacement, true);
+		FConstraintInstance* Rebuilt = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("rebuilt constraint"), Rebuilt))
+		{
+			return false;
+		}
+		Rebuilt->DisableProjection();
+		Rebuilt->SetLinearPositionTarget(FVector(7.0, 8.0, 9.0));
+		Rebuilt->SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
+		Rebuilt->SetAngularDriveParams(42.0f, 4.0f, 77.0f);
+		Runtime.Reset();
+		const FConstraintInstance* Live = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("live constraint after stale lease release"), Live))
+		{
+			return false;
+		}
+		TestTrue(bChangeAsset ? TEXT("release preserves constraints on a different asset")
+			: TEXT("release preserves constraints rebuilt on the same asset"),
+			!Live->IsProjectionEnabled()
+			&& Live->ProfileInstance.LinearDrive.PositionTarget.Equals(FVector(7.0, 8.0, 9.0))
+			&& FMath::IsNearlyEqual(Live->ProfileInstance.AngularDrive.TwistDrive.Stiffness, 42.0f, 1.0e-4f));
+	}
 
 	return true;
 }

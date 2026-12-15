@@ -77,7 +77,8 @@ namespace UERLGenericRobotAssetLoaderDetail
 		Component->SetMobility(Lease.Mobility);
 		for (const FUERLGenericRobotClaimedConstraintState& Saved : Lease.Constraints)
 		{
-			if (FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(Saved.ConstraintIndex))
+			FConstraintInstance* Constraint = Component->GetConstraintInstanceByIndex(Saved.ConstraintIndex);
+			if (Constraint && Saved.JointLifetime == GetUERLChaosJointLifetime(*Constraint))
 			{
 				if (Saved.bProjectionEnabled)
 				{
@@ -305,8 +306,15 @@ namespace UERLGenericRobotAssetLoaderDetail
 			checkf(Constraint, TEXT("generic Robot runtime constraint %d is missing"), ConstraintIndex);
 			if (!bOwnsActor)
 			{
+				auto Lifetime = GetUERLChaosJointLifetime(*Constraint);
+				if (!Lifetime)
+				{
+					OutError = FString::Printf(TEXT("cannot claim joint '%s' without a live Chaos proxy"), *Constraint->JointName.ToString());
+					return false;
+				}
 				FUERLGenericRobotClaimedConstraintState& SavedConstraint = InOutSlot.ComponentLease.Constraints.AddDefaulted_GetRef();
 				SavedConstraint.ConstraintIndex = ConstraintIndex;
+				SavedConstraint.JointLifetime = MoveTemp(Lifetime);
 				SavedConstraint.bProjectionEnabled = Constraint->IsProjectionEnabled();
 				SavedConstraint.LinearDrive = Constraint->ProfileInstance.LinearDrive;
 				SavedConstraint.AngularDrive = Constraint->ProfileInstance.AngularDrive;

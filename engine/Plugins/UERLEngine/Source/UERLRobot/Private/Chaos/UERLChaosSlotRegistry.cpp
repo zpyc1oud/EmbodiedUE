@@ -101,7 +101,7 @@ namespace
 		return Result;
 	}
 
-	const void* ResolveJointProxyIdentity(const FConstraintInstance& Constraint)
+	const Chaos::FJointConstraintPhysicsProxy* ResolveJointProxyIdentity(const FConstraintInstance& Constraint)
 	{
 		const FPhysicsConstraintHandle& HandleRef = Constraint.ConstraintHandle;
 		if (!HandleRef.IsValid() || !HandleRef.Constraint->IsType(Chaos::EConstraintType::JointConstraintType))
@@ -109,7 +109,7 @@ namespace
 			return nullptr;
 		}
 		Chaos::FJointConstraint* JointConstraint = static_cast<Chaos::FJointConstraint*>(HandleRef.Constraint);
-		return JointConstraint ? static_cast<const void*>(JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>()) : nullptr;
+		return JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>();
 	}
 
 	FUERLCollisionIsolation ResolveSlotCollisionIsolation(
@@ -139,6 +139,12 @@ namespace
 		}
 		return Out;
 	}
+}
+
+TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> GetUERLChaosJointLifetime(const FConstraintInstance& Constraint)
+{
+	const auto* Proxy = ResolveJointProxyIdentity(Constraint);
+	return Proxy ? Proxy->GetSyncTimestamp() : nullptr;
 }
 
 void FUERLChaosSlotLease::CaptureAndApply(
@@ -395,11 +401,14 @@ bool FUERLChaosSlotRegistry::Bind(
 		}
 		Cache.CachedTargets.Init(0.0f, CachedModel.Actuators.Num());
 		Cache.ContactAgeSteps.SetNumZeroed(CachedModel.BodiesPerSlot);
-
-		Cache.Lease.CaptureAndApply(
-			World, *Binding.Component, CachedModel.BodyNames, CachedModel.Iterations, Binding.bClaimedAuthoredActor);
-		ApplySlotCollisionGroup(World, Cache);
 		RefreshPermittedGroundComponents(Cache);
+	}
+
+	for (int32 SlotIdx = 0; SlotIdx < InModel.NumSlots; ++SlotIdx)
+	{
+		const FUERLSlotRuntimeBinding& Binding = Bindings[SlotIdx];
+		SlotCaches[SlotIdx].Lease.CaptureAndApply(
+			World, *Binding.Component, CachedModel.BodyNames, CachedModel.Iterations, Binding.bClaimedAuthoredActor);
 	}
 
 	const bool bHasInitialMassOverrides = !CachedModel.BodyMassScales.IsEmpty()
@@ -412,6 +421,10 @@ bool FUERLChaosSlotRegistry::Bind(
 		return false;
 	}
 
+	for (FUERLChaosSlotCache& Cache : SlotCaches)
+	{
+		ApplySlotCollisionGroup(World, Cache);
+	}
 	bBound = true;
 	BoundWorld = &World;
 	DestroyPhysicsDelegateHandle = UActorComponent::GlobalDestroyPhysicsDelegate.AddLambda(
