@@ -132,6 +132,7 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
         "robot_id",
         "observation_plan",
         "action_plan",
+        "action_columns",
         "robot_runtime",
         "control_interface",
         "timing",
@@ -506,3 +507,47 @@ def test_actuator_binding_rejects_column_swap_and_duplicate_joint() -> None:
     rows[1]["joint"] = rows[0]["joint"].upper()
     with pytest.raises(ConfigError, match="joint"):
         RobotRuntime.from_json(runtime)
+
+
+@pytest.mark.parametrize("swap", ["joint", "command_fields", "slice"])
+def test_flatwalk_rejects_misrouted_actions(swap: str) -> None:
+    sample = "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.uerlpol"
+    artifact = PolicyArtifact.read(Path(__file__).resolve().parents[3] / sample)
+    artifact.validate()
+    payload = artifact._json_payload()
+    plan = payload["action_plan"]
+    if swap == "joint":
+        a, b = payload["robot_runtime"]["actuators"][:2]
+        a["joint"], b["joint"] = b["joint"], a["joint"]
+    elif swap == "command_fields":
+        fields = plan["command_fields"]
+        fields[0], fields[1] = fields[1], fields[0]
+    else:
+        a, b = [op["params"] for op in plan["ops"] if op["op"] == "slice"][:2]
+        a["start"], b["start"] = b["start"], a["start"]
+    with pytest.raises(ConfigError, match=swap):
+        PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))
+
+
+def test_grouped_command_binding_preserves_non_identity_sources() -> None:
+    artifact = PolicyArtifact.read(_CORPUS_PATH)
+    payload = artifact._json_payload()
+    plan = payload["action_plan"]
+    raw = plan["ops"][0]
+    plan["ops"] = [raw]
+    for start, name in enumerate(("a", "b")):
+        plan["ops"].append(
+            {
+                "op": "slice",
+                "inputs": [raw["output"]],
+                "output": name,
+                "params": {"start": start, "width": 1},
+                "width": 1,
+            }
+        )
+    plan["ops"].append({"op": "concat", "inputs": ["b", "a"], "output": "cmd", "params": {}, "width": 2})
+    for column, source in zip(payload["action_columns"], (1, 0), strict=True):
+        column["source"] = source
+    restored = PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))
+    restored.validate()
+    assert restored._json_payload()["action_columns"] == payload["action_columns"]

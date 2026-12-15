@@ -79,6 +79,97 @@ namespace
 		return true;
 	}
 
+	// Walk the validated DAG backwards: a grouped field may span several raw policy columns.
+	using FActionProducers = TMap<FName, const FUERLPlanOp*>;
+
+	int32 PolicyColumn(const FActionProducers& Producers, const FUERLPlanOp* Op, int32 Column, int32 PolicyWidth)
+	{
+		while (Op && Column >= 0 && Column < Op->Width)
+		{
+			if (Op->Op == TEXT("policy_action"))
+			{
+				return Op->Width == PolicyWidth ? Column : INDEX_NONE;
+			}
+			if (Op->Op == TEXT("concat"))
+			{
+				const FUERLPlanOp* Next = nullptr;
+				for (const FName Input : Op->InputNames)
+				{
+					const FUERLPlanOp* Part = Producers.FindRef(Input);
+					if (!Part) { return INDEX_NONE; }
+					if (Column < Part->Width) { Next = Part; break; }
+					Column -= Part->Width;
+				}
+				Op = Next;
+				continue;
+			}
+			if (Op->InputNames.Num() != 1) { return INDEX_NONE; }
+			if (Op->Op == TEXT("slice"))
+			{
+				const double* Start = Op->Params.Scalars.Find(TEXT("start"));
+				const double* Width = Op->Params.Scalars.Find(TEXT("width"));
+				if (!Start || !Width || *Width != Op->Width || !FMath::IsFinite(*Start)
+					|| *Start < 0 || *Start > MAX_int32 - Op->Width || *Start != static_cast<int32>(*Start))
+				{
+					return INDEX_NONE;
+				}
+				Column += static_cast<int32>(*Start);
+			}
+			else if (Op->Op != TEXT("clip") && Op->Op != TEXT("scale") && Op->Op != TEXT("offset"))
+			{
+				return INDEX_NONE;
+			}
+			Op = Producers.FindRef(Op->InputNames[0]);
+		}
+		return INDEX_NONE;
+	}
+
+	bool ValidateActionColumns(const TSharedPtr<FJsonObject>& Root, const FUERLActionPlan& Plan,
+		const FUERLPolicyRobotRuntime& Runtime, FString& OutError)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Columns = nullptr;
+		if (!Root->TryGetArrayField(TEXT("action_columns"), Columns) || !Columns || Columns->Num() != Runtime.Actuators.Num())
+		{
+			return ArtifactFail(OutError, TEXT("action_columns must bind each robot_runtime actuator"));
+		}
+		FActionProducers Producers;
+		for (const FUERLPlanOp& Op : Plan.Ops) { Producers.Add(Op.OutputName, &Op); }
+		int32 Index = 0;
+		for (const FName Field : Plan.CommandFields)
+		{
+			const FUERLPlanOp* Op = Producers.FindRef(Field);
+			if (!Op || Op->Width > Columns->Num() - Index)
+			{
+				return ArtifactFail(OutError, TEXT("invalid action_plan.command_fields actuator width"));
+			}
+			for (int32 Offset = 0; Offset < Op->Width; ++Offset, ++Index)
+			{
+				const TSharedPtr<FJsonObject>* Row = nullptr;
+				const auto& Value = (*Columns)[Index];
+				if (!Value.IsValid() || !Value->TryGetObject(Row) || !Row || !Row->IsValid() || (*Row)->Values.Num() != 3)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("invalid action_columns[%d]"), Index));
+				}
+				FString Name;
+				if (!TryGetStrictString(*Row, TEXT("joint"), Name) || FName(*Name) != Runtime.Actuators[Index].JointName)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("robot_runtime.actuators[%d].joint differs from action_columns"), Index));
+				}
+				if (!TryGetStrictString(*Row, TEXT("field"), Name) || FName(*Name) != Field)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("action_plan.command_fields differ at actuator %d"), Index));
+				}
+				int32 Source;
+				if (!TryGetStrictInt32((*Row)->TryGetField(TEXT("source")), 0, Source)
+					|| Source != PolicyColumn(Producers, Op, Offset, Plan.PolicyWidth))
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("action_plan slice source differs at actuator %d"), Index));
+				}
+			}
+		}
+		return Index == Columns->Num() || ArtifactFail(OutError, TEXT("incomplete action_plan.command_fields for actuators"));
+	}
+
 	bool ParseFiniteFloatArray(
 		const TSharedPtr<FJsonObject>& Object,
 		const TCHAR* Field,
@@ -629,6 +720,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		TEXT("robot_id"),
 		TEXT("observation_plan"),
 		TEXT("action_plan"),
+		TEXT("action_columns"),
 		TEXT("robot_runtime"),
 		TEXT("control_interface"),
 		TEXT("timing"),
@@ -786,17 +878,9 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return false;
 	}
 
-	int64 Columns = 0;
-	for (const FName Field : ParsedAction.CommandFields)
+	if (!ValidateActionColumns(Root, ParsedAction, ParsedRuntime, OutError))
 	{
-		const FUERLPlanOp* Op = ParsedAction.Ops.FindByPredicate(
-			[Field](const FUERLPlanOp& Candidate) { return Candidate.OutputName == Field; });
-		if (!Op) { return ArtifactFail(OutError, TEXT("invalid action_plan.command_fields")); }
-		Columns += Op->Width;
-	}
-	if (Columns != ParsedRuntime.Actuators.Num())
-	{
-		return ArtifactFail(OutError, TEXT("robot_runtime.actuators count differs from action_plan.command_fields width"));
+		return false;
 	}
 
 	for (int32 OpIndex = 0; OpIndex < ParsedObservation.Ops.Num(); ++OpIndex)

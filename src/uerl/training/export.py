@@ -180,6 +180,23 @@ def _verify_exported_onnx(
         _compare_pytorch_parity(runner=runner, probes=probes, ort_outputs=ort_outputs, atol=atol, rtol=rtol)
 
 
+def _require_runtime(bound: RobotRuntime, candidate: RobotRuntime) -> None:
+    if candidate == bound:
+        return
+    mismatch = "robot_runtime.actuators"
+    for i, (expected, actual) in enumerate(zip(bound.actuators, candidate.actuators, strict=False)):
+        if expected != actual:
+            values = actual.to_json()
+            field = next(key for key, value in expected.to_json().items() if value != values[key])
+            mismatch += f"[{i}].{field}"
+            break
+    raise ConfigError(
+        f"robot runtime differs from the training export binding at {mismatch}",
+        code="EXPORT_CONTRACT_MISMATCH",
+        path=mismatch,
+    )
+
+
 def export_policy(
     *,
     task: DirectTask,
@@ -205,6 +222,9 @@ def export_policy(
     observation_plan = task.observation_plan
     action_plan = task.action_plan
     resolved_control_interface = task.control_interface if control_interface is None else control_interface
+    if task.robot_spec is None:
+        raise ConfigError("missing robot binding", code="EXPORT_CONTRACT_MISMATCH", path="task.robot_spec")
+    _require_runtime(robot_runtime_from_actuators(task.robot_spec.actuators), robot_runtime)
 
     return _export_policy_artifact(
         observation_plan=observation_plan,
@@ -293,22 +313,8 @@ def export_policy_offline(
 ) -> PolicyArtifact:
     from .rsl_rl.offline_vecenv import load_actor_for_export
 
-    for candidate in (robot_runtime, robot_runtime_from_config(config)):
-        if candidate != contract.robot_runtime:
-            mismatch = "robot_runtime.actuators"
-            for i, (expected, actual) in enumerate(
-                zip(contract.robot_runtime.actuators, candidate.actuators, strict=False)
-            ):
-                if expected != actual:
-                    values = actual.to_json()
-                    field = next(key for key, value in expected.to_json().items() if value != values[key])
-                    mismatch += f"[{i}].{field}"
-                    break
-            raise ConfigError(
-                f"robot runtime differs from the training export binding at {mismatch}",
-                code="EXPORT_CONTRACT_MISMATCH",
-                path=mismatch,
-            )
+    _require_runtime(contract.robot_runtime, robot_runtime)
+    _require_runtime(contract.robot_runtime, robot_runtime_from_config(config))
     if (
         config.task_id != contract.task_id
         or config.worker.robot_id != contract.robot_id

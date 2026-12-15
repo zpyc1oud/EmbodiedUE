@@ -8,7 +8,7 @@ The project is pre-`1.0` (`0.1.0` development line); interfaces and artifact for
 ### Actuator and root-state contract (breaking)
 
 - Use export contract schema 4 and policy container version 2. Re-train and re-export earlier runs; both readers reject v1 before parsing the payload. Reimport any existing UE policy asset from a v2 source. Shipped demonstration fixtures retain their historical ONNX weights, not a fresh training baseline.
-- Declare `target_mode` and `coordinate` in each robot actuator config. A scalar action column binds its zero-based index, reflected joint, coordinate, positive local constraint axis (twist X, swing1 Z, swing2 Y, or linear X/Y/Z), target mode and SI unit (position m/rad; effort N/N*m). Gain checks no longer select the deployment mode.
+- Declare `target_mode` and `coordinate` in each robot actuator config. A scalar action column binds its zero-based index, reflected joint, coordinate, positive local constraint axis (twist X, swing1 Z, swing2 Y, or linear X/Y/Z), target mode and SI unit (position m/rad; effort N/N*m). The ordered `action_columns` binding also records the command field and raw policy source for each joint, including grouped or reordered fields. Gain checks no longer select the deployment mode.
 - Root pose and linear velocity refer to the mesh origin in both observation and reset. Root velocity is `v_com + omega × (p_mesh - p_com)`. Named non-root linear velocities still refer to the body COM.
 
 ### UE 5.8 Plugin Experience & 3-Tier Blueprint Customization (M1)

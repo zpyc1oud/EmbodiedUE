@@ -44,7 +44,12 @@ from uerl.policy.artifact import (
     LocomotionMapping,
     PolicyArtifact,
 )
-from uerl.training.export import _export_policy_artifact, export_policy, export_policy_offline
+from uerl.training.export import (
+    _export_policy_artifact,
+    export_policy,
+    export_policy_offline,
+    robot_runtime_from_actuators,
+)
 from uerl.training.export_contract import (
     EXPORT_CONTRACT_SCHEMA_VERSION,
     ActorRecipe,
@@ -199,6 +204,25 @@ class _FakeOnnxRunner:
             raise RuntimeError("forced export failure")
 
 
+def test_export_rejects_unbound_runtime_before_onnx(tmp_path: Path) -> None:
+    task = _bound_manager_task()
+    assert task.robot_spec is not None
+    runtime = robot_runtime_from_actuators(task.robot_spec.actuators)
+    runner = _FakeOnnxRunner(b"unused")
+    with pytest.raises(ConfigError, match="joint"):
+        export_policy(
+            task=task,
+            runner=runner,
+            output=tmp_path / "invalid.uerlpol",
+            metadata=_metadata(),
+            robot_runtime=replace(runtime, actuators=(replace(runtime.actuators[0], joint="other"),)),
+            timing=_timing(),
+            task_id="cartpole.balance",
+            robot_id="cartpole",
+        )
+    assert runner.export_calls == 0
+
+
 def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
 
     task = _bound_manager_task()
@@ -216,7 +240,7 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
         runner=runner,
         output=output,
         metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=len(task.robot_spec.actuators)),
+        robot_runtime=robot_runtime_from_actuators(task.robot_spec.actuators),
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
@@ -261,7 +285,7 @@ def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
         runner=runner,
         output=output,
         metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=len(task.robot_spec.actuators)),
+        robot_runtime=robot_runtime_from_actuators(task.robot_spec.actuators),
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
@@ -806,7 +830,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
             runner=runner,
             output=tmp_path / "missing_ci.uerlpol",
             metadata=_metadata(),
-            robot_runtime=_robot_runtime(actuator_count=len(spec.actuators)),
+            robot_runtime=robot_runtime_from_actuators(spec.actuators),
             timing=_timing(),
             task_id="cartpole.balance",
             robot_id="cartpole",
@@ -821,7 +845,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
         runner=runner,
         output=tmp_path / "explicit_ci.uerlpol",
         metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=len(spec.actuators)),
+        robot_runtime=robot_runtime_from_actuators(spec.actuators),
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
