@@ -38,8 +38,8 @@ def test_shared_worker_host_consumes_port_file_and_forwards_selected_host(
     project = tmp_path / "selected-host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
+    monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
+    monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
     monkeypatch.setenv("UERL_TEST_OUTPUT_DIR", str(tmp_path / "logs"))
 
     launched_args: list[list[str]] = []

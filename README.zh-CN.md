@@ -76,16 +76,15 @@ uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
 
 ### 安装与构建
 
-在仓库根目录的 **PowerShell** 中执行（替换为本机 UE 5.8 安装路径）：
+在仓库根目录的 **PowerShell** 中执行（`init` 会校验并将本机 UE 5.8 路径写入已被 `.gitignore` 忽略的 `.uerl.toml`，只需运行一次）：
 
 ```powershell
 git lfs install
 git lfs pull
 uv sync --locked --extra cpu   # 或：uv sync --locked --extra cu128
 
-$ueRoot = 'C:\Program Files\Epic Games\UE_5.8'
-$project = (Resolve-Path 'engine/UERLHost.uproject').Path
-& "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
+uv run uerl init               # 也可显式传 --ue-root "C:\Program Files\Epic Games\UE_5.8"
+uv run python scripts/dev.py build editor
 ```
 
 不启动 UE 先校验任务与宿主配置，或运行 1 轮最小训练烟测：

@@ -79,16 +79,15 @@ Integrated training and deployment target **Windows x64 and Unreal Engine 5.8** 
 <a id="install-and-build"></a>
 ### Install and Build
 
-Run in **PowerShell** from the repository root (substitute your local UE 5.8 install path):
+Run in **PowerShell** from the repository root (`init` detects or records your UE 5.8 path once in gitignored `.uerl.toml`):
 
 ```powershell
 git lfs install
 git lfs pull
 uv sync --locked --extra cpu   # or: uv sync --locked --extra cu128
 
-$ueRoot = 'C:\Program Files\Epic Games\UE_5.8'
-$project = (Resolve-Path 'engine/UERLHost.uproject').Path
-& "$ueRoot\Engine\Build\BatchFiles\Build.bat" UERLHostEditor Win64 Development $project -WaitMutex
+uv run uerl init               # or pass --ue-root "C:\Program Files\Epic Games\UE_5.8"
+uv run python scripts/dev.py build editor
 ```
 
 Verify Python declarations without starting UE, or run a 1-iteration UE smoke train:

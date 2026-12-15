@@ -3,28 +3,27 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-DEFAULT_ENGINE = Path(r"C:\Program Files\Epic Games\UE_5.8")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT / "src"))
+
 _ZIP_EXCLUDED_TOP_DIRS = frozenset({"Intermediate", "Saved", "DerivedDataCache"})
 
 
 def repo_root_from_script() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return _REPO_ROOT
 
 
 def resolve_engine(explicit: Path | None) -> Path:
-    if explicit is not None:
-        return explicit.resolve()
-    env = os.environ.get("UE_ROOT") or os.environ.get("UE_58_ROOT")
-    if env:
-        return Path(env).resolve()
-    return DEFAULT_ENGINE
+    from uerl.host import resolve_host_profile
+
+    return resolve_host_profile(ue_root=explicit, project=_REPO_ROOT / "engine" / "UERLHost.uproject").ue_root
 
 
 def build_uat_command(*, engine_root: Path, repo_root: Path, output: Path) -> list[str]:
@@ -89,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         "--engine",
         type=Path,
         default=None,
-        help="UE 5.8 root (defaults to UE_ROOT or Epic install path)",
+        help="UE 5.8 root directory (defaults to .uerl.toml).",
     )
     parser.add_argument("--repo-root", type=Path, default=None, help="repository root that owns UERLEngine.uplugin")
     parser.add_argument(

@@ -34,6 +34,7 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "contact-sheet": ("scripts.reports.make_contact_sheet", "Assemble a labeled PNG contact sheet from a video."),
     },
     "build": {
+        "editor": ("scripts.build_tools.build_editor", "Build the UERLHostEditor Win64 Development target."),
         "worker": ("scripts.build_tools.build_headless_worker", "Build the headless UE training worker binary."),
         "plugin": ("scripts.build_tools.package_plugin", "Package the standalone UERLEngine plugin archive."),
     },
@@ -50,11 +51,13 @@ _DEFAULT_FLAGS: dict[tuple[str, str], tuple[str, ...]] = {
 
 def _print_root_help() -> None:
     print("usage: python scripts/dev.py <group> <command> [args...]")
+    print("       python scripts/dev.py init [--ue-root PATH]")
     print("       python scripts/dev.py fix")
     print("\nUnified EmbodiedUE developer & CI tooling CLI:\n")
     for group, subcommands in _ROUTES.items():
         names = ", ".join(subcommands)
         print(f"  {group:<10} {names}")
+    print(f"  {'init':<10} Detect, validate, and write local .uerl.toml host config.")
     print(f"  {'fix':<10} Format, auto-fix lint, and regenerate protocol.")
     print("\nRun 'python scripts/dev.py <group> --help' for subcommand descriptions.")
 
@@ -72,7 +75,12 @@ def _dispatch(target: str, argv: list[str]) -> int:
     module_name, _, entry_name = target.partition(":")
     module = importlib.import_module(module_name)
     entry = cast(_EntryFn, getattr(module, entry_name or "main"))
-    return int(entry(argv))
+    try:
+        return int(entry(argv))
+    except SystemExit as exc:
+        if exc.code in (None, 0):
+            return 0
+        raise
 
 
 def _run_fix_step(label: str, cmd: list[str]) -> int:
@@ -112,10 +120,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     group = args[0]
+    if group == "init":
+        return _dispatch("uerl.cli.init", args[1:])
     if group == "fix":
         return _run_fix(args[1:])
 
-    all_groups = (*_ROUTES, "fix")
+    all_groups = (*_ROUTES, "init", "fix")
     if group not in _ROUTES:
         hint = _suggest(group, all_groups)
         print(f"Unknown dev command group: {group!r}.{hint} Available: {', '.join(all_groups)}", file=sys.stderr)

@@ -3,33 +3,26 @@
 from __future__ import annotations
 
 import argparse
-import os
 import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-_CANDIDATE_UE_ROOTS = (
-    Path(r"E:\Epic Games\UE_5.8"),
-    Path(r"C:\Program Files\Epic Games\UE_5.8"),
-)
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT / "src"))
+
 _SUPPORTED_CONFIGS = ("Development", "Test")
 
 
 def repo_root_from_script() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return _REPO_ROOT
 
 
 def resolve_engine_root(explicit: Path | None = None) -> Path:
-    if explicit is not None:
-        return explicit.resolve()
-    env = os.environ.get("UE_ROOT") or os.environ.get("UE_58_ROOT")
-    if env:
-        return Path(env).resolve()
-    for candidate in _CANDIDATE_UE_ROOTS:
-        if candidate.is_dir():
-            return candidate.resolve()
-    return _CANDIDATE_UE_ROOTS[-1]
+    from uerl.host import resolve_host_profile
+
+    return resolve_host_profile(ue_root=explicit, project=_REPO_ROOT / "engine" / "UERLHost.uproject").ue_root
 
 
 def _resolve_repo_path(raw: Path | str, repo_root: Path) -> Path:
@@ -98,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         "--ue-root",
         type=Path,
         default=None,
-        help="UE 5.8 root directory (defaults to UE_ROOT / UE_58_ROOT / standard install path).",
+        help="UE 5.8 root directory (defaults to .uerl.toml).",
     )
     parser.add_argument(
         "--project",

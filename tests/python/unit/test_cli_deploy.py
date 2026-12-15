@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from uerl.cli import deploy
+from uerl.host import profile as host_profile_module
 from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
 
@@ -27,8 +28,9 @@ def test_deploy_check_prints_the_import_command_without_installing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    config_file = tmp_path / ".uerl.toml"
+    config_file.write_text('ue_root = "UE_5.8"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, artifact = _artifact_tree(tmp_path)
     seen: dict[str, object] = {}
 
@@ -129,17 +131,16 @@ def test_deploy_import_stops_when_the_editor_is_missing(
     assert "Unreal Editor not found" in capsys.readouterr().out
 
 
-def test_deploy_uses_host_profile_and_allows_explicit_override(
+def test_deploy_uses_repo_config_and_allows_explicit_override(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    config_file = tmp_path / ".uerl.toml"
+    config_file.write_text('ue_root = "ConfiguredUE"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, _artifact = _artifact_tree(tmp_path)
-    profile = tmp_path / "host.toml"
-    profile.write_text('ue_executable = "Engine/Binaries/Win64/CustomEditor-Cmd.exe"\n', encoding="utf-8")
     override_editor = tmp_path / "OverrideEditor.exe"
 
     monkeypatch.setattr(
@@ -159,14 +160,12 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
                 PHANTOMX_TASK_ID,
                 "--artifact",
                 "latest",
-                "--host-profile",
-                str(profile),
             ]
         )
         == 0
     )
     out_profile = capsys.readouterr().out
-    assert str((tmp_path / "Engine/Binaries/Win64/CustomEditor-Cmd.exe").resolve()) in out_profile
+    assert str((tmp_path / "ConfiguredUE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()) in out_profile
 
     assert (
         deploy.main(
@@ -178,8 +177,6 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
                 PHANTOMX_TASK_ID,
                 "--artifact",
                 "latest",
-                "--host-profile",
-                str(profile),
                 "--ue-executable",
                 str(override_editor),
             ]
@@ -188,7 +185,7 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
     )
     out_override = capsys.readouterr().out
     assert str(override_editor.resolve()) in out_override
-    assert "CustomEditor-Cmd.exe" not in out_override
+    assert "ConfiguredUE" not in out_override
 
 
 def test_deploy_init_cpp_target_dry_run_and_apply(

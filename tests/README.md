@@ -100,13 +100,10 @@ These cases do not establish physical behavior or the real UE training procedure
 <a id="test-suites-windows-and-ue-checks"></a>
 ### Windows and UE checks
 
-These commands require a UE 5.8 Windows host and a built `UERLHostEditor`.
-Both runners use the product host profile resolver.
-Select `--host-profile`, `UERL_HOST_PROFILE`, or the default `~/.uerl/host.toml`.
-Explicit `--ue-executable` and `--project` paths override profile fields.
-Relative paths in a profile start at the profile's directory.
-If the profile omits the executable, `UE_ROOT`, then `UE_58_ROOT`, supplies the engine root before the default Epic installation.
-The default project remains `engine/UERLHost.uproject`.
+These commands require a UE 5.8 Windows host initialized once via `uv run uerl init` (or `uv run python scripts/dev.py init`) and a built `UERLHostEditor`.
+Both runners read `<repo>/.uerl.toml` (`ue_root` and `project`).
+Explicit `--ue-root`, `--ue-executable`, and `--project` flags override the configured fields for a single run.
+Relative paths in `.uerl.toml` start at the repository root.
 The runner prints the selected paths and their sources.
 
 ```powershell
@@ -149,11 +146,11 @@ post-reset observation, not the terminal observation or the termination cause.
 For each slot and channel, divide the largest per-frame spread by its peak absolute
 value over all frames and runs (floored at `1e-9`); the ratio must not exceed 1%.
 
-For a custom host, use the same profile as the product CLI:
+To override `.uerl.toml` for one command, pass the same host flags as the product CLI:
 
 ```powershell
-uv run python scripts/dev.py test e2e --suite worker --host-profile E:/uerl/host.toml
-uv run python scripts/dev.py test all --host-profile E:/uerl/host.toml --timeout 2400 --output-dir E:/uerl/test-results
+uv run python scripts/dev.py test e2e --suite worker --ue-root "E:/Epic Games/UE_5.8"
+uv run python scripts/dev.py test all --ue-root "E:/Epic Games/UE_5.8" --timeout 2400 --output-dir E:/uerl/test-results
 
 # Live progress is enabled by default; add --fast to run E2E across 2 shards.
 uv run python scripts/dev.py test all --fast
@@ -742,9 +739,7 @@ Use only the commands needed for the selected scope.
 The full runner already includes Python, UE Automation, and E2E.
 Do not repeat an unchanged successful suite without a specific reason.
 
-For custom UE paths, set `UE_ROOT` or `UE_58_ROOT`.
-The E2E Worker runner selects `UE_ROOT` first.
-It then selects `UE_58_ROOT`, or the default Epic installation.
+Configure the UE 5.8 root once via `uv run uerl init` (writes `<repo>/.uerl.toml`), or pass `--ue-root` / `--ue-executable` explicitly.
 See the [test guide](README.md#test-suites) for native filters and commands.
 
 <a id="write-tests-prove-a-regression-repair"></a>
@@ -853,7 +848,7 @@ UE. Use a new output path for each case:
 uv run python scripts/dev.py bench runtime --task UERL-PhantomX-Walk-v0 --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
 ```
 
-The usual `--host-profile`, `--ue-executable` and `--project` options select the
+The usual `--ue-root`, `--ue-executable`, and `--project` options select the
 host. `--map` overrides the Task map. Omit `--decimation` to retain the Task's
 configured interval range. The report records the effective choice.
 

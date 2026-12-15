@@ -17,10 +17,11 @@ REPO = Path(__file__).resolve().parents[2]
 def test_root_and_group_help_succeed(capsys: pytest.CaptureFixture[str]) -> None:
     assert dev.main(["--help"]) == 0
     out = capsys.readouterr().out
-    for group in ("check", "gen", "test", "evidence", "build", "bench", "fix"):
+    for group in ("check", "gen", "test", "evidence", "build", "bench", "init", "fix"):
         assert group in out
     for group in ("check", "gen", "test", "evidence", "build", "bench"):
         assert dev.main([group, "--help"]) == 0
+    assert dev.main(["init", "--help"]) == 0
     assert dev.main(["fix", "--help"]) == 0
 
 
@@ -48,19 +49,23 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
         return 0
 
     monkeypatch.setattr(dev, "_dispatch", fake_dispatch)
+    assert dev.main(["build", "editor", "--help"]) == 0
     assert dev.main(["check", "boundaries", "--strict", "--json"]) == 0
     assert dev.main(["check", "protocol"]) == 0
     assert dev.main(["gen", "protocol"]) == 0
     assert dev.main(["test", "e2e", "--suite", "worker"]) == 0
     assert dev.main(["evidence", "render", "--summary", "summary.yaml"]) == 0
     assert dev.main(["evidence", "contact-sheet", "walk.mp4"]) == 0
+    assert dev.main(["init", "--no-check"]) == 0
     assert captured == [
+        ("scripts.build_tools.build_editor", ["--help"]),
         ("scripts.checks.check_arch_boundaries", ["--strict", "--json"]),
         ("scripts.checks.generate_protocol", ["--check"]),
         ("scripts.checks.generate_protocol", []),
         ("scripts.testing.run_e2e", ["--suite", "worker"]),
         ("scripts.reports.generate_pr_evidence", ["--summary", "summary.yaml"]),
         ("scripts.reports.make_contact_sheet", ["walk.mp4"]),
+        ("uerl.cli.init", ["--no-check"]),
     ]
 
 
@@ -195,3 +200,27 @@ def test_impacted_json_stays_parseable_while_running_pytest() -> None:
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["pytest_targets"] == [target]
     assert "passed" in result.stderr
+
+
+def test_build_editor_dry_run_reads_repo_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from uerl.host import profile as host_profile_module
+
+    ue_root = tmp_path / "UE_5.8"
+    build_bat = ue_root / "Engine/Build/BatchFiles/Build.bat"
+    build_bat.parent.mkdir(parents=True)
+    build_bat.write_text("@echo off\n", encoding="utf-8")
+    project = tmp_path / "UERLHost.uproject"
+    project.write_text("{}", encoding="utf-8")
+    config = tmp_path / ".uerl.toml"
+    config.write_text(f"ue_root = '{ue_root.as_posix()}'\nproject = '{project.as_posix()}'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config)
+
+    assert dev.main(["build", "editor", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "UERLHostEditor" in out
+    assert str(build_bat.resolve()) in out
+    assert str(project.resolve()) in out

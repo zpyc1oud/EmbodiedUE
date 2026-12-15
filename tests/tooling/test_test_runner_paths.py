@@ -14,74 +14,53 @@ import yaml
 from scripts.testing.test_runner_support import TestRun, add_runner_flags
 from tests.e2e.support.host import host_environment, resolve_test_host, worker_log_path
 from uerl.errors import ConfigError
+from uerl.host import profile as host_profile_module
 
 
 @pytest.fixture(autouse=True)
 def clean_host_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for variable in ("UE_ROOT", "UE_58_ROOT", "UERL_HOST_PROFILE", "UERL_TEST_UE_EXECUTABLE", "UERL_TEST_PROJECT"):
-        monkeypatch.delenv(variable, raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", tmp_path / ".uerl.toml")
 
 
-def profile_file(tmp_path: Path) -> Path:
-    profile = tmp_path / "host.toml"
-    profile.write_text('ue_executable = "Custom Engine/editor.exe"\nproject = "Custom Project/host.uproject"\n')
-    return profile
+def config_file(tmp_path: Path) -> Path:
+    config = tmp_path / ".uerl.toml"
+    config.write_text('ue_root = "Custom Engine"\nproject = "Custom Project/host.uproject"\n', encoding="utf-8")
+    return config
 
 
-@pytest.mark.parametrize("variable", ["UE_ROOT", "UE_58_ROOT"])
-def test_worker_runner_uses_custom_engine_root(variable: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(variable, str(tmp_path / "Custom Engine"))
-    script = Path(__file__).resolve().parents[1] / "e2e/support/worker_runner.py"
-    settings = runpy.run_path(str(script))
-    assert Path(settings["UE_CMD"]) == tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
-    assert Path(settings["UPROJECT"]).is_file()
+def test_worker_runner_reads_repo_config_lazily(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.e2e.support import worker_runner
+
+    config_file(tmp_path)
+    assert (
+        Path(worker_runner.ue_cmd())
+        == (tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()
+    )
+    assert Path(worker_runner.uproject()) == (tmp_path / "Custom Project/host.uproject").resolve()
 
 
-def test_profile_beats_root_fallback_and_resolves_relative_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_explicit_paths_beat_config_and_output_env_passes_to_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("UERL_HOST_PROFILE", str(profile_file(tmp_path)))
-    monkeypatch.setenv("UE_ROOT", str(tmp_path / "ignored"))
-    host = resolve_test_host()
-    assert host.ue_executable == tmp_path / "Custom Engine/editor.exe"
-    assert host.project == tmp_path / "Custom Project/host.uproject"
-    assert host.sources == {"ue_executable": "profile", "project": "profile"}
-
-
-def test_explicit_paths_beat_profile_and_pass_to_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = config_file(tmp_path)
     host = resolve_test_host(
-        profile_path=profile_file(tmp_path),
+        config_path=config,
         ue_executable=tmp_path / "selected.exe",
         project=tmp_path / "selected.uproject",
     )
-    for key, value in host_environment(host, tmp_path / "reports").items():
-        monkeypatch.setenv(key, value)
+    assert host.ue_executable == (tmp_path / "selected.exe").resolve()
+    assert host.project == (tmp_path / "selected.uproject").resolve()
+    environment = host_environment(host, tmp_path / "reports")
+    assert environment["UERL_TEST_OUTPUT_DIR"] == str(tmp_path / "reports")
     child = resolve_test_host()
-    assert child.ue_executable == tmp_path / "selected.exe"
-    assert child.project == tmp_path / "selected.uproject"
-    assert child.profile_path == tmp_path / "host.toml"
+    assert child.config_path == config.resolve()
+    assert child.ue_executable == (tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()
 
 
-def test_absent_default_profile_stays_optional_in_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    host = resolve_test_host()
-    environment = host_environment(host, tmp_path)
-    assert "UERL_HOST_PROFILE" not in environment
-    for key, value in environment.items():
-        monkeypatch.setenv(key, value)
-    assert resolve_test_host().project == host.project.resolve()
-
-
-def test_explicit_missing_profile_is_not_ignored(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="Cannot read host profile"):
-        resolve_test_host(profile_path=tmp_path / "missing.toml")
-
-
-def test_root_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UE_ROOT", str(tmp_path / "first"))
-    monkeypatch.setenv("UE_58_ROOT", str(tmp_path / "second"))
-    assert resolve_test_host().ue_executable == tmp_path / "first/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+def test_missing_config_raises_clear_error(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError) as error:
+        resolve_test_host(config_path=tmp_path / "missing.toml")
+    assert error.value.code == "HOST_CONFIG_MISSING"
 
 
 @pytest.mark.parametrize("case", ["no_commit", "status_unavailable", "detached", "dirty"])
@@ -143,6 +122,7 @@ def test_saved_run_preserves_git_uncertainty_and_detached_head(
 
 
 def test_missing_host_is_blocked_without_running_stage(tmp_path: Path) -> None:
+    config_file(tmp_path)
     parser = argparse.ArgumentParser()
     add_runner_flags(parser)
     args = parser.parse_args(["--ue-executable", str(tmp_path / "missing.exe")])
@@ -189,8 +169,8 @@ def test_e2e_session_launch_uses_selected_host(
     project = tmp_path / "selected-host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
+    monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
+    monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
     settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / (module + ".py")))
 
     def capture(config: ResolvedRunConfig, **kwargs: object) -> NoReturn:
@@ -231,8 +211,8 @@ def test_e2e_training_child_uses_selected_host(
 
     executable = tmp_path / "selected-engine.exe"
     project = tmp_path / "selected-host.uproject"
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
+    monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
+    monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
     settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / (module + ".py")))
 
     def capture(command: list[str], **kwargs: object) -> NoReturn:

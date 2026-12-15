@@ -83,15 +83,16 @@ def _parser() -> argparse.ArgumentParser:
         help="Run the UERLPolicyImport commandlet after preparing the project.",
     )
     parser.add_argument(
-        "--host-profile",
+        "--ue-root",
         type=Path,
-        help="TOML profile; else UERL_HOST_PROFILE or ~/.uerl/host.toml.",
+        default=None,
+        help="Override the configured UE 5.8 root directory.",
     )
     parser.add_argument(
         "--ue-executable",
         type=Path,
         default=None,
-        help="Override the profile's UnrealEditor executable path.",
+        help="Override the configured UnrealEditor-Cmd.exe executable path.",
     )
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT, help="Repository that owns the source plugin.")
     return parser
@@ -304,8 +305,9 @@ def _run_artifact_import(
     project_root, uproject = resolve_project(args.project)
     del project_root
     ue_executable = resolve_host_profile(
-        profile_path=args.host_profile,
+        ue_root=args.ue_root,
         ue_executable=args.ue_executable,
+        project=uproject,
     ).ue_executable
     command = _import_command(
         ue_executable=ue_executable,

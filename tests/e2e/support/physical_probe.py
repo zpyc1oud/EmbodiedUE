@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import ue_cmd, uproject
 from uerl import ResolvedRunConfig
 from uerl.application.run_config import load_run_config_source
 from uerl.core.codec import Layout
@@ -34,8 +34,8 @@ def build_probe_config(
     base = build_run_config("UERL-PhantomX-Walk-v0")
     overrides = {
         **build_launch_overrides(
-            ue_executable=Path(UE_CMD),
-            project=Path(UPROJECT),
+            ue_executable=Path(ue_cmd()),
+            project=Path(uproject()),
             map_name="/Engine/Maps/Entry" if generated_flat else base.session.map_path,
             port=attach_port,
             presentation=PresentationMode.NONE,

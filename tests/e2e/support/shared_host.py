@@ -35,8 +35,8 @@ class SharedWorkerHost:
         port_file.parent.mkdir(parents=True, exist_ok=True)
         port_file.unlink(missing_ok=True)
         overrides = build_launch_overrides(
-            ue_executable=Path(worker_runner.UE_CMD),
-            project=Path(worker_runner.UPROJECT),
+            ue_executable=Path(worker_runner.ue_cmd()),
+            project=Path(worker_runner.uproject()),
             map_name=map_name,
             port=0,
             presentation=PresentationMode.NONE,
@@ -52,7 +52,7 @@ class SharedWorkerHost:
         try:
             log_file = resources.enter_context(log_path.open("w", encoding="utf-8", errors="replace"))
             process = subprocess.Popen(
-                [worker_runner.UE_CMD, *worker_args],
+                [worker_runner.ue_cmd(), *worker_args],
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 cwd=REPO_ROOT,
@@ -154,8 +154,8 @@ class SharedWorkerPool:
     def attach_overrides(self, map_name: str, port: int) -> dict[str, str]:
         return {
             **build_launch_overrides(
-                ue_executable=Path(worker_runner.UE_CMD),
-                project=Path(worker_runner.UPROJECT),
+                ue_executable=Path(worker_runner.ue_cmd()),
+                project=Path(worker_runner.uproject()),
                 map_name=map_name,
                 port=port,
                 presentation=PresentationMode.NONE,
@@ -185,8 +185,8 @@ def map_overrides(
             yield shared_host.attach_overrides(map_name, port)
         return
     yield build_launch_overrides(
-        ue_executable=Path(worker_runner.UE_CMD),
-        project=Path(worker_runner.UPROJECT),
+        ue_executable=Path(worker_runner.ue_cmd()),
+        project=Path(worker_runner.uproject()),
         map_name=map_name,
         presentation=PresentationMode.NONE,
     )

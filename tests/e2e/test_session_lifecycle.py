@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
 from tests.e2e.support.worker_runner import free_port as _free_port
 from uerl import ResolvedRunConfig, UERLSession
 from uerl.core.codec import Layout, sha256_json
@@ -28,8 +28,8 @@ def _resolved_config(
 ) -> ResolvedRunConfig:
 
     overrides = build_launch_overrides(
-        ue_executable=Path(UE_CMD),
-        project=Path(UPROJECT),
+        ue_executable=Path(ue_cmd()),
+        project=Path(uproject()),
         map_name=TRAIN_MAP,
         port=port,
     )

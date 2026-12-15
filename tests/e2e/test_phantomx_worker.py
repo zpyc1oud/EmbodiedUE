@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tests.e2e.support.shared_host import SharedWorkerPool, map_overrides
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
+from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
 from tests.terrain import isolated_terrain_run
 from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.direct.manager_task import ManagerBasedTask
@@ -34,9 +34,9 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
             "--task",
             "UERL-PhantomX-Walk-v0",
             "--ue-executable",
-            UE_CMD,
+            ue_cmd(),
             "--project",
-            UPROJECT,
+            uproject(),
             "--worker.slot_count",
             "64",
             "--worker.decimation",

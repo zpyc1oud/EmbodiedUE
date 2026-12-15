@@ -88,11 +88,12 @@ def add_report_flags(parser: argparse._ActionsContainer) -> None:
 
 def selected_host(args: argparse.Namespace) -> HostProfile:
     profile = resolve_test_host(
-        profile_path=args.host_profile,
+        ue_root=args.ue_root,
         ue_executable=args.ue_executable,
         project=args.project,
     )
-    print(f"Host profile: {profile.profile_path}", flush=True)
+    print(f"Host config: {profile.config_path}", flush=True)
+    print(f"UE root: {profile.ue_root} ({profile.sources['ue_root']})", flush=True)
     print(f"UE executable: {profile.ue_executable} ({profile.sources['ue_executable']})", flush=True)
     print(f"UE project: {profile.project} ({profile.sources['project']})", flush=True)
     return profile
@@ -482,7 +483,8 @@ class TestRun:
             None
             if self.host is None
             else {
-                "profile_path": str(self.host.profile_path),
+                "config_path": str(self.host.config_path),
+                "ue_root": str(self.host.ue_root),
                 "ue_executable": str(self.host.ue_executable),
                 "project": str(self.host.project),
                 "sources": self.host.sources,

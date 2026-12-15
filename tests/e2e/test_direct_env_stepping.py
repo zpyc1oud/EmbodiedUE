@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from tests.e2e.support.shared_host import SharedWorkerPool
-from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
 from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.config.robot import ObservationConfig, ObsType
 from uerl.core.config.yaml_loader import load_unique_yaml
@@ -104,8 +104,8 @@ def _config(
 ) -> ResolvedRunConfig:
 
     overrides = build_launch_overrides(
-        ue_executable=Path(UE_CMD),
-        project=Path(UPROJECT),
+        ue_executable=Path(ue_cmd()),
+        project=Path(uproject()),
         map_name=TRAIN_MAP,
         port=attach_port,
     )

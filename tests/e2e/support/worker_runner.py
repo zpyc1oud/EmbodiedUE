@@ -26,14 +26,19 @@ if TYPE_CHECKING:
     from tests.e2e.support.shared_host import SharedWorkerPool
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-HOST_PROFILE = resolve_test_host()
-UE_CMD = str(HOST_PROFILE.ue_executable)
-UPROJECT = str(HOST_PROFILE.project)
 TRAIN_MAP = "/Engine/Maps/Entry"
 
 N = 64
 NUM_STEPS = 200
 SEED = 0
+
+
+def ue_cmd() -> str:
+    return str(resolve_test_host().ue_executable)
+
+
+def uproject() -> str:
+    return str(resolve_test_host().project)
 
 
 def free_port() -> int:
@@ -62,8 +67,8 @@ def _launch(
     )
     return subprocess.Popen(
         [
-            UE_CMD,
-            UPROJECT,
+            ue_cmd(),
+            uproject(),
             TRAIN_MAP,
             "-game",
             f"-uerlport={port}",
@@ -191,8 +196,10 @@ def run_session(
     shared_host: SharedWorkerPool | None = None,
 ) -> dict[str, object]:
 
-    assert os.path.exists(UE_CMD), f"UnrealEditor-Cmd not found: {UE_CMD}"
-    assert os.path.exists(UPROJECT), f"uproject not found: {UPROJECT}"
+    executable = ue_cmd()
+    project_path = uproject()
+    assert os.path.exists(executable), f"UnrealEditor-Cmd not found: {executable}"
+    assert os.path.exists(project_path), f"uproject not found: {project_path}"
     if shared_host is not None and (presentation != "none" or attached):
         raise ValueError("shared_host only supports standard headless non-attached sessions")
 
@@ -216,8 +223,8 @@ def run_session(
         shared_host.session(TRAIN_MAP) if shared_host is not None else nullcontext(_free_port()) as port,
     ):
         overrides = build_launch_overrides(
-            ue_executable=Path(UE_CMD),
-            project=Path(UPROJECT),
+            ue_executable=Path(executable),
+            project=Path(project_path),
             map_name=TRAIN_MAP,
             port=port,
             presentation=presentation_mode,
@@ -397,10 +404,12 @@ def run_session(
 def run_pie_attach() -> bool:
     port = _free_port()
     log_path = worker_log_path("_ue_worker_pie_attach")
+    executable = ue_cmd()
+    project_path = uproject()
     with tempfile.TemporaryDirectory(prefix="uerl-pie-attach-") as run_directory:
         overrides = build_launch_overrides(
-            ue_executable=Path(UE_CMD),
-            project=Path(UPROJECT),
+            ue_executable=Path(executable),
+            project=Path(project_path),
             map_name=TRAIN_MAP,
             port=port,
             presentation=PresentationMode.NONE,
@@ -417,8 +426,8 @@ def run_pie_attach() -> bool:
         with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
             proc = subprocess.Popen(
                 [
-                    UE_CMD,
-                    UPROJECT,
+                    executable,
+                    project_path,
                     TRAIN_MAP,
                     f"-uerltestpieattachport={port}",
                     "-ExecCmds=Automation RunTests UERL.Harness.Worker.PIEAttach;Quit",

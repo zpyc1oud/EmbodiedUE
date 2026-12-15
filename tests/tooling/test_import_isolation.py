@@ -21,12 +21,14 @@ class RejectTorch(importlib.abc.MetaPathFinder):
             raise AssertionError("host-only import attempted to load torch")
 sys.meta_path.insert(0, RejectTorch())
 import uerl
-from uerl.host import resolve_host_profile
+from uerl.host import init_host_profile, resolve_host_profile
 from scripts.testing.test_runner_support import StageResult, positive_seconds
 assert "torch" not in sys.modules
 assert positive_seconds("2") == 2.0
 assert StageResult("native").status == "not_run"
 assert resolve_host_profile is not None
+assert init_host_profile is not None
+assert uerl.init is init_host_profile
 assert "UERLDirectEnv" in dir(uerl)
 try:
     uerl.no_such_public_type

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from tests.e2e.support.shared_host import SharedWorkerPool, map_overrides
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import ue_cmd, uproject
 from tests.terrain import isolated_terrain_run, terrain_config
 from uerl import UERLSession
 from uerl.core.codec import BridgeProtocolError, Layout, sha256_json
@@ -59,8 +59,8 @@ def test_real_ue_negotiates_all_terrain_tiers_and_resets_each_slot(
     shared_ue_host: SharedWorkerPool | None,
 ) -> None:
 
-    assert Path(UE_CMD).exists()
-    assert Path(UPROJECT).exists()
+    assert Path(ue_cmd()).exists()
+    assert Path(uproject()).exists()
     terrain = terrain_config()
     with map_overrides(shared_ue_host, TRAIN_MAP) as session_overrides:
         config = isolated_terrain_run(

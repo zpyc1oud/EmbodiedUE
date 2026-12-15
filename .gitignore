@@ -1,6 +1,9 @@
 # ===== Repository-local generated reports =====
 temp/ue_rl_engine_architecture.layout.json
 
+# ===== Local machine UE host config =====
+.uerl.toml
+
 # ===== Agent workflow state (local only)=====
 .agenticdoc/
 .worktrees/

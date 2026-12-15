@@ -55,14 +55,14 @@ def apply_common_flags(
 
 
 def add_host_flags(parser: argparse._ActionsContainer) -> None:
-    parser.add_argument("--host-profile", type=Path, help="TOML profile; else UERL_HOST_PROFILE or ~/.uerl/host.toml.")
-    parser.add_argument("--ue-executable", type=Path, help="Override the profile's UnrealEditor-Cmd.exe path.")
-    parser.add_argument("--project", type=Path, help="Override the profile's host .uproject path.")
+    parser.add_argument("--ue-root", type=Path, help="Override the configured UE 5.8 root directory.")
+    parser.add_argument("--ue-executable", type=Path, help="Override the configured UnrealEditor-Cmd.exe path.")
+    parser.add_argument("--project", type=Path, help="Override the configured host .uproject path.")
 
 
 def resolve_host_flags(args: argparse.Namespace) -> HostProfile:
     return resolve_host_profile(
-        profile_path=args.host_profile,
+        ue_root=args.ue_root,
         ue_executable=args.ue_executable,
         project=args.project,
     )

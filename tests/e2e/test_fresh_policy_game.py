@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from scripts.testing.test_runner_support import TestRun
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
+from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
 from uerl.policy.artifact import PolicyArtifact
 
 REPO = Path(__file__).resolve().parents[2]
@@ -26,7 +26,9 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
             }
         ]
     )
-    host = ["--ue-executable", UE_CMD, "--project", UPROJECT]
+    executable = ue_cmd()
+    project_path = uproject()
+    host = ["--ue-executable", executable, "--project", project_path]
     train = run_owned_command(
         [
             sys.executable,
@@ -75,8 +77,8 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
         validation.run(
             0,
             [
-                UE_CMD,
-                UPROJECT,
+                executable,
+                project_path,
                 "/Engine/Maps/Entry",
                 "-unattended",
                 "-nullrhi",

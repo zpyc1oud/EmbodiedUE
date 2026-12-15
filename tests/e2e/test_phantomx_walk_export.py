@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
+from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
 from uerl.policy.artifact import PolicyArtifact
 from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
@@ -19,9 +19,9 @@ def test_phantomx_walk_export_produces_valid_uerlpol(tmp_path: Path) -> None:
             "-m",
             "uerl.cli.train",
             "--ue-executable",
-            UE_CMD,
+            ue_cmd(),
             "--project",
-            UPROJECT,
+            uproject(),
             "--task",
             PHANTOMX_TASK_ID,
             "--worker.slot_count",

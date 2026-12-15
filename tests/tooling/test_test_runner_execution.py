@@ -175,8 +175,6 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
     project = tmp_path / "host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     commands: list[list[str]] = []
 
     def execute(self: TestRun, index: int, command: list[str]) -> int:
@@ -546,8 +544,6 @@ def test_full_runner_fast_preset_uses_parallel_shards(
     project = tmp_path / "host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     parallel_batches: list[tuple[int, list[tuple[int, list[str]]]]] = []
 
     def fake_parallel(

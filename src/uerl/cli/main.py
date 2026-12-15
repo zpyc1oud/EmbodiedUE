@@ -24,6 +24,7 @@ _COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     (
         "Inspect & troubleshoot",
         (
+            ("init", "Detect, validate, and write the local UE 5.8 host config."),
             ("tasks", "List registered Tasks and their default environments."),
             ("runs", "List local training Runs and latest checkpoints."),
             ("config", "Inspect resolved Task and Run configuration."),
@@ -39,6 +40,7 @@ _COMMAND_NAMES: tuple[str, ...] = (
     "deploy",
     "diagnose",
     "export",
+    "init",
     "play",
     "runs",
     "tasks",

@@ -8,12 +8,11 @@ from typing import Protocol, cast, runtime_checkable
 
 from ..core.config.canonical import canonical_json
 from ..core.config.manifest import capture_git_identity
-from ..host.profile import DEFAULT_UE_EXECUTABLE
 from ..presentation import InternalViewportRecorder
 from .boundary import guard, parse_overrides, validate_saved_run_overrides
 from .flags import PLAY_FLAGS, add_common_flags, add_host_flags, apply_common_flags, build_host_launch_overrides
 
-__all__ = ["DEFAULT_UE_EXECUTABLE", "InternalViewportRecorder", "_parser", "main"]
+__all__ = ["InternalViewportRecorder", "_parser", "main"]
 
 
 @runtime_checkable
