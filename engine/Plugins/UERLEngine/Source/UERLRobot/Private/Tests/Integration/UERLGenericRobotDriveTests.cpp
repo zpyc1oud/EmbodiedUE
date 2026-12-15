@@ -13,6 +13,7 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -1341,6 +1342,258 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		TestTrue(TEXT("Async120HzGT completed PT steps"), AdvancedFrames > 0 && PrevClock.Frame > 0);
 		Runtime.Reset();
 		PreviewScene.Reset();
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPureRayObservationRefreshTest,
+	"UERL.Integration.Robot.GenericRobot.PureRayObservationRefreshesAcrossFrames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPureRayObservationRefreshTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("pure ray preview world"), World))
+	{
+		return false;
+	}
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("pure ray ground"), Ground))
+	{
+		return false;
+	}
+
+	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+	Config.Observations.Reset();
+	Config.InitialRootHeightMeters = 0.60;
+
+	FUERLResolvedInput RayInput;
+	RayInput.Spec.Name = TEXT("probe");
+	RayInput.Spec.ProviderId = TEXT("uerl.ray_ground");
+	RayInput.Spec.Attachment = TEXT("root");
+	RayInput.Spec.ParametersJson = TEXT("{\"offsets_m\":[[0,0]],\"output\":\"clearance\"}");
+	Config.Inputs.Add(MoveTemp(RayInput));
+	Config.StateFieldNames = { FName(TEXT("input.probe.clearance")) };
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	if (!TestTrue(TEXT("pure ray runtime initializes"), Runtime.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestEqual(TEXT("pure ray runtime state width"), Runtime.StateWidth(), 1);
+
+	TArray<float> State0;
+	if (!TestTrue(TEXT("pure ray collects initial state"), Runtime.CollectState(State0, Error)))
+	{
+		AddError(Error);
+		Runtime.Reset();
+		return false;
+	}
+	if (!TestEqual(TEXT("pure ray initial state width"), State0.Num(), 1))
+	{
+		Runtime.Reset();
+		return false;
+	}
+	TestTrue(TEXT("pure ray initial clearance reflects elevated spawn"),
+		FMath::IsFinite(State0[0]) && State0[0] > 0.35f);
+
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	}
+
+	TArray<float> State1;
+	if (!TestTrue(TEXT("pure ray collects refreshed post-drop state"), Runtime.CollectState(State1, Error)))
+	{
+		AddError(Error);
+		Runtime.Reset();
+		return false;
+	}
+	if (!TestEqual(TEXT("pure ray refreshed state width"), State1.Num(), 1))
+	{
+		Runtime.Reset();
+		return false;
+	}
+	TestTrue(TEXT("pure ray clearance decreases across frames without robot.* state fields"),
+		FMath::IsFinite(State1[0]) && (State0[0] - State1[0] > 0.15f));
+
+	Runtime.Reset();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLNonRootComponentLeaseReleaseTest,
+	"UERL.Integration.Robot.GenericRobot.NonRootComponentLeasePreservesOwnerAndSocketAndLinearDrive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLNonRootComponentLeaseReleaseTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("non-root lease world"), World))
+	{
+		return false;
+	}
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("non-root lease ground"), Ground))
+	{
+		return false;
+	}
+
+	const FTransform InitialOwnerTransform(FVector(100.0, 50.0, 100.0));
+	AActor* Owner = World->SpawnActor<AActor>(AActor::StaticClass(), InitialOwnerTransform);
+	USkeletalMesh* MeshAsset = LoadObject<USkeletalMesh>(nullptr, PhantomXRobotAsset);
+	if (!TestNotNull(TEXT("non-root lease owner"), Owner) || !TestNotNull(TEXT("non-root lease mesh asset"), MeshAsset))
+	{
+		return false;
+	}
+
+	USkeletalMeshComponent* ParentMesh = NewObject<USkeletalMeshComponent>(Owner);
+	ParentMesh->SetSkeletalMesh(MeshAsset);
+	Owner->SetRootComponent(ParentMesh);
+	ParentMesh->RegisterComponent();
+
+	const FName SocketName(TEXT("c1_rf"));
+	const FTransform AuthoredRelTransform(FRotator(0.0, 15.0, 0.0).Quaternion(), FVector(5.0, -3.0, 8.0));
+	USkeletalMeshComponent* ChildMesh = NewObject<USkeletalMeshComponent>(Owner);
+	ChildMesh->SetSkeletalMesh(MeshAsset);
+	ChildMesh->SetupAttachment(ParentMesh, SocketName);
+	ChildMesh->SetRelativeTransform(AuthoredRelTransform);
+	ChildMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	ChildMesh->RegisterComponent();
+	ChildMesh->SetSimulatePhysics(false);
+
+	if (!TestTrue(TEXT("child fixture has constraints"), ChildMesh->Constraints.Num() == 18))
+	{
+		return false;
+	}
+	FConstraintInstance* C0 = ChildMesh->GetConstraintInstanceByIndex(0);
+	if (!TestNotNull(TEXT("child constraint 0"), C0))
+	{
+		return false;
+	}
+	C0->SetLinearPositionDrive(true, false, true);
+	C0->SetLinearVelocityDrive(false, true, false);
+	C0->SetLinearDriveParams(12.0f, 3.0f, 45.0f);
+	C0->SetLinearPositionTarget(FVector(1.0, 2.0, 3.0));
+	C0->SetLinearVelocityTarget(FVector(0.5, 0.0, -0.5));
+	C0->SetLinearDriveAccelerationMode(false);
+	C0->SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
+	C0->SetOrientationDriveTwistAndSwing(true, true);
+	C0->SetAngularVelocityDriveTwistAndSwing(true, false);
+	C0->SetAngularDriveParams(18.0f, 2.5f, 33.0f);
+
+	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+	Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = ChildMesh;
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	if (!TestTrue(TEXT("non-root claim initializes"), Runtime.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestTrue(TEXT("claim enables physics on child mesh"), ChildMesh->IsSimulatingPhysics());
+	TestFalse(TEXT("claim disables authored linear position drive"), C0->ProfileInstance.LinearDrive.IsPositionDriveEnabled());
+	TestFalse(TEXT("claim disables authored linear velocity drive"), C0->ProfileInstance.LinearDrive.IsVelocityDriveEnabled());
+
+	const FTransform MovedOwnerTransform(FRotator(0.0, 45.0, 0.0).Quaternion(), FVector(420.0, -180.0, 150.0));
+	Owner->SetActorTransform(MovedOwnerTransform, false, nullptr, ETeleportType::TeleportPhysics);
+
+	Runtime.Reset();
+
+	TestTrue(TEXT("release preserves moved non-root owner actor transform"),
+		Owner->GetActorTransform().Equals(MovedOwnerTransform, 1.0e-3));
+	TestEqual(TEXT("release reattaches child to original parent"), ChildMesh->GetAttachParent(), static_cast<USceneComponent*>(ParentMesh));
+	TestEqual(TEXT("release restores original attach socket name"), ChildMesh->GetAttachSocketName(), SocketName);
+	TestTrue(TEXT("release restores original relative transform"),
+		ChildMesh->GetRelativeTransform().Equals(AuthoredRelTransform, 1.0e-3));
+	TestFalse(TEXT("release restores non-simulating state"), ChildMesh->IsSimulatingPhysics());
+
+	const FConstraintInstance* RestoredC0 = ChildMesh->GetConstraintInstanceByIndex(0);
+	if (!TestNotNull(TEXT("restored constraint 0"), RestoredC0))
+	{
+		return false;
+	}
+	TestTrue(TEXT("release restores linear position drive flags"),
+		RestoredC0->ProfileInstance.LinearDrive.XDrive.bEnablePositionDrive == 1
+		&& RestoredC0->ProfileInstance.LinearDrive.YDrive.bEnablePositionDrive == 0
+		&& RestoredC0->ProfileInstance.LinearDrive.ZDrive.bEnablePositionDrive == 1);
+	TestTrue(TEXT("release restores linear velocity drive flags"),
+		RestoredC0->ProfileInstance.LinearDrive.XDrive.bEnableVelocityDrive == 0
+		&& RestoredC0->ProfileInstance.LinearDrive.YDrive.bEnableVelocityDrive == 1
+		&& RestoredC0->ProfileInstance.LinearDrive.ZDrive.bEnableVelocityDrive == 0);
+	TestTrue(TEXT("release restores linear drive stiffness and max force"),
+		FMath::IsNearlyEqual(RestoredC0->ProfileInstance.LinearDrive.XDrive.Stiffness, 12.0f, 1.0e-4f)
+		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.LinearDrive.YDrive.Damping, 3.0f, 1.0e-4f)
+		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.LinearDrive.ZDrive.MaxForce, 45.0f, 1.0e-4f));
+	TestTrue(TEXT("release restores linear drive targets and force mode"),
+		RestoredC0->ProfileInstance.LinearDrive.PositionTarget.Equals(FVector(1.0, 2.0, 3.0), 1.0e-4)
+		&& RestoredC0->ProfileInstance.LinearDrive.VelocityTarget.Equals(FVector(0.5, 0.0, -0.5), 1.0e-4)
+		&& !RestoredC0->ProfileInstance.LinearDrive.bAccelerationMode);
+	TestTrue(TEXT("release restores angular drive flags and stiffness"),
+		RestoredC0->ProfileInstance.AngularDrive.TwistDrive.bEnablePositionDrive == 1
+		&& RestoredC0->ProfileInstance.AngularDrive.SwingDrive.bEnablePositionDrive == 1
+		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.AngularDrive.TwistDrive.Stiffness, 18.0f, 1.0e-4f));
+
+	for (const bool bChangeAsset : { false, true })
+	{
+		UPhysicsAsset* Asset = ChildMesh->GetPhysicsAsset();
+		if (!TestNotNull(TEXT("fixture physics asset"), Asset))
+		{
+			return false;
+		}
+		FConstraintInstance* Original = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("constraint before re-claim"), Original))
+		{
+			return false;
+		}
+		Original->EnableProjection();
+		Original->SetLinearPositionTarget(FVector(1.0, 2.0, 3.0));
+		Original->SetAngularDriveParams(18.0f, 2.5f, 33.0f);
+		if (!Runtime.Initialize(*World, Config, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		UPhysicsAsset* Replacement = bChangeAsset ? DuplicateObject<UPhysicsAsset>(Asset, GetTransientPackage()) : Asset;
+		ChildMesh->SetPhysicsAsset(Replacement, true);
+		FConstraintInstance* Rebuilt = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("rebuilt constraint"), Rebuilt))
+		{
+			return false;
+		}
+		Rebuilt->DisableProjection();
+		Rebuilt->SetLinearPositionTarget(FVector(7.0, 8.0, 9.0));
+		Rebuilt->SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
+		Rebuilt->SetAngularDriveParams(42.0f, 4.0f, 77.0f);
+		Runtime.Reset();
+		const FConstraintInstance* Live = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("live constraint after stale lease release"), Live))
+		{
+			return false;
+		}
+		TestTrue(bChangeAsset ? TEXT("release preserves constraints on a different asset")
+			: TEXT("release preserves constraints rebuilt on the same asset"),
+			!Live->IsProjectionEnabled()
+			&& Live->ProfileInstance.LinearDrive.PositionTarget.Equals(FVector(7.0, 8.0, 9.0))
+			&& FMath::IsNearlyEqual(Live->ProfileInstance.AngularDrive.TwistDrive.Stiffness, 42.0f, 1.0e-4f));
 	}
 
 	return true;

@@ -1,14 +1,22 @@
 #include "Misc/AutomationTest.h"
 
+#include "Chaos/PBDJointConstraintData.h"
+#include "Chaos/UERLChaosTestStepHelper.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "PBDRigidsSolver.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PreviewScene.h"
+#include "UERLGenericRobotKinematics.h"
 #include "UERLGenericRobotProvider.h"
 #include "UERLInputProvider.h"
 #include "UERLPhysicsBackend.h"
@@ -137,6 +145,46 @@ namespace
 		}
 		return true;
 	}
+
+	bool AddPoleDrive(FUERLPhysicsModel& Model)
+	{
+		const int32 JointIdx = Model.Topology.Joints.IndexOfByPredicate([](const FUERLJointTopology& Joint)
+		{
+			return Joint.CoordinateType == EUERLJointCoordinateType::Revolute;
+		});
+		if (JointIdx == INDEX_NONE)
+		{
+			return false;
+		}
+		const FUERLJointTopology& Joint = Model.Topology.Joints[JointIdx];
+		Model.Actuators.Add(FUERLActuatorConfig{
+			0, JointIdx, Joint.Name, TEXT("revolute"), UERLJointCoordinateName(Joint.Coordinate),
+			TEXT("rad"), TEXT("position"), 25.0, 0.5, 10.0, 0.0 });
+		return true;
+	}
+
+	bool PoleDriveHasTarget(const FCartPoleFixture& Fix, const FUERLPhysicsModel& Model, float Target)
+	{
+		const FUERLJointTopology& Joint = Model.Topology.Joints[Model.Actuators[0].JointIndex];
+		const FConstraintInstance* Constraint = Fix.Mesh->FindConstraintInstance(Joint.Name);
+		if (!Constraint)
+		{
+			return false;
+		}
+		const FPhysicsConstraintHandle& Ref = Constraint->GetPhysicsConstraintRef();
+		const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
+			? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+		const auto* SolverJoint = Proxy ? Proxy->GetHandle() : nullptr;
+		if (!SolverJoint)
+		{
+			return false;
+		}
+		const Chaos::FPBDJointSettings& Settings = SolverJoint->GetSettings();
+		const bool bEnabled = Joint.Coordinate == EUERLJointCoordinate::Twist
+			? Settings.bAngularTwistPositionDriveEnabled : Settings.bAngularSwingPositionDriveEnabled;
+		return bEnabled && Settings.AngularDriveStiffness.X > 0.0
+			&& Settings.AngularDrivePositionTarget.Equals(FQuat(GenericJointCoordinateAxis(Joint.Coordinate), Target), 1.0e-5);
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -206,12 +254,12 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 
 	FUERLSolverClockSnapshot ClockBefore;
 	TestTrue(TEXT("ReadStepClock before stepping succeeds"), Backend->ReadStepClock(ClockBefore, Error));
-	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances Chaos solver"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.034f);
 	++GFrameCounter;
 	FUERLSolverClockSnapshot ClockAfter;
 	TestTrue(TEXT("ReadStepClock after stepping succeeds"), Backend->ReadStepClock(ClockAfter, Error));
-	TestTrue(TEXT("Solver clock advances after StepSubsteps"),
+	TestTrue(TEXT("Solver clock advances after Chaos test stepper"),
 		ClockAfter.Frame > ClockBefore.Frame && ClockAfter.SolverTime > ClockBefore.SolverTime);
 
 	Backend->UnbindSlots();
@@ -329,7 +377,7 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 
 	auto StepAndTick = [&]()
 	{
-		TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(TEXT("Chaos test stepper advances Chaos solver"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 		++GFrameCounter;
 	};
@@ -583,8 +631,8 @@ bool FUERLChaosBackendDestroyedTerrainOwnerTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Live terrain ray hit is valid"), static_cast<int32>(Res.HitValid[0]), 1);
 
 	Floor->Destroy();
-	TestTrue(TEXT("StepSubsteps stays safe on PT after terrain owner destruction"),
-		Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper stays safe on PT after terrain owner destruction"),
+		AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 	Error.Reset();
@@ -643,7 +691,7 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 	const FVector PosDeltaMps(2.5, 0.0, 0.0);
 	TestTrue(TEXT("Positive ApplyRootImpulses succeeds"),
 		Backend->ApplyRootImpulses({ 0 }, { PosDeltaMps }, Error));
-	TestTrue(TEXT("StepSubsteps advances after positive impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances after positive impulse"), AdvanceUERLTestWorldChaosSubsteps(World, 1, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
@@ -656,7 +704,7 @@ bool FUERLChaosBackendRootImpulseTest::RunTest(const FString& Parameters)
 	const FVector NegDeltaMps(-5.0, 0.0, 0.0);
 	TestTrue(TEXT("Negative ApplyRootImpulses succeeds"),
 		Backend->ApplyRootImpulses({ 0 }, { NegDeltaMps }, Error));
-	TestTrue(TEXT("StepSubsteps advances after negative impulse"), Backend->StepSubsteps(1, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances after negative impulse"), AdvanceUERLTestWorldChaosSubsteps(World, 1, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
@@ -767,7 +815,7 @@ bool FUERLChaosBackendSingleLockResetVelocityTest::RunTest(const FString& Parame
 
 	TestTrue(TEXT("Perturb root velocity before reset"),
 		Backend->ApplyRootImpulses({ 0 }, { FVector(4.0, 0.0, 0.0) }, Error));
-	TestTrue(TEXT("StepSubsteps moves robot"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper moves robot"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -943,7 +991,7 @@ bool FUERLChaosBackendPerSlotActuatorGainsAndTorqueReadbackTest::RunTest(const F
 	Control.TargetsPerSlot = 1;
 	Control.JointTargets = { 0.5f, 0.5f };
 	TestTrue(TEXT("WriteControl publishes targets"), Backend->WriteControl(Control, Error));
-	TestTrue(TEXT("StepSubsteps advances Chaos solver"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances Chaos solver"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1019,7 +1067,7 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 	ForceControl.BodyForceNewtons.Init(FVector::ZeroVector, Model.BodiesPerSlot);
 	ForceControl.BodyForceNewtons[PoleIdx] = FVector(120.0, 0.0, 0.0);
 	TestTrue(TEXT("WriteControl accepts force-only wrench"), Backend->WriteControl(ForceControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with external force"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances with external force"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1042,7 +1090,7 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 	TorqueControl.BodyTorqueNm.Init(FVector::ZeroVector, Model.BodiesPerSlot);
 	TorqueControl.BodyTorqueNm[PoleIdx] = FVector(0.0, 25.0, 0.0);
 	TestTrue(TEXT("WriteControl accepts torque-only wrench"), Backend->WriteControl(TorqueControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with external torque"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances with external torque"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1052,7 +1100,7 @@ bool FUERLChaosBackendExternalWrenchesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("External +Y torque induces positive Y angular velocity"), AngAfter.Y > 0.1);
 
 	TestTrue(TEXT("ResetSlots clears cached external wrenches"), Backend->ResetSlots(ResetBatch, Error));
-	TestTrue(TEXT("StepSubsteps after wrench reset advances cleanly"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper after wrench reset advances cleanly"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1129,7 +1177,7 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 	FfControl.JointTargets = { 0.0f };
 	FfControl.JointFeedforwardEfforts = { 50.0f };
 	TestTrue(TEXT("WriteControl accepts pure feedforward"), Backend->WriteControl(FfControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with feedforward"), Backend->StepSubsteps(8, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances with feedforward"), AdvanceUERLTestWorldChaosSubsteps(World, 8, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.04f);
 	++GFrameCounter;
 
@@ -1158,7 +1206,7 @@ bool FUERLChaosBackendFeedforwardControlTest::RunTest(const FString& Parameters)
 	VelControl.JointTargets = { 0.0f };
 	VelControl.JointVelocityTargets = { 1.5f };
 	TestTrue(TEXT("WriteControl accepts velocity target"), Backend->WriteControl(VelControl, Error));
-	TestTrue(TEXT("StepSubsteps advances with velocity target"), Backend->StepSubsteps(4, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper advances with velocity target"), AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.02f);
 	++GFrameCounter;
 
@@ -1209,7 +1257,7 @@ bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FStrin
 		return false;
 	}
 
-	TestTrue(TEXT("StepSubsteps establishes ground contact"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper establishes ground contact"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1227,7 +1275,7 @@ bool FUERLChaosBackendContactPointAndGroundDistinctionTest::RunTest(const FStrin
 		AddError(Error);
 		return false;
 	}
-	TestTrue(TEXT("StepSubsteps establishes obstacle contact"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper establishes obstacle contact"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
@@ -1281,12 +1329,12 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 			return false;
 		}
 
-		TestTrue(TEXT("Step 1 on ground succeeds"), Backend->StepSubsteps(1, 0.005, Error));
+		TestTrue(TEXT("Step 1 on ground succeeds"), AdvanceUERLTestWorldChaosSubsteps(World, 1, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
 		Fix.Mesh->SetWorldLocation(FVector(0.0, 0.0, 1200.0), false, nullptr, ETeleportType::TeleportPhysics);
-		TestTrue(TEXT("Airborne substeps succeed"), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(TEXT("Airborne substeps succeed"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
@@ -1352,7 +1400,7 @@ bool FUERLChaosBackendLastStepContactAndPerPairSupportTest::RunTest(const FStrin
 
 		TestTrue(TEXT("Apply +X velocity into ground wall"),
 			Backend->ApplyRootImpulses({ 0 }, { FVector(2.0, 0.0, 0.0) }, Error));
-		TestTrue(TEXT("Step physics against wall + obstacle floor"), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(TEXT("Step physics against wall + obstacle floor"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 		++GFrameCounter;
 
@@ -1490,7 +1538,7 @@ bool FUERLChaosBackendResetAtomicityAndMiddleSlotIsolationTest::RunTest(const FS
 
 	TestTrue(TEXT("Apply distinct root velocities"),
 		Backend->ApplyRootImpulses({ 0, 1, 2 }, { FVector(1.0, 0.0, 0.0), FVector(0.0, 1.5, 0.0), FVector(-1.0, 0.0, 0.0) }, Error));
-	TestTrue(TEXT("Step 3 slots"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Step 3 slots"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 
@@ -1611,7 +1659,7 @@ bool FUERLChaosBackendSharedMapFloorWorldStaticResponseTest::RunTest(const FStri
 			AddError(Error);
 			return false;
 		}
-		TestTrue(FString::Printf(TEXT("%s: StepSubsteps succeeds"), Label), Backend->StepSubsteps(2, 0.005, Error));
+		TestTrue(FString::Printf(TEXT("%s: Chaos test stepper succeeds"), Label), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 		++GFrameCounter;
 
@@ -1673,16 +1721,29 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	AActor* Floor = SpawnWorldStaticFloor(*World, FloorZ);
 	for (int32 S = 0; S < 2; ++S) { Bindings[S].TerrainQueryActors.Add(Floor); }
 
+	if (!TestTrue(TEXT("CartPole exposes a revolute drive"), AddPoleDrive(Model)))
+	{
+		return false;
+	}
 	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
-	if (!Backend->BindSlots(Model, Bindings, Error))
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 2;
+	Control.TargetsPerSlot = 1;
+	Control.JointTargets = { 0.35f, -0.35f };
+	if (!Backend->BindSlots(Model, Bindings, Error) || !Backend->WriteControl(Control, Error))
 	{
 		AddError(Error);
 		return false;
 	}
-	TestTrue(TEXT("Initial StepSubsteps succeeds"), Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Initial Chaos test stepper succeeds"), AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
+	if (!TestTrue(TEXT("slot 1 has a live driven PT joint before rebuild"),
+		PoleDriveHasTarget(Fixes[1], Model, -0.35f)))
+	{
+		return false;
+	}
 	const FTransform Slot0OwnerBefore = Fixes[0].Owner->GetActorTransform();
 	Fixes[1].Mesh->SetPhysicsAsset(Fixes[1].Mesh->GetPhysicsAsset(), true);
 	TestTrue(TEXT("Slot 1 still reports IsPhysicsStateCreated() after SetPhysicsAsset(same, true)"),
@@ -1690,9 +1751,8 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	TestFalse(TEXT("IsLiveBindingValid becomes false after forced PhysicsAsset reinit"),
 		Backend->IsLiveBindingValid());
 
-	FUERLPhysicsControl StaleAllControl;
-	StaleAllControl.NumSlots = 2;
-	StaleAllControl.TargetsPerSlot = 0;
+	FUERLPhysicsControl StaleAllControl = Control;
+	StaleAllControl.JointTargets = { -0.45f, 0.45f };
 	StaleAllControl.SlotTorqueScale = { 0.25f, 0.25f };
 	FString WriteErr;
 	TestFalse(TEXT("WriteControl rejects stale slot 1 across batch before ReadBatchState"),
@@ -1738,14 +1798,203 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 		Backend->ResetSlots(BodyResetBatch, BodyResetErr));
 	TestFalse(TEXT("Body-override ResetSlots populates stale-binding error"), BodyResetErr.IsEmpty());
 
-	TestTrue(TEXT("StepSubsteps after slot 1 forced reinit exits safely without UAF"),
-		Backend->StepSubsteps(2, 0.005, Error));
+	TestTrue(TEXT("Chaos test stepper after slot 1 forced reinit exits safely without UAF"),
+		AdvanceUERLTestWorldChaosSubsteps(World, 2, 0.005, Error));
 	World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
 	++GFrameCounter;
 
 	FUERLPhysicsState Slot0State;
+	TestTrue(TEXT("slot 0 PT drive receives the new target after slot 1 rebuild"),
+		PoleDriveHasTarget(Fixes[0], Model, -0.45f));
 	TestTrue(TEXT("Untouched slot 0 ReadBatchState still succeeds"),
 		Backend->ReadBatchState({ 0 }, Slot0State, Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosBackendConstraintRefFrameMismatchTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.RejectsSlotConstraintRefFrameMismatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosBackendConstraintRefFrameMismatchTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	if (!TestNotNull(TEXT("mismatch preview world"), World))
+	{
+		return false;
+	}
+
+	FCartPoleFixture Fix0;
+	FCartPoleFixture Fix1;
+	FString Error;
+	if (!SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix0, Error)
+		|| !SpawnCartPoleFixture(*World, FVector(400.0, 0.0, 200.0), Fix1, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix0, Fix1 }, Plan, nullptr, true, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const FBodyInstance* Pole = Fix0.Mesh->GetBodyInstance(FName(TEXT("pole")));
+	const FPhysicsActorHandle Handle = Pole ? Pole->GetPhysicsActorHandle() : nullptr;
+	auto* Particle = Handle ? Handle->GetParticle_LowLevel()->CastToRigidParticle() : nullptr;
+	if (!TestNotNull(TEXT("slot 0 has a live pole particle"), Particle))
+	{
+		return false;
+	}
+	const int32 OriginalGroup = Particle->CollisionGroup();
+	const auto OriginalSleep = Handle->GetGameThreadAPI().SleepType();
+	if (!TestNotEqual(TEXT("binding would change the original group"), OriginalGroup, Plan.Profile(0).CollisionGroup()))
+	{
+		return false;
+	}
+
+	const int32 PerturbedIdx = Bindings[1].ConstraintIndices[0];
+	FConstraintInstance* Constraint1 = Fix1.Mesh->GetConstraintInstanceByIndex(PerturbedIdx);
+	if (!TestNotNull(TEXT("slot 1 constraint exists"), Constraint1))
+	{
+		return false;
+	}
+	FTransform PerturbedFrame1 = Constraint1->GetRefFrame(EConstraintFrame::Frame1);
+	PerturbedFrame1.AddToTranslation(FVector(0.0, 0.0, 10.0));
+	Constraint1->SetRefFrame(EConstraintFrame::Frame1, PerturbedFrame1);
+
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	FString BindError;
+	TestFalse(TEXT("BindSlots rejects slot 1 constraint Frame1 mismatch"),
+		Backend->BindSlots(Model, Bindings, BindError));
+	TestTrue(TEXT("BindSlots reports the slot 1 reference frame mismatch"),
+		BindError.Contains(TEXT("reference frame mismatch on Slot 1")));
+	TestEqual(TEXT("failed BindSlots preserves slot 0 collision group"), Particle->CollisionGroup(), OriginalGroup);
+	TestTrue(TEXT("failed BindSlots preserves slot 0 sleep type"), Handle->GetGameThreadAPI().SleepType() == OriginalSleep);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLChaosAsyncUnregisterDestroySafetyTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.AsyncUnregisterAndDestroySafety",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Parameters)
+{
+	struct FAsyncPhysicsGuard
+	{
+		UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>();
+		bool bOldTickAsync = false;
+		float OldAsyncDt = 0.0f;
+		bool bOldSubstepping = false;
+		bool bOldSubsteppingAsync = false;
+
+		FAsyncPhysicsGuard()
+		{
+			bOldTickAsync = Settings->bTickPhysicsAsync;
+			OldAsyncDt = Settings->AsyncFixedTimeStepSize;
+			bOldSubstepping = Settings->bSubstepping;
+			bOldSubsteppingAsync = Settings->bSubsteppingAsync;
+			Settings->bTickPhysicsAsync = true;
+			Settings->AsyncFixedTimeStepSize = 0.005f;
+			Settings->bSubstepping = false;
+			Settings->bSubsteppingAsync = false;
+		}
+
+		~FAsyncPhysicsGuard()
+		{
+			Settings->bTickPhysicsAsync = bOldTickAsync;
+			Settings->AsyncFixedTimeStepSize = OldAsyncDt;
+			Settings->bSubstepping = bOldSubstepping;
+			Settings->bSubsteppingAsync = bOldSubsteppingAsync;
+		}
+	};
+
+	FAsyncPhysicsGuard PhysicsGuard;
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	if (!TestNotNull(TEXT("async unregister preview world"), World))
+	{
+		return false;
+	}
+
+	FCartPoleFixture Fix0;
+	FCartPoleFixture Fix1;
+	FString Error;
+	if (!SpawnCartPoleFixture(*World, FVector(0.0, 0.0, 200.0), Fix0, Error)
+		|| !SpawnCartPoleFixture(*World, FVector(400.0, 0.0, 200.0), Fix1, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLSlotCollisionPlan Plan;
+	FUERLPhysicsModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(2, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fix0, Fix1 }, Plan, nullptr, false, Model, Bindings, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	auto* Solver = World->GetPhysicsScene() ? World->GetPhysicsScene()->GetSolver() : nullptr;
+	if (!TestTrue(TEXT("test solver uses async physics"), Solver && Solver->IsUsingAsyncResults())
+		|| !TestTrue(TEXT("CartPole exposes a revolute drive"), AddPoleDrive(Model)))
+	{
+		return false;
+	}
+	TUniquePtr<IUERLPhysicsBackend> Backend = CreateUERLChaosPhysicsBackend(World);
+	if (!TestTrue(TEXT("async unregister BindSlots succeeds"), Backend->BindSlots(Model, Bindings, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FUERLPhysicsControl Control;
+	Control.NumSlots = 2;
+	Control.TargetsPerSlot = 1;
+	Control.JointTargets = { 0.35f, -0.35f };
+	TestTrue(TEXT("async initial WriteControl succeeds"), Backend->WriteControl(Control, Error));
+
+	for (int32 TickIdx = 0; TickIdx < 6; ++TickIdx)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	}
+
+	Solver->WaitOnPendingTasks_External();
+	TestTrue(TEXT("async slot 0 PT drive receives the positive command"), PoleDriveHasTarget(Fix0, Model, 0.35f));
+	TestTrue(TEXT("async slot 1 PT drive receives the negative command"), PoleDriveHasTarget(Fix1, Model, -0.35f));
+
+	Control.JointTargets = { -0.45f, 0.45f };
+	TestTrue(TEXT("async queued WriteControl before immediate unregister succeeds"), Backend->WriteControl(Control, Error));
+	Backend->UnbindSlots();
+	if (Fix0.Owner)
+	{
+		Fix0.Owner->Destroy();
+	}
+	if (Fix1.Owner)
+	{
+		Fix1.Owner->Destroy();
+	}
+
+	for (int32 TickIdx = 0; TickIdx < 10; ++TickIdx)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	}
+	TestTrue(TEXT("async post-unregister substeps exit cleanly"),
+		AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
+	Solver->WaitOnPendingTasks_External();
+
 	return true;
 }
 

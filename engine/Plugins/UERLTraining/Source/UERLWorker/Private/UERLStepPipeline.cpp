@@ -1,7 +1,8 @@
 #include "UERLStepPipeline.h"
 
+#include "UERLPhysicsSnapshot.h"
 #include "UERLSessionConfig.h"
-#include "UERLPhysicsBackend.h"
+#include "UERLWorkerChaosStepper.h"
 #include "UERLWorkerLog.h"
 #include "UERLWorkerRuntime.h"
 
@@ -51,7 +52,6 @@ bool UUERLStepPipeline::ActivateForWorker()
 		return false;
 	}
 
-	PhysicsBackend = CreateUERLChaosPhysicsBackend(BoundWorld.Get());
 	RunStartupGateChecks();
 	RegisterPhysicsTicks();
 	bReady = bTicksRegistered;
@@ -64,7 +64,7 @@ bool UUERLStepPipeline::ActivateForWorker()
 
 	UE_LOG(LogUERLWorker, Display, TEXT("[VERIFY] Worker World '%s' ready backend=%s gate=%s"),
 		*BoundWorld->GetName(),
-		PhysicsBackend.IsValid() ? TEXT("Chaos") : TEXT("none"),
+		HasUERLWorkerChaosSolver(BoundWorld.Get()) ? TEXT("Chaos") : TEXT("none"),
 		bGatePassed ? TEXT("PASS") : *GateFailure);
 
 	if (FUERLWorkerRuntime::Get().GetConfig().PresentationMode == EUERLPresentationMode::Viewport && !ViewportObserver)
@@ -83,7 +83,6 @@ void UUERLStepPipeline::DeactivateForWorker()
 		ViewportObserver.Reset();
 	}
 	UnregisterPhysicsTicks();
-	PhysicsBackend.Reset();
 	FUERLWorkerRuntime::Get().UnbindPipeline(this);
 	bReady = false;
 	bGatePassed = false;
@@ -254,7 +253,7 @@ bool UUERLStepPipeline::CanRunSingleFrameSubsteps() const
 		|| Runtime.GetActiveStepDecimation() <= 1
 		|| Runtime.RequiresCommandsEveryPhysicsFrame()
 		|| !BoundWorld
-		|| !PhysicsBackend.IsValid())
+		|| !HasUERLWorkerChaosSolver(BoundWorld.Get()))
 	{
 		return false;
 	}
@@ -335,7 +334,7 @@ void UUERLStepPipeline::OnPrePhysics()
 	{
 		const int32 BatchFrames = Runtime.GetActiveStepDecimation();
 		FString StepError;
-		if (!PhysicsBackend->StepSubsteps(BatchFrames - 1, Runtime.GetPhysicsDt(), StepError))
+		if (!AdvanceUERLWorkerWorldSubsteps(BoundWorld.Get(), BatchFrames - 1, Runtime.GetPhysicsDt(), StepError))
 		{
 			Runtime.FailActiveStep(StepError);
 			return;

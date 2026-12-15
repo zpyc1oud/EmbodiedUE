@@ -5,12 +5,11 @@
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
-#include "UObject/StrongObjectPtr.h"
 
 class AActor;
-class UPhysicalMaterial;
 class USkeletalMeshComponent;
 class UWorld;
+struct FProxyTimestampBase;
 
 struct FUERLGenericRobotCanonicalBody
 {
@@ -19,10 +18,31 @@ struct FUERLGenericRobotCanonicalBody
 	FVector SlotAngularVelocity = FVector::ZeroVector;
 };
 
-struct FUERLGenericRobotClaimedAngularDrive
+struct FUERLGenericRobotClaimedConstraintState
 {
 	int32 ConstraintIndex = INDEX_NONE;
+	TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> JointLifetime;
+	bool bProjectionEnabled = false;
+	FLinearDriveConstraint LinearDrive;
 	FAngularDriveConstraint AngularDrive;
+};
+
+struct FUERLGenericRobotComponentLease
+{
+	bool bActive = false;
+	bool bPreserveOwnerTransform = false;
+	bool bPreservedAuthoredCollisionProfile = false;
+	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
+	TEnumAsByte<ECollisionEnabled::Type> CollisionEnabled = ECollisionEnabled::NoCollision;
+	FName CollisionProfile = NAME_None;
+	bool bNotifyRigidBodyCollision = false;
+	bool bGravityEnabled = true;
+	bool bTickEnabled = true;
+	bool bSimulatePhysics = false;
+	TWeakObjectPtr<USceneComponent> AttachParent;
+	FName AttachSocketName = NAME_None;
+	FTransform RelativeTransform = FTransform::Identity;
+	TArray<FUERLGenericRobotClaimedConstraintState> Constraints;
 };
 
 struct FUERLGenericRobotSpawnedSlot
@@ -44,22 +64,7 @@ struct FUERLGenericRobotSpawnedSlot
 	TArray<FUERLGenericRobotCanonicalBody> CanonicalBodies;
 	TArray<float> Targets;
 	bool bOwnsActor = true;
-	bool bPreserveOwnerTransform = false;
-	bool bPreservedAuthoredCollisionProfile = false;
-	FTransform ClaimedTransform = FTransform::Identity;
-	TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;
-	TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = ECollisionEnabled::NoCollision;
-	FName ClaimedCollisionProfile = NAME_None;
-	bool bClaimedNotifyRigidBodyCollision = false;
-	bool bClaimedGravityEnabled = true;
-	bool bClaimedTickEnabled = true;
-	bool bHasClaimedSettings = false;
-	TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
-	FTransform ClaimedRelativeTransform = FTransform::Identity;
-	bool bClaimedSimulatePhysics = false;
-	TArray<TPair<int32, bool>> ClaimedProjection;
-	TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
-	TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
+	FUERLGenericRobotComponentLease ComponentLease;
 };
 
 UERLROBOT_API bool ResolveGenericRobotRuntimeConstraintIndices(

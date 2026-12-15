@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "UERLPhysicsBackend.h"
 #include "UERLViewportObserver.h"
 #include "UERLStepPipeline.generated.h"
 
@@ -101,6 +100,4 @@ private:
 
 	/** Viewport-only observation layer; never constructed in headless sessions. */
 	TUniquePtr<FUERLViewportObserver> ViewportObserver;
-	/** Backend-agnostic physics solver interface used for substepping. */
-	TUniquePtr<IUERLPhysicsBackend> PhysicsBackend;
 };

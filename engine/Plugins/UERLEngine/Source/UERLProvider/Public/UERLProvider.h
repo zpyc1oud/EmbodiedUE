@@ -254,6 +254,13 @@ public:
 	virtual void ClearContactState() {}
 	/** Clear contact and cached terrain samples owned by the Robot. */
 	virtual void ClearObservationCaches() { ClearContactState(); }
+	/** Refresh the cached completed physics state snapshot for the selected Slots. */
+	virtual bool RefreshPhysicsState(const TArray<int32>& Slots, FString& OutError) const
+	{
+		(void)Slots;
+		OutError.Reset();
+		return true;
+	}
 	/** Publish selected Robot State fields into the Worker writer. */
 	virtual void CollectState(const TArray<int32>& Slots, FUERLNamedStateWriter& Writer) const = 0;
 	/**

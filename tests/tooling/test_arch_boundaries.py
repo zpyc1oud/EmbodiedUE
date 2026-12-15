@@ -465,3 +465,31 @@ def test_build_closure_bans_unrealed_and_nneruntimeort_in_terrain_module(tmp_pat
     )
     ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
     assert ok_report.ok, ok_report.violations
+
+
+def test_advance_and_dispatch_is_forbidden_in_policy_robot_public_and_robot_backend(
+    tmp_path: Path,
+) -> None:
+    policy_src = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyStepper.cpp"
+    robot_pub = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLPhysicsBackend.h"
+    robot_chaos = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosPhysicsBackend.cpp"
+    worker_stepper = tmp_path / "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp"
+    for path in (policy_src, robot_pub, robot_chaos, worker_stepper):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    policy_src.write_text("Solver->AdvanceAndDispatch_External(0.005f);\n", encoding="utf-8")
+    robot_pub.write_text(
+        "#pragma once\n// AdvanceAndDispatch_External\nvoid Foo(void* S) { AdvanceAndDispatch_External(S); }\n",
+        encoding="utf-8",
+    )
+    robot_chaos.write_text("Solver->AdvanceAndDispatch_External(0.005f);\n", encoding="utf-8")
+    worker_stepper.write_text(
+        "Chaos::FPhysicsSolver* S = nullptr;\nS->AdvanceAndDispatch_External(0.005f);\n", encoding="utf-8"
+    )
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_CHAOS_CONFINEMENT}))
+    assert not report.ok
+    paths = {item.path for item in report.violations}
+    assert "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyStepper.cpp" in paths
+    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLPhysicsBackend.h" in paths
+    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLChaosPhysicsBackend.cpp" in paths
+    assert "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp" not in paths

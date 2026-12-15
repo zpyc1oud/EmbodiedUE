@@ -514,6 +514,10 @@ bool FUERLSkeletalMeshRobotRuntime::CollectState(TArray<float>& OutState, FStrin
 		FUERLNamedStateWriter Writer(Impl->Binding, {Impl->State.GetData(), 1, Impl->SourceWidth});
 		if (!Impl->Robot->TryCollectState({0}, Writer, OutError)) { return false; }
 	}
+	else if (!Impl->Robot->RefreshPhysicsState({0}, OutError))
+	{
+		return false;
+	}
 	if (Impl->Inputs->IsActive())
 	{
 		FUERLSolverClockSnapshot Clock;
