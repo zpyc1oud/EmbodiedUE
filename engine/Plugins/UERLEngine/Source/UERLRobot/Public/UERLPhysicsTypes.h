@@ -247,17 +247,9 @@ struct UERLROBOT_API FUERLPhysicsContacts
 	}
 };
 
-enum class EUERLPhysicsFrameKind : uint8
-{
-	None,
-	Reset,
-	Solved,
-};
-
 /** Published physics frame owning the latest captured state and contact sample. */
 struct UERLROBOT_API FUERLPhysicsFrame
 {
-	EUERLPhysicsFrameKind Kind = EUERLPhysicsFrameKind::None;
 	FUERLPhysicsState State;
 	FUERLPhysicsContacts Contacts;
 
@@ -269,7 +261,6 @@ struct UERLROBOT_API FUERLPhysicsFrame
 
 	void Reset()
 	{
-		Kind = EUERLPhysicsFrameKind::None;
 		State = FUERLPhysicsState();
 		Contacts = FUERLPhysicsContacts();
 	}

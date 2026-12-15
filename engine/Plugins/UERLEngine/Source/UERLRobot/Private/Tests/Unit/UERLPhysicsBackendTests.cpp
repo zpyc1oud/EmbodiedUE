@@ -45,9 +45,8 @@ bool FUERLPhysicsBackendContractTest::RunTest(const FString& Parameters)
 
 	FUERLBoundRobotBatch ChaosBatch(nullptr);
 	TestFalse(TEXT("Unbound FUERLBoundRobotBatch reports IsBound() == false"), ChaosBatch.IsBound());
-	TestTrue(
-		TEXT("Unbound FUERLBoundRobotBatch frame kind starts as None"),
-		ChaosBatch.LatestFrame().Kind == EUERLPhysicsFrameKind::None);
+	TestEqual(TEXT("Unbound FUERLBoundRobotBatch state buffer starts empty"), ChaosBatch.LatestFrame().State.NumSlots, 0);
+	TestEqual(TEXT("Unbound FUERLBoundRobotBatch contacts buffer starts empty"), ChaosBatch.LatestFrame().Contacts.NumSlots, 0);
 
 	FString Error;
 	FUERLCompiledRobotModel EmptyModel;

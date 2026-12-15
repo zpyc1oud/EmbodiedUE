@@ -18,27 +18,25 @@ struct FUERLGenericRobotCanonicalBody;
 
 struct FUERLChaosSlotLease
 {
-	struct FSavedBodyIterations
+	struct FSavedBodyState
 	{
 		FName BodyName = NAME_None;
+		TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> BodyLifetime;
+		uint8 SleepType = 0;
+		bool bHasIterations = false;
 		uint8 PositionIterations = 0;
 		uint8 VelocityIterations = 0;
 		uint8 ProjectionIterations = 0;
 		bool bOverrideIterations = false;
+		float MassScale = 1.0f;
+		FVector COMNudge = FVector::ZeroVector;
+		bool bHasCollisionGroup = false;
+		int32 CollisionGroup = 0;
 	};
 
 	bool bActive = false;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
-	struct FSavedBodyMass
-	{
-		FName BodyName = NAME_None;
-		float MassScale = 1.0f;
-		FVector COMNudge = FVector::ZeroVector;
-	};
-
-	TArray<TPair<FName, uint8>> SavedSleepTypes;
-	TArray<FSavedBodyIterations> SavedIterations;
-	TArray<FSavedBodyMass> SavedMasses;
+	TArray<FSavedBodyState> SavedBodies;
 	TStrongObjectPtr<UPhysicalMaterial> SavedPhysMaterialOverride;
 	bool bHasSavedPhysMaterialOverride = false;
 

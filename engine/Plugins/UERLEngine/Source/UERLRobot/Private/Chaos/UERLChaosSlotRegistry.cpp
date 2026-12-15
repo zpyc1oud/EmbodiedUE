@@ -157,12 +157,11 @@ void FUERLChaosSlotLease::CaptureAndApply(
 	Component = &InComponent;
 	if (bSaveOriginal && !bActive)
 	{
-		SavedSleepTypes.Reset();
-		SavedIterations.Reset();
-		SavedMasses.Reset();
+		SavedBodies.Reset();
 		SavedPhysMaterialOverride.Reset(InComponent.GetPhysicsMaterialOverride());
 		bHasSavedPhysMaterialOverride = true;
 		bActive = true;
+		TArray<TPair<int32, FPhysicsActorHandle>, TInlineAllocator<16>> GroupHandles;
 		for (const FName BodyName : BodyNames)
 		{
 			FBodyInstance* Body = InComponent.GetBodyInstance(BodyName);
@@ -171,18 +170,39 @@ void FUERLChaosSlotLease::CaptureAndApply(
 			{
 				continue;
 			}
+			FSavedBodyState& Saved = SavedBodies.AddDefaulted_GetRef();
+			Saved.BodyName = BodyName;
+			Saved.BodyLifetime = Handle->GetSyncTimestamp();
 			auto& PhysicsBody = Handle->GetGameThreadAPI();
-			SavedSleepTypes.Emplace(BodyName, static_cast<uint8>(PhysicsBody.SleepType()));
-			SavedMasses.Add({ BodyName, Body->MassScale, Body->COMNudge });
+			Saved.SleepType = static_cast<uint8>(PhysicsBody.SleepType());
+			Saved.MassScale = Body->MassScale;
+			Saved.COMNudge = Body->COMNudge;
 			const Chaos::EObjectStateType State = PhysicsBody.ObjectState();
 			if (State == Chaos::EObjectStateType::Dynamic || State == Chaos::EObjectStateType::Sleeping)
 			{
-				SavedIterations.Add({
-					BodyName,
-					Body->PositionSolverIterationCount,
-					Body->VelocitySolverIterationCount,
-					Body->ProjectionSolverIterationCount,
-					Body->GetPositionSolverIterationCount() >= 0,
+				Saved.bHasIterations = true;
+				Saved.PositionIterations = Body->PositionSolverIterationCount;
+				Saved.VelocityIterations = Body->VelocitySolverIterationCount;
+				Saved.ProjectionIterations = Body->ProjectionSolverIterationCount;
+				Saved.bOverrideIterations = Body->GetPositionSolverIterationCount() >= 0;
+			}
+			GroupHandles.Emplace(SavedBodies.Num() - 1, Handle);
+		}
+		if (!GroupHandles.IsEmpty())
+		{
+			if (FPhysScene* Scene = World.GetPhysicsScene())
+			{
+				FPhysicsCommand::ExecuteRead(Scene, [&]()
+				{
+					for (const TPair<int32, FPhysicsActorHandle>& Entry : GroupHandles)
+					{
+						Chaos::FGeometryParticle* ParticleBase = Entry.Value->GetParticle_LowLevel();
+						if (Chaos::FPBDRigidParticle* Particle = ParticleBase ? ParticleBase->CastToRigidParticle() : nullptr)
+						{
+							SavedBodies[Entry.Key].bHasCollisionGroup = true;
+							SavedBodies[Entry.Key].CollisionGroup = Particle->CollisionGroup();
+						}
+					}
 				});
 			}
 		}
@@ -245,42 +265,58 @@ void FUERLChaosSlotLease::Release()
 	USkeletalMeshComponent* Comp = Component.Get();
 	if (!Comp)
 	{
-		SavedSleepTypes.Reset();
-		SavedIterations.Reset();
-		SavedMasses.Reset();
+		SavedBodies.Reset();
 		SavedPhysMaterialOverride.Reset();
 		bHasSavedPhysMaterialOverride = false;
 		return;
 	}
-	for (const TPair<FName, uint8>& Entry : SavedSleepTypes)
+	TArray<TPair<FPhysicsActorHandle, int32>, TInlineAllocator<16>> RestoreGroups;
+	for (const FSavedBodyState& Saved : SavedBodies)
 	{
-		const FBodyInstance* Body = Comp->GetBodyInstance(Entry.Key);
-		if (FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr)
+		FBodyInstance* Body = Comp->GetBodyInstance(Saved.BodyName);
+		FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr;
+		if (!Body || !Handle || !Saved.BodyLifetime || Saved.BodyLifetime != Handle->GetSyncTimestamp())
 		{
-			Handle->GetGameThreadAPI().SetSleepType(static_cast<Chaos::ESleepType>(Entry.Value));
+			continue;
 		}
-	}
-	for (const FSavedBodyIterations& Saved : SavedIterations)
-	{
-		if (FBodyInstance* Body = Comp->GetBodyInstance(Saved.BodyName))
+		Handle->GetGameThreadAPI().SetSleepType(static_cast<Chaos::ESleepType>(Saved.SleepType));
+		if (Saved.bHasIterations)
 		{
 			Body->SetPositionSolverIterationCount(Saved.PositionIterations);
 			Body->SetVelocitySolverIterationCount(Saved.VelocityIterations);
 			Body->SetProjectionSolverIterationCount(Saved.ProjectionIterations);
 			Body->SetOverrideIterationCounts(Saved.bOverrideIterations);
 		}
-	}
-	for (const FSavedBodyMass& Saved : SavedMasses)
-	{
-		if (FBodyInstance* Body = Comp->GetBodyInstance(Saved.BodyName))
+		if (!FMath::IsNearlyEqual(Body->MassScale, Saved.MassScale, 1.0e-5f)
+			|| !Body->COMNudge.Equals(Saved.COMNudge, 1.0e-4))
 		{
-			if (!FMath::IsNearlyEqual(Body->MassScale, Saved.MassScale, 1.0e-5f)
-				|| !Body->COMNudge.Equals(Saved.COMNudge, 1.0e-4))
+			Body->MassScale = Saved.MassScale;
+			Body->COMNudge = Saved.COMNudge;
+			Body->UpdateMassProperties();
+		}
+		if (Saved.bHasCollisionGroup)
+		{
+			RestoreGroups.Emplace(Handle, Saved.CollisionGroup);
+		}
+	}
+	if (!RestoreGroups.IsEmpty())
+	{
+		if (FPhysScene* Scene = Comp->GetWorld() ? Comp->GetWorld()->GetPhysicsScene() : nullptr)
+		{
+			FPhysicsCommand::ExecuteWrite(Scene, [&]()
 			{
-				Body->MassScale = Saved.MassScale;
-				Body->COMNudge = Saved.COMNudge;
-				Body->UpdateMassProperties();
-			}
+				for (const TPair<FPhysicsActorHandle, int32>& Entry : RestoreGroups)
+				{
+					Chaos::FGeometryParticle* ParticleBase = Entry.Key->GetParticle_LowLevel();
+					if (Chaos::FPBDRigidParticle* Particle = ParticleBase ? ParticleBase->CastToRigidParticle() : nullptr)
+					{
+						if (Particle->CollisionGroup() != Entry.Value)
+						{
+							Particle->SetCollisionGroup(Entry.Value);
+						}
+					}
+				}
+			});
 		}
 	}
 	if (bHasSavedPhysMaterialOverride
@@ -288,9 +324,7 @@ void FUERLChaosSlotLease::Release()
 	{
 		Comp->SetPhysMaterialOverride(SavedPhysMaterialOverride.Get());
 	}
-	SavedSleepTypes.Reset();
-	SavedIterations.Reset();
-	SavedMasses.Reset();
+	SavedBodies.Reset();
 	SavedPhysMaterialOverride.Reset();
 	bHasSavedPhysMaterialOverride = false;
 }

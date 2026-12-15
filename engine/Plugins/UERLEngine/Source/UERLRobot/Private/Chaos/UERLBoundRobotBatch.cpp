@@ -356,7 +356,6 @@ public:
 	TWeakObjectPtr<UWorld> BoundWorld;
 	FUERLChaosSlotRegistry Registry;
 	FUERLPhysicsFrame PublishedFrame;
-	int32 LastResetSolverFrame = INDEX_NONE;
 };
 
 FUERLBoundRobotBatch::FUERLBoundRobotBatch(UWorld* InWorld)
@@ -375,14 +374,12 @@ bool FUERLBoundRobotBatch::Bind(
 	FString& OutError)
 {
 	Impl->PublishedFrame.Reset();
-	Impl->LastResetSolverFrame = INDEX_NONE;
 	Impl->BoundWorld = &World;
 	if (!Impl->Registry.Bind(World, Model, Bindings, OutError))
 	{
 		return false;
 	}
 	Impl->PublishedFrame.Resize(Model.NumSlots, Model.BodiesPerSlot, Model.JointsPerSlot);
-	Impl->PublishedFrame.Kind = EUERLPhysicsFrameKind::None;
 	return true;
 }
 
@@ -394,7 +391,6 @@ void FUERLBoundRobotBatch::Unbind()
 	}
 	Impl->Registry.Unbind();
 	Impl->PublishedFrame.Reset();
-	Impl->LastResetSolverFrame = INDEX_NONE;
 }
 
 bool FUERLBoundRobotBatch::IsBound() const
@@ -751,8 +747,6 @@ bool FUERLBoundRobotBatch::ResetSlots(
 	{
 		Impl->Registry.SimCallback().PublishTargets(FlatTargets);
 	}
-	Impl->LastResetSolverFrame = Solver->GetCurrentFrame();
-	Impl->PublishedFrame.Kind = EUERLPhysicsFrameKind::Reset;
 
 	OutError.Reset();
 	return true;
@@ -773,12 +767,6 @@ bool FUERLBoundRobotBatch::CaptureState(
 		return false;
 	}
 	Impl->Registry.SimCallback().ReadLatestJointTorques(SlotIndices, Impl->PublishedFrame.State.JointAppliedTorque);
-	if (Impl->PublishedFrame.Kind != EUERLPhysicsFrameKind::Reset
-		|| Impl->PublishedFrame.State.SolverFrame != Impl->LastResetSolverFrame)
-	{
-		Impl->LastResetSolverFrame = INDEX_NONE;
-		Impl->PublishedFrame.Kind = EUERLPhysicsFrameKind::Solved;
-	}
 	return true;
 }
 
@@ -802,8 +790,6 @@ bool FUERLBoundRobotBatch::SampleContacts(
 	{
 		return false;
 	}
-	Impl->LastResetSolverFrame = INDEX_NONE;
-	Impl->PublishedFrame.Kind = EUERLPhysicsFrameKind::Solved;
 	return true;
 }
 

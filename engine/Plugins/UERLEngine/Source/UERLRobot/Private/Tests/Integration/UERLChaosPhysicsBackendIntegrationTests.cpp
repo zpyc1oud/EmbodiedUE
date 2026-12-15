@@ -1,5 +1,4 @@
 #include "Misc/AutomationTest.h"
-#include "Chaos/PBDJointConstraintData.h"
 
 #include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/UERLChaosTestStepHelper.h"
@@ -219,6 +218,44 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 	RootBody->SetProjectionSolverIterationCount(0);
 	RootBody->SetOverrideIterationCounts(true);
 
+	const int32 OriginalCollisionGroup = 7;
+	auto WithRigidParticle = [&](FBodyInstance* Body, bool bWrite, auto&& Callback) -> bool
+	{
+		FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr;
+		FPhysScene* ScenePtr = Handle ? World->GetPhysicsScene() : nullptr;
+		if (!ScenePtr)
+		{
+			return false;
+		}
+		bool bApplied = false;
+		auto Dispatch = [&]()
+		{
+			Chaos::FGeometryParticle* Base = Handle->GetParticle_LowLevel();
+			if (Chaos::FPBDRigidParticle* Particle = Base ? Base->CastToRigidParticle() : nullptr)
+			{
+				Callback(*Particle);
+				bApplied = true;
+			}
+		};
+		if (bWrite)
+		{
+			FPhysicsCommand::ExecuteWrite(ScenePtr, Dispatch);
+		}
+		else
+		{
+			FPhysicsCommand::ExecuteRead(ScenePtr, Dispatch);
+		}
+		return bApplied;
+	};
+	if (!TestTrue(TEXT("Set non-default original CollisionGroup on borrowed root body"),
+		WithRigidParticle(RootBody, true, [&](Chaos::FPBDRigidParticle& Particle)
+		{
+			Particle.SetCollisionGroup(OriginalCollisionGroup);
+		})))
+	{
+		return false;
+	}
+
 	FUERLSlotCollisionPlan Plan;
 	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error))
 	{
@@ -239,7 +276,16 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 		AddError(Error);
 		return false;
 	}
-	TestTrue(TEXT("Freshly bound frame kind starts as None"), Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::None);
+	TestEqual(TEXT("Freshly bound frame allocates 1 state slot"), Batch.LatestFrame().State.NumSlots, 1);
+	TestEqual(TEXT("Freshly bound frame allocates 1 contact slot"), Batch.LatestFrame().Contacts.NumSlots, 1);
+
+	int32 BoundCollisionGroup = INDEX_NONE;
+	TestTrue(TEXT("Read bound CollisionGroup"),
+		WithRigidParticle(RootBody, false, [&](const Chaos::FPBDRigidParticle& Particle)
+		{
+			BoundCollisionGroup = Particle.CollisionGroup();
+		}));
+	TestEqual(TEXT("Bind applies planned slot collision group"), BoundCollisionGroup, Plan.Profile(0).CollisionGroup());
 
 	TestTrue(TEXT("Bind raises position iteration floor >= 32"), RootBody->GetPositionSolverIterationCount() >= 32);
 	TestTrue(TEXT("Bind raises velocity iteration floor >= 8"), RootBody->GetVelocitySolverIterationCount() >= 8);
@@ -250,8 +296,6 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 		AddError(Error);
 		return false;
 	}
-	TestTrue(TEXT("CaptureState without prior reset marks frame Solved"),
-		Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::Solved);
 	const FUERLPhysicsState& State = Batch.LatestFrame().State;
 	TestEqual(TEXT("RootTransformValid is 1"), static_cast<int32>(State.RootTransformValid[0]), 1);
 	const FVector RootPosM = State.BodyPosMeters[State.BodyOffset(0, Model.RootBodyIndex)];
@@ -268,10 +312,62 @@ bool FUERLChaosBackendBindStepAndLeaseTest::RunTest(const FString& Parameters)
 		ClockAfter.Frame > ClockBefore.Frame && ClockAfter.SolverTime > ClockBefore.SolverTime);
 
 	Batch.Unbind();
-	TestTrue(TEXT("Unbind resets frame kind to None"), Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::None);
+	TestEqual(TEXT("Unbind resets state slot buffer"), Batch.LatestFrame().State.NumSlots, 0);
+	TestEqual(TEXT("Unbind resets contact slot buffer"), Batch.LatestFrame().Contacts.NumSlots, 0);
 	TestEqual(TEXT("Unbind restores authored position iterations"), RootBody->GetPositionSolverIterationCount(), 12);
 	TestEqual(TEXT("Unbind restores authored velocity iterations"), RootBody->GetVelocitySolverIterationCount(), 4);
 	TestEqual(TEXT("Unbind restores authored projection iterations"), RootBody->GetProjectionSolverIterationCount(), 0);
+	int32 RestoredCollisionGroup = INDEX_NONE;
+	TestTrue(TEXT("Read restored CollisionGroup"),
+		WithRigidParticle(RootBody, false, [&](const Chaos::FPBDRigidParticle& Particle)
+		{
+			RestoredCollisionGroup = Particle.CollisionGroup();
+		}));
+	TestEqual(TEXT("Unbind restores borrowed slot original collision group"), RestoredCollisionGroup, OriginalCollisionGroup);
+
+	if (!TestTrue(TEXT("Re-bind succeeds for body lifetime guard check"), Batch.Bind(*World, Model, Bindings, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	Fix.Mesh->SetPhysicsAsset(Fix.Mesh->GetPhysicsAsset(), true);
+	FBodyInstance* RebuiltRoot = Fix.Mesh->GetBodyInstance(FName(TEXT("pole")));
+	if (!TestNotNull(TEXT("Rebuilt pole body exists after forced SetPhysicsAsset"), RebuiltRoot))
+	{
+		return false;
+	}
+	const int32 RebuiltGroup = 13;
+	const float RebuiltMassScale = 2.5f;
+	const uint8 RebuiltPosIters = 5;
+	RebuiltRoot->MassScale = RebuiltMassScale;
+	RebuiltRoot->UpdateMassProperties();
+	RebuiltRoot->SetPositionSolverIterationCount(RebuiltPosIters);
+	RebuiltRoot->SetOverrideIterationCounts(true);
+	FPhysicsActorHandle RebuiltHandle = RebuiltRoot->GetPhysicsActorHandle();
+	if (!TestNotNull(TEXT("Rebuilt pole handle exists after forced SetPhysicsAsset"), RebuiltHandle)
+		|| !TestTrue(TEXT("Set CollisionGroup on rebuilt pole body"),
+			WithRigidParticle(RebuiltRoot, true, [&](Chaos::FPBDRigidParticle& Particle)
+			{
+				Particle.SetCollisionGroup(RebuiltGroup);
+			})))
+	{
+		return false;
+	}
+	RebuiltHandle->GetGameThreadAPI().SetSleepType(Chaos::ESleepType::MaterialSleep);
+	Batch.Unbind();
+	int32 LiveGroupAfterUnbind = INDEX_NONE;
+	TestTrue(TEXT("Read rebuilt CollisionGroup after Unbind"),
+		WithRigidParticle(RebuiltRoot, false, [&](const Chaos::FPBDRigidParticle& Particle)
+		{
+			LiveGroupAfterUnbind = Particle.CollisionGroup();
+		}));
+	TestEqual(TEXT("Stale lease release preserves rebuilt CollisionGroup"), LiveGroupAfterUnbind, RebuiltGroup);
+	TestTrue(TEXT("Stale lease release preserves rebuilt MassScale"),
+		FMath::IsNearlyEqual(RebuiltRoot->MassScale, RebuiltMassScale, 1.0e-5f));
+	TestEqual(TEXT("Stale lease release preserves rebuilt PositionIterations"),
+		RebuiltRoot->GetPositionSolverIterationCount(), static_cast<int32>(RebuiltPosIters));
+	TestTrue(TEXT("Stale lease release preserves rebuilt SleepType"),
+		RebuiltHandle->GetGameThreadAPI().SleepType() == Chaos::ESleepType::MaterialSleep);
 	return true;
 }
 
@@ -335,11 +431,8 @@ bool FUERLChaosBackendAtomicResetTest::RunTest(const FString& Parameters)
 	GoodEntry.TargetComponentWorld = FTransform(FVector(500.0, 0.0, 400.0));
 	ValidBatch.Entries = { GoodEntry };
 	TestTrue(TEXT("Valid ResetSlots succeeds"), Batch.ResetSlots(ValidBatch, Error));
-	TestTrue(TEXT("Valid ResetSlots tags frame Kind::Reset"), Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::Reset);
 
 	Batch.CaptureState({ 0 }, Error);
-	TestTrue(TEXT("Same-frame CaptureState after ResetSlots preserves Kind::Reset"),
-		Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::Reset);
 	const FVector Slot0AfterGood = Batch.LatestFrame().State.BodyPosMeters[
 		Batch.LatestFrame().State.BodyOffset(0, Model.RootBodyIndex)];
 	TestTrue(TEXT("Valid ResetSlots moves Slot 0 to X=5.0m"), FMath::IsNearlyEqual(Slot0AfterGood.X, 5.0, 0.25));
@@ -348,8 +441,6 @@ bool FUERLChaosBackendAtomicResetTest::RunTest(const FString& Parameters)
 	World->Tick(ELevelTick::LEVELTICK_All, 0.005f);
 	++GFrameCounter;
 	TestTrue(TEXT("CaptureState after solver advance succeeds"), Batch.CaptureState({ 0 }, Error));
-	TestTrue(TEXT("CaptureState after solver advance transitions frame to Kind::Solved"),
-		Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::Solved);
 	return true;
 }
 
@@ -401,7 +492,6 @@ bool FUERLChaosBackendContactsAndAgeTest::RunTest(const FString& Parameters)
 	const int32 RootOff = Model.RootBodyIndex;
 	StepAndTick();
 	TestTrue(TEXT("First SampleContacts succeeds"), Batch.SampleContacts({ 0 }, 0.005, Error));
-	TestTrue(TEXT("SampleContacts tags frame Kind::Solved"), Batch.LatestFrame().Kind == EUERLPhysicsFrameKind::Solved);
 	TestEqual(TEXT("Root body grounded on WorldStatic floor via PT impulse"),
 		static_cast<int32>(Batch.LatestFrame().Contacts.bGroundSupported[RootOff]), 1);
 	TestTrue(TEXT("Real PT contact produces positive upward net force"),
