@@ -665,6 +665,7 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
+	StepAccumulator.ResetAccumulators();
 	const double ObservationSeconds = StepDecision.ObservationSeconds;
 	if (StepDecision.bOverrun)
 	{
@@ -728,7 +729,6 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
-	StepAccumulator.ResetAccumulators();
 	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
 	{
 		const TArray<float>& RawState = Controller.LastRawState();
