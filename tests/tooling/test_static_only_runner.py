@@ -63,6 +63,47 @@ def test_static_only_executes_stages_and_stops_on_first_failure(
     assert [idx for idx, _ in executed] == [0, 1]
 
 
+def test_static_only_defaults_to_parallel_python_shards_and_supports_serial_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    serial_runs: list[int] = []
+    parallel_runs: list[tuple[int, int]] = []
+
+    def fake_run(self: TestRun, index: int, command: list[str], **_kwargs: object) -> int:
+        del self, command
+        serial_runs.append(index)
+        return 0
+
+    def fake_parallel(
+        self: TestRun,
+        tasks: list[tuple[int, list[str]]],
+        *,
+        max_workers: int,
+        stagger_s: float = 0.0,
+    ) -> int:
+        del self, stagger_s
+        parallel_runs.append((len(tasks), max_workers))
+        return 0
+
+    monkeypatch.setattr(TestRun, "run", fake_run)
+    monkeypatch.setattr(TestRun, "run_parallel", fake_parallel)
+
+    expected_shards = len(run_all_tests.discover_python_shards(run_all_tests._default_python_jobs()))
+    assert dev.main(["check", "static", "--no-progress", "--output-dir", str(tmp_path / "parallel")]) == 0
+    assert serial_runs == [0, 1, 2, 3, 4, 5]
+    assert parallel_runs == [(expected_shards, expected_shards)]
+
+    serial_runs.clear()
+    parallel_runs.clear()
+    assert (
+        dev.main(["check", "static", "--python-jobs", "1", "--no-progress", "--output-dir", str(tmp_path / "serial")])
+        == 0
+    )
+    assert serial_runs == [0, 1, 2, 3, 4, 5, 6]
+    assert parallel_runs == []
+
+
 @pytest.mark.parametrize(
     ("command", "hint"),
     [

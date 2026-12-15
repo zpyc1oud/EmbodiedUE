@@ -45,12 +45,14 @@ public:
 
 private:
 	bool StartSession(const FUERLWorkerLaunchConfig& Config, FString& OutError);
+	void HandleFirstBeginFrame();
 	void HandleSessionEnded(EUERLSessionEndReason Reason);
 	void ShutdownSession();
 
 	bool bSessionActivated = false;
 	bool bDeinitializing = false;
 	FUERLWorkerLaunchConfig ActiveConfig;
+	FDelegateHandle FirstBeginFrameHandle;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUERLFrameGate> FrameGate = nullptr;

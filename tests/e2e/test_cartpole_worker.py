@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import cast
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import TypeVar, cast
 
 import numpy as np
 
@@ -17,6 +19,14 @@ from tests.e2e.support.socket_negative import (
     run_timeout_and_half_close,
 )
 from tests.e2e.support.worker_runner import run_pie_attach, run_session
+
+_T = TypeVar("_T")
+
+
+def _run_concurrent(tasks: list[Callable[[], _T]], *, max_workers: int = 2) -> list[_T]:
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(task) for task in tasks]
+        return [future.result() for future in futures]
 
 
 def test_initialize_releases_one_physics_frame_without_starting_an_episode() -> None:
@@ -60,17 +70,30 @@ def test_destructive_envelope_errors_are_stable(shared_ue_host: SharedWorkerPool
 
 
 def test_timeout_and_half_close_fail_fast() -> None:
-
-    assert max(run_timeout_and_half_close().values()) <= 2.5
-    assert run_pre_ready_shutdown() <= 2.5
-    assert run_post_ready_disconnect() <= 2.5
-    assert run_active_step_timeout() <= 6.0
+    max_timeout_disconnect_s, pre_ready_s, post_ready_s, active_s = _run_concurrent(
+        [
+            lambda: max(run_timeout_and_half_close().values()),
+            run_pre_ready_shutdown,
+            run_post_ready_disconnect,
+            run_active_step_timeout,
+        ],
+        max_workers=2,
+    )
+    assert max_timeout_disconnect_s <= 2.5
+    assert pre_ready_s <= 2.5
+    assert post_ready_s <= 2.5
+    assert active_s <= 6.0
     print("[VERIFY] timeout, half-close, disconnect, and active cancellation fail fast")
 
 
 def test_none_and_viewport_share_one_physics_path() -> None:
-    headless = run_session(num_steps=60, presentation="none")
-    viewport = run_session(num_steps=60, presentation="viewport")
+    headless, viewport = _run_concurrent(
+        [
+            lambda: run_session(num_steps=60, presentation="none"),
+            lambda: run_session(num_steps=60, presentation="viewport"),
+        ],
+        max_workers=2,
+    )
 
     assert headless["trajectory"] == viewport["trajectory"]
     assert headless["contract"] == viewport["contract"]
@@ -93,10 +116,16 @@ def test_attached_shutdown_preserves_host_process() -> None:
 
 
 def test_failure_cleanup_respects_process_ownership() -> None:
-    assert run_initialize_failure() is True
-    assert run_reset_failure(attached=False) is True
-    assert run_reset_failure(attached=True) is True
-    assert run_invalid_attached_config() is True
+    results = _run_concurrent(
+        [
+            run_initialize_failure,
+            lambda: run_reset_failure(attached=False),
+            lambda: run_reset_failure(attached=True),
+            run_invalid_attached_config,
+        ],
+        max_workers=2,
+    )
+    assert all(results)
     print("[VERIFY] WorkerFatal and invalid attach close only owned resources")
 
 

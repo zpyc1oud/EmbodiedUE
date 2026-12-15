@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -23,15 +24,15 @@ PYTEST_TARGETS = {
 }
 
 _E2E_WEIGHT_HINTS: dict[str, int] = {
-    "test_phantomx_walk_export.py": 300,
-    "test_cartpole_worker.py": 250,
-    "test_phantomx_worker.py": 180,
-    "test_phantomx_physical_response.py": 180,
-    "test_terrain_curriculum.py": 120,
-    "test_fresh_policy_game.py": 120,
-    "test_event_manager.py": 80,
-    "test_direct_env_stepping.py": 60,
-    "test_session_lifecycle.py": 40,
+    "test_cartpole_worker.py": 240,
+    "test_phantomx_physical_response.py": 210,
+    "test_phantomx_worker.py": 200,
+    "test_phantomx_walk_export.py": 150,
+    "test_fresh_policy_game.py": 100,
+    "test_terrain_curriculum.py": 80,
+    "test_event_manager.py": 60,
+    "test_direct_env_stepping.py": 50,
+    "test_session_lifecycle.py": 30,
 }
 
 
@@ -175,13 +176,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not run.configure_host(args, 0):
         return 2
+    basetemp_root = Path(tempfile.gettempdir()) / "uerl-pytest"
+    basetemp_root.mkdir(parents=True, exist_ok=True)
     tasks = [
         (
             idx,
             pytest_shard_command(
                 shard,
                 args.keyword,
-                basetemp=run.directory / f"tmp-e2e-{idx + 1}",
+                basetemp=basetemp_root / f"{run.directory.name}-e2e-{idx + 1}",
             ),
         )
         for idx, shard in enumerate(shards)

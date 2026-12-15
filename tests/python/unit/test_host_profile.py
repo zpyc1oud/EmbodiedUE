@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -172,11 +173,13 @@ def test_init_does_not_write_when_validation_fails(tmp_path: Path) -> None:
 
 
 def test_default_config_path_falls_back_to_cwd_when_outside_repo(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    anchor = tmp_path / "site-packages/uerl/host/profile.py"
-    anchor.parent.mkdir(parents=True)
-    anchor.write_text("", encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    assert host_profile_module._default_config_path(anchor) == (tmp_path / ".uerl.toml").resolve()
+    with tempfile.TemporaryDirectory() as raw_dir:
+        outside = Path(raw_dir)
+        anchor = outside / "site-packages/uerl/host/profile.py"
+        anchor.parent.mkdir(parents=True)
+        anchor.write_text("", encoding="utf-8")
+        with monkeypatch.context() as scoped:
+            scoped.chdir(outside)
+            assert host_profile_module._default_config_path(anchor) == (outside / ".uerl.toml").resolve()

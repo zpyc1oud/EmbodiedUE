@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 
 namespace
@@ -38,7 +39,27 @@ bool ParsePathCommandLineOption(const TCHAR* CommandLine, const TCHAR* KeyWithEq
 void UUERLSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	FUERLWorkerLaunchConfig Config;
+	FString Error;
+	const EUERLCommandLineParseResult ParseResult = ParseCommandLine(FCommandLine::Get(), Config, Error);
+	if (ParseResult == EUERLCommandLineParseResult::Valid && !GIsRunning && !IsRunningCommandlet())
+	{
+		FirstBeginFrameHandle = FCoreDelegates::OnBeginFrame.AddUObject(
+			this, &UUERLSessionSubsystem::HandleFirstBeginFrame);
+		return;
+	}
 	StartFromCommandLine();
+}
+
+void UUERLSessionSubsystem::HandleFirstBeginFrame()
+{
+	FCoreDelegates::OnBeginFrame.Remove(FirstBeginFrameHandle);
+	FirstBeginFrameHandle.Reset();
+	if (!bDeinitializing && !IsEngineExitRequested())
+	{
+		StartFromCommandLine();
+	}
 }
 
 EUERLCommandLineParseResult UUERLSessionSubsystem::ParseCommandLine(
@@ -310,6 +331,11 @@ void UUERLSessionSubsystem::ShutdownSession()
 void UUERLSessionSubsystem::Deinitialize()
 {
 	bDeinitializing = true;
+	if (FirstBeginFrameHandle.IsValid())
+	{
+		FCoreDelegates::OnBeginFrame.Remove(FirstBeginFrameHandle);
+		FirstBeginFrameHandle.Reset();
+	}
 	Shutdown();
 	Super::Deinitialize();
 }

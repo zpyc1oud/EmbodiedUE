@@ -525,7 +525,7 @@ class TestRun:
         if environment.get("PYTHONPATH"):
             source_paths.append(environment["PYTHONPATH"])
         environment["PYTHONPATH"] = os.pathsep.join(source_paths)
-        environment.setdefault("PYTHONUNBUFFERED", "1")
+        environment["PYTHONUNBUFFERED"] = "1"
         return environment
 
     def _read_stage_snapshot(

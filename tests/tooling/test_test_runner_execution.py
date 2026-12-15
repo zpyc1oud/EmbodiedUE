@@ -180,10 +180,10 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
     def execute(self: TestRun, index: int, command: list[str]) -> int:
         commands.append(command)
         self.stages[index].status = "passed"
-        if index in {1, 2, 3}:
+        if index == 1:
             log_argument = next(arg for arg in command if arg.startswith("-abslog="))
-            names = run_all_tests.selected_automation_cases()[index - 1]
-            if missing_declared_case and index == 1:
+            names = tuple(sorted(name for group in run_all_tests.selected_automation_cases() for name in group))
+            if missing_declared_case:
                 names = tuple(name for name in names if name != "UERL.Integration.Policy.DeclaredInputs.GameContract")
             Path(log_argument.removeprefix("-abslog=")).write_text(
                 "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
@@ -205,11 +205,11 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
     if missing_declared_case:
         assert len(commands) == 2
         return
-    assert len(commands) == 5
-    assert all(command[:2] == [str(executable), str(project)] for command in commands[1:4])
-    logs = [next(arg for arg in command if arg.startswith("-abslog=")) for command in commands[1:4]]
-    assert len(set(logs)) == 3
-    assert "-ExecCmds=Automation RunTests UERL.Integration.PhysicsResponse;Quit" in commands[3]
+    assert len(commands) == 3
+    assert commands[1][:2] == [str(executable), str(project)]
+    exec_cmd = next(arg for arg in commands[1] if arg.startswith("-ExecCmds="))
+    for _, filters in run_all_tests.UE_AUTOMATION_GROUPS:
+        assert filters in exec_cmd
     assert commands[-1] == [sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e"]
 
 
@@ -592,23 +592,10 @@ def test_full_runner_fast_preset_uses_parallel_shards(
     assert [batch[0] for batch in parallel_batches] == [4, 3, 2]
     assert len(parallel_batches[1][1]) == 3
 
-    serial_calls: list[int] = []
-    e2e_batches: list[int] = []
+    default_fast_batches: list[tuple[int, list[tuple[int, list[str]]]]] = []
+    combined_names = tuple(sorted(name for group in run_all_tests.selected_automation_cases() for name in group))
 
-    def fake_serial(self: TestRun, index: int, command: list[str]) -> int:
-        serial_calls.append(index)
-        self.stages[index].status = "passed"
-        abslog = next((arg.removeprefix("-abslog=") for arg in command if arg.startswith("-abslog=")), None)
-        if abslog is not None:
-            names = run_all_tests.selected_automation_cases()[index - 1]
-            Path(abslog).write_text(
-                "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
-                + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
-                encoding="utf-8",
-            )
-        return 0
-
-    def fake_fast_parallel(
+    def fake_default_fast_parallel(
         self: TestRun,
         tasks: list[tuple[int, list[str]]],
         *,
@@ -616,13 +603,22 @@ def test_full_runner_fast_preset_uses_parallel_shards(
         stagger_s: float = 0.0,
     ) -> int:
         del stagger_s
-        e2e_batches.append(max_workers)
-        for stage_index, _ in tasks:
+        default_fast_batches.append((max_workers, list(tasks)))
+        for stage_index, command in tasks:
             self.stages[stage_index].status = "passed"
+            abslog = next((arg.removeprefix("-abslog=") for arg in command if arg.startswith("-abslog=")), None)
+            if abslog is not None:
+                Path(abslog).write_text(
+                    "".join(
+                        f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in combined_names
+                    )
+                    + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
+                    encoding="utf-8",
+                )
         return 0
 
-    monkeypatch.setattr(TestRun, "run", fake_serial)
-    monkeypatch.setattr(TestRun, "run_parallel", fake_fast_parallel)
+    monkeypatch.setattr(TestRun, "run_parallel", fake_default_fast_parallel)
+    expected_py_shards = len(run_all_tests.discover_python_shards(run_all_tests._default_python_jobs()))
     assert (
         run_all_tests.main(
             [
@@ -638,8 +634,8 @@ def test_full_runner_fast_preset_uses_parallel_shards(
         )
         == 0
     )
-    assert serial_calls == [0, 1, 2, 3]
-    assert e2e_batches == [2]
+    assert [batch[0] for batch in default_fast_batches] == [expected_py_shards + 1, 2]
+    assert any(any(arg.startswith("-abslog=") for arg in cmd) for _, cmd in default_fast_batches[0][1])
 
 
 def test_explicit_e2e_files_reach_one_host_configured_pytest_command(

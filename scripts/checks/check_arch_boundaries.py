@@ -133,6 +133,7 @@ _STALE_SCAN_SKIP_DIRS = frozenset(
         "Saved",
         "references",
         "runs",
+        ".scratch",
     }
 )
 _STALE_SCAN_SKIP_FILES = frozenset(

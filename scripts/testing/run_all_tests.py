@@ -1,11 +1,28 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
+import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_PYTHON_WEIGHT_HINTS: dict[str, int] = {
+    "test_dev_cli.py": 250_000,
+    "test_import_isolation.py": 220_000,
+    "test_test_runner_execution.py": 220_000,
+    "test_test_runner_paths.py": 180_000,
+    "test_arch_boundaries.py": 150_000,
+    "test_phantomx_walk.py": 160_000,
+    "test_rsl_rl_curriculum_checkpoint.py": 150_000,
+    "test_terrain_curriculum.py": 140_000,
+    "test_stage_profiler.py": 140_000,
+    "test_robot_observation.py": 140_000,
+    "test_policy_export.py": 130_000,
+}
 
 PYTHON_TEST_ROOTS: tuple[str, ...] = (
     "tests/python/unit",
@@ -72,8 +89,34 @@ def selected_automation_cases() -> tuple[tuple[str, ...], ...]:
 PHYSICS_RESPONSE_CASES: tuple[str, ...] = selected_automation_cases()[2]
 
 
-def discover_python_shards(jobs: int) -> list[list[str]]:
+def _default_python_jobs() -> int:
+    return min(6, max(1, (os.cpu_count() or 1) // 2))
 
+
+def _shard_basetemp(run_dir: Path, label: str) -> Path:
+    root = Path(tempfile.gettempdir()) / "uerl-pytest"
+    root.mkdir(parents=True, exist_ok=True)
+    return root / f"{run_dir.name}-{label}"
+
+
+def _python_shard_command(shard: Sequence[str], *, basetemp: Path) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        f"--basetemp={basetemp}",
+        "-q",
+        "--strict-markers",
+        "--strict-config",
+        "-o",
+        "addopts=",
+        *shard,
+    ]
+
+
+def discover_python_shards(jobs: int) -> list[list[str]]:
     if jobs <= 1:
         return [[]]
     files: list[tuple[int, str]] = []
@@ -83,9 +126,10 @@ def discover_python_shards(jobs: int) -> list[list[str]]:
             continue
         for child in sorted(root.rglob("test_*.py")):
             try:
-                weight = max(1, child.stat().st_size)
+                size_weight = max(1, child.stat().st_size)
             except OSError:
-                weight = 1
+                size_weight = 1
+            weight = _PYTHON_WEIGHT_HINTS.get(child.name, size_weight)
             files.append((weight, child.relative_to(REPO_ROOT).as_posix()))
     if len(files) <= 1:
         return [[path for _, path in files]]
@@ -101,7 +145,7 @@ def discover_python_shards(jobs: int) -> list[list[str]]:
 
 
 def _resolve_jobs(args: argparse.Namespace) -> tuple[int, int, int]:
-    default_py = 1
+    default_py = _default_python_jobs() if args.fast else 1
     default_auto = 1
     default_e2e = 2 if args.fast else 1
     return (
@@ -124,11 +168,17 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
 
 
 def static_main(argv: list[str] | None = None) -> int:
-    from scripts.testing.test_runner_support import TestRun, add_report_flags, reject_collection_only
+    from scripts.testing.test_runner_support import TestRun, add_report_flags, positive_int, reject_collection_only
 
     parser = argparse.ArgumentParser(
         prog="python scripts/dev.py check static",
         description="Run boundaries, docs, protocol, Ruff, formatting, Mypy and non-UE pytest. No UE host required.",
+    )
+    parser.add_argument(
+        "--python-jobs",
+        type=positive_int,
+        default=None,
+        help="Run non-UE pytest across N parallel shards (default: auto up to 6).",
     )
     add_report_flags(parser)
     tokens = sys.argv[1:] if argv is None else argv
@@ -137,130 +187,53 @@ def static_main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     reject_collection_only(parser)
     stages = static_only_commands(sys.executable)
-    run = TestRun(args.output_dir, [name for name, _ in stages], args.timeout, show_progress=not args.no_progress)
-    for idx, (_, command) in enumerate(stages):
-        status = run.run(idx, command)
-        if status:
-            return status
-    return 0
-
-
-def main(argv: list[str] | None = None) -> int:
-    from scripts.testing.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
-    from scripts.testing.test_runner_support import TestRun, add_runner_flags, positive_int, reject_collection_only
-
-    parser = argparse.ArgumentParser(
-        prog="python scripts/dev.py test all",
-        usage="%(prog)s [--fast | --ue-automation-only] [options]",
-        description="Run Python, UE Automation and E2E serially. Example: %(prog)s --fast --timeout 2400",
-    )
-    parser.add_argument("--fast", action="store_true", help="Default to two E2E shards without skipping tests.")
-    parser.add_argument(
-        "--ue-automation-only",
-        action="store_true",
-        help="Run native Unit and Integration groups only, verifying case names.",
-    )
-    jobs = parser.add_argument_group("Advanced: parallelism")
-    jobs.add_argument(
-        "--python-jobs",
-        type=positive_int,
-        default=None,
-        help="Run non-UE pytest across N parallel shards (default: 1).",
-    )
-    jobs.add_argument(
-        "--automation-jobs",
-        type=positive_int,
-        default=None,
-        help="Run UE Automation groups across up to N parallel Editor processes (default: 1).",
-    )
-    jobs.add_argument(
-        "--e2e-jobs",
-        type=positive_int,
-        default=None,
-        help="Run UE E2E test files across N parallel worker shards (default: 1, or 2 with --fast).",
-    )
-    add_runner_flags(parser)
-    tokens = sys.argv[1:] if argv is None else argv
-    if "-h" not in tokens and "--help" not in tokens and "--static-only" in tokens:
-        parser.error("For static checks use: python scripts/dev.py check static")
-    args = parser.parse_args(argv)
-    if args.ue_automation_only and (args.fast or args.python_jobs or args.e2e_jobs):
-        parser.error("--ue-automation-only does not run Python or E2E; omit --fast, --python-jobs and --e2e-jobs")
-    if not args.ue_automation_only:
-        reject_collection_only(parser)
-    python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
-    required_cases = selected_automation_cases()
-
-    py_shards = [] if args.ue_automation_only else discover_python_shards(python_jobs)
-    e2e_shards = [] if args.ue_automation_only else plan_e2e_shards("all", e2e_jobs)
-
+    prefix_stages = stages[:-1]
+    python_stage = stages[-1]
+    python_jobs = args.python_jobs if args.python_jobs is not None else _default_python_jobs()
+    py_shards = discover_python_shards(python_jobs)
     py_names = (
-        []
-        if args.ue_automation_only
-        else (
-            ["Python"]
-            if len(py_shards) <= 1
-            else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
-        )
+        [python_stage[0]]
+        if len(py_shards) <= 1
+        else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
     )
-    auto_names = [name for name, _ in UE_AUTOMATION_GROUPS]
-    e2e_names = (
-        []
-        if args.ue_automation_only
-        else (
-            ["UE E2E"]
-            if len(e2e_shards) <= 1
-            else [f"UE E2E [{idx + 1}/{len(e2e_shards)}]" for idx in range(len(e2e_shards))]
-        )
-    )
-    names = [*py_names, *auto_names, *e2e_names]
-
     run = TestRun(
         args.output_dir,
-        names,
+        [*(name for name, _ in prefix_stages), *py_names],
         args.timeout,
         show_progress=not args.no_progress,
     )
-
-    if not args.ue_automation_only:
-        if len(py_shards) <= 1:
-            status = run.run(
-                0, [sys.executable, "-m", "pytest", "-q", "--strict-markers", "--strict-config", "-o", "addopts="]
-            )
-        else:
-            py_tasks = [
-                (
-                    idx,
-                    [
-                        sys.executable,
-                        "-m",
-                        "pytest",
-                        "-p",
-                        "no:cacheprovider",
-                        f"--basetemp={run.directory / f'tmp-py-{idx + 1}'}",
-                        "-q",
-                        "--strict-markers",
-                        "--strict-config",
-                        "-o",
-                        "addopts=",
-                        *shard,
-                    ],
-                )
-                for idx, shard in enumerate(py_shards)
-            ]
-            status = run.run_parallel(py_tasks, max_workers=len(py_shards), stagger_s=0.0)
+    for idx, (_, command) in enumerate(prefix_stages):
+        status = run.run(idx, command)
         if status:
             return status
+    py_start = len(prefix_stages)
+    if len(py_shards) <= 1:
+        return run.run(py_start, python_stage[1])
+    py_tasks = [
+        (
+            py_start + idx,
+            _python_shard_command(
+                shard,
+                basetemp=_shard_basetemp(run.directory, f"py-{idx + 1}"),
+            ),
+        )
+        for idx, shard in enumerate(py_shards)
+    ]
+    return run.run_parallel(py_tasks, max_workers=len(py_shards), stagger_s=0.0)
 
-    auto_start = len(py_names)
-    if not run.configure_host(args, auto_start):
-        return 2
+
+def _build_auto_commands(
+    run: object,
+    auto_start: int,
+    auto_groups: Sequence[tuple[str, str, tuple[str, ...]]],
+) -> list[tuple[int, list[str], Path, tuple[str, ...]]]:
+    from scripts.testing.test_runner_support import TestRun
+
+    assert isinstance(run, TestRun)
     assert run.host is not None
-
     auto_commands: list[tuple[int, list[str], Path, tuple[str, ...]]] = []
-    for offset, (_, filters) in enumerate(UE_AUTOMATION_GROUPS):
+    for offset, (_, filters, expected_names) in enumerate(auto_groups):
         stage_index = auto_start + offset
-        expected_names = required_cases[offset]
         log = run.directory / f"{stage_index + 1:02d}.ue.log"
         command = [
             str(run.host.ue_executable),
@@ -283,45 +256,187 @@ def main(argv: list[str] | None = None) -> int:
             kind="automation",
         )
         auto_commands.append((stage_index, command, log, expected_names))
+    return auto_commands
 
+
+def _verify_auto_results(
+    run: object,
+    auto_commands: Sequence[tuple[int, list[str], Path, tuple[str, ...]]],
+) -> int:
+    from scripts.testing.test_runner_support import TestRun
+
+    assert isinstance(run, TestRun)
+    check_failed = False
+    for stage_index, _, log, expected_names in auto_commands:
+        stage = run.stages[stage_index]
+        if stage.status == "failed" and log.is_file():
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                if "Result={Fail" in line or "LogAutomationController: Error:" in line:
+                    print(line, flush=True)
+        if stage.status in {"passed", "failed"} and run.check_automation(
+            stage_index,
+            log,
+            len(expected_names),
+            required_names=expected_names,
+        ):
+            check_failed = True
+    return 1 if check_failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    from scripts.testing.run_e2e import plan_e2e_shards, pytest_command, pytest_shard_command
+    from scripts.testing.test_runner_support import TestRun, add_runner_flags, positive_int, reject_collection_only
+
+    parser = argparse.ArgumentParser(
+        prog="python scripts/dev.py test all",
+        usage="%(prog)s [--fast | --ue-automation-only] [options]",
+        description="Run Python, UE Automation and E2E. Example: %(prog)s --fast --timeout 2400",
+    )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Run Python shards alongside combined UE Automation, and split E2E into two shards.",
+    )
+    parser.add_argument(
+        "--ue-automation-only",
+        action="store_true",
+        help="Run native Unit and Integration groups only, verifying case names.",
+    )
+    jobs = parser.add_argument_group("Advanced: parallelism")
+    jobs.add_argument(
+        "--python-jobs",
+        type=positive_int,
+        default=None,
+        help="Run non-UE pytest across N parallel shards (default: 1, or auto up to 6 with --fast).",
+    )
+    jobs.add_argument(
+        "--automation-jobs",
+        type=positive_int,
+        default=None,
+        help="Run UE Automation across N Editor processes (default: 1 combined launch).",
+    )
+    jobs.add_argument(
+        "--e2e-jobs",
+        type=positive_int,
+        default=None,
+        help="Run UE E2E test files across N parallel worker shards (default: 1, or 2 with --fast).",
+    )
+    add_runner_flags(parser)
+    tokens = sys.argv[1:] if argv is None else argv
+    if "-h" not in tokens and "--help" not in tokens and "--static-only" in tokens:
+        parser.error("For static checks use: python scripts/dev.py check static")
+    args = parser.parse_args(argv)
+    if args.ue_automation_only and (args.fast or args.python_jobs or args.e2e_jobs):
+        parser.error("--ue-automation-only does not run Python or E2E; omit --fast, --python-jobs and --e2e-jobs")
+    if not args.ue_automation_only:
+        reject_collection_only(parser)
+    python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
+    required_cases = selected_automation_cases()
     if automation_jobs <= 1:
-        for stage_index, command, log, expected_names in auto_commands:
-            status = run.run(stage_index, command)
-            if status:
-                if log.is_file():
-                    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-                        if "Result={Fail" in line or "LogAutomationController: Error:" in line:
-                            print(line, flush=True)
-                return status
-            status = run.check_automation(
-                stage_index,
-                log,
-                len(expected_names),
-                required_names=expected_names,
-            )
-            if status:
-                return status
-    else:
-        auto_tasks = [(stage_index, command) for stage_index, command, _, _ in auto_commands]
-        status = run.run_parallel(
-            auto_tasks,
-            max_workers=min(automation_jobs, len(auto_tasks)),
-            stagger_s=1.5,
+        combined_filters = "+".join(filters for _, filters in UE_AUTOMATION_GROUPS)
+        combined_names = tuple(sorted(name for group in required_cases for name in group))
+        auto_groups: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+            ("UE Automation", combined_filters, combined_names),
         )
-        check_failed = False
-        for stage_index, _, log, expected_names in auto_commands:
-            stage = run.stages[stage_index]
-            if stage.status in {"passed", "failed"} and run.check_automation(
-                stage_index,
-                log,
-                len(expected_names),
-                required_names=expected_names,
-            ):
-                check_failed = True
+    else:
+        auto_groups = tuple(
+            (label, filters, required_cases[idx]) for idx, (label, filters) in enumerate(UE_AUTOMATION_GROUPS)
+        )
+
+    py_shards = [] if args.ue_automation_only else discover_python_shards(python_jobs)
+    e2e_shards = [] if args.ue_automation_only else plan_e2e_shards("all", e2e_jobs)
+
+    py_names = (
+        []
+        if args.ue_automation_only
+        else (
+            ["Python"]
+            if len(py_shards) <= 1
+            else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
+        )
+    )
+    auto_names = [label for label, _, _ in auto_groups]
+    e2e_names = (
+        []
+        if args.ue_automation_only
+        else (
+            ["UE E2E"]
+            if len(e2e_shards) <= 1
+            else [f"UE E2E [{idx + 1}/{len(e2e_shards)}]" for idx in range(len(e2e_shards))]
+        )
+    )
+    names = [*py_names, *auto_names, *e2e_names]
+
+    run = TestRun(
+        args.output_dir,
+        names,
+        args.timeout,
+        show_progress=not args.no_progress,
+    )
+
+    py_tasks: list[tuple[int, list[str]]] = []
+    if not args.ue_automation_only:
+        if len(py_shards) <= 1:
+            py_tasks = [
+                (0, [sys.executable, "-m", "pytest", "-q", "--strict-markers", "--strict-config", "-o", "addopts="])
+            ]
+        else:
+            py_tasks = [
+                (
+                    idx,
+                    _python_shard_command(
+                        shard,
+                        basetemp=_shard_basetemp(run.directory, f"py-{idx + 1}"),
+                    ),
+                )
+                for idx, shard in enumerate(py_shards)
+            ]
+
+    auto_start = len(py_names)
+    overlap_python_and_auto = not args.ue_automation_only and args.fast and automation_jobs <= 1
+    if overlap_python_and_auto:
+        if not run.configure_host(args, auto_start):
+            return 2
+        auto_commands = _build_auto_commands(run, auto_start, auto_groups)
+        combined_tasks = [*py_tasks, *((stage_index, command) for stage_index, command, _, _ in auto_commands)]
+        status = run.run_parallel(combined_tasks, max_workers=len(combined_tasks), stagger_s=0.0)
+        check_status = _verify_auto_results(run, auto_commands)
         if status:
             return status
-        if check_failed:
-            return 1
+        if check_status:
+            return check_status
+    else:
+        if not args.ue_automation_only:
+            if len(py_tasks) == 1:
+                status = run.run(py_tasks[0][0], py_tasks[0][1])
+            else:
+                status = run.run_parallel(py_tasks, max_workers=len(py_tasks), stagger_s=0.0)
+            if status:
+                return status
+
+        if not run.configure_host(args, auto_start):
+            return 2
+        auto_commands = _build_auto_commands(run, auto_start, auto_groups)
+        if automation_jobs <= 1:
+            for stage_index, command, _, _ in auto_commands:
+                status = run.run(stage_index, command)
+                check_status = _verify_auto_results(run, auto_commands)
+                if status:
+                    return status
+                if check_status:
+                    return check_status
+        else:
+            auto_tasks = [(stage_index, command) for stage_index, command, _, _ in auto_commands]
+            status = run.run_parallel(
+                auto_tasks,
+                max_workers=min(automation_jobs, len(auto_tasks)),
+                stagger_s=1.5,
+            )
+            check_status = _verify_auto_results(run, auto_commands)
+            if status:
+                return status
+            if check_status:
+                return check_status
 
     if args.ue_automation_only:
         return 0
@@ -335,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             pytest_shard_command(
                 shard,
                 None,
-                basetemp=run.directory / f"tmp-e2e-{idx + 1}",
+                basetemp=_shard_basetemp(run.directory, f"e2e-{idx + 1}"),
             ),
         )
         for idx, shard in enumerate(e2e_shards)
