@@ -345,6 +345,8 @@ def _tiny_two_body_spec() -> RobotSpec:
         """
 actuators:
   - joint: hip
+    target_mode: position
+    coordinate: twist
     stiffness: 1.0
     damping: 0.1
     effort_limit: 1.0

@@ -18,6 +18,7 @@ import numpy as np
 
 from uerl.core.config.models import ResolvedRunConfig
 from uerl.core.config.robot import ActuatorConfig, ActuatorSpec
+from uerl.core.config.robot_config import JOINT_AXES, actuator_unit
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import ResolvedInput
@@ -56,13 +57,18 @@ def robot_runtime_from_actuators(actuators: tuple[ActuatorConfig | ActuatorSpec,
     return RobotRuntime(
         actuators=tuple(
             RobotRuntimeActuator(
+                index=index,
                 joint=actuator.joint,
+                target_mode=actuator.target_mode,
+                coordinate=actuator.coordinate,
+                axis=JOINT_AXES[actuator.coordinate],
+                unit=actuator_unit(actuator.coordinate, actuator.target_mode),
                 stiffness=actuator.stiffness,
                 damping=actuator.damping,
                 effort_limit=actuator.effort_limit,
                 default_position=actuator.default_pos,
             )
-            for actuator in actuators
+            for index, actuator in enumerate(actuators)
         )
     )
 
@@ -287,10 +293,23 @@ def export_policy_offline(
 ) -> PolicyArtifact:
     from .rsl_rl.offline_vecenv import load_actor_for_export
 
+    for candidate in (robot_runtime, robot_runtime_from_config(config)):
+        if candidate != contract.robot_runtime:
+            mismatch = "robot_runtime.actuators"
+            for i, (expected, actual) in enumerate(
+                zip(contract.robot_runtime.actuators, candidate.actuators, strict=False)
+            ):
+                if expected != actual:
+                    values = actual.to_json()
+                    field = next(key for key, value in expected.to_json().items() if value != values[key])
+                    mismatch += f"[{i}].{field}"
+                    break
+            raise ConfigError(
+                f"{mismatch} differs from the training export binding", code="EXPORT_CONTRACT_MISMATCH", path=mismatch
+            )
     if (
         config.task_id != contract.task_id
         or config.worker.robot_id != contract.robot_id
-        or robot_runtime != contract.robot_runtime
         or timing != contract.timing
         or timing != ArtifactTiming(config.worker.physics_dt, *config.worker.decimation)
     ):

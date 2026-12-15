@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Protocol, cast
 
+from uerl.core.config.robot_config import JOINT_AXES
+
 from ...core.codec import sha256_json
 from ...core.codec.session import IBridgeSession, InitializeDescription, InitializeResult, SocketBridgeSession
 from ...core.config.canonical import to_jsonable
@@ -432,6 +434,7 @@ def _build_initialize_request(
                 "joint_index": actuator.joint_index,
                 "joint": actuator.joint,
                 "coordinate": actuator.coordinate,
+                "axis": JOINT_AXES[actuator.coordinate],
                 "coordinate_type": actuator.coordinate_type,
                 "unit": actuator.target_unit,
                 "target_mode": actuator.target_mode,

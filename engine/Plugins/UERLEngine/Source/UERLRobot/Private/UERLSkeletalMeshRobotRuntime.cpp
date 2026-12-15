@@ -10,6 +10,23 @@
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 
+const TCHAR* FUERLSkeletalMeshRuntimeActuator::InvalidField() const
+{
+	if (JointName.IsNone()) { return TEXT("joint"); }
+	if (UERLJointAxis(Coordinate).IsEmpty()) { return TEXT("coordinate"); }
+	if (Axis != UERLJointAxis(Coordinate)) { return TEXT("axis"); }
+	const bool bPosition = TargetMode == TEXT("position");
+	if (!bPosition && TargetMode != TEXT("effort")) { return TEXT("target_mode"); }
+	const bool bLinear = Coordinate.StartsWith(TEXT("linear_"));
+	const TCHAR* ExpectedUnit = bPosition ? (bLinear ? TEXT("m") : TEXT("rad")) : (bLinear ? TEXT("N") : TEXT("N*m"));
+	if (Unit != ExpectedUnit) { return TEXT("unit"); }
+	if (!FMath::IsFinite(Stiffness) || (bPosition ? Stiffness <= 0.0 : Stiffness != 0.0)) { return TEXT("stiffness"); }
+	if (!FMath::IsFinite(Damping) || Damping < 0.0 || (!bPosition && Damping == 0.0)) { return TEXT("damping"); }
+	if (!FMath::IsFinite(EffortLimit) || EffortLimit <= 0.0) { return TEXT("effort_limit"); }
+	if (!FMath::IsFinite(DefaultPosition)) { return TEXT("default_position"); }
+	return nullptr;
+}
+
 namespace UERLSkeletalMeshRobotRuntimeDetail
 {
 	const FUERLJointTopology* FindJoint(const FUERLRobotTopology& Topology, FName Name, int32& OutIndex)
@@ -102,18 +119,25 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 				OutError = FString::Printf(TEXT("in-game robot has no scalar joint '%s'"), *Source.JointName.ToString());
 				return false;
 			}
+			if (const TCHAR* Field = Source.InvalidField())
+			{
+				OutError = FString::Printf(TEXT("actuators[%d].%s is invalid"), ActuatorIndex, Field);
+				return false;
+			}
+			if (Source.Coordinate != UERLJointCoordinateName(Joint->Coordinate))
+			{
+				OutError = FString::Printf(TEXT("actuators[%d].coordinate for '%s' differs from mesh: expected %s, got %s"),
+					ActuatorIndex, *Source.JointName.ToString(), UERLJointCoordinateName(Joint->Coordinate), *Source.Coordinate);
+				return false;
+			}
 			FUERLActuatorConfig& Actuator = InOutProviderConfig.Actuators.AddDefaulted_GetRef();
 			Actuator.Index = ActuatorIndex;
 			Actuator.JointIndex = JointIndex;
 			Actuator.JointName = Source.JointName;
-			Actuator.CoordinateType = Joint->CoordinateType == EUERLJointCoordinateType::Revolute
-				? TEXT("revolute") : TEXT("prismatic");
-			Actuator.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
-			const bool bPositionTarget = Source.Stiffness > 0.0;
-			Actuator.TargetMode = bPositionTarget ? TEXT("position") : TEXT("effort");
-			Actuator.Unit = bPositionTarget
-				? UERLJointCoordinateUnit(Joint->CoordinateType)
-				: Joint->CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
+			Actuator.CoordinateType = UERLJointCoordinateTypeName(Joint->CoordinateType);
+			Actuator.Coordinate = Source.Coordinate;
+			Actuator.TargetMode = Source.TargetMode;
+			Actuator.Unit = Source.Unit;
 			Actuator.Stiffness = Source.Stiffness;
 			Actuator.Damping = Source.Damping;
 			Actuator.EffortLimit = Source.EffortLimit;

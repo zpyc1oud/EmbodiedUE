@@ -68,7 +68,7 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
     )
     assert export.returncode == 0, export.stdout + export.stderr
     policy = PolicyArtifact.read(artifact)
-    assert policy.format_version == 1
+    assert policy.format_version == 2
     assert len(policy.input_requirements) == 1
     assert [f.name for f in policy.input_requirements[0].fields] == fields
     validation = TestRun(tmp_path / "game", ["fresh policy game inference"], 180)

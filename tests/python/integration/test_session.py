@@ -202,6 +202,8 @@ def test_session_closes_when_robot_topology_does_not_match_semantics(tmp_path: P
         """
 actuators:
   - joint: missing
+    target_mode: position
+    coordinate: twist
     stiffness: 1.0
     damping: 0.0
     effort_limit: 1.0

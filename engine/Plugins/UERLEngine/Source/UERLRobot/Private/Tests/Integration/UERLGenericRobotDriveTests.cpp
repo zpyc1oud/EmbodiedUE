@@ -828,6 +828,10 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 	Config.GroundOrigin = Origin;
 	FUERLSkeletalMeshRuntimeActuator& Cart = Config.Actuators.AddDefaulted_GetRef();
 	Cart.JointName = CartJointName;
+	Cart.TargetMode = TEXT("effort");
+	Cart.Coordinate = TEXT("linear_x");
+	Cart.Axis = TEXT("x");
+	Cart.Unit = TEXT("N");
 	Cart.Damping = CartDamping;
 	Cart.EffortLimit = CartEffortLimit;
 	Config.Observations.Add({ EUERLObservationType::JointPosition, CartJointName });

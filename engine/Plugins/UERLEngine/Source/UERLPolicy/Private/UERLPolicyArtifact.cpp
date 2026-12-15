@@ -10,7 +10,7 @@ namespace
 	constexpr int32 GUERLPolicyArtifactMagicSize = 8;
 	constexpr ANSICHAR GUERLPolicyArtifactMagic[GUERLPolicyArtifactMagicSize] = {
 		'U', 'E', 'R', 'L', 'P', 'O', 'L', '\0'};
-	constexpr uint32 GUERLPolicyArtifactFormatVersion = 1;
+	constexpr uint32 GUERLPolicyArtifactFormatVersion = 2;
 	const TCHAR* GUERLControlCoordinateFrame = TEXT("ue_left_handed_z_up");
 
 	bool ArtifactFail(FString& OutError, const FString& Message)
@@ -729,6 +729,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	}
 
 	FUERLPolicyRobotRuntime ParsedRuntime;
+	TSet<FName> SeenJoints;
 	ParsedRuntime.Actuators.Reserve(ActuatorsJson->Num());
 	for (int32 Index = 0; Index < ActuatorsJson->Num(); ++Index)
 	{
@@ -741,37 +742,32 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 				FString::Printf(TEXT("robot_runtime.actuators[%d] must be an object"), Index));
 		}
 
-		FString JointText;
-		double Stiffness = 0.0;
-		double Damping = 0.0;
-		double EffortLimit = 0.0;
-		double DefaultPosition = 0.0;
-		if (!(*ActuatorObject)->TryGetStringField(TEXT("joint"), JointText) || JointText.IsEmpty()
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("stiffness"), Stiffness)
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("damping"), Damping)
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("effort_limit"), EffortLimit)
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("default_position"), DefaultPosition))
+		const FJsonObject& Object = **ActuatorObject;
+		const auto Invalid = [&OutError, Index](const TCHAR* Field)
 		{
-			return ArtifactFail(
-				OutError,
-				FString::Printf(
-					TEXT("robot_runtime.actuators[%d] missing joint/stiffness/damping/effort_limit/default_position"),
-					Index));
-		}
-		if (!FMath::IsFinite(Stiffness) || !FMath::IsFinite(Damping)
-			|| !FMath::IsFinite(EffortLimit) || !FMath::IsFinite(DefaultPosition))
+			return ArtifactFail(OutError, FString::Printf(TEXT("robot_runtime.actuators[%d].%s missing or invalid"), Index, Field));
+		};
+		double Column = 0.0;
+		if (!Object.HasTypedField<EJson::Number>(TEXT("index")) || !Object.TryGetNumberField(TEXT("index"), Column) || Column != Index)
 		{
-			return ArtifactFail(
-				OutError,
-				FString::Printf(TEXT("robot_runtime.actuators[%d] has non-finite parameter"), Index));
+			return Invalid(TEXT("index"));
 		}
-
 		FUERLPolicyRobotRuntimeActuator& Actuator = ParsedRuntime.Actuators.AddDefaulted_GetRef();
+		FString JointText;
+		if (!Object.TryGetStringField(TEXT("joint"), JointText)) { return Invalid(TEXT("joint")); }
 		Actuator.JointName = FName(*JointText);
-		Actuator.Stiffness = Stiffness;
-		Actuator.Damping = Damping;
-		Actuator.EffortLimit = EffortLimit;
-		Actuator.DefaultPosition = DefaultPosition;
+		if (SeenJoints.Contains(Actuator.JointName)) { return Invalid(TEXT("joint")); }
+		SeenJoints.Add(Actuator.JointName);
+		if (!Object.HasTypedField<EJson::String>(TEXT("coordinate")) || !Object.TryGetStringField(TEXT("coordinate"), Actuator.Coordinate)) { return Invalid(TEXT("coordinate")); }
+		if (!Object.HasTypedField<EJson::String>(TEXT("axis")) || !Object.TryGetStringField(TEXT("axis"), Actuator.Axis)) { return Invalid(TEXT("axis")); }
+		if (!Object.HasTypedField<EJson::String>(TEXT("target_mode")) || !Object.TryGetStringField(TEXT("target_mode"), Actuator.TargetMode)) { return Invalid(TEXT("target_mode")); }
+		if (!Object.HasTypedField<EJson::String>(TEXT("unit")) || !Object.TryGetStringField(TEXT("unit"), Actuator.Unit)) { return Invalid(TEXT("unit")); }
+		if (!Object.HasTypedField<EJson::Number>(TEXT("stiffness")) || !Object.TryGetNumberField(TEXT("stiffness"), Actuator.Stiffness)) { return Invalid(TEXT("stiffness")); }
+		if (!Object.HasTypedField<EJson::Number>(TEXT("damping")) || !Object.TryGetNumberField(TEXT("damping"), Actuator.Damping)) { return Invalid(TEXT("damping")); }
+		if (!Object.HasTypedField<EJson::Number>(TEXT("effort_limit")) || !Object.TryGetNumberField(TEXT("effort_limit"), Actuator.EffortLimit)) { return Invalid(TEXT("effort_limit")); }
+		if (!Object.HasTypedField<EJson::Number>(TEXT("default_position")) || !Object.TryGetNumberField(TEXT("default_position"), Actuator.DefaultPosition)) { return Invalid(TEXT("default_position")); }
+		if (const TCHAR* Field = Actuator.InvalidField()) { return Invalid(Field); }
+		if (Object.Values.Num() != 10) { return Invalid(TEXT("unknown_field")); }
 	}
 
 	FUERLObservationPlan ParsedObservation;

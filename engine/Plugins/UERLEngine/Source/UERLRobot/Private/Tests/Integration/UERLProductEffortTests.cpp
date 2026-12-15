@@ -29,6 +29,10 @@ bool FUERLProductForceMomentumTest::RunTest(const FString& Parameters)
 			Config.PlacementTransform = FTransform(FRotator(0.0, Yaw, 0.0), FVector(0.0, 0.0, 300.0));
 			FUERLSkeletalMeshRuntimeActuator& Actuator = Config.Actuators.AddDefaulted_GetRef();
 			Actuator.JointName = TEXT("cart");
+			Actuator.TargetMode = TEXT("effort");
+			Actuator.Coordinate = TEXT("linear_x");
+			Actuator.Axis = TEXT("x");
+			Actuator.Unit = TEXT("N");
 			Actuator.Stiffness = 0.0;
 			Actuator.Damping = 0.1;
 			Actuator.EffortLimit = 10.0;
@@ -143,6 +147,10 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         Config.PlacementTransform = FTransform(FRotator(0.0, Yaw, 0.0), FVector(0.0, 0.0, 300.0));
         auto& A = Config.Actuators.AddDefaulted_GetRef();
         A.JointName = TEXT("pole"); A.Stiffness = 0.0;
+        A.TargetMode = TEXT("effort");
+        A.Coordinate = TEXT("twist");
+        A.Axis = TEXT("x");
+        A.Unit = TEXT("N*m");
         A.Damping = 0.01; A.EffortLimit = 10.0;
         Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("pole")) });
         Config.Observations.Add({ EUERLObservationType::JointVelocity, FName(TEXT("pole")) });

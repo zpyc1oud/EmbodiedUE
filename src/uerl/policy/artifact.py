@@ -92,7 +92,7 @@ from .schema import (
 )
 
 ARTIFACT_MAGIC: Final[bytes] = b"UERLPOL\x00"
-ARTIFACT_FORMAT_VERSION: Final[int] = 1
+ARTIFACT_FORMAT_VERSION: Final[int] = 2
 
 _HEADER = struct.Struct("<8sII")
 _ONNX_LEN = struct.Struct("<Q")

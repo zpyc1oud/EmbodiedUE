@@ -62,7 +62,7 @@ namespace
 		OutBaseline.Reset(RobotRuntime.Actuators.Num());
 		for (const FUERLPolicyRobotRuntimeActuator& Actuator : RobotRuntime.Actuators)
 		{
-			OutBaseline.Add(Actuator.Stiffness > 0.0
+			OutBaseline.Add(Actuator.TargetMode == TEXT("position")
 				? static_cast<float>(Actuator.DefaultPosition)
 				: 0.0f);
 		}

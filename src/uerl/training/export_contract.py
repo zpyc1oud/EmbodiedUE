@@ -23,7 +23,7 @@ from ..policy.artifact import ArtifactTiming, ControlInterface, RobotRuntime
 from .runs import best_checkpoint
 
 EXPORT_CONTRACT_FILENAME: Final[str] = "export_contract.yaml"
-EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 3
+EXPORT_CONTRACT_SCHEMA_VERSION: Final[int] = 4
 EXPORT_BINDING_KEY: Final[str] = "uerl_export_binding_sha256"
 _CONTRACT_KEYS: Final[frozenset[str]] = frozenset(
     {

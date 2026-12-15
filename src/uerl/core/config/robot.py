@@ -39,6 +39,7 @@ from .robot_config import (
 from .robot_config import (
     RobotConfig as RobotConfig,
 )
+from .robot_config import actuator_unit
 from .robot_config import (
     load_robot_config as load_robot_config,
 )
@@ -410,10 +411,12 @@ def _bind_actuators(
                 code="ZERO_GAIN_ACTUATOR",
                 path=f"actuators[{index}]",
             )
-        target_mode = "position" if actuator.stiffness > 0.0 else "effort"
-        target_unit = (
-            joint.unit if target_mode == "position" else ("N" if joint.coordinate_type == "prismatic" else "N*m")
-        )
+        if actuator.coordinate != joint.coordinate:
+            raise ConfigError(
+                f"joint {actuator.joint} coordinate expected {actuator.coordinate}, got {joint.coordinate}",
+                code="ACTUATOR_COORDINATE_MISMATCH",
+                path=f"actuators[{index}].coordinate",
+            )
         actuators.append(
             ActuatorSpec(
                 joint=actuator.joint,
@@ -421,8 +424,8 @@ def _bind_actuators(
                 body_index=joint.child_body_index,
                 coordinate_type=joint.coordinate_type,
                 coordinate=joint.coordinate,
-                target_mode=target_mode,
-                target_unit=target_unit,
+                target_mode=actuator.target_mode,
+                target_unit=actuator_unit(joint.coordinate, actuator.target_mode),
                 stiffness=actuator.stiffness,
                 damping=actuator.damping,
                 effort_limit=actuator.effort_limit,

@@ -98,6 +98,7 @@ class ActuatorGroupCfg:
     """Declare one actuator group selected by joint names or regex."""
 
     joint_names: NameSelector
+    coordinate: str
     target_mode: Literal["position", "effort"]
     stiffness: float
     damping: float
@@ -287,6 +288,8 @@ class RobotAssetCfg:
                 actuators.append(
                     ActuatorConfig(
                         joint=joint,
+                        target_mode=group.target_mode,
+                        coordinate=group.coordinate,
                         stiffness=group.stiffness,
                         damping=group.damping,
                         effort_limit=group.effort_limit,

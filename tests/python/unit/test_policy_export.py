@@ -534,7 +534,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
         export_contract_from_yaml(tampered, path=str(path))
     assert raised.value.code == "EXPORT_CONTRACT_INVALID"
 
-    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 3", "schema_version: 99")
+    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 4", "schema_version: 99")
     with pytest.raises(ConfigError) as schema_err:
         export_contract_from_yaml(bad_schema, path=str(path))
     assert schema_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
@@ -555,6 +555,8 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
     from rsl_rl.env import VecEnv
 
+    from uerl.training.export import robot_runtime_from_config
+
     class _TrainDirectEnvStub:
         def curriculum_state_dict(self) -> dict[str, object]:
             return {}
@@ -563,7 +565,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
         def __init__(self) -> None:
             self.direct_env = _TrainDirectEnvStub()
             self.num_envs = 2
-            self.num_actions = 2
+            self.num_actions = 1
             self.max_episode_length = 10
             self.device = "cpu"
             self.cfg = object()
@@ -611,11 +613,11 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
         robot_id=train_cfg.worker.robot_id,
         actor=recipe,
         observation_plan=_observation_plan(4),
-        action_plan=_action_plan(2),
+        action_plan=_action_plan(1),
         input_requirements=(),
         observation_group_widths={"policy": 4},
-        num_actions=2,
-        robot_runtime=_robot_runtime(),
+        num_actions=1,
+        robot_runtime=robot_runtime_from_config(train_cfg),
         timing=ArtifactTiming(train_cfg.worker.physics_dt, *train_cfg.worker.decimation),
         control_interface=ControlInterface(kind="custom", channels=()),
     )
@@ -730,9 +732,9 @@ def test_cartpole_composed_cfg_declares_custom_empty_control_interface() -> None
     assert cfg.control_interface == ControlInterface(kind="custom", channels=())
 
 
-def test_export_contract_round_trips_control_interface_v3(tmp_path: Path) -> None:
+def test_export_contract_round_trips_control_interface_v4(tmp_path: Path) -> None:
 
-    assert EXPORT_CONTRACT_SCHEMA_VERSION == 3
+    assert EXPORT_CONTRACT_SCHEMA_VERSION == 4
     control_interface = ControlInterface(
         kind="planar_locomotion",
         channels=(
@@ -771,7 +773,7 @@ def test_export_contract_round_trips_control_interface_v3(tmp_path: Path) -> Non
     assert loaded == contract
     assert loaded.control_interface == control_interface
 
-    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 3", "schema_version: 1", 1)
+    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 4", "schema_version: 1", 1)
     with pytest.raises(ConfigError) as v1_err:
         export_contract_from_yaml(v1_yaml, path=str(path))
     assert v1_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"

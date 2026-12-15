@@ -21,6 +21,8 @@ from uerl.core.config.robot import parse_robot_config
 _LEGACY_CARTPOLE_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -69,24 +71,42 @@ reset:
 
 _LEGACY_PHANTOMX_YAML = """
 actuators:
-  - {joint: c1_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
 observations:
   - {type: joint_position, joint: c1_rf}
   - {type: joint_position, joint: thigh_rf}

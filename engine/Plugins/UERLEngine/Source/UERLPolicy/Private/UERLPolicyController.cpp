@@ -167,16 +167,7 @@ bool FUERLPolicyController::BuildRuntimeConfigFromArtifact(
 	{
 		return ControllerFail(OutError, TEXT("artifact robot_runtime.actuators is empty"));
 	}
-	OutRuntimeConfig.Actuators.Reserve(RobotRuntimeSegment.Actuators.Num());
-	for (const FUERLPolicyRobotRuntimeActuator& Source : RobotRuntimeSegment.Actuators)
-	{
-		FUERLSkeletalMeshRuntimeActuator& Actuator = OutRuntimeConfig.Actuators.AddDefaulted_GetRef();
-		Actuator.JointName = Source.JointName;
-		Actuator.Stiffness = Source.Stiffness;
-		Actuator.Damping = Source.Damping;
-		Actuator.EffortLimit = Source.EffortLimit;
-		Actuator.DefaultPosition = Source.DefaultPosition;
-	}
+	OutRuntimeConfig.Actuators = RobotRuntimeSegment.Actuators;
 	return true;
 }
 

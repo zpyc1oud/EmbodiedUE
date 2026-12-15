@@ -456,6 +456,15 @@ inline const TCHAR* UERLJointCoordinateName(EUERLJointCoordinate Coordinate)
 	}
 }
 
+/** Positive constraint-frame axis, not a world-space direction. */
+inline FString UERLJointAxis(const FString& Coordinate)
+{
+	if (Coordinate == TEXT("linear_x") || Coordinate == TEXT("twist")) { return TEXT("x"); }
+	if (Coordinate == TEXT("linear_y") || Coordinate == TEXT("swing2")) { return TEXT("y"); }
+	if (Coordinate == TEXT("linear_z") || Coordinate == TEXT("swing1")) { return TEXT("z"); }
+	return FString();
+}
+
 /** Return the stable wire spelling of a reflected joint coordinate type. */
 inline const TCHAR* UERLJointCoordinateTypeName(EUERLJointCoordinateType Type)
 {

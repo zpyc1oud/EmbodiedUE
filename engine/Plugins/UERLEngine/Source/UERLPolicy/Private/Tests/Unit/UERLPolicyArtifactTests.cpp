@@ -432,9 +432,9 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 		FUERLPolicyArtifact InputBaseline;
 		if (!TestTrue(TEXT("valid v1 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
 		TArray<uint8> WrongVersion = InputBytes;
-		const uint32 UnsupportedVersion = 2;
+		const uint32 UnsupportedVersion = 1;
 		FMemory::Memcpy(WrongVersion.GetData() + 8, &UnsupportedVersion, sizeof(UnsupportedVersion));
-		ExpectLoadFails(WrongVersion, TEXT("bad_version_2"), TEXT("version"));
+		ExpectLoadFails(WrongVersion, TEXT("legacy_version_1"), TEXT("version"));
 		TSharedPtr<FJsonObject> Root;
 		if (!TestTrue(TEXT("read v1 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
 		Root->RemoveField(TEXT("input_contract"));

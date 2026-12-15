@@ -44,16 +44,7 @@ def test_artifact_parity_python_matches_expected(artifact_path: Path, tmp_path: 
     assert [op.width for op in artifact.action_plan.ops] == expected["action"]["widths"]
     assert list(artifact.action_plan.command_fields) == expected["action"]["command_fields"]
     assert artifact.action_plan.policy_width == expected["action"]["policy_width"]
-    assert [
-        {
-            "joint": actuator.joint,
-            "stiffness": actuator.stiffness,
-            "damping": actuator.damping,
-            "effort_limit": actuator.effort_limit,
-            "default_position": actuator.default_position,
-        }
-        for actuator in artifact.robot_runtime.actuators
-    ] == expected["robot_runtime"]["actuators"]
+    assert artifact.robot_runtime.to_json() == expected["robot_runtime"]
     assert len(artifact.onnx) == expected["onnx_nbytes"]
     assert hashlib.sha256(artifact.onnx).hexdigest() == expected["onnx_sha256"]
     assert artifact.timing.to_json() == expected["timing"]

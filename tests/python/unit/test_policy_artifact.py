@@ -18,6 +18,7 @@ from uerl.policy.artifact import (
     ControlInterface,
     LocomotionMapping,
     PolicyArtifact,
+    RobotRuntime,
 )
 
 _PARITY_DIR = Path(__file__).resolve().parents[2] / "parity" / "cases" / "artifact"
@@ -139,6 +140,11 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
     }
     assert set(payload["robot_runtime"]) == {"actuators"}
     assert set(payload["robot_runtime"]["actuators"][0]) == {
+        "index",
+        "coordinate",
+        "axis",
+        "target_mode",
+        "unit",
         "joint",
         "stiffness",
         "damping",
@@ -469,3 +475,34 @@ def test_artifact_validate_rejects_non_policy_observation_groups() -> None:
         artifact.validate()
     assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
     assert "critic" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("axis", "z"),
+        ("coordinate", "invalid"),
+        ("unit", "m"),
+        ("target_mode", "velocity"),
+        ("index", True),
+        ("stiffness", 0),
+    ],
+)
+def test_actuator_binding_rejects_corrupt_column(key: str, bad: object) -> None:
+    runtime = build_sample_policy_artifact().robot_runtime.to_json()
+    runtime["actuators"][0][key] = bad
+    with pytest.raises(ConfigError) as error:
+        RobotRuntime.from_json(runtime)
+    assert error.value.path == f"robot_runtime.actuators[0].{key}"
+
+
+def test_actuator_binding_rejects_column_swap_and_duplicate_joint() -> None:
+    runtime = build_sample_policy_artifact().robot_runtime.to_json()
+    rows = runtime["actuators"]
+    rows.reverse()
+    with pytest.raises(ConfigError, match="index"):
+        RobotRuntime.from_json(runtime)
+    rows.reverse()
+    rows[1]["joint"] = rows[0]["joint"].upper()
+    with pytest.raises(ConfigError, match="joint"):
+        RobotRuntime.from_json(runtime)

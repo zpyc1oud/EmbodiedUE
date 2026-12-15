@@ -40,6 +40,10 @@ namespace UERLPhantomXPhysicsTests
 				FUERLSkeletalMeshRuntimeActuator& A = Result.Actuators.AddDefaulted_GetRef();
 				A.JointName = FName(*FString::Printf(TEXT("%s_%s"), Segment.Key, Leg));
 				A.Stiffness = 25.0;
+				A.TargetMode = TEXT("position");
+				A.Coordinate = TEXT("twist");
+				A.Axis = TEXT("x");
+				A.Unit = TEXT("rad");
 				A.Damping = 0.5;
 				A.EffortLimit = 2.8;
 				A.DefaultPosition = Segment.Value;

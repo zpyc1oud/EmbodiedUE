@@ -11,6 +11,8 @@ _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 _ROBOT_YAML = """
 actuators:
   - joint: cart
+    target_mode: position
+    coordinate: linear_x
     stiffness: 10.0
     damping: 1.0
     effort_limit: 100.0

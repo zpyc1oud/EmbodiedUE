@@ -47,12 +47,16 @@ def _biped_spec() -> RobotSpec:
         """
 actuators:
   - joint: hip_l
+    target_mode: position
+    coordinate: swing1
     stiffness: 20.0
     damping: 2.0
     effort_limit: 10.0
     default_pos: 0.2
     action_scale: 0.5
   - joint: hip_r
+    target_mode: position
+    coordinate: swing1
     stiffness: 20.0
     damping: 2.0
     effort_limit: 10.0

@@ -18,6 +18,16 @@ from .yaml_loader import load_unique_yaml
 ROBOT_CONFIG_FILENAME = "robot.yaml"
 
 
+# Positive local constraint axes follow Chaos's swing1=Z, swing2=Y convention.
+JOINT_AXES = {"linear_x": "x", "linear_y": "y", "linear_z": "z", "twist": "x", "swing1": "z", "swing2": "y"}
+
+
+def actuator_unit(coordinate: str, target_mode: str) -> str:
+    if coordinate.startswith("linear_"):
+        return "m" if target_mode == "position" else "N"
+    return "rad" if target_mode == "position" else "N*m"
+
+
 class ObsType(StrEnum):
     """Enumerate the closed observation-quantity list."""
 
@@ -46,11 +56,21 @@ class ActuatorConfig:
     """Declare one unified actuator."""
 
     joint: str
+    target_mode: str
+    coordinate: str
     stiffness: float
     damping: float
     effort_limit: float
     default_pos: float
     action_scale: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.coordinate, str) or self.coordinate not in JOINT_AXES:
+            raise ConfigError("invalid coordinate", code="INVALID_ROBOT_CONFIG", path=f"{self.joint}.coordinate")
+        if self.target_mode not in ("position", "effort") or (self.target_mode == "position") != (self.stiffness > 0):
+            raise ConfigError(
+                "invalid target_mode for gains", code="INVALID_ROBOT_CONFIG", path=f"{self.joint}.target_mode"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +198,16 @@ def _parse_actuators(raw: object) -> tuple[ActuatorConfig, ...]:
         raise ConfigError("actuators must be a non-empty list", code="INVALID_ROBOT_CONFIG", path="actuators")
     actuators: list[ActuatorConfig] = []
     seen: set[str] = set()
-    required = {"joint", "stiffness", "damping", "effort_limit", "default_pos", "action_scale"}
+    required = {
+        "joint",
+        "target_mode",
+        "coordinate",
+        "stiffness",
+        "damping",
+        "effort_limit",
+        "default_pos",
+        "action_scale",
+    }
     for index, item in enumerate(raw):
         path = f"actuators[{index}]"
         if not isinstance(item, dict):
@@ -206,6 +235,8 @@ def _parse_actuators(raw: object) -> tuple[ActuatorConfig, ...]:
         actuators.append(
             ActuatorConfig(
                 joint=joint,
+                target_mode=entry["target_mode"],
+                coordinate=entry["coordinate"],
                 stiffness=stiffness,
                 damping=damping,
                 effort_limit=_positive(entry["effort_limit"], path=f"{path}.effort_limit"),

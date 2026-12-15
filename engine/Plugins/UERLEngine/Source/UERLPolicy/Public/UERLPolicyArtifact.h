@@ -57,14 +57,7 @@ struct UERLPOLICY_API FUERLControlInterface
 };
 
 /** Actuator drive parameters carried in the artifact ``robot_runtime`` segment. */
-struct UERLPOLICY_API FUERLPolicyRobotRuntimeActuator
-{
-	FName JointName;
-	double Stiffness = 0.0;
-	double Damping = 0.0;
-	double EffortLimit = 0.0;
-	double DefaultPosition = 0.0;
-};
+using FUERLPolicyRobotRuntimeActuator = FUERLSkeletalMeshRuntimeActuator;
 
 /** Deployment robot-runtime segment: actuator parameters only (no topology map). */
 struct UERLPOLICY_API FUERLPolicyRobotRuntime

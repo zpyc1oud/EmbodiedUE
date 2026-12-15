@@ -1907,7 +1907,8 @@ bool FUERLNativeDriveReconfigurationRejectsLayoutChangeTest::RunTest(const FStri
 	Config.AssetPath = CartPoleMeshAsset;
 	Config.bClaimAuthoredActor = true;
 	Config.ClaimedMesh = Fixture.Mesh;
-	Config.Actuators.Add({ Drive.JointName, Drive.Stiffness, Drive.Damping, Drive.EffortLimit, 0.15 });
+	Config.Actuators.Add({ Drive.JointName, Drive.TargetMode, Drive.Unit, Drive.Coordinate, UERLJointAxis(Drive.Coordinate),
+		Drive.Stiffness, Drive.Damping, Drive.EffortLimit, 0.15 });
 	Config.Observations.Add({ EUERLObservationType::JointPosition, Drive.JointName });
 	FUERLSkeletalMeshRobotRuntime Runtime;
 	if (!TestTrue(TEXT("live native drive starts"), Runtime.Initialize(*World, Config, Error))
@@ -1929,6 +1930,8 @@ bool FUERLNativeDriveReconfigurationRejectsLayoutChangeTest::RunTest(const FStri
 	}
 	FUERLSkeletalMeshRobotRuntimeConfig Candidate = Config;
 	Candidate.Actuators[0].Stiffness = 0.0;
+	Candidate.Actuators[0].TargetMode = TEXT("effort");
+	Candidate.Actuators[0].Unit = TEXT("N*m");
 	TestFalse(TEXT("in-place reconfiguration rejects position to effort"), Runtime.ReconfigureInPlace(Candidate, Error));
 	TickWorld();
 	TestTrue(TEXT("original angular target survives until the next policy action"), PoleDriveHasTarget(Fixture, Model, 0.35f));
