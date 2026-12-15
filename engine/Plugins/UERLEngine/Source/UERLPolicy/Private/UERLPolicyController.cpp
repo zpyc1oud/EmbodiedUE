@@ -274,35 +274,6 @@ bool FUERLPolicyController::HotSwap(
 		return false;
 	}
 
-	const TArray<FUERLPolicyRobotRuntimeActuator>& ActiveActuators = ActivePipeline.Artifact.RobotRuntime().Actuators;
-	const TArray<FUERLPolicyRobotRuntimeActuator>& NewActuators = Candidate->Artifact.RobotRuntime().Actuators;
-	if (NewActuators.Num() != ActiveActuators.Num())
-	{
-		return ControllerFail(
-			OutError,
-			FString::Printf(
-				TEXT("HotSwapPolicy actuator count mismatch (%d != %d)"),
-				NewActuators.Num(),
-				ActiveActuators.Num()));
-	}
-	for (const FUERLPolicyRobotRuntimeActuator& ActiveActuator : ActiveActuators)
-	{
-		const FName JointName = ActiveActuator.JointName;
-		const bool bHasJoint = NewActuators.ContainsByPredicate(
-			[JointName](const FUERLPolicyRobotRuntimeActuator& Item)
-			{
-				return Item.JointName == JointName;
-			});
-		if (!bHasJoint)
-		{
-			return ControllerFail(
-				OutError,
-				FString::Printf(
-					TEXT("HotSwapPolicy new artifact is missing active actuator joint '%s'"),
-					*JointName.ToString()));
-		}
-	}
-
 	FUERLSkeletalMeshRobotRuntimeConfig OldRuntimeConfig;
 	FString OldConfigError;
 	if (!BuildRuntimeConfigFromArtifact(ActivePipeline.Artifact, NewConfig, OldRuntimeConfig, OldConfigError))

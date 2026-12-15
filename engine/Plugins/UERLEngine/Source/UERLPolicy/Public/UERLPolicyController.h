@@ -73,7 +73,7 @@ struct UERLPOLICY_API FUERLPolicyStepTrace
 
 /**
  * Robot-agnostic UE host adapter bridging FUERLSkeletalMeshRobotRuntime
- * to the UWorld-free FUERLPolicyCore stepping engine (plus hot-swap crossfading).
+ * to the UWorld-free FUERLPolicyCore stepping engine.
  */
 class UERLPOLICY_API FUERLPolicyController
 {

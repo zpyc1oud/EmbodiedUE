@@ -296,10 +296,24 @@ namespace
 			FString& OutError) override
 		{
 			OutError.Reset();
-			if (NewActuators.IsEmpty())
+			if (NewActuators.Num() != Actuators.Num() || NewActuators.IsEmpty())
 			{
-				OutError = TEXT("in-place reconfiguration requires at least one actuator");
+				OutError = TEXT("in-place reconfiguration requires the same non-empty actuator layout");
 				return false;
+			}
+			for (int32 Index = 0; Index < Actuators.Num(); ++Index)
+			{
+				const FUERLActuatorConfig& Current = Actuators[Index];
+				const FUERLActuatorConfig& Candidate = NewActuators[Index];
+				if (Current.Index != Candidate.Index || Current.JointIndex != Candidate.JointIndex
+					|| Current.TargetMode != Candidate.TargetMode)
+				{
+					OutError = FString::Printf(
+						TEXT("in-place reconfiguration cannot change actuator order or control mode at %d: '%s' (%s) -> '%s' (%s)"),
+						Index, *Current.JointName.ToString(), *Current.TargetMode,
+						*Candidate.JointName.ToString(), *Candidate.TargetMode);
+					return false;
+				}
 			}
 			TArray<FUERLFieldDescriptor> SelectedRobotFields;
 			SelectRobotObservationFields(AvailableStateFields, SelectedStateFields, SelectedRobotFields);

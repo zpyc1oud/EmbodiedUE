@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 #include "UERLPolicyController.h"
 #include "../UERLPolicyControllerTestSupport.h"
+#include "../UERLPolicyArtifactFixture.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
@@ -433,6 +434,94 @@ bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Pa
 	TestTrue(
 		TEXT("Active controller continues stepping after rejected HotSwap"),
 		Controller.Step(Commands, { 0.02, 0.005 }, Error, true, false));
+
+	if (!TestTrue(TEXT("ResetPose captures original reference"), Controller.ResetToReferencePose(Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TArray<float> OriginalPose;
+	if (!TestTrue(TEXT("Read original reference state"), Controller.CollectState(OriginalPose, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	const TArray<FUERLFieldDescriptor> OriginalFields = Controller.GetSelectedStateFields();
+	using namespace UERLPolicyArtifactTestsPrivate;
+	for (const bool bChangeMode : { false, true })
+	{
+		TSharedPtr<FJsonObject> Root;
+		if (!TestTrue(TEXT("Read valid candidate manifest"), ReadArtifactJson(ValidBytes, Root, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		const auto& Runtime = Root->GetObjectField(TEXT("robot_runtime"));
+		TArray<TSharedPtr<FJsonValue>> CandidateActuators = Runtime->GetArrayField(TEXT("actuators"));
+		if (!TestTrue(TEXT("PhantomX has distinct actuator slots"), CandidateActuators.Num() >= 2))
+		{
+			return false;
+		}
+		if (bChangeMode)
+		{
+			CandidateActuators[0]->AsObject()->SetNumberField(TEXT("stiffness"), 0.0);
+		}
+		else
+		{
+			CandidateActuators.Swap(0, 1);
+		}
+		Runtime->SetArrayField(TEXT("actuators"), MoveTemp(CandidateActuators));
+		TArray<uint8> CandidateBytes;
+		if (!TestTrue(TEXT("Repack valid candidate manifest with the original ONNX"),
+			RewriteArtifactJson(ValidBytes, Root.ToSharedRef(), CandidateBytes, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		if (!TestTrue(TEXT("Original policy drives robot before incompatible swap"),
+			Controller.Step(Commands, { 0.02, 0.0 }, Error, true, true)))
+		{
+			AddError(Error);
+			return false;
+		}
+		const TArray<float> OriginalTargets = Controller.LastActuatorTargets();
+		const bool bSwapped = Controller.HotSwap(*World, CandidateBytes, Config, Error);
+		TestFalse(bChangeMode ? TEXT("HotSwap rejects switching position to effort")
+			: TEXT("HotSwap rejects a permutation of the same joints"), bSwapped);
+		TestTrue(TEXT("Rejection identifies actuator incompatibility"), Error.Contains(TEXT("actuator")));
+		TestTrue(TEXT("Rejected candidate preserves the active targets"), Controller.LastActuatorTargets() == OriginalTargets);
+		if (!TestTrue(TEXT("ResetPose works after incompatible candidate"), Controller.ResetToReferencePose(Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		TArray<float> Current;
+		if (!TestTrue(TEXT("Read rejected-swap reference state"), Controller.CollectState(Current, Error))
+			|| !TestEqual(TEXT("State layout remains the original one"), Current.Num(), OriginalPose.Num()))
+		{
+			return false;
+		}
+		int32 Offset = 0;
+		int32 CheckedJoints = 0;
+		for (const FUERLFieldDescriptor& Field : OriginalFields)
+		{
+			if (Field.Observation.Type == EUERLObservationType::JointPosition)
+			{
+				TestTrue(*FString::Printf(TEXT("ResetPose retains %s"), *Field.Name.ToString()),
+					FMath::IsNearlyEqual(OriginalPose[Offset], Current[Offset], 1.0e-4f));
+				++CheckedJoints;
+			}
+			Offset += Field.Width;
+		}
+		TestTrue(TEXT("ResetPose compared multiple articulated joint positions"), CheckedJoints > 1);
+		if (bSwapped && !Controller.HotSwap(*World, ValidBytes, Config, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+	}
+	TestTrue(TEXT("Original policy still evaluates after both rejections"),
+		Controller.Step(Commands, { 0.02, 0.0 }, Error, true, true));
 
 	RobotActor->Destroy();
 	FString SwapErr;

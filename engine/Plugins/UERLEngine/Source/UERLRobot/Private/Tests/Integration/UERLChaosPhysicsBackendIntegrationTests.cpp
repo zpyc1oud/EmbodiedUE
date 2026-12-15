@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Chaos/PBDJointConstraintData.h"
 
 #include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/UERLChaosTestStepHelper.h"
@@ -20,6 +21,7 @@
 #include "UERLGenericRobotProvider.h"
 #include "UERLInputProvider.h"
 #include "UERLBoundRobotBatch.h"
+#include "UERLSkeletalMeshRobotRuntime.h"
 #include "UERLSlotCollisionPlan.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1552,7 +1554,6 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 
 	TestTrue(TEXT("WriteTargets on healthy slot 0 still succeeds"),
 		Batch.WriteTargets({ -0.45f, 0.45f }, { 0 }, Error));
-
 	TestTrue(TEXT("SetTorqueScales targeting only healthy slot 0 still succeeds"),
 		Batch.SetTorqueScales({ 0.25f, 0.25f }, { 0 }, Error));
 
@@ -1781,6 +1782,87 @@ bool FUERLChaosAsyncUnregisterDestroySafetyTest::RunTest(const FString& Paramete
 		AdvanceUERLTestWorldChaosSubsteps(World, 4, 0.005, Error));
 	Solver->WaitOnPendingTasks_External();
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLNativeDriveReconfigurationRejectsLayoutChangeTest,
+	"UERL.Integration.Robot.ChaosPhysicsBackend.RejectedLayoutChangePreservesLiveNativeDrive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLNativeDriveReconfigurationRejectsLayoutChangeTest::RunTest(const FString&)
+{
+	TUniquePtr<FPreviewScene> Scene = MakeBackendPreviewScene();
+	UWorld* World = Scene->GetWorld();
+	FCartPoleFixture Fixture;
+	FString Error;
+	if (!TestNotNull(TEXT("world"), World)
+		|| !TestTrue(TEXT("spawn CartPole"), SpawnCartPoleFixture(*World, FVector(0, 0, 200), Fixture, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLSlotCollisionPlan Plan;
+	FUERLCompiledRobotModel Model;
+	TArray<FUERLSlotRuntimeBinding> Bindings;
+	if (!Plan.Compile(1, EUERLEnvironmentCollisionScope::SharedWorld, Error)
+		|| !BuildCartPoleModelAndBindings({ Fixture }, Plan, nullptr, true, Model, Bindings, Error)
+		|| !TestTrue(TEXT("CartPole provides a revolute actuator"), AddPoleDrive(Model)))
+	{
+		AddError(Error);
+		return false;
+	}
+	const FUERLActuatorConfig& Drive = Model.Actuators[0];
+	FUERLSkeletalMeshRobotRuntimeConfig Config;
+	Config.AssetPath = CartPoleMeshAsset;
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = Fixture.Mesh;
+	Config.Actuators.Add({ Drive.JointName, Drive.Stiffness, Drive.Damping, Drive.EffortLimit, 0.15 });
+	Config.Observations.Add({ EUERLObservationType::JointPosition, Drive.JointName });
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	if (!TestTrue(TEXT("live native drive starts"), Runtime.Initialize(*World, Config, Error))
+		|| !TestTrue(TEXT("send an original nonzero target"), Runtime.ApplyActuatorTargets({ 0.35f }, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const auto TickWorld = [&]()
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.010f);
+		++GFrameCounter;
+	};
+	TickWorld();
+	if (!TestTrue(TEXT("native PD applies the original target"), PoleDriveHasTarget(Fixture, Model, 0.35f)))
+	{
+		return false;
+	}
+	FUERLSkeletalMeshRobotRuntimeConfig Candidate = Config;
+	Candidate.Actuators[0].Stiffness = 0.0;
+	TestFalse(TEXT("in-place reconfiguration rejects position to effort"), Runtime.ReconfigureInPlace(Candidate, Error));
+	TickWorld();
+	TestTrue(TEXT("original angular target survives until the next policy action"), PoleDriveHasTarget(Fixture, Model, 0.35f));
+	TestTrue(TEXT("original policy can still command a new angle"), Runtime.ApplyActuatorTargets({ -0.2f }, Error));
+	TickWorld();
+	TestTrue(TEXT("the retained native drive accepts the next target"), PoleDriveHasTarget(Fixture, Model, -0.2f));
+
+	TestTrue(TEXT("torque scale zero remains effective"), Runtime.SetTorqueScale(0.0f, Error));
+	TickWorld();
+	const FConstraintInstance* Constraint = Fixture.Mesh->FindConstraintInstance(Drive.JointName);
+	if (!TestNotNull(TEXT("original native constraint still exists"), Constraint))
+	{
+		return false;
+	}
+	const FPhysicsConstraintHandle& Ref = Constraint->GetPhysicsConstraintRef();
+	const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
+		? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+	const auto* SolverJoint = Proxy ? Proxy->GetHandle() : nullptr;
+	if (TestNotNull(TEXT("solver joint still exists"), SolverJoint))
+	{
+		const auto& Settings = SolverJoint->GetSettings();
+		TestFalse(TEXT("no position drive remains on Twist after torque-off"), Settings.bAngularTwistPositionDriveEnabled);
+		TestFalse(TEXT("no position drive remains on Swing after torque-off"), Settings.bAngularSwingPositionDriveEnabled);
+	}
 	return true;
 }
 
