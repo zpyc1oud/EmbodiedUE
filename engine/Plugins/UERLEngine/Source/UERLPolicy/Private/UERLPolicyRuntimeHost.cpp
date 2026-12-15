@@ -429,6 +429,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		}
 	}
 
+	++LifecycleGeneration;
 	ActiveAsset = &NewAsset;
 	CachedTiming = Controller.ActiveTiming();
 	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
@@ -727,6 +728,7 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
+	StepAccumulator.ResetAccumulators();
 	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
 	{
 		const TArray<float>& RawState = Controller.LastRawState();
@@ -799,7 +801,6 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 
 	RefreshRuntimeState();
-	StepAccumulator.ResetAccumulators();
 }
 
 void FUERLPolicyRuntimeHost::Fault(const FString& Error)
