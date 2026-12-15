@@ -108,9 +108,7 @@ public:
 	TArray<FUERLChaosSlotCache>& Slots() { return SlotCaches; }
 	const TArray<FUERLChaosSlotCache>& Slots() const { return SlotCaches; }
 	TArray<float>& FlatTargets() { return FlatTargetsBuffer; }
-	const TArray<float>& FlatTargets() const { return FlatTargetsBuffer; }
 	TArray<float>& FlatTorqueScales() { return FlatTorqueScalesBuffer; }
-	const TArray<float>& FlatTorqueScales() const { return FlatTorqueScalesBuffer; }
 	FUERLChaosSimCallbackHost& SimCallback() { return SimCallbackHost; }
 	const FUERLChaosSimCallbackHost& SimCallback() const { return SimCallbackHost; }
 
