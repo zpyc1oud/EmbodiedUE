@@ -32,6 +32,8 @@ def test_deploy_check_prints_the_import_command_without_installing(
     config_file.write_text('ue_root = "UE_5.8"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, artifact = _artifact_tree(tmp_path)
+    fixture = Path(__file__).resolve().parents[2] / "parity/cases/artifact/tiny_mlp.uerlpol"
+    artifact.write_bytes(fixture.read_bytes())
     seen: dict[str, object] = {}
 
     def check_project(*, project_dir: Path, artifact: Path | None) -> tuple[SimpleNamespace, ...]:
@@ -98,6 +100,38 @@ def test_deploy_apply_physics_dry_run_and_apply(
     assert "wrote deploy physics keys" in apply_out
     assert ini_path.is_file()
     assert "bSubstepping=True" in ini_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", [["--check"], ["--apply-physics", "--dry-run"], ["--apply-physics"]])
+@pytest.mark.parametrize("failure", ["legacy", "corrupt", "unreadable", "missing"])
+def test_deploy_rejects_explicit_invalid_physics_policy_before_planning(
+    failure: str, mode: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from uerl.policy.artifact import PolicyArtifact
+
+    project, artifact = _artifact_tree(tmp_path)
+    ini = project.parent / "Config" / "DefaultEngine.ini"
+    ini.parent.mkdir()
+    ini.write_bytes(b"[/Script/Engine.PhysicsSettings]\nbTickPhysicsAsync=True\n")
+    before = ini.read_bytes()
+    if failure == "legacy":
+        artifact.write_bytes(b"UERLPOL\x00\x01\x00\x00\x00\x00\x00\x00\x00")
+    elif failure == "unreadable":
+
+        def denied(_path: Path) -> PolicyArtifact:
+            raise PermissionError("injected permission denial")
+
+        monkeypatch.setattr(PolicyArtifact, "read", denied)
+    elif failure == "missing":
+        artifact = artifact.with_name("missing.uerlpol")
+
+    assert deploy.main(["--project", str(project), "--artifact", str(artifact), *mode]) == 1
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "[FAIL]" in output
+    assert "[IMPACT]" not in output
+    assert "[DIFF]" not in output
+    assert ini.read_bytes() == before
 
 
 def test_deploy_import_stops_when_the_editor_is_missing(

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import shutil
+import stat
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -118,6 +120,114 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     assert not marker.exists()
     assert (game / "Plugins" / "UERLEngine" / "UERLEngine.uplugin").read_text(encoding="utf-8") == '{"forced": true}\n'
     assert mesh.read_text(encoding="utf-8") == "new-mesh"
+
+
+@pytest.mark.parametrize("redirected", ["plugin", "plugins", "ancestor", "broken"])
+def test_force_install_refuses_redirected_destination(
+    redirected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, game = _layout(tmp_path)
+    outside = tmp_path / "separate fixture"
+    _write(outside / "do-not-change.txt", "outside")
+    if redirected == "plugins":
+        link = game / "Plugins"
+    elif redirected == "ancestor":
+        link = tmp_path / "linked game"
+    else:
+        link = game / "Plugins" / "UERLEngine"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link_target = {
+        "ancestor": game,
+        "broken": tmp_path / "missing",
+        "plugins": outside,
+        "plugin": outside,
+    }[redirected]
+    try:
+        link.symlink_to(link_target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink unavailable: {exc}")
+
+    # Never perform a replacement on a redirected path, even against the broken baseline.
+    def forbid_replacement(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("installer reached a write on a redirected destination")
+
+    monkeypatch.setattr(shutil, "rmtree", forbid_replacement)
+    monkeypatch.setattr(shutil, "copytree", forbid_replacement)
+    project = link if redirected == "ancestor" else game
+    with pytest.raises(project_installer.InstallError, match="redirect"):
+        project_installer.install(project_dir=project, repo_root=repo, force=True)
+
+    assert link.is_symlink()
+    assert (outside / "do-not-change.txt").read_text(encoding="utf-8") == "outside"
+    assert not list(outside.glob("UERLEngine*"))
+
+
+def test_force_install_refuses_junction_reparse_attribute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, game = _layout(tmp_path)
+    destination = game / "Plugins" / "UERLEngine"
+    _write(destination / "old.txt", "old")
+    path_lstat = Path.lstat
+
+    def lstat(path: Path) -> object:
+        info = path_lstat(path)
+        if path == destination.parent:
+            return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        return info
+
+    def forbid_replacement(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("installer reached a write on a reparse point")
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    monkeypatch.setattr(shutil, "rmtree", forbid_replacement)
+    monkeypatch.setattr(shutil, "copytree", forbid_replacement)
+    with pytest.raises(project_installer.InstallError, match="redirect"):
+        project_installer.install(project_dir=game, repo_root=repo, force=True)
+    assert (destination / "old.txt").read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.parametrize("fail_at", ["copy", "swap", "rollback", "after-swap"])
+def test_force_install_keeps_previous_plugin_when_replacement_fails(
+    fail_at: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, game = _layout(tmp_path)
+    destination = game / "Plugins" / "UERLEngine"
+    _write(destination / "old.txt", "old version")
+    project = game / "CleanGame.uproject"
+    before = project.read_bytes()
+    real_rename = Path.rename
+
+    def fail_copy(_src: Path, target: Path, **_kwargs: object) -> Path:
+        _write(target / "partially-copied.txt", "incomplete")
+        raise OSError("injected copy failure")
+
+    def rename(source: Path, target: Path) -> Path:
+        if target == destination and (
+            fail_at == "rollback" or (fail_at == "swap" and not (source / "old.txt").is_file())
+        ):
+            raise OSError("injected rename failure")
+        return real_rename(source, target)
+
+    def fail_enable(_project: Path) -> str:
+        raise OSError("injected project update failure")
+
+    if fail_at == "copy":
+        monkeypatch.setattr(shutil, "copytree", fail_copy)
+    elif fail_at == "after-swap":
+        monkeypatch.setattr(project_installer, "enable_plugins", fail_enable)
+    monkeypatch.setattr(Path, "rename", rename)
+    with pytest.raises(project_installer.InstallError) as error:
+        project_installer.install(project_dir=game, repo_root=repo, force=True)
+    assert project.read_bytes() == before
+    markers = list(game.rglob("old.txt"))
+    assert len(markers) == 1
+    assert markers[0].read_text(encoding="utf-8") == "old version"
+    if fail_at == "rollback":
+        assert not destination.exists()
+        assert str(markers[0].parent) in str(error.value)
+    else:
+        assert markers == [destination / "old.txt"]
+        assert sorted(item.name for item in destination.parent.iterdir()) == ["UERLEngine"]
+        assert not list(game.glob(".uerl-install-*"))
 
 
 def test_from_package_copies_the_given_directory(tmp_path: Path) -> None:

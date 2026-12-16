@@ -7,7 +7,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from ..application.project_installer import (
     InstallError,
@@ -16,6 +15,7 @@ from ..application.project_installer import (
     install,
     plan_game_module_scaffold,
     plan_physics_ini_changes,
+    read_artifact_timing,
     resolve_project,
     scaffold_game_module,
     upsert_physics_ini,
@@ -25,9 +25,6 @@ from ..core.config.snapshot import resolved_config_from_yaml
 from ..errors import ConfigError
 from ..host import resolve_host_profile
 from .boundary import guard
-
-if TYPE_CHECKING:
-    from ..policy.artifact import ArtifactTiming
 
 REPO_ROOT = default_repo_root()
 _ASSET_NAME = re.compile(r"[^A-Za-z0-9_]+")
@@ -124,17 +121,6 @@ def _artifact_in_run(run_directory: Path, task_id: str | None) -> Path:
     raise FileNotFoundError(f"no .uerlpol under {exported}")
 
 
-def _read_artifact_timing(artifact: Path | None) -> ArtifactTiming | None:
-    if artifact is None or not artifact.is_file():
-        return None
-    try:
-        from ..policy.artifact import PolicyArtifact
-
-        return PolicyArtifact.read(artifact).timing
-    except (OSError, ValueError, ConfigError):
-        return None
-
-
 def _package_path(asset_path: str) -> str:
     package, dot, asset = asset_path.rpartition(".")
     if dot and package.startswith("/") and package.rsplit("/", 1)[-1] == asset:
@@ -223,7 +209,10 @@ def _resolve_deploy_artifact(args: argparse.Namespace) -> tuple[Path | None, str
     asset: str | None = args.asset
     if args.artifact is None:
         return None, robotmesh, asset
-    artifact, run_directory = _resolve_artifact(args.artifact, args.task)
+    try:
+        artifact, run_directory = _resolve_artifact(args.artifact, args.task)
+    except OSError as exc:
+        raise InstallError(f"cannot resolve artifact {args.artifact}: {exc}") from exc
     if robotmesh is None and args.task:
         robotmesh = _mesh_from_task(args.task)
     if robotmesh is None:
@@ -252,7 +241,7 @@ def _run_init_cpp_target(args: argparse.Namespace) -> int:
 
 def _run_apply_physics(args: argparse.Namespace, artifact: Path | None) -> int:
     project_root, _uproject = resolve_project(args.project)
-    timing = _read_artifact_timing(artifact)
+    timing = read_artifact_timing(artifact) if artifact is not None else None
     physics_plan = plan_physics_ini_changes(project_root / "Config" / "DefaultEngine.ini", timing=timing)
     print(f"[IMPACT] {physics_plan.impact_summary}")
     if not physics_plan.changed:
@@ -273,6 +262,7 @@ def _run_project_check(args: argparse.Namespace, artifact: Path | None) -> bool:
         if args.strict_physics
         else check_project(project_dir=args.project, artifact=artifact)
     )
+    artifact_failed = any(check.name == "artifact" and not check.passed for check in checks)
     has_failure = False
     for check in checks:
         if not check.passed or check.severity == "fail":
@@ -283,11 +273,11 @@ def _run_project_check(args: argparse.Namespace, artifact: Path | None) -> bool:
         else:
             status = "PASS"
         print(f"[{status}] {check.name}: {check.detail}")
-        if check.name == "physics" and check.tier not in {None, "Ready"}:
+        if not artifact_failed and check.name == "physics" and check.tier not in {None, "Ready"}:
             project_root, _uproject = resolve_project(args.project)
             physics_plan = plan_physics_ini_changes(
                 project_root / "Config" / "DefaultEngine.ini",
-                timing=_read_artifact_timing(artifact),
+                timing=read_artifact_timing(artifact) if artifact is not None else None,
             )
             print(f"[DIFF] {physics_plan.impact_summary}")
             for diff_line in physics_plan.diff_lines:
@@ -336,12 +326,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _validate_deploy_args(parser, args)
 
-    artifact, robotmesh, asset = _resolve_deploy_artifact(args)
-    if artifact is not None and args.import_artifact and (not robotmesh or not asset):
-        print("[FAIL] pass --task or both --asset and --robotmesh")
-        return 1
-
     try:
+        artifact, robotmesh, asset = _resolve_deploy_artifact(args)
+        if artifact is not None and args.import_artifact and (not robotmesh or not asset):
+            print("[FAIL] pass --task or both --asset and --robotmesh")
+            return 1
         if args.init_cpp_target:
             return _run_init_cpp_target(args)
         if args.apply_physics:

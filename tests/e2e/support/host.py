@@ -6,6 +6,10 @@ from pathlib import Path
 
 from uerl.host import HostProfile, resolve_host_profile
 
+_UE_ROOT_ENV = "UERL_TEST_UE_ROOT"
+_UE_EXECUTABLE_ENV = "UERL_TEST_UE_EXECUTABLE"
+_PROJECT_ENV = "UERL_TEST_PROJECT"
+
 
 def resolve_test_host(
     *,
@@ -14,6 +18,15 @@ def resolve_test_host(
     ue_executable: Path | None = None,
     project: Path | None = None,
 ) -> HostProfile:
+    if config_path is None and ue_root is None and ue_executable is None and project is None:
+        inherited_root = os.environ.get(_UE_ROOT_ENV)
+        inherited_executable = os.environ.get(_UE_EXECUTABLE_ENV)
+        inherited_project = os.environ.get(_PROJECT_ENV)
+        if inherited_root and inherited_executable and inherited_project:
+            ue_root = Path(inherited_root)
+            ue_executable = Path(inherited_executable)
+            project = Path(inherited_project)
+
     return resolve_host_profile(
         config_path=config_path,
         ue_root=ue_root,
@@ -23,9 +36,11 @@ def resolve_test_host(
 
 
 def host_environment(profile: HostProfile, output_directory: Path) -> dict[str, str]:
-    del profile
     return {
         **os.environ,
+        _UE_ROOT_ENV: str(profile.ue_root),
+        _UE_EXECUTABLE_ENV: str(profile.ue_executable),
+        _PROJECT_ENV: str(profile.project),
         "UERL_TEST_OUTPUT_DIR": str(output_directory),
     }
 

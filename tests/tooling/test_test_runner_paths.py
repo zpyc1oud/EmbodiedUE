@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import runpy
+import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
@@ -20,6 +24,8 @@ from uerl.host import profile as host_profile_module
 @pytest.fixture(autouse=True)
 def clean_host_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", tmp_path / ".uerl.toml")
+    for name in ("UERL_TEST_UE_ROOT", "UERL_TEST_UE_EXECUTABLE", "UERL_TEST_PROJECT"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def config_file(tmp_path: Path) -> Path:
@@ -55,6 +61,94 @@ def test_explicit_paths_beat_config_and_output_env_passes_to_child(
     child = resolve_test_host()
     assert child.config_path == config.resolve()
     assert child.ue_executable == (tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()
+
+
+@pytest.mark.parametrize("stale_config", [False, True])
+def test_runner_passes_the_selected_host_to_a_real_e2e_subprocess(
+    stale_config: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = config_file(tmp_path) if stale_config else tmp_path / ".uerl.toml"
+    root = tmp_path / "Selected Engine"
+    exe = root / "Engine/Binaries/Win64/Custom Cmd.exe"
+    project = tmp_path / "Selected project.uproject"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    project.touch()
+    monkeypatch.setenv("UERL_TEST_UE_ROOT", "stale root")
+    monkeypatch.setenv("UERL_TEST_UE_EXECUTABLE", "stale executable")
+    monkeypatch.setenv("UERL_TEST_PROJECT", "stale project")
+    parser = argparse.ArgumentParser()
+    add_runner_flags(parser)
+    args = parser.parse_args(["--ue-root", str(root), "--ue-executable", str(exe), "--project", str(project)])
+    run = TestRun(tmp_path / "reports", ["host"], 30, show_progress=False)
+    assert run.configure_host(args, 0)
+    assert run.host is not None
+    assert run.host.config_path == config
+    assert (
+        run.run(
+            0,
+            [
+                sys.executable,
+                "-c",
+                "from tests.e2e.support.host import resolve_test_host; "
+                "from tests.e2e.support.worker_runner import ue_cmd, uproject; "
+                "import json; print(json.dumps([str(resolve_test_host().ue_root), ue_cmd(), uproject()]))",
+            ],
+        )
+        == 0
+    )
+    summary = yaml.safe_load((run.directory / "summary.yaml").read_text(encoding="utf-8"))
+    selected = [str(path.resolve()) for path in (root, exe, project)]
+    assert [summary["host"][key] for key in ("ue_root", "ue_executable", "project")] == selected
+    stdout = (run.directory / "01.stdout.log").read_text(encoding="utf-8")
+    assert json.loads(stdout.strip()) == selected
+
+
+@pytest.mark.parametrize(("workflow", "job"), [("checks", "ue-windows"), ("release", "ue-windows-release")])
+@pytest.mark.parametrize("stale_config", [False, True])
+def test_windows_workflow_initializes_checkout_host_before_build(
+    workflow: str, job: str, stale_config: bool, tmp_path: Path
+) -> None:
+    repo = Path(__file__).resolve().parents[2]
+    yml_path = repo / ".github" / "workflows" / f"ue-windows-{workflow}.yml"
+    steps = yaml.safe_load(yml_path.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    names = [step["name"] for step in steps]
+    init_index = names.index("Initialize UE host profile")
+    assert init_index < names.index("Build UERLHostEditor")
+    assert steps[init_index]["shell"] == "pwsh"
+    pwsh = shutil.which("pwsh")
+    if pwsh is None or shutil.which("uv") is None:
+        pytest.skip("PowerShell and uv are required to execute the workflow step")
+    work = tmp_path / "Checkout with spaces"
+    scripts = work / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(repo / "scripts/dev.py", scripts)
+    shutil.copytree(repo / "src/uerl", work / "src/uerl", ignore=shutil.ignore_patterns("__pycache__"))
+    project = work / "engine/UERLHost.uproject"
+    project.parent.mkdir()
+    project.write_text("{}", encoding="utf-8")
+    root = tmp_path / "Engine with spaces & brackets [5.8]"
+    for part in ("Engine/Binaries/Win64/UnrealEditor-Cmd.exe", "Engine/Build/BatchFiles/Build.bat"):
+        path = root / part
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    config = work / ".uerl.toml"
+    if stale_config:
+        config.write_text('ue_root = "old engine"\nproject = "old project"\n', encoding="utf-8")
+    proc = subprocess.run(
+        [pwsh, "-NoProfile", "-NonInteractive", "-Command", steps[init_index]["run"]],
+        cwd=work,
+        env={**os.environ, "UE_ROOT": str(root.resolve()), "UV_PYTHON": sys.executable},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert tomllib.loads(config.read_text(encoding="utf-8")) == {
+        "ue_root": root.resolve().as_posix(),
+        "project": project.resolve().as_posix(),
+    }
 
 
 def test_missing_config_raises_clear_error(tmp_path: Path) -> None:
