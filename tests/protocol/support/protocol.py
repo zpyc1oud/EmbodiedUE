@@ -12,6 +12,7 @@ import numpy as np
 
 from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec
 from uerl.core.config.canonical import to_jsonable
+from uerl.core.config.robot_config import JOINT_AXES
 from uerl.core.direct import ObservationShapeTable, robot_actuator_action_schema, robot_observation_schema
 from uerl.core.direct.types import SessionSchema
 from uerl.tasks.cartpole import load_cartpole_training_config
@@ -314,6 +315,7 @@ def generic_cartpole_worker_config(num_slots: int, seed: int = 0) -> dict[str, A
                     "joint_index": actuator.joint_index,
                     "joint": actuator.joint,
                     "coordinate": actuator.coordinate,
+                    "axis": JOINT_AXES[actuator.coordinate],
                     "coordinate_type": actuator.coordinate_type,
                     "unit": actuator.target_unit,
                     "target_mode": actuator.target_mode,
