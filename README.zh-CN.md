@@ -1,8 +1,10 @@
 <div align="center">
 
-# EmbodiedUE
+<p>
+  <img src="docs/assets/logo-banner.png" alt="RigDrive：物理即玩法" width="760">
+</p>
 
-**物理即玩法**
+# RigDrive
 
 在 Unreal Engine 5.8 Chaos 中训练物理机器人，导出一份 `.uerlpol` 文件，零 Python 依赖原生运行在你的游戏里。
 
@@ -24,14 +26,14 @@
 </p>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="EmbodiedUE PhantomX 宣传片，展示六条腿与十八个关节" width="800">
+  <img src="docs/assets/teaser.webp" alt="RigDrive PhantomX 宣传片，展示六条腿与十八个关节" width="800">
 </p>
 
 <p><em>六条腿，十八个关节，每一步都在 Chaos 中实时求解。</em></p>
 
 </div>
 
-一旦角色被撞击、急转或踩在不平地面上，预烘焙的行走动画就会失真。EmbodiedUE 直接在 Unreal Engine 5.8 Chaos 中训练强化学习策略，训练所用的物理求解器就是游戏上线运行的求解器。通过一次离线导出，ONNX 权重、观测与动作定义以及时序参数会被打包成单份 `.uerlpol` 文件，由 `UERLEngine` 经 `NNERuntimeORT` 原生推理，打包后的游戏不带任何 Python 运行时。
+一旦角色被撞击、急转或踩在不平地面上，预烘焙的行走动画就会失真。RigDrive 直接在 Unreal Engine 5.8 Chaos 中训练强化学习策略，训练所用的物理求解器就是游戏上线运行的求解器。通过一次离线导出，ONNX 权重、观测与动作定义以及时序参数会被打包成单份 `.uerlpol` 文件，由 `UERLEngine` 经 `NNERuntimeORT` 原生推理，打包后的游戏不带任何 Python 运行时。
 
 > 本 README 对应 `refactor/embodiedue` 分支，目标环境为 Windows x64、Unreal Engine 5.8 与同步 Chaos。请使用编译插件的同一份代码导出 `.uerlpol` 文件。
 

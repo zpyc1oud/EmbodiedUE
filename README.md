@@ -1,8 +1,10 @@
 <div align="center">
 
-# EmbodiedUE
+<p>
+  <img src="docs/assets/logo-banner.png" alt="RigDrive: Physics is the game" width="760">
+</p>
 
-**PHYSICS IS THE GAME**
+# RigDrive
 
 Train a physical robot in Unreal Engine 5.8 Chaos, export one `.uerlpol` file, and run it natively in your game with no Python.
 
@@ -24,14 +26,14 @@ Train a physical robot in Unreal Engine 5.8 Chaos, export one `.uerlpol` file, a
 </p>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="EmbodiedUE PhantomX teaser showing six legs and eighteen joints" width="800">
+  <img src="docs/assets/teaser.webp" alt="RigDrive PhantomX teaser showing six legs and eighteen joints" width="800">
 </p>
 
 <p><em>Six legs. Eighteen joints. Every step solved live in Chaos.</em></p>
 
 </div>
 
-Baked walk cycles break as soon as a character gets shoved, turns hard, or steps across uneven ground. EmbodiedUE trains reinforcement learning policies directly inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs. One offline export packs the ONNX weights, observation and action definitions, and timing into a single `.uerlpol` file that `UERLEngine` runs through `NNERuntimeORT` with zero Python in packaged builds.
+Baked walk cycles break as soon as a character gets shoved, turns hard, or steps across uneven ground. RigDrive trains reinforcement learning policies directly inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs. One offline export packs the ONNX weights, observation and action definitions, and timing into a single `.uerlpol` file that `UERLEngine` runs through `NNERuntimeORT` with zero Python in packaged builds.
 
 > This README tracks the `refactor/embodiedue` branch on Windows x64 with Unreal Engine 5.8 and synchronous Chaos. Export `.uerlpol` files with the same checkout you use to build the plugin.
 
