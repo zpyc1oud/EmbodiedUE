@@ -53,7 +53,7 @@ def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str
 
 
 class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPolicyRunner is untyped
-    """Extend the pinned runner only with curriculum checkpoint ownership."""
+    """Own curriculum checkpoints and finish local training logs."""
 
     env: UERLVecEnvWrapper
     training_options: Mapping[str, object] | None = None
@@ -79,6 +79,14 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
             orig_log(*log_args, **log_kwargs)
 
         self.logger.log = _fast_log
+
+    def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+        try:
+            super().learn(num_learning_iterations, init_at_random_ep_len=init_at_random_ep_len)
+        finally:
+            writer = self.logger.writer
+            if writer is not None and self.logger.logger_type == "tensorboard":
+                writer.close()
 
     def save(self, path: str, infos: dict[str, object] | None = None) -> None:
         checkpoint_infos = dict(infos) if infos is not None else {}
