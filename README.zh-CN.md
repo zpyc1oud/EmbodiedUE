@@ -1,140 +1,81 @@
-<div align="center">
-
 # EmbodiedUE
 
-**UE 5.8 Chaos 原生、类 Isaac Lab 风格的机器人 RL 训练与零 Python 游戏部署平台**
+**在 Unreal 里训练机器人，把同一份策略带进你的游戏。**
 
-[English](README.md) | **简体中文**
+在 QuickStart 里，你移动玩家，六足机器人跟上来。每一步的接触和关节运动由 Chaos 求解。游戏只需告诉机器人往哪走，不用手工摆出每条腿的姿势。
 
-[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-![UE 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-0e1128?logo=unrealengine)
-![Python 3.11](https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-3776ab?logo=python&logoColor=white)
-[![Static checks](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg)](https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml)
+[试试 PhantomX](#try-phantomx) · [训练自己的策略](#train-your-own-policy) · [English](README.md)
 
-*当前处于早期开发阶段（`0.1.0` 主线，面向 Windows x64 + UE 5.8）· 当前正在 `refactor/embodiedue` 分支进行架构重构。*
+| 在 Chaos 里训练 | 导出一份策略 | 在游戏里运行 |
+| --- | --- | --- |
+| 用 Python 定义任务和奖励，RSL-RL 通过 Unreal Worker 训练。 | `.uerlpol` 封装 ONNX 模型、观测和动作定义，以及时序参数。 | 在 Unreal 编辑器导入策略。`UERLEngine` 通过 `NNERuntimeORT` 运行策略，游戏不需要 Python。 |
 
-</div>
+**Windows x64 · Unreal Engine 5.8 · 同步 Chaos**
 
----
+本指南对应 `refactor/embodiedue` 开发分支。请用编译插件的同一份代码导出策略。
 
-EmbodiedUE 让游戏中的物理机器人在 **Unreal Engine 5.8 Chaos** 中直接学会运动与平衡，再通过 **ONNX + `NNERuntimeORT`** 在游戏里**零 Python 运行时依赖**地原生运行。
+<a id="getting-started"></a>
+<a id="install-and-build"></a>
+<a id="try-phantomx"></a>
 
-## 按角色快速上手
+## 试试 PhantomX
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### 面向 UE 5.8 游戏开发者
-*以极低侵入度，把训练好的物理机器人接入现有 Unreal 游戏流程。*
-
-- **原生零侵入工作流**：将 `.uerlpol` 拖入 Content Browser 生成 `UUERLPolicyAsset`，放置 `AUERLRobotPawn`（或挂载 `UUERLPhysicalControlComponent`），直接对接 `AddMovementInput`、Enhanced Input、`AIController::MoveTo`、`NavMesh` 与 Ragdoll 恢复。
-- **工程友好**：`uerl deploy` 默认不改写 `Config/DefaultEngine.ini` 与 C++ `Source/`，兼容 Chaos Async/Sync 与 `WorldTimeDilation`，正式发布仅依赖 `UERLEngine` + `NNERuntimeORT`。
-- **安装插件及 PhantomX 机器人资产**：
-
-```powershell
-uv run uerl deploy --project '<target-project-directory>' --demo phantomx
-uv run uerl deploy --project '<target-project-directory>' --check
-```
-
-</td>
-<td width="50%" valign="top">
-
-### 面向 RL 与策略训练开发者
-*类 Isaac Lab 的 Python 训练体验，原生跑在 UE 5.8 Chaos 里。*
-
-- **零 Sim2Sim 引擎迁移差距**：训练阶段直接运行目标游戏的 Chaos 物理后端，告别 PhysX / MuJoCo 迁入 UE 的动力学漂移。
-- **无需编写 UE C++ 或 Chaos 求解器代码**：用纯 Python（`Manager` / `DirectEnv` / `RobotConfig` + `rsl-rl`）专注定义任务、奖励与课程，平地行走默认使用 **256 个并发 Slot**，支持 **5 ms 固定物理步 + 1–7 步变帧率 `decimation`**。
-- **3 条命令完成 训练 → 录屏评估 → 离线导出**：
-
-```powershell
-uv run uerl train --task UERL-PhantomX-Walk-v0 --run-name flat
-uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/walk.mp4
-uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
-```
-
-</td>
-</tr>
-</table>
-
-## 工作原理
-
-- **职责彻底隔离**：RL 任务与训练逻辑留在 Python（`src/uerl/`）和 `UERLTraining`；游戏包体只启用 `UERLEngine` + `NNERuntimeORT`。
-- **`.uerlpol` 跨语言契约**：离线导出封装 ONNX 权重、观测/动作计划、时序与 `control_interface`，通过 Python/C++ 数值一致性（Parity）套件校验。
-- **PT/GT 线程分离运行**：游戏线程负责射线查询与 `NNERuntimeORT` 推理；Chaos 物理线程直接驱动关节目标并维护严格物理时钟。
-
-## 快速开始
-
-### 环境要求
-
-完整训练与部署流程面向 **Windows x64 和 Unreal Engine 5.8**（纯 Python 单元测试与配置检查可不启动 UE）。
-
-| 使用场景 | 所需环境 | 说明 |
-|---|---|---|
-| **仅游戏部署** | **Unreal Engine 5.8**（启用 `NNERuntimeORT`）+ `UERLEngine` 插件 | **游戏包体零 Python、无需 NVIDIA GPU**；开发期可用 `uv run uerl deploy` 一键装入目标工程 |
-| **RL 训练与插件编译** | **Git + Git LFS**、**UE 5.8**（MSVC Win64）、**Python 3.11 + `uv`**、可选 **NVIDIA GPU（CUDA 12.8）** | 打开工程前务必执行 `git lfs pull`，否则未拉取的 LFS 指针 `.uasset` 会在编辑器中加载失败 |
-
-### 安装与构建
-
-在仓库根目录的 **PowerShell** 中执行（`init` 会校验并将本机 UE 5.8 路径写入已被 `.gitignore` 忽略的 `.uerl.toml`，只需运行一次）：
+准备 Unreal Engine 5.8、用于编译 Unreal 工程的 Windows C++ 工具、Git LFS 和 `uv`。在仓库根目录打开 PowerShell，拉取 Unreal 资产，配置 Python 3.11 环境，再构建样例工程。
 
 ```powershell
 git lfs install
 git lfs pull
-uv sync --locked --extra cpu   # 或：uv sync --locked --extra cu128
-
-uv run uerl init               # 也可显式传 --ue-root "C:\Program Files\Epic Games\UE_5.8"
+uv sync --locked --extra cpu
+uv run uerl init
 uv run python scripts/dev.py build editor
 ```
 
-不启动 UE 先校验任务与宿主配置，或运行 1 轮最小训练烟测：
+如果 `init` 没找到引擎，请用 `uv run uerl init --ue-root 'C:\Program Files\Epic Games\UE_5.8'`，并将路径替换为你的安装目录。
+
+1. 打开 [`engine/UERLHost.uproject`](engine/UERLHost.uproject)。在 **内容浏览器（Content Browser）** 中打开 **显示插件内容（Show Plugin Content）**，进入 `UERLEngine` 插件的 **Maps** 文件夹，打开 `L_UERLQuickStart`。
+2. 点击 **播放（Play）**。操控玩家离开 PhantomX，观察机器人跟随。回到它周围 125 cm 内，样例会向它发送停止指令。
+3. 按 **1** 停用策略控制，按 **4** 恢复。
+
+QuickStart 已绑定预置策略，不用训练模型，也不用导入策略文件。
+
+<a id="train-your-own-policy"></a>
+
+## 训练自己的策略
+
+在样例工程里训练平地行走。回放和导出都读取 `$run` 指定的训练目录。每次开始新训练时，请换一个目录。
 
 ```powershell
-uv run uerl tasks
+$run = 'runs/phantomx-first'
 uv run uerl check task UERL-PhantomX-Walk-v0
-uv run uerl check host
-uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
+uv run uerl train --task UERL-PhantomX-Walk-v0 --device cpu --run-dir $run
+uv run uerl play --run $run --record "$run/walk.mp4"
+uv run uerl export --run $run --output "$run/phantomx.uerlpol"
 ```
 
-### 内置参考任务
+导入前先看 `walk.mp4` 中的实际表现。训练跑完，不代表步态符合你的要求。想先用较小的任务检查训练环境，可以跑 `UERL-CartPole-Direct-v0`。用 `uv run uerl tasks` 查看已有任务。
 
-| Task ID | 用途 | 默认 Slot 数 |
-|---|---|---:|
-| `UERL-CartPole-Direct-v0` | 倒立摆平衡与训练流程烟测 | 64 |
-| `UERL-PhantomX-Walk-v0` | 六足平地运动控制 | 256 |
+<a id="from-training-to-gameplay"></a>
 
-随时用 `uv run uerl config --task <TaskID>` 查看解析后的默认配置（机器人声明位于 [`src/uerl/assets/robots/`](src/uerl/assets/robots/)）。
+## 把策略用在 Win64 游戏里
 
-## 愿景与路线图
+1. 把 `phantomx.uerlpol` 拖进**内容浏览器**。将 **Target Mesh** 设为机器人正在用的骨骼网格。在 QuickStart 地图中选中机器人，把 **Physical Control** 组件的 **Policy Asset** 换成刚导入的策略。保存策略资产和地图。
+2. 在 **Project Settings > Engine > Physics** 中关闭 **Tick Physics Async**，打开 **Substepping**。将 **Max Substep Delta Time** 设为不大于策略的物理步长。PhantomX 任务的物理步长为 0.005 秒。这些设置影响整个工程。可在编辑器控制台运行 `UERL.CheckProject` 检查工程。
+3. 先在 **Play In Editor** 中试跑。把测试关卡设为 **Game Default Map**，再打包 Win64。启动打包后的游戏，用相同的输入再试一遍。训练和游戏都使用 Chaos，但碰撞、时序和输入仍可能不同。
 
-**当前已落地能力：** UE 5.8 原生 Layer 1 运行时与编辑器集成（`UUERLPolicyAsset`、`AUERLRobotPawn`、`UUERLRobotMovementComponent`、`UUERLPhysicalControlComponent`）、无头 Chaos Worker 变帧率并发训练、`.uerlpol` 离线导出与跨语言算子一致性、Isaac Lab USD 机器人导入（`#76`）。
-
-**后续演进方向**：
-
-- **`v0.1.0` 候选发布与独立打包验收** — 完成干净宿主环境下的 Win64 打包实测与零 Python 插件导入闭环。
-
-## 文档索引与贡献
-
-| 我想做什么 | 阅读文档 |
-|---|---|
-| 编写测试、Parity 用例与物理回归验证 | [测试指南](tests/README.md) |
-| 参与 Issue 协作、门禁检查与提 PR | [贡献指南](CONTRIBUTING.md) |
-| 查看版本演进与未发布变更 | [变更记录](CHANGELOG.md) |
-
-#### 用你自己的 `SkeletalMesh` 接入（5 步清单）
-
-1. 准备 `SkeletalMesh` 与 `PhysicsAsset`（确保相邻父子骨骼已禁用自碰撞，驱动关节配置为单自由度 Angular Drive）。
-2. 在 `robot.yaml` 中声明关节、观测与重置范围（或从 Isaac Lab USD 导入）。
-3. 使用 `uv run uerl train` 与 `uv run uerl export` 训练并导出 `.uerlpol` 资产。
-4. 将 `.uerlpol` 拖入 UE 5.8 Content Browser，绑定 `TargetMesh` 并在策略预览面板点击 **Verify Behavior** 校验。
-5. 挂载 `UUERLPhysicalControlComponent`（或放置 `AUERLRobotPawn`），即可用 `AddMovementInput` 或 `AIController::MoveTo` 驱动。
-
-无需 UE，运行全部静态门禁与纯 Python 单元测试：
+要在另一个 UE 5.8 工程中使用策略，先为它安装源码插件。将 `$project` 设为目标工程的 `.uproject` 路径，再在本仓库运行以下命令。安装程序会启用所需插件，不会改写 `Config/DefaultEngine.ini` 或 `Source/`。
 
 ```powershell
-uv run python scripts/dev.py check static   # 或仅跑测试：uv run pytest -q
+uv run uerl deploy --project $project --demo phantomx
+uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.uerlpol' --check
 ```
 
-## 许可证与第三方说明
+如果目标工程只有蓝图，而且没有用于此插件的预编译游戏二进制文件，请先添加 C++ Game Target 再打包。
 
-项目原创代码、文档与配置采用 [Apache-2.0](LICENSE) 协议；第三方依赖与 Unreal Engine 5.8 遵循各自原始授权，详见[第三方声明](THIRD_PARTY_NOTICES.md)、[安全政策](SECURITY.md)与[变更记录](CHANGELOG.md)。
+## 文档
+
+- [Python 和 Unreal 测试指南](tests/README.md)
+- [在仓库外注册任务](examples/external-cartpole/README.md)
+- [贡献指南和发布检查](CONTRIBUTING.md)
+- [变更记录](CHANGELOG.md)
+
+原创代码、文档和配置采用 [Apache 2.0](LICENSE) 许可。另见[第三方声明](THIRD_PARTY_NOTICES.md)和[安全政策](SECURITY.md)。
