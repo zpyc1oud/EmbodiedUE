@@ -4,8 +4,6 @@
   <img src="docs/assets/logo-banner.png" alt="RigDrive: Physics is the game" width="760">
 </p>
 
-# RigDrive
-
 Train a physical robot in Unreal Engine 5.8 Chaos, export one `.uerlpol` file, and run it natively in your game with no Python.
 
 <p>
