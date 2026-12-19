@@ -19,6 +19,8 @@ def _small_robot_spec() -> RobotSpec:
         """
 actuators:
   - joint: j_a
+    target_mode: position
+    coordinate: twist
     stiffness: 1.0
     damping: 0.1
     effort_limit: 1.0

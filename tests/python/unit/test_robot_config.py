@@ -24,6 +24,8 @@ _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 _VALID_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -138,7 +140,7 @@ def test_parse_valid_config_produces_explicit_typed_declarations() -> None:
     config = parse_robot_config(_VALID_YAML)
 
     assert isinstance(config, RobotConfig)
-    assert config.actuators == (ActuatorConfig("cart", 0.0, 1.0, 100.0, 0.0, 100.0),)
+    assert config.actuators == (ActuatorConfig("cart", "effort", "linear_x", 0.0, 1.0, 100.0, 0.0, 100.0),)
     assert config.observations == (
         ObservationConfig(ObsType.JOINT_POSITION, "pole", "joint"),
         ObservationConfig(ObsType.JOINT_VELOCITY, "cart", "joint"),
@@ -213,6 +215,8 @@ def test_zero_gain_actuator_is_rejected() -> None:
 
 def test_duplicate_actuator_is_rejected() -> None:
     duplicate = """  - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0

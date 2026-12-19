@@ -465,10 +465,20 @@ bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Pa
 		if (bChangeMode)
 		{
 			CandidateActuators[0]->AsObject()->SetNumberField(TEXT("stiffness"), 0.0);
+			CandidateActuators[0]->AsObject()->SetStringField(TEXT("target_mode"), TEXT("effort"));
+			CandidateActuators[0]->AsObject()->SetStringField(TEXT("unit"), TEXT("N*m"));
 		}
 		else
 		{
 			CandidateActuators.Swap(0, 1);
+			CandidateActuators[0]->AsObject()->SetNumberField(TEXT("index"), 0);
+			CandidateActuators[1]->AsObject()->SetNumberField(TEXT("index"), 1);
+			const auto& Columns = Root->GetArrayField(TEXT("action_columns"));
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				Columns[Index]->AsObject()->SetStringField(TEXT("joint"),
+					CandidateActuators[Index]->AsObject()->GetStringField(TEXT("joint")));
+			}
 		}
 		Runtime->SetArrayField(TEXT("actuators"), MoveTemp(CandidateActuators));
 		TArray<uint8> CandidateBytes;

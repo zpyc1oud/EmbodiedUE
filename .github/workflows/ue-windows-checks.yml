@@ -65,6 +65,13 @@ jobs:
         shell: pwsh
         run: uv sync --locked --extra cpu --group dev
 
+      - name: Initialize UE host profile
+        shell: pwsh
+        run: |
+          if (-not $env:UE_ROOT) { throw "UE_ROOT environment variable is not set on this runner." }
+          $project = (Resolve-Path -LiteralPath 'engine/UERLHost.uproject' -ErrorAction Stop).Path
+          uv run --no-project --python 3.11 python scripts/dev.py init --ue-root "$env:UE_ROOT" --project "$project" --no-check
+
       - name: Build UERLHostEditor
         shell: pwsh
         run: |
@@ -74,7 +81,7 @@ jobs:
       - name: Run UE 5.8 Automation (Unit + Integration)
         shell: pwsh
         run: |
-          uv run --no-project --with pyyaml python scripts/dev.py test all --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
+          uv run --no-project --python 3.11 --with pyyaml python scripts/dev.py test all --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
 
       - name: Run Python-UE E2E smoke (Worker / Transport / Codec changes)
         if: ${{ steps.route.outputs.run_e2e_smoke == 'true' }}

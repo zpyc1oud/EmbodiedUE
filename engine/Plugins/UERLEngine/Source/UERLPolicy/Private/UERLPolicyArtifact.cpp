@@ -10,7 +10,7 @@ namespace
 	constexpr int32 GUERLPolicyArtifactMagicSize = 8;
 	constexpr ANSICHAR GUERLPolicyArtifactMagic[GUERLPolicyArtifactMagicSize] = {
 		'U', 'E', 'R', 'L', 'P', 'O', 'L', '\0'};
-	constexpr uint32 GUERLPolicyArtifactFormatVersion = 1;
+	constexpr uint32 GUERLPolicyArtifactFormatVersion = 2;
 	const TCHAR* GUERLControlCoordinateFrame = TEXT("ue_left_handed_z_up");
 
 	bool ArtifactFail(FString& OutError, const FString& Message)
@@ -77,6 +77,97 @@ namespace
 		}
 		OutInt = static_cast<int32>(Number);
 		return true;
+	}
+
+	// Walk the validated DAG backwards: a grouped field may span several raw policy columns.
+	using FActionProducers = TMap<FName, const FUERLPlanOp*>;
+
+	int32 PolicyColumn(const FActionProducers& Producers, const FUERLPlanOp* Op, int32 Column, int32 PolicyWidth)
+	{
+		while (Op && Column >= 0 && Column < Op->Width)
+		{
+			if (Op->Op == TEXT("policy_action"))
+			{
+				return Op->Width == PolicyWidth ? Column : INDEX_NONE;
+			}
+			if (Op->Op == TEXT("concat"))
+			{
+				const FUERLPlanOp* Next = nullptr;
+				for (const FName Input : Op->InputNames)
+				{
+					const FUERLPlanOp* Part = Producers.FindRef(Input);
+					if (!Part) { return INDEX_NONE; }
+					if (Column < Part->Width) { Next = Part; break; }
+					Column -= Part->Width;
+				}
+				Op = Next;
+				continue;
+			}
+			if (Op->InputNames.Num() != 1) { return INDEX_NONE; }
+			if (Op->Op == TEXT("slice"))
+			{
+				const double* Start = Op->Params.Scalars.Find(TEXT("start"));
+				const double* Width = Op->Params.Scalars.Find(TEXT("width"));
+				if (!Start || !Width || *Width != Op->Width || !FMath::IsFinite(*Start)
+					|| *Start < 0 || *Start > MAX_int32 - Op->Width || *Start != static_cast<int32>(*Start))
+				{
+					return INDEX_NONE;
+				}
+				Column += static_cast<int32>(*Start);
+			}
+			else if (Op->Op != TEXT("clip") && Op->Op != TEXT("scale") && Op->Op != TEXT("offset"))
+			{
+				return INDEX_NONE;
+			}
+			Op = Producers.FindRef(Op->InputNames[0]);
+		}
+		return INDEX_NONE;
+	}
+
+	bool ValidateActionColumns(const TSharedPtr<FJsonObject>& Root, const FUERLActionPlan& Plan,
+		const FUERLPolicyRobotRuntime& Runtime, FString& OutError)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Columns = nullptr;
+		if (!Root->TryGetArrayField(TEXT("action_columns"), Columns) || !Columns || Columns->Num() != Runtime.Actuators.Num())
+		{
+			return ArtifactFail(OutError, TEXT("action_columns must bind each robot_runtime actuator"));
+		}
+		FActionProducers Producers;
+		for (const FUERLPlanOp& Op : Plan.Ops) { Producers.Add(Op.OutputName, &Op); }
+		int32 Index = 0;
+		for (const FName Field : Plan.CommandFields)
+		{
+			const FUERLPlanOp* Op = Producers.FindRef(Field);
+			if (!Op || Op->Width > Columns->Num() - Index)
+			{
+				return ArtifactFail(OutError, TEXT("invalid action_plan.command_fields actuator width"));
+			}
+			for (int32 Offset = 0; Offset < Op->Width; ++Offset, ++Index)
+			{
+				const TSharedPtr<FJsonObject>* Row = nullptr;
+				const auto& Value = (*Columns)[Index];
+				if (!Value.IsValid() || !Value->TryGetObject(Row) || !Row || !Row->IsValid() || (*Row)->Values.Num() != 3)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("invalid action_columns[%d]"), Index));
+				}
+				FString Name;
+				if (!TryGetStrictString(*Row, TEXT("joint"), Name) || FName(*Name) != Runtime.Actuators[Index].JointName)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("robot_runtime.actuators[%d].joint differs from action_columns"), Index));
+				}
+				if (!TryGetStrictString(*Row, TEXT("field"), Name) || FName(*Name) != Field)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("action_plan.command_fields differ at actuator %d"), Index));
+				}
+				int32 Source;
+				if (!TryGetStrictInt32((*Row)->TryGetField(TEXT("source")), 0, Source)
+					|| Source != PolicyColumn(Producers, Op, Offset, Plan.PolicyWidth))
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("action_plan slice source differs at actuator %d"), Index));
+				}
+			}
+		}
+		return Index == Columns->Num() || ArtifactFail(OutError, TEXT("incomplete action_plan.command_fields for actuators"));
 	}
 
 	bool ParseFiniteFloatArray(
@@ -629,6 +720,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		TEXT("robot_id"),
 		TEXT("observation_plan"),
 		TEXT("action_plan"),
+		TEXT("action_columns"),
 		TEXT("robot_runtime"),
 		TEXT("control_interface"),
 		TEXT("timing"),
@@ -729,6 +821,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	}
 
 	FUERLPolicyRobotRuntime ParsedRuntime;
+	TSet<FName> SeenJoints;
 	ParsedRuntime.Actuators.Reserve(ActuatorsJson->Num());
 	for (int32 Index = 0; Index < ActuatorsJson->Num(); ++Index)
 	{
@@ -741,37 +834,37 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 				FString::Printf(TEXT("robot_runtime.actuators[%d] must be an object"), Index));
 		}
 
-		FString JointText;
-		double Stiffness = 0.0;
-		double Damping = 0.0;
-		double EffortLimit = 0.0;
-		double DefaultPosition = 0.0;
-		if (!(*ActuatorObject)->TryGetStringField(TEXT("joint"), JointText) || JointText.IsEmpty()
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("stiffness"), Stiffness)
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("damping"), Damping)
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("effort_limit"), EffortLimit)
-			|| !(*ActuatorObject)->TryGetNumberField(TEXT("default_position"), DefaultPosition))
+		const FJsonObject& Object = **ActuatorObject;
+		const auto Invalid = [&OutError, Index](const TCHAR* Field)
 		{
-			return ArtifactFail(
-				OutError,
-				FString::Printf(
-					TEXT("robot_runtime.actuators[%d] missing joint/stiffness/damping/effort_limit/default_position"),
-					Index));
-		}
-		if (!FMath::IsFinite(Stiffness) || !FMath::IsFinite(Damping)
-			|| !FMath::IsFinite(EffortLimit) || !FMath::IsFinite(DefaultPosition))
+			return ArtifactFail(OutError, FString::Printf(TEXT("robot_runtime.actuators[%d].%s missing or invalid"), Index, Field));
+		};
+		const auto StringField = [&Object](const TCHAR* Name, FString& Value)
 		{
-			return ArtifactFail(
-				OutError,
-				FString::Printf(TEXT("robot_runtime.actuators[%d] has non-finite parameter"), Index));
-		}
-
+			return Object.HasTypedField<EJson::String>(Name) && Object.TryGetStringField(Name, Value);
+		};
+		const auto NumberField = [&Object](const TCHAR* Name, double& Value)
+		{
+			return Object.HasTypedField<EJson::Number>(Name) && Object.TryGetNumberField(Name, Value);
+		};
+		double Column = 0.0;
+		if (!NumberField(TEXT("index"), Column) || Column != Index) { return Invalid(TEXT("index")); }
 		FUERLPolicyRobotRuntimeActuator& Actuator = ParsedRuntime.Actuators.AddDefaulted_GetRef();
+		FString JointText;
+		if (!StringField(TEXT("joint"), JointText)) { return Invalid(TEXT("joint")); }
 		Actuator.JointName = FName(*JointText);
-		Actuator.Stiffness = Stiffness;
-		Actuator.Damping = Damping;
-		Actuator.EffortLimit = EffortLimit;
-		Actuator.DefaultPosition = DefaultPosition;
+		if (SeenJoints.Contains(Actuator.JointName)) { return Invalid(TEXT("joint")); }
+		SeenJoints.Add(Actuator.JointName);
+		if (!StringField(TEXT("coordinate"), Actuator.Coordinate)) { return Invalid(TEXT("coordinate")); }
+		if (!StringField(TEXT("axis"), Actuator.Axis)) { return Invalid(TEXT("axis")); }
+		if (!StringField(TEXT("target_mode"), Actuator.TargetMode)) { return Invalid(TEXT("target_mode")); }
+		if (!StringField(TEXT("unit"), Actuator.Unit)) { return Invalid(TEXT("unit")); }
+		if (!NumberField(TEXT("stiffness"), Actuator.Stiffness)) { return Invalid(TEXT("stiffness")); }
+		if (!NumberField(TEXT("damping"), Actuator.Damping)) { return Invalid(TEXT("damping")); }
+		if (!NumberField(TEXT("effort_limit"), Actuator.EffortLimit)) { return Invalid(TEXT("effort_limit")); }
+		if (!NumberField(TEXT("default_position"), Actuator.DefaultPosition)) { return Invalid(TEXT("default_position")); }
+		if (const TCHAR* Field = Actuator.InvalidField()) { return Invalid(Field); }
+		if (Object.Values.Num() != 10) { return Invalid(TEXT("unknown_field")); }
 	}
 
 	FUERLObservationPlan ParsedObservation;
@@ -781,6 +874,11 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return false;
 	}
 	if (!ParsedAction.ParseJson(ActionObject->ToSharedRef(), OutError))
+	{
+		return false;
+	}
+
+	if (!ValidateActionColumns(Root, ParsedAction, ParsedRuntime, OutError))
 	{
 		return false;
 	}

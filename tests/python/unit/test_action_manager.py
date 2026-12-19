@@ -18,12 +18,16 @@ def _two_joint_spec() -> RobotSpec:
         """
 actuators:
   - joint: hip
+    target_mode: position
+    coordinate: twist
     stiffness: 1.0
     damping: 0.1
     effort_limit: 1.0
     default_pos: 0.15
     action_scale: 0.2
   - joint: knee
+    target_mode: effort
+    coordinate: twist
     stiffness: 0.0
     damping: 0.1
     effort_limit: 1.0

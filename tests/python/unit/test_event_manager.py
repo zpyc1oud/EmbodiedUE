@@ -19,6 +19,8 @@ from uerl.errors import ConfigError
 _CARTPOLE_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0

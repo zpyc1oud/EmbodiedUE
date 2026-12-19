@@ -759,9 +759,31 @@ def test_train_cli_resume_applies_saved_normalization_on_first_update(
 ) -> None:
     from unittest.mock import Mock
 
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+    from torch.utils import tensorboard
+
     from uerl.cli.main import main
     from uerl.tasks.cartpole import CARTPOLE_TASK_ID
     from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
+
+    class BufferedWriter(tensorboard.SummaryWriter):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.deferred: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+        def add_scalar(self, tag: str, *args: Any, **kwargs: Any) -> None:
+            if tag == "Perf/learning_time":
+                self.deferred.append(((tag, *args), kwargs))
+            else:
+                super().add_scalar(tag, *args, **kwargs)
+
+        def close(self) -> None:
+            for args, kwargs in self.deferred:
+                super().add_scalar(*args, **kwargs)
+            self.deferred.clear()
+            super().close()
+
+    monkeypatch.setattr(tensorboard, "SummaryWriter", BufferedWriter)
 
     def train(directory: Path, velocity_offset: float, *args: str) -> dict[str, Any]:
         session = _ScriptedCartPoleSession(expected_decimation=2)
@@ -775,6 +797,9 @@ def test_train_cli_resume_applies_saved_normalization_on_first_update(
         monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
         argv = ["train", "--task", CARTPOLE_TASK_ID, "--max-iterations", "1", "--run-dir", str(directory)]
         assert main([*argv, *args]) == 0
+        metrics = EventAccumulator(str(directory / "rsl_rl")).Reload()
+        assert metrics.Tags()["scalars"].count("Perf/learning_time") == 1
+        assert len(metrics.Scalars("Perf/learning_time")) == 1
         assert len(session.step_commands) == 1
         assert session.close_calls == 1
         return cast(dict[str, Any], torch.load(directory / "model_final.pt", map_location="cpu", weights_only=True))

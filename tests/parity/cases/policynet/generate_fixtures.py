@@ -101,6 +101,11 @@ def _robot_runtime(*, actuator_count: int) -> RobotRuntime:
     return RobotRuntime(
         actuators=tuple(
             RobotRuntimeActuator(
+                index=index,
+                coordinate="twist",
+                axis="x",
+                unit="rad",
+                target_mode="position",
                 joint=f"fixture_joint_{index}",
                 stiffness=25.0,
                 damping=0.5,

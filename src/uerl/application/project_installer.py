@@ -5,9 +5,13 @@ from __future__ import annotations
 import difflib
 import json
 import math
+import os
 import re
 import shutil
-from collections.abc import Mapping
+import stat
+import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -121,38 +125,107 @@ def has_precompiled_game_binaries(project_root: Path) -> Path | None:
     return None
 
 
-def _copy_tree(source: Path, destination: Path, force: bool, ignore: set[str]) -> str:
-    source = source.resolve()
-    destination = destination.resolve()
-    if source == destination or source in destination.parents or destination in source.parents:
-        raise InstallError("plugin source and destination overlap")
-    if not source.is_dir():
-        raise InstallError(f"plugin source does not exist: {source}")
-    if destination.exists() and not force:
-        return f"skipped plugin (already present, use --force to overwrite): {destination}"
-    if destination.exists() and force:
-        shutil.rmtree(destination)
-    shutil.copytree(source, destination, ignore=shutil.ignore_patterns(*ignore) if ignore else None)
-    return f"copied plugin -> {destination}"
+def _require_unredirected_path(path: Path) -> None:
+    for part in (*reversed(path.parents), path):
+        try:
+            info = part.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise InstallError(f"cannot inspect install path {part}: {exc}") from exc
+        attributes = getattr(info, "st_file_attributes", 0)
+        if stat.S_ISLNK(info.st_mode) or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise InstallError(f"cannot install through a redirected path (link or reparse point): {part}")
 
 
-def copy_plugin(*, repo_root: Path, project_root: Path, from_package: Path | None, force: bool) -> str:
-    source = from_package.resolve() if from_package is not None else repo_root / "engine" / "Plugins" / PLUGIN_NAME
+def _checked_install_path(path: Path) -> Path:
+    supplied = path.absolute()
+    normalized = Path(os.path.abspath(supplied))
+    if supplied != normalized:
+        _require_unredirected_path(supplied)
+    _require_unredirected_path(normalized)
+    return normalized
+
+
+def _validate_plugin_descriptor(source: Path) -> None:
     descriptor = source / f"{PLUGIN_NAME}.uplugin"
     try:
         data = json.loads(descriptor.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise InstallError(f"invalid plugin descriptor: {descriptor}: {exc}") from exc
     if not isinstance(data, dict):
         raise InstallError(f"plugin descriptor must be a JSON object: {descriptor}")
-    destination = project_root / "Plugins" / PLUGIN_NAME
-    ignore = set() if from_package is not None else PLUGIN_COPY_IGNORE
-    return _copy_tree(source, destination, force, ignore)
+
+
+@contextmanager
+def _plugin_installation(
+    *, repo_root: Path, project_root: Path, from_package: Path | None, force: bool
+) -> Iterator[str]:
+    source = (from_package if from_package is not None else repo_root / "engine" / "Plugins" / PLUGIN_NAME).resolve()
+    destination = _checked_install_path(project_root / "Plugins" / PLUGIN_NAME)
+    if source == destination or source in destination.parents or destination in source.parents:
+        raise InstallError("plugin source and destination overlap")
+    _validate_plugin_descriptor(source)
+    if destination.exists() and not force:
+        yield f"skipped plugin (already present, use --force to overwrite): {destination}"
+        return
+    if destination.exists() and not destination.is_dir():
+        raise InstallError(f"plugin destination is not a directory: {destination}")
+
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = Path(tempfile.mkdtemp(prefix=".uerl-install-", dir=destination.parent.parent))
+    except OSError as exc:
+        raise InstallError(f"cannot prepare plugin installation: {exc}") from exc
+    staged, backup = temporary / "new", temporary / "previous"
+    installed = keep_backup = False
+    try:
+        ignore = shutil.ignore_patterns(*PLUGIN_COPY_IGNORE) if from_package is None else None
+        shutil.copytree(source, staged, ignore=ignore)
+        _validate_plugin_descriptor(staged)
+        _require_unredirected_path(destination)
+        if destination.exists():
+            if not force:
+                yield f"skipped plugin (already present, use --force to overwrite): {destination}"
+                return
+            destination.rename(backup)
+        staged.rename(destination)
+        installed = True
+        yield f"copied plugin -> {destination}"
+    except BaseException as exc:
+        try:
+            if installed or backup.exists():
+                _require_unredirected_path(destination)
+                if installed:
+                    destination.rename(staged)
+                if backup.exists():
+                    backup.rename(destination)
+        except (InstallError, OSError) as rollback_error:
+            keep_backup = True
+            raise InstallError(
+                f"plugin replacement failed: {exc}; rollback failed: {rollback_error}. "
+                f"Recovery files retained in {temporary}; previous plugin: {backup}"
+            ) from rollback_error
+        if isinstance(exc, OSError):
+            raise InstallError(f"plugin replacement failed: {exc}") from exc
+        raise
+    finally:
+        if not keep_backup:
+            shutil.rmtree(temporary, ignore_errors=True)
+
+
+def copy_plugin(*, repo_root: Path, project_root: Path, from_package: Path | None, force: bool) -> str:
+    with _plugin_installation(
+        repo_root=repo_root, project_root=project_root, from_package=from_package, force=force
+    ) as report:
+        return report
 
 
 def copy_demo_robot(*, repo_root: Path, project_root: Path, force: bool) -> list[str]:
     source_dir = repo_root / "engine" / "Content" / "Robots" / "PhantomX"
     target_dir = project_root / "Content" / "Robots" / "PhantomX"
+    for name in DEMO_ROBOT_ASSETS:
+        _require_unredirected_path(target_dir / name)
     target_dir.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     for name in DEMO_ROBOT_ASSETS:
@@ -530,17 +603,16 @@ def _check(
     return PreflightCheck(name=name, passed=passed, detail=detail, severity=severity, tier=tier)
 
 
-def _check_artifact(path: Path) -> tuple[PreflightCheck, ArtifactTiming | None]:
-    if not path.is_file():
-        return _check("artifact", False, f"missing artifact: {path}"), None
-    try:
-        from uerl.errors import ConfigError
-        from uerl.policy.artifact import PolicyArtifact
+def read_artifact_timing(path: Path) -> ArtifactTiming:
+    from uerl.errors import ConfigError
+    from uerl.policy.artifact import PolicyArtifact
 
-        timing = PolicyArtifact.read(path).timing
+    try:
+        return PolicyArtifact.read(path).timing
+    except FileNotFoundError as exc:
+        raise InstallError(f"missing artifact: {path}") from exc
     except (ConfigError, OSError, ValueError) as exc:
-        return _check("artifact", False, f"invalid artifact {path}: {exc}"), None
-    return _check("artifact", True, str(path)), timing
+        raise InstallError(f"invalid artifact {path}: {exc}") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -733,7 +805,15 @@ def check_project(
 ) -> tuple[PreflightCheck, ...]:
     project_root, uproject_path = resolve_project(project_dir)
     checks: list[PreflightCheck] = []
-    artifact_check, timing = _check_artifact(artifact.resolve()) if artifact is not None else (None, None)
+    timing = None
+    artifact_check = None
+    if artifact is not None:
+        try:
+            timing = read_artifact_timing(artifact)
+        except InstallError as exc:
+            artifact_check = _check("artifact", False, str(exc))
+        else:
+            artifact_check = _check("artifact", True, str(artifact))
     try:
         raw = json.loads(uproject_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -809,7 +889,8 @@ def install(
 ) -> list[str]:
     if demo not in {None, "phantomx"}:
         raise InstallError(f"unknown demo: {demo}")
-    project_root, uproject_path = resolve_project(project_dir)
+    project_root, uproject_path = resolve_project(_checked_install_path(project_dir))
+    _require_unredirected_path(uproject_path)
     try:
         project_data = json.loads(uproject_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -822,24 +903,27 @@ def install(
             if not source.is_file():
                 raise InstallError(f"repo demo asset is missing: {source}")
 
-    reports = [copy_plugin(repo_root=repo_root, project_root=project_root, from_package=from_package, force=force)]
-    if demo == "phantomx":
-        reports.extend(copy_demo_robot(repo_root=repo_root, project_root=project_root, force=force))
-    reports.extend(
-        [
-            enable_plugins(uproject_path),
-            "demo: PhantomX assets installed" if demo == "phantomx" else "demo: none",
-            "host Config/DefaultEngine.ini and Source/ left untouched",
-        ]
-    )
-    for item in check_project(project_dir=project_root):
-        if item.severity == "advisory":
-            reports.append(f"[ADVISORY] {item.name}: {item.detail}")
-    reports.append(
-        "next: open the project in UE 5.8 Editor (or build its Editor target) and run UERL.CheckProject; "
-        "use --check / --apply-physics --dry-run / --init-cpp-target only if you choose "
-        "to modify host config or targets"
-    )
+    with _plugin_installation(
+        repo_root=repo_root, project_root=project_root, from_package=from_package, force=force
+    ) as plugin_report:
+        reports = [plugin_report]
+        if demo == "phantomx":
+            reports.extend(copy_demo_robot(repo_root=repo_root, project_root=project_root, force=force))
+        reports.extend(
+            [
+                enable_plugins(uproject_path),
+                "demo: PhantomX assets installed" if demo == "phantomx" else "demo: none",
+                "host Config/DefaultEngine.ini and Source/ left untouched",
+            ]
+        )
+        for item in check_project(project_dir=project_root):
+            if item.severity == "advisory":
+                reports.append(f"[ADVISORY] {item.name}: {item.detail}")
+        reports.append(
+            "next: open the project in UE 5.8 Editor (or build its Editor target) and run UERL.CheckProject; "
+            "use --check / --apply-physics --dry-run / --init-cpp-target only if you choose "
+            "to modify host config or targets"
+        )
     return reports
 
 
@@ -868,6 +952,7 @@ __all__ = [
     "module_name_from_uproject",
     "plan_game_module_scaffold",
     "plan_physics_ini_changes",
+    "read_artifact_timing",
     "resolve_project",
     "scaffold_game_module",
     "upsert_physics_ini",

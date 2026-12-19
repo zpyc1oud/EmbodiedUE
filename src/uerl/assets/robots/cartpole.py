@@ -17,6 +17,7 @@ CARTPOLE_CFG = RobotAssetCfg(
     actuators=(
         ActuatorGroupCfg(
             joint_names="cart",
+            coordinate="linear_x",
             target_mode="effort",
             stiffness=0.0,
             damping=1.0,

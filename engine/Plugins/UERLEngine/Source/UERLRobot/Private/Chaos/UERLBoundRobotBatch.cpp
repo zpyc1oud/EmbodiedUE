@@ -175,8 +175,11 @@ namespace
 				Particle.SetKinematicTarget(Chaos::FKinematicTarget());
 			}
 			FPhysicsInterface::SetGlobalPose_AssumesLocked(Handle, Entry.BodyWorldTransforms[BodyIdx], false);
-			FPhysicsInterface::SetLinearVelocity_AssumesLocked(
-				Handle, Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm, true);
+			const FVector COMOffset = Entry.BodyWorldTransforms[BodyIdx].TransformVectorNoScale(
+				FPhysicsInterface::GetComTransformLocal_AssumesLocked(Handle).GetLocation());
+			const FVector COMVelocity = Entry.BodyLinVelMeters[BodyIdx] * UERLPhysicsUnits::MetersToCm
+				+ FVector::CrossProduct(Entry.BodyAngVelRad[BodyIdx], COMOffset);
+			FPhysicsInterface::SetLinearVelocity_AssumesLocked(Handle, COMVelocity, true);
 			FPhysicsInterface::SetAngularVelocity_AssumesLocked(Handle, Entry.BodyAngVelRad[BodyIdx], true);
 			FPhysicsInterface::WakeUp_AssumesLocked(Handle);
 		}
@@ -256,7 +259,11 @@ namespace
 					const int32 Offset = OutState.BodyOffset(SlotIdx, BodyIdx);
 					OutState.BodyPosMeters[Offset] = ObservedTM.GetLocation() * UERLPhysicsUnits::CmToMeters;
 					OutState.BodyRot[Offset] = ObservedTM.GetRotation();
-					OutState.BodyLinVelMeters[Offset] = Body->GetUnrealWorldVelocity_AssumesLocked() * UERLPhysicsUnits::CmToMeters;
+					// The root pose is the mesh origin. Chaos stores velocity at the center of mass.
+					const FVector Velocity = BodyIdx == Model.RootBodyIndex
+						? Body->GetUnrealWorldVelocityAtPoint_AssumesLocked(ObservedTM.GetLocation())
+						: Body->GetUnrealWorldVelocity_AssumesLocked();
+					OutState.BodyLinVelMeters[Offset] = Velocity * UERLPhysicsUnits::CmToMeters;
 					OutState.BodyAngVelRad[Offset] = Body->GetUnrealWorldAngularVelocityInRadians_AssumesLocked();
 				}
 				OutState.RootTransformValid[SlotIdx] = bRootValid ? 1 : 0;

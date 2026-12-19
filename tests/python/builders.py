@@ -42,6 +42,8 @@ CARTPOLE_SHAPES = ObservationShapeTable(
 _CARTPOLE_SPEC_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -311,6 +313,11 @@ def build_sample_robot_runtime(*, actuator_count: int = 2) -> RobotRuntime:
     return RobotRuntime(
         actuators=tuple(
             RobotRuntimeActuator(
+                index=index,
+                coordinate="twist",
+                axis="x",
+                unit="rad",
+                target_mode="position",
                 joint=f"joint_{index}",
                 stiffness=25.0,
                 damping=0.5,
@@ -359,6 +366,8 @@ def build_tiny_robot_spec(*, include_contact_force: bool = False) -> RobotSpec:
         f"""
 actuators:
   - joint: hip
+    target_mode: position
+    coordinate: twist
     stiffness: 1.0
     damping: 0.1
     effort_limit: 1.0

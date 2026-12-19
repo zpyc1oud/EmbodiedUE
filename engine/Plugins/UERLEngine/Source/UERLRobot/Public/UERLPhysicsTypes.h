@@ -281,7 +281,7 @@ struct UERLROBOT_API FUERLSlotResetEntry
 	bool bResetComponentTransform = false;
 	/** Per-body world transforms (UE cm, length = BodiesPerSlot). */
 	TArray<FTransform> BodyWorldTransforms;
-	/** Per-body linear velocities in m/s (length = BodiesPerSlot). */
+	/** Reset velocities at body transform origins in m/s; backend converts to COM (length = BodiesPerSlot). */
 	TArray<FVector> BodyLinVelMeters;
 	/** Per-body angular velocities in rad/s (length = BodiesPerSlot). */
 	TArray<FVector> BodyAngVelRad;

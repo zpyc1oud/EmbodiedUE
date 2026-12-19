@@ -429,6 +429,7 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		}
 	}
 
+	++LifecycleGeneration;
 	ActiveAsset = &NewAsset;
 	CachedTiming = Controller.ActiveTiming();
 	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
@@ -664,6 +665,7 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
+	StepAccumulator.ResetAccumulators();
 	const double ObservationSeconds = StepDecision.ObservationSeconds;
 	if (StepDecision.bOverrun)
 	{
@@ -799,7 +801,6 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 
 	RefreshRuntimeState();
-	StepAccumulator.ResetAccumulators();
 }
 
 void FUERLPolicyRuntimeHost::Fault(const FString& Error)

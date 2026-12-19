@@ -426,23 +426,91 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 	};
 
 	{
+		TArray<uint8> Bytes;
+		if (!TestTrue(TEXT("read FlatWalk sample"), FFileHelper::LoadFileToArray(Bytes, *FPaths::Combine(
+			FPaths::ProjectDir(), TEXT("Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.uerlpol"))))) { return false; }
+		FUERLPolicyArtifact Sample;
+		if (!TestTrue(TEXT("sample accepts actuator order distinct from topology"), Sample.LoadFromBytes(Bytes, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		for (const FString Field : { TEXT("joint"), TEXT("command_fields"), TEXT("slice") })
+		{
+			TSharedPtr<FJsonObject> Json;
+			if (!ReadArtifactJson(Bytes, Json, Error)) { AddError(Error); return false; }
+			const auto& Plan = Json->GetObjectField(TEXT("action_plan"));
+			if (Field == TEXT("joint"))
+			{
+				const auto& Rows = Json->GetObjectField(TEXT("robot_runtime"))->GetArrayField(TEXT("actuators"));
+				const FString First = Rows[0]->AsObject()->GetStringField(Field);
+				Rows[0]->AsObject()->SetStringField(Field, Rows[1]->AsObject()->GetStringField(Field));
+				Rows[1]->AsObject()->SetStringField(Field, First);
+			}
+			else if (Field == TEXT("command_fields"))
+			{
+				auto Fields = Plan->GetArrayField(Field);
+				Fields.Swap(0, 1);
+				Plan->SetArrayField(Field, Fields);
+			}
+			else
+			{
+				TArray<TSharedPtr<FJsonObject>> Slices;
+				for (const auto& Value : Plan->GetArrayField(TEXT("ops")))
+				{
+					const auto& Op = Value->AsObject();
+					if (Op->GetStringField(TEXT("op")) == Field) { Slices.Add(Op->GetObjectField(TEXT("params"))); }
+				}
+				if (!TestTrue(TEXT("sample has multiple slices"), Slices.Num() >= 2)) { return false; }
+				const double First = Slices[0]->GetNumberField(TEXT("start"));
+				Slices[0]->SetNumberField(TEXT("start"), Slices[1]->GetNumberField(TEXT("start")));
+				Slices[1]->SetNumberField(TEXT("start"), First);
+			}
+			TArray<uint8> Invalid;
+			if (!RewriteArtifactJson(Bytes, Json.ToSharedRef(), Invalid, Error)) { AddError(Error); return false; }
+			ExpectLoadFails(Invalid, *Field, *Field);
+		}
+	}
+
+	{
 		TArray<uint8> InputBytes;
 		if (!TestTrue(TEXT("read declared-input artifact"), FFileHelper::LoadFileToArray(InputBytes,
 			*FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"))))) { return false; }
 		FUERLPolicyArtifact InputBaseline;
-		if (!TestTrue(TEXT("valid v1 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
+		if (!TestTrue(TEXT("valid v2 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
 		TArray<uint8> WrongVersion = InputBytes;
-		const uint32 UnsupportedVersion = 2;
+		const uint32 UnsupportedVersion = 1;
 		FMemory::Memcpy(WrongVersion.GetData() + 8, &UnsupportedVersion, sizeof(UnsupportedVersion));
-		ExpectLoadFails(WrongVersion, TEXT("bad_version_2"), TEXT("version"));
+		ExpectLoadFails(WrongVersion, TEXT("legacy_version_1"), TEXT("version"));
 		TSharedPtr<FJsonObject> Root;
-		if (!TestTrue(TEXT("read v1 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
+		if (!TestTrue(TEXT("read v2 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
 		Root->RemoveField(TEXT("input_contract"));
 		TArray<uint8> Missing;
 		if (!TestTrue(TEXT("rewrite missing contract"), RewriteArtifactJson(InputBytes, Root.ToSharedRef(), Missing, Error))) { return false; }
 		ExpectLoadFails(Missing, TEXT("missing_contract"), TEXT("input_contract"));
 	}
 
+	{
+		for (const TCHAR* Field : { TEXT("axis"), TEXT("coordinate"), TEXT("unit"), TEXT("target_mode"), TEXT("index") })
+		{
+			TSharedPtr<FJsonObject> Json;
+			if (!ReadArtifactJson(Good, Json, Error)) { AddError(Error); return false; }
+			const auto& Runtime = Json->GetObjectField(TEXT("robot_runtime"));
+			TArray<TSharedPtr<FJsonValue>> Rows = Runtime->GetArrayField(TEXT("actuators"));
+			if (FCString::Strcmp(Field, TEXT("index")) == 0)
+			{
+				Rows.Swap(0, 1);
+				Runtime->SetArrayField(TEXT("actuators"), Rows);
+			}
+			else
+			{
+				Rows[0]->AsObject()->SetStringField(Field, TEXT("z"));
+			}
+			TArray<uint8> Invalid;
+			if (!RewriteArtifactJson(Good, Json.ToSharedRef(), Invalid, Error)) { AddError(Error); return false; }
+			ExpectLoadFails(Invalid, Field, Field);
+		}
+	}
 	{
 		TArray<uint8> BadMagic = Good;
 		const ANSICHAR Poison[] = "BADMAGIC";

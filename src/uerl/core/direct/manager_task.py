@@ -119,7 +119,19 @@ class ManagerBasedTask(DirectTask):
         self._cfg = cfg
         self.robot_spec = robot_spec
         self.observation_shapes = observation_shapes
-        self._actions = ActionManager(cfg.actions, robot_spec)
+        actions = ActionManager(cfg.actions, robot_spec)
+        columns = [(joint, term.target_mode) for term in cfg.actions.terms.values() for joint in term.entity.joint_ids]
+        if len(columns) != len(robot_spec.actuators):
+            raise ConfigError("action column count differs from robot", code="ACTION_BINDING_MISMATCH", path="actions")
+        for index, ((joint, mode), actuator) in enumerate(zip(columns, robot_spec.actuators, strict=True)):
+            if joint != actuator.joint_index or mode != actuator.target_mode:
+                field = "joint" if joint != actuator.joint_index else "target_mode"
+                raise ConfigError(
+                    f"action column {index} does not match {actuator.joint} {actuator.target_mode}",
+                    code="ACTION_BINDING_MISMATCH",
+                    path=f"actions[{index}].{field}",
+                )
+        self._actions = actions
         declared = self._commands.channels()
         command_channels = {name: int(width) for name, width in declared.items()}
         self._observations = ObservationManager(

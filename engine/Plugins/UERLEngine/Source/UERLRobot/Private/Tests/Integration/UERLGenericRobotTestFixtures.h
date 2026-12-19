@@ -112,6 +112,10 @@ namespace UERLGenericRobotTestsPrivate
 				FUERLSkeletalMeshRuntimeActuator& Actuator = Config.Actuators.AddDefaulted_GetRef();
 				Actuator.JointName = FName(*FString::Printf(TEXT("%s_%s"), Segment.Key, Leg));
 				Actuator.Stiffness = 25.0;
+				Actuator.TargetMode = TEXT("position");
+				Actuator.Coordinate = TEXT("twist");
+				Actuator.Axis = TEXT("x");
+				Actuator.Unit = TEXT("rad");
 				Actuator.Damping = 0.5;
 				Actuator.EffortLimit = 2.8;
 				Actuator.DefaultPosition = Segment.Value;

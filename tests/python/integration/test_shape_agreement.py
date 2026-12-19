@@ -26,6 +26,8 @@ def _robot_spec() -> RobotSpec:
         """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0

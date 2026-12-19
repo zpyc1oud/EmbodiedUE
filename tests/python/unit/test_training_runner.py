@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
@@ -26,6 +27,45 @@ from uerl.training import (
     run_evaluation,
     run_training,
 )
+
+
+@pytest.mark.parametrize("case", ["dual-failure", "close-only", "caller-handling-outer-error"])
+def test_tensorboard_close_preserves_the_primary_error(
+    case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from rsl_rl.runners import OnPolicyRunner
+
+    from uerl.training.rsl_rl.runner import UERLOnPolicyRunner
+
+    primary = ConfigError("training failed")
+    secondary = OSError("TensorBoard log disk full")
+    learn = Mock(side_effect=primary if case == "dual-failure" else None)
+    writer = Mock()
+    writer.close.side_effect = secondary
+    monkeypatch.setattr(OnPolicyRunner, "learn", learn)
+    runner = UERLOnPolicyRunner.__new__(UERLOnPolicyRunner)
+    runner.logger = SimpleNamespace(writer=writer, logger_type="tensorboard")
+
+    def invoke() -> None:
+        if case == "caller-handling-outer-error":
+            try:
+                raise LookupError("unrelated caller error")
+            except LookupError:
+                runner.learn(1)
+        else:
+            runner.learn(1)
+
+    expected = primary if case == "dual-failure" else secondary
+    with pytest.raises(type(expected), match=str(expected)) as result:
+        invoke()
+
+    assert result.value is expected
+    writer.close.assert_called_once_with()
+    if case == "dual-failure":
+        assert "TensorBoard log disk full" in caplog.text
+        assert any("TensorBoard log disk full" in note for note in primary.__notes__)
+    else:
+        assert not caplog.records
 
 
 def test_parse_config_options_uses_direct_path_value_syntax() -> None:
