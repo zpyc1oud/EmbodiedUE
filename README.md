@@ -17,15 +17,13 @@
 </p>
 
 <p>
-  <a href="#install-and-build">1. Set up</a> &nbsp;·&nbsp;
-  <a href="#try-phantomx">2. QuickStart</a> &nbsp;·&nbsp;
-  <a href="#train-your-own-policy">3. Train</a> &nbsp;·&nbsp;
-  <a href="#export-a-policy">4. Export</a> &nbsp;·&nbsp;
-  <a href="#from-training-to-gameplay">5. Ship in Win64</a> &nbsp;·&nbsp;
+  <a href="#quickstart">QuickStart</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#train-your-own-policy">Train</a> &nbsp;·&nbsp;
+  <a href="#export-a-policy">Export</a> &nbsp;·&nbsp;
+  <a href="#from-training-to-gameplay">Ship</a> &nbsp;·&nbsp;
   <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
-
-<br>
 
 <p>
   <img src="docs/assets/teaser.webp" alt="KineGen PhantomX teaser showing six legs and eighteen joints" width="820">
@@ -35,36 +33,37 @@
 
 </div>
 
-<br>
-
-Baked walk cycles break as soon as a character gets shoved, turns hard, or steps across uneven ground. KineGen trains reinforcement learning policies inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs.
-
-| 1. Train in Chaos | 2. Export `.onnx` | 3. Run in Win64 |
-| --- | --- | --- |
-| Author tasks in Python 3.11 and train with `rsl-rl` against a headless UE 5.8 Chaos worker. | Pack the ONNX weights, observation and action specs, and timing into one offline `.onnx` bundle. | Import `.onnx` in Unreal Editor and run inference via `UERLEngine` and `NNERuntimeORT` with no Python. |
+Baked walk cycles break when a character gets shoved, turns hard, or steps across uneven ground. KineGen trains reinforcement learning policies inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs.
 
 ## Features
 
-- **One solver, train and ship.** Policies train against the same UE 5.8 Chaos physics your game runs, with fixed physics steps and per-step variable decimation.
-- **One file to deploy.** `uerl export` writes a standard `.onnx` file. Observation and action layouts, joint bindings, units, and timing travel in its `metadata_props`; there is no sidecar file.
-- **Zero Python at runtime.** `UERLEngine` runs inference through `NNERuntimeORT` inside a packaged Win64 game, using standard `APawn`, `AIController`, NavMesh, and Enhanced Input.
+- **One solver for training and shipping.** Policies train against the same Chaos physics your game uses, with fixed physics steps and per-step variable decimation.
+- **One file to deploy.** `uerl export` writes a standard `.onnx` file. Observation and action layouts, joint bindings, units, and timing travel in its `metadata_props`. There is no sidecar file.
+- **Zero Python at runtime.** `UERLEngine` runs inference through `NNERuntimeORT` inside a packaged Win64 game, on standard `APawn`, `AIController`, NavMesh, and Enhanced Input.
 - **Isaac-Lab-style training in pure Python.** Define tasks in Python 3.11, train with `rsl-rl`, and register custom robots and tasks from external packages.
-- **Strict import.** The Editor importer rejects missing, duplicate, or mismatched deployment metadata and never overwrites a valid policy asset with a bad one.
+- **Strict import.** The Editor importer rejects missing, duplicate, or mismatched deployment metadata and never replaces a valid policy asset with a bad one.
 
-**Requirements:** Windows x64, Unreal Engine 5.8 with synchronous Chaos. Export `.onnx` files with the same checkout you use to build the plugin.
+## How it works
 
+```mermaid
+flowchart LR
+    T["Python task<br/>(src/uerl)"] -->|rsl-rl| W["Headless UE 5.8<br/>Chaos worker"]
+    W -->|checkpoint| E["uerl export"]
+    E -->|".onnx + metadata_props"| I["Editor import<br/>(UERLEngine)"]
+    I --> G["Packaged Win64 game<br/>NNERuntimeORT"]
+```
+
+Training and deployment meet only at the `.onnx` file, so the Python training stack never ships with your game.
 
 <a id="getting-started"></a>
 <a id="install-and-build"></a>
+<a id="quickstart"></a>
 
-## Step 1. Set up the workspace
+## QuickStart
 
-**Requirements**
-- Windows x64 with the C++ build tools for Unreal Engine 5.8
-- Unreal Engine 5.8, Git LFS, and `uv`
-- Optional CUDA 12.8 drivers for NVIDIA GPU training (`--extra cu128`)
+**Requirements:** Windows x64 with the C++ build tools for Unreal Engine 5.8, Unreal Engine 5.8 (synchronous Chaos), Git LFS, and [`uv`](https://docs.astral.sh/uv/). CUDA 12.8 drivers are optional for GPU training (`--extra cu128`).
 
-From the repository root in PowerShell, pull LFS assets, install Python 3.11 dependencies, detect Unreal Engine 5.8, and build the sample editor project:
+From the repository root in PowerShell:
 
 ```powershell
 git lfs install
@@ -85,22 +84,19 @@ uv run uerl init --ue-root 'C:\Program Files\Epic Games\UE_5.8'
 
 </details>
 
-<a id="try-phantomx"></a>
-
-## Step 2. Run the PhantomX QuickStart
-
-QuickStart ships with a trained policy already assigned, so you can test live Chaos locomotion before training anything.
+Then try the bundled PhantomX policy before training anything:
 
 1. Open [`engine/UERLHost.uproject`](engine/UERLHost.uproject) in Unreal Editor.
 2. In the **Content Browser**, enable **Show Plugin Content** and open `L_UERLQuickStart` under the `UERLEngine` plugin's **Maps** folder.
 3. Click **Play** and move the player away from PhantomX. Chaos solves all six legs and 18 joint drives as the robot follows you.
 4. Walk back within 125 cm to trigger a stop command. Press **1** to disable policy control and **4** to turn it back on.
 
+<a id="try-phantomx"></a>
 <a id="train-your-own-policy"></a>
 
-## Step 3. Train and inspect a policy
+## Train your own policy
 
-Use a fresh `$run` directory for each training run. Validate the task, train with `rsl-rl`, and record an MP4 before importing a checkpoint:
+Use a fresh `$run` directory for each run. Validate the task, train, and record an MP4 before exporting:
 
 ```powershell
 $run = 'runs/phantomx-first'
@@ -109,9 +105,9 @@ uv run uerl train --task UERL-PhantomX-Walk-v0 --device cpu --run-dir $run
 uv run uerl play --run $run --record "$run/walk.mp4"
 ```
 
-Watch `walk.mp4` before exporting. Finishing a training run does not guarantee a stable gait.
+Watch `walk.mp4` before exporting. A finished run does not guarantee a stable gait.
 
-| Built-in Task ID | Description |
+| Built-in task ID | Description |
 | --- | --- |
 | `UERL-PhantomX-Walk-v0` | Six-legged flat-ground walking on PhantomX (18 actuated joints). |
 | `UERL-CartPole-Direct-v0` | Lightweight balance task for verifying the training setup. |
@@ -120,9 +116,9 @@ Run `uv run uerl tasks` to list all registered tasks, or `uv run uerl config --t
 
 <a id="export-a-policy"></a>
 
-## Step 4. Export a `.onnx` bundle
+## Export a policy
 
-Pack the trained checkpoint, observation and action specs, and timing contract offline into one `.onnx` file:
+Write the trained checkpoint and its deployment contract into one `.onnx` file:
 
 ```powershell
 uv run uerl export --run $run --output "$run/phantomx.onnx"
@@ -130,12 +126,12 @@ uv run uerl export --run $run --output "$run/phantomx.onnx"
 
 <a id="from-training-to-gameplay"></a>
 
-## Step 5. Run the policy in a Win64 game
+## Ship in a Win64 game
 
-Verify your exported `.onnx` in QuickStart first, then package for Win64:
+Verify the exported file in QuickStart first, then package:
 
 1. Drag `phantomx.onnx` into the **Content Browser** and set **Target Mesh** to the robot's skeletal mesh.
-2. In `L_UERLQuickStart`, select the robot, assign the imported **Policy Asset** on its **Physical Control** component, and save both the asset and the map.
+2. In `L_UERLQuickStart`, select the robot, assign the imported **Policy Asset** on its **Physical Control** component, and save the asset and the map.
 3. In **Project Settings > Engine > Physics**, turn off **Tick Physics Async**, turn on **Substepping**, and set **Max Substep Delta Time** to `0.005` seconds or lower for PhantomX.
 4. Run `UERL.CheckProject` in the Editor console to confirm the project physics settings.
 5. Test in **Play In Editor**, set the test level as **Game Default Map**, package for Win64, and repeat the same player input in the packaged build.
@@ -154,6 +150,18 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 
 </details>
 
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `src/uerl/` | Python package: tasks, MDP terms, training, export, deploy, and the `uerl` CLI. |
+| `engine/Plugins/UERLEngine/` | Runtime plugin: robot physics, policy inference, and Editor import tools. |
+| `engine/Plugins/UERLTraining/` | Headless Chaos worker and transport used only for training. |
+| `engine/UERLHost.uproject` | Sample host project with the PhantomX QuickStart level. |
+| `protocol/` | Bridge protocol shared by Python and C++. |
+| `examples/` | External task, DirectTask, and custom input packages. |
+| `tests/` | Unit, parity, Chaos physics, and E2E suites. |
+
 ## Guides and reference
 
 | Guide | What it covers |
@@ -163,7 +171,7 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 | [External DirectTask package](examples/external-direct-cartpole/README.md) | Implement public `DirectTask` hooks in a standalone package. |
 | [Custom native UE input](examples/external-input/README.md) | Publish a custom numeric input provider from a UE plugin. |
 | [Contributing](CONTRIBUTING.md) | Development workflow, static gates, and release checks. |
-| [Changelog](CHANGELOG.md) | Pre-1.0 changes and release history. |
+| [Changelog](CHANGELOG.md) | Release history. |
 
 ## License
 
