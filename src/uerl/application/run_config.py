@@ -60,6 +60,14 @@ class RunConfigSource:
         return RunConfig(config, self.run_hash or config.normalized_hash, self.recorded is not None, self.source_path)
 
 
+def build_run_config(
+    task_id: str,
+    *,
+    overrides: Mapping[str, str] | None = None,
+) -> ResolvedRunConfig:
+    return resolve_run_config(task_id, None, overrides or {}).config
+
+
 def resolve_run_config(
     task_id: str | None,
     run_directory: Path | None,
@@ -69,13 +77,6 @@ def resolve_run_config(
     checkpoint: Path | None = None,
     allow_unreadable_checkpoint: bool = False,
 ) -> RunConfig:
-    """Resolve one Task from its Run snapshot or, when allowed, its registration.
-
-    ``strict`` requires a complete saved snapshot and an unchanged Task version.
-    It is intended for operations that must reproduce a trained policy rather
-    than rebuild it from current Task defaults.
-    """
-
     return load_run_config_source(
         task_id,
         run_directory,
@@ -93,13 +94,6 @@ def load_run_config_source(
     checkpoint: Path | None = None,
     allow_unreadable_checkpoint: bool = False,
 ) -> RunConfigSource:
-    """Capture configuration once; strict restore never fills semantic fields.
-
-    Session endpoint and logging defaults are local to the new command. The
-    recorded map and protocol are semantic settings, not machine settings.
-    Strict callers require saved identity and every typed configuration field.
-    """
-
     registry = create_default_registry()
     checkpoint_payload = (
         _checkpoint_config_payload(checkpoint, tolerate_read_error=allow_unreadable_checkpoint)
@@ -131,7 +125,17 @@ def load_run_config_source(
                 "Task identity is unavailable; provide --task or a Run/checkpoint with saved config",
                 code="MISSING_RUN_CONFIG",
             )
-        return RunConfigSource(registry.resolve(task_id), source_path="task defaults")
+        registration = registry.resolve(task_id)
+        worker = registration.worker_config_factory()
+        task = registration.task_config_factory()
+        runner = registration.runner_config_factory()
+        captured = replace(
+            registration,
+            worker_config_factory=lambda: worker,
+            task_config_factory=lambda: task,
+            runner_config_factory=lambda: runner,
+        )
+        return RunConfigSource(captured, source_path="task defaults")
 
     embedded_source = None
     if checkpoint_payload is not None:
@@ -178,7 +182,6 @@ def load_run_config_source(
         _require_matching_config(baseline, candidate, path=candidate.source_path)
     if embedded_source is not None:
         return embedded_source
-    # Prefer the dedicated config sidecar, then the manifest recovery copy.
     return sidecar_sources[0]
 
 
@@ -252,8 +255,6 @@ def _read_manifest_config(path: Path) -> dict[str, object] | None:
 
 
 def _checkpoint_config_payload(checkpoint: Path, *, tolerate_read_error: bool = False) -> dict[str, object] | None:
-    """Read only the safe, primitive YAML string from RSL checkpoint metadata."""
-
     import torch
 
     if not checkpoint.is_file():
@@ -388,8 +389,6 @@ def _source_from_payload(
 
 
 def find_run_directory_for_checkpoint(checkpoint: Path) -> Path | None:
-    """Find a checkpoint's nearest ancestor containing its saved Run config."""
-
     resolved_checkpoint = checkpoint.resolve()
     return next(
         (
@@ -427,7 +426,6 @@ def _typed_dataclass(annotation: type[Any], template: Any, value: Any, path: str
             raise ConfigError("saved config is missing this section", code="MISSING_RUN_CONFIG", path=path)
         raise ConfigError("expected a JSON object", code="INVALID_RUN_CONFIG", path=path)
     if annotation is WorkerConfig and "inputs" not in value:
-        # Pre-input Run snapshots have exactly the legacy state contract.
         value = {**value, "inputs": []}
     declared = {item.name: item for item in fields(annotation) if item.init}
     unknown = sorted(set(value) - set(declared))
@@ -488,12 +486,6 @@ def _typed_mapping(template: Any, value: dict[str, Any], path: str, *, strict: b
 
 
 def _typed(annotation: Any, template: Any, value: Any, path: str, *, strict: bool = False) -> Any:
-    """Invert ``to_jsonable`` for one value of the given annotation.
-
-    Fields absent from the Run fall back to ``template``; fields this code does
-    not define are rejected rather than silently dropped.
-    """
-
     origin = get_origin(annotation)
     if annotation is Any or annotation is object:
         return value
@@ -519,6 +511,7 @@ __all__ = [
     "RESOLVED_CONFIG_FILENAME",
     "RunConfig",
     "RunConfigSource",
+    "build_run_config",
     "find_run_directory_for_checkpoint",
     "load_run_config_source",
     "resolve_run_config",

@@ -15,7 +15,6 @@ from typing import Literal
 
 from ..errors import ConfigError, RegistryError
 
-# Console-script entry points are called with no argument and tests pass argv.
 Command = Callable[..., int]
 
 _PATH_CODES = frozenset({"UNKNOWN_OVERRIDE_PATH", "INVALID_OVERRIDE_PATH", "DERIVED_FIELD_OVERRIDE"})
@@ -41,8 +40,6 @@ _SAVED_RUN_OVERRIDE_PATHS = {
 
 
 def guard(command: Command) -> Command:
-    """Print input-boundary failures from one CLI command instead of raising."""
-
     @functools.wraps(command)
     def guarded(argv: list[str] | None = None) -> int:
         try:
@@ -56,8 +53,6 @@ def guard(command: Command) -> Command:
 
 
 def describe(exc: ConfigError | RegistryError | FileNotFoundError) -> list[str]:
-    """Return the printable lines for one input-boundary failure."""
-
     if isinstance(exc, RegistryError):
         if exc.code != "UNKNOWN_TASK_ID" or exc.task_id is None:
             return [f"[FAIL] registry: {exc}"]
@@ -76,8 +71,6 @@ def describe(exc: ConfigError | RegistryError | FileNotFoundError) -> list[str]:
 
 
 def suggest_task_ids(task_id: str) -> list[str]:
-    """Return the registered Task IDs closest to a rejected identifier."""
-
     from ..tasks.registry import create_default_registry
 
     known = [registration.task_id for registration in create_default_registry().list()]
@@ -85,8 +78,6 @@ def suggest_task_ids(task_id: str) -> list[str]:
 
 
 def parse_overrides(parser: argparse.ArgumentParser, tokens: list[str]) -> dict[str, str]:
-    """Parse trailing ``--dotted.path value`` tokens or exit with parser usage."""
-
     from ..core.config.options import parse_config_options
 
     try:
@@ -101,8 +92,6 @@ def validate_saved_run_overrides(
     *,
     operation: Literal["play", "export"],
 ) -> None:
-    """Keep saved Run semantics fixed while allowing evaluation and host settings."""
-
     invalid = sorted(set(overrides) - _SAVED_RUN_OVERRIDE_PATHS[operation])
     if invalid:
         paths = ", ".join(f"--{path}" for path in invalid)

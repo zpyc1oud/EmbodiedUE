@@ -255,7 +255,6 @@ bool FUERLSocketReadExactInterruptStressTest::RunTest(const FString& Parameters)
 			Server.Stop();
 			return false;
 		}
-		// Let the I/O thread accept the socket and block inside ReadExact waiting for Hello.
 		FPlatformProcess::Sleep(0.015f);
 		const double StopStart = FPlatformTime::Seconds();
 		Server.Stop();
@@ -394,6 +393,69 @@ bool FUERLSocketReusableReceiveBufferTest::RunTest(const FString& Parameters)
 	DestroyClientSocket(Client);
 	AddInfo(TEXT("[VERIFY] PR-4: consecutive variable-length frames reuse ReceiveBuffer with zero stale tail bytes"));
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLSocketImmediateCloseWithoutStopTest,
+	"UERL.Unit.Transport.SocketImmediateCloseWithoutStop",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLSocketImmediateCloseWithoutStopTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLTransportConcurrencyTestsPrivate;
+
+	FNoopBridgeHandler Handler;
+	FUERLBridgeCapabilities Capabilities;
+	FUERLBridgeServerConfig Config;
+	Config.Port = 0;
+	Config.HandshakeTimeoutMs = 200;
+	Config.RequestTimeoutMs = 200;
+
+	FUERLBridgeServer Server;
+	FString Error;
+	if (!TestTrue(TEXT("SocketBridge starts"), Server.Start(Config, Capabilities, Handler, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	FSocket* Client = ConnectLoopbackClient(Server.GetBoundPort());
+	if (!TestNotNull(TEXT("loopback client connected"), Client))
+	{
+		Server.Stop();
+		return false;
+	}
+
+	AddExpectedError(TEXT("SocketBridge receive failed: deadline, disconnect, or partial header"), EAutomationExpectedErrorFlags::Contains, 1);
+	uint8 PartialHeader[17] = {};
+	TestTrue(TEXT("partial header sent"), SendAllLoopback(Client, PartialHeader, sizeof(PartialHeader)));
+
+	const double WaitStart = FPlatformTime::Seconds();
+	const double Deadline = WaitStart + 1.5;
+	bool bObservedPeerClose = false;
+	uint8 Probe = 0;
+	while (FPlatformTime::Seconds() < Deadline)
+	{
+		if (!Client->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(20)))
+		{
+			continue;
+		}
+		int32 Read = 0;
+		if (!Client->Recv(&Probe, 1, Read) || Read <= 0)
+		{
+			bObservedPeerClose = true;
+			break;
+		}
+	}
+	const double CloseElapsed = FPlatformTime::Seconds() - WaitStart;
+
+	TestTrue(TEXT("peer socket closes without waiting for Server.Stop()"), bObservedPeerClose);
+	TestTrue(TEXT("peer close completes promptly after handshake deadline"), CloseElapsed < 1.5);
+	TestEqual(TEXT("GetBoundPort resets to 0 once IO loop closes transport"), Server.GetBoundPort(), 0);
+
+	Server.Stop();
+	DestroyClientSocket(Client);
+	return bObservedPeerClose && CloseElapsed < 1.5;
 }
 
 #endif

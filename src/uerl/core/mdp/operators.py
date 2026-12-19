@@ -44,8 +44,6 @@ import torch
 from uerl.core.mdp.plan import ParamValue, PlanOp
 from uerl.errors import ConfigError
 
-# Sentinel evaluate for source ops. PlanExecutor must specialize these; calling
-# the sentinel directly is a programming error.
 _SOURCE_EVALUATE: Final[object] = object()
 
 OutputWidthFn = Callable[[Sequence[int], Mapping[str, ParamValue]], int]
@@ -57,10 +55,9 @@ class OperatorSpec:
     """One registered plan operator."""
 
     name: str
-    arity: int  # -1 = variadic
+    arity: int
     output_width: OutputWidthFn
     evaluate: EvaluateFn | object
-    # A single type, or a tuple of types meaning a union (e.g. ``(float, tuple)``).
     param_schema: Mapping[str, type | tuple[type, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -68,8 +65,6 @@ class OperatorSpec:
 
     @property
     def is_source(self) -> bool:
-        """True when the executor must specialize this op against PlanInputs."""
-
         return self.evaluate is _SOURCE_EVALUATE
 
 
@@ -77,8 +72,6 @@ _REGISTRY: dict[str, OperatorSpec] = {}
 
 
 def register_operator(spec: OperatorSpec) -> None:
-    """Register an operator. Duplicate names raise — the set is closed."""
-
     if spec.name in _REGISTRY:
         raise ConfigError(
             f"operator {spec.name!r} is already registered",
@@ -89,8 +82,6 @@ def register_operator(spec: OperatorSpec) -> None:
 
 
 def require_operator(name: str) -> OperatorSpec:
-    """Look up an operator or raise with the registered name list."""
-
     spec = _REGISTRY.get(name)
     if spec is None:
         registered = ", ".join(sorted(_REGISTRY)) or "(none)"
@@ -103,8 +94,6 @@ def require_operator(name: str) -> OperatorSpec:
 
 
 def registered_operators() -> tuple[str, ...]:
-    """Return registered operator names in sorted order (for diagnostics/tests)."""
-
     return tuple(sorted(_REGISTRY))
 
 
@@ -120,8 +109,6 @@ def _concat_evaluate(
 
 
 def _quat_rotate_inverse(quat_xyzw: torch.Tensor, vector: torch.Tensor) -> torch.Tensor:
-    """Rotate ``vector`` by the inverse of unit quaternion ``quat_xyzw`` (xyzw)."""
-
     xyz = quat_xyzw[:, :3]
     w = quat_xyzw[:, 3:4]
     return cast(
@@ -197,12 +184,6 @@ def _is_numeric_scalar(value: ParamValue) -> TypeGuard[float | int]:
 
 
 def _as_row(value: ParamValue, reference: torch.Tensor, *, path: str = "params") -> torch.Tensor:
-    """Broadcast a scalar or tile a vector to ``(batch, width)`` matching ``reference``.
-
-    Scalars (int/float) broadcast to full width. Vectors must already equal the
-    input width (Compile enforces that); a length-1 vector is not a scalar.
-    """
-
     width = int(reference.shape[-1])
     if _is_numeric_scalar(value):
         return torch.full(
@@ -238,8 +219,6 @@ def _joint_pos_rel_evaluate(
 
 
 def check_joint_pos_rel(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
-    """Compile-time: ``default`` length must equal the single input width."""
-
     default = op.params["default"]
     assert isinstance(default, tuple)
     if len(default) != input_widths[0]:
@@ -257,8 +236,6 @@ def _check_vector_param_width(
     input_width: int,
     path: str,
 ) -> None:
-    """Compile-time: if ``key`` is a vector, its length must equal ``input_width``."""
-
     value = op.params[key]
     if isinstance(value, tuple) and len(value) != input_width:
         raise ConfigError(
@@ -269,21 +246,15 @@ def _check_vector_param_width(
 
 
 def check_scale(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
-    """Compile-time: vector ``factor`` length must equal the input width."""
-
     _check_vector_param_width(op, key="factor", input_width=input_widths[0], path=path)
 
 
 def check_offset(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
-    """Compile-time: vector ``bias`` length must equal the input width."""
-
     _check_vector_param_width(op, key="bias", input_width=input_widths[0], path=path)
 
 
 def check_clip(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
-    """Compile-time: ``low`` must not exceed ``high``."""
-
-    del input_widths  # clip bounds are scalars; width unused
+    del input_widths
     low = op.params["low"]
     high = op.params["high"]
     assert _is_numeric_scalar(low) and _is_numeric_scalar(high)
@@ -296,8 +267,6 @@ def check_clip(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
 
 
 def check_control_frame_dt(op: PlanOp, *, path: str) -> None:
-    """Compile-time validation for the stateless control-frame source."""
-
     scale = op.params["scale"]
     assert _is_numeric_scalar(scale)
     if not math.isfinite(float(scale)) or float(scale) == 0.0:
@@ -309,8 +278,6 @@ def check_control_frame_dt(op: PlanOp, *, path: str) -> None:
 
 
 def check_phase_clock(op: PlanOp, *, path: str) -> None:
-    """Compile-time validation for the physical-time phase clock source."""
-
     frequency_hz = op.params["frequency_hz"]
     assert _is_numeric_scalar(frequency_hz)
     if not math.isfinite(float(frequency_hz)) or float(frequency_hz) <= 0.0:
@@ -326,8 +293,6 @@ def _fixed_width_2(_widths: Sequence[int], _params: Mapping[str, ParamValue]) ->
 
 
 def check_slice(op: PlanOp, input_widths: Sequence[int], *, path: str) -> None:
-    """Compile-time: ``start``/``width`` must be non-negative ints inside the input."""
-
     start = op.params["start"]
     width = op.params["width"]
     assert _is_numeric_scalar(start) and _is_numeric_scalar(width)
@@ -396,8 +361,6 @@ def _clip_evaluate(
 
 
 def _matches_param_type(value: ParamValue, expected: type | tuple[type, ...]) -> bool:
-    """Return True when ``value`` matches ``expected`` (single type or union)."""
-
     options = expected if isinstance(expected, tuple) else (expected,)
     for option in options:
         if option is float:
@@ -417,8 +380,6 @@ def _param_type_label(expected: type | tuple[type, ...]) -> str:
 
 
 def _check_operator_arity(spec: OperatorSpec, input_count: int, *, path: str) -> None:
-    """Reject arity mismatches (``-1`` means any non-negative count)."""
-
     if spec.arity == -1:
         return
     if input_count != spec.arity:
@@ -435,8 +396,6 @@ def _check_operator_params(
     *,
     path: str,
 ) -> None:
-    """Validate required params against ``param_schema`` (extra keys allowed)."""
-
     for key, expected in spec.param_schema.items():
         param_path = f"{path}.params.{key}"
         if key not in params:
@@ -459,12 +418,10 @@ def _param_width(_widths: Sequence[int], params: Mapping[str, ParamValue]) -> in
     return cast(int, params["width"])
 
 
-# Built-in closed set.
 register_operator(
     OperatorSpec(
         name="select",
         arity=0,
-        # Width lives on PlanOp (ticket 02); source derivation is skipped in the executor.
         output_width=lambda _widths, _params: 0,
         evaluate=_SOURCE_EVALUATE,
         param_schema={"field": str},
@@ -548,7 +505,6 @@ register_operator(
         arity=1,
         output_width=_fixed_width_3,
         evaluate=_projected_gravity_evaluate,
-        # Conventional world gravity is (0, 0, -1); always pass explicitly.
         param_schema={"gravity": tuple},
     )
 )
@@ -558,7 +514,6 @@ register_operator(
         arity=1,
         output_width=_identity_width,
         evaluate=_joint_pos_rel_evaluate,
-        # Default pose is an operator param from robot declaration — never a C++ constant.
         param_schema={"default": tuple},
     )
 )

@@ -73,7 +73,7 @@ struct UERLPOLICY_API FUERLPolicyStepTrace
 
 /**
  * Robot-agnostic UE host adapter bridging FUERLSkeletalMeshRobotRuntime
- * to the UWorld-free FUERLPolicyCore stepping engine (plus hot-swap crossfading).
+ * to the UWorld-free FUERLPolicyCore stepping engine.
  */
 class UERLPOLICY_API FUERLPolicyController
 {
@@ -85,7 +85,7 @@ public:
 	FUERLPolicyController& operator=(const FUERLPolicyController&) = delete;
 
 	bool Initialize(UWorld& World, const FUERLPolicyControllerConfig& Config, FString& OutError);
-	/** Initialize from cooked asset bytes; no source .uerlpol file is required. */
+	/** Initialize from cooked asset bytes; no source .onnx file is required. */
 	bool InitializeFromBytes(
 		UWorld& World,
 		TConstArrayView<uint8> ArtifactBytes,
@@ -93,17 +93,11 @@ public:
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr);
 
-	/**
-	 * Hot-swap to a new policy artifact on the live robot without resetting physics pose.
-	 * When BlendDurationSeconds <= 0, swaps immediately; otherwise smoothstep-crossfades
-	 * decoded targets while running both cores against the shared robot runtime.
-	 */
-	bool BeginHotSwap(
+	/** Atomically hot-swap to a new policy artifact on the live robot without resetting physics pose. */
+	bool HotSwap(
 		UWorld& World,
 		TConstArrayView<uint8> NewArtifactBytes,
 		const FUERLPolicyControllerConfig& NewConfig,
-		float BlendDurationSeconds,
-		bool& bOutCompletedImmediately,
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr);
 
@@ -144,8 +138,6 @@ public:
 
 	/** Artifact-required command channels and widths for host self-check. */
 	const TArray<FUERLPolicyCommandChannel>& RequiredCommands() const;
-	/** Union of active + pending required command channels during crossfade. */
-	TArray<FUERLPolicyCommandChannel> EffectiveRequiredCommands() const;
 	/** Timing consumed by the most recent successful control step. */
 	const FUERLControlTiming& LastControlTiming() const { return LastTiming; }
 	const FUERLPolicyArtifactTiming& ActiveTiming() const;
@@ -154,9 +146,6 @@ public:
 	FName GetRootBodyName() const { return Robot.GetRootBodyName(); }
 	bool IsFixedBase() const { return Robot.IsFixedBase(); }
 	double LastInferenceTimeMs() const { return LastInferenceMilliseconds; }
-	bool IsCrossfading() const { return PendingPipeline.IsValid(); }
-	/** Returns true once on the Step that promoted a crossfading PendingPipeline to Active. */
-	bool ConsumeHotSwapCompleted();
 
 	/** State field layout matching ``CollectState`` (same order as observation plan requirements). */
 	const TArray<FUERLFieldDescriptor>& GetSelectedStateFields() const;
@@ -190,19 +179,13 @@ private:
 		FString& OutError) const;
 
 	bool bInitialized = false;
-	bool bHotSwapJustCompleted = false;
 	float CurrentTorqueScale = 1.0f;
 	double LastInferenceMilliseconds = 0.0;
-	float CrossfadeDurationSeconds = 0.0f;
-	float CrossfadeElapsedSeconds = 0.0f;
 	double EpisodeElapsedSeconds = 0.0;
 	FUERLControlTiming LastTiming;
 
 	FUERLSkeletalMeshRobotRuntime Robot;
 	FUERLPolicyCore ActivePipeline;
-	TUniquePtr<FUERLPolicyCore> PendingPipeline;
-	FUERLSkeletalMeshRobotRuntimeConfig PendingFinalRuntimeConfig;
-	TArray<float> UnionRawState;
 	TArray<float> AppliedTargets;
 	bool bUseAppliedTargets = false;
 	TArray<float> LastPreviousActionInput;

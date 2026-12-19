@@ -12,13 +12,20 @@ class USkeletalMeshComponent;
 class UWorld;
 
 /** Describe one named actuator used by an in-game SkeletalMesh robot. */
-struct FUERLSkeletalMeshRuntimeActuator
+struct UERLROBOT_API FUERLSkeletalMeshRuntimeActuator
 {
 	FName JointName;
+	FString TargetMode;
+	FString Unit;
+	FString Coordinate;
+	FString Axis;
 	double Stiffness = 0.0;
 	double Damping = 0.0;
 	double EffortLimit = 0.0;
 	double DefaultPosition = 0.0;
+
+	/** First field inconsistent with this drive, or nullptr. */
+	const TCHAR* InvalidField() const;
 };
 
 /** Select one generic robot observation by semantic type and reflected target name. */
@@ -98,6 +105,8 @@ public:
 	int32 StateWidth() const;
 	int32 ActuatorCount() const;
 	bool IsInitialized() const;
+	/** Return false once the live physics binding has been invalidated or destroyed. */
+	bool IsLiveBindingValid() const;
 	FName GetRootBodyName() const;
 	bool IsFixedBase() const;
 	const FUERLRobotTopology& GetTopology() const;

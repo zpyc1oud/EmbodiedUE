@@ -14,8 +14,6 @@ from rsl_rl.modules.distribution import GaussianDistribution
 
 @dataclass(slots=True)
 class _CudaGraphState:
-    """Static buffers and captured graph for zero-Python-overhead minibatch replay."""
-
     graph: torch.cuda.CUDAGraph
     key: tuple[int | bool, ...]
     s_oa: torch.Tensor
@@ -215,7 +213,6 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         s_ts = torch.zeros((), dtype=torch.float32, device=device)
         s_te = torch.zeros((), dtype=torch.float32, device=device)
 
-        # Preserve initial model weights and optimizer state across warmup runs so capture is zero-drift.
         all_params = self._actor_params + self._critic_params
         saved_params = [p.detach().clone() for p in all_params]
         saved_lr = float(self.learning_rate)
@@ -243,7 +240,6 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
             s_ts.add_(sl)
             s_te.add_(el)
 
-        # Populate static buffers with finite dummy values for safe warmup numerics.
         with torch.no_grad():
             s_oa.zero_()
             s_oc.zero_()
@@ -314,8 +310,6 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         )
 
     def update(self) -> dict[str, float]:
-        """Run exact fp32 PPO epochs over stored rollouts."""
-
         if not self._can_use_fast_path():
             return cast(dict[str, float], super().update())
 
@@ -412,8 +406,6 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         }
 
     def save(self) -> dict[str, Any]:
-        """Serialize models and optimizer state with portable float learning rate."""
-
         saved = cast(dict[str, Any], super().save())
         opt_state = saved.get("optimizer_state_dict")
         if isinstance(opt_state, dict) and "param_groups" in opt_state:
@@ -429,8 +421,6 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
         return saved
 
     def load(self, loaded_dict: dict[str, Any], load_cfg: dict[str, Any] | None, strict: bool) -> bool:
-        """Restore checkpoint state and rebind capturable LR / device optimizer step tensors."""
-
         result = bool(super().load(loaded_dict, load_cfg, strict))
         raw_lr = self.optimizer.param_groups[0]["lr"]
         self.learning_rate = float(raw_lr.item() if isinstance(raw_lr, torch.Tensor) else raw_lr)

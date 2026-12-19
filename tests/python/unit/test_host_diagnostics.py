@@ -1,5 +1,3 @@
-"""Static checks use filesystem fixtures, never a UE process."""
-
 import json
 from pathlib import Path
 
@@ -9,10 +7,10 @@ from uerl.host import HostProfile, check_host, resolve_host_profile
 
 
 def test_missing_host_paths_have_corrective_actions(tmp_path: Path) -> None:
-    profile = tmp_path / "host.toml"
-    profile.write_text("", encoding="utf-8")
+    config = tmp_path / ".uerl.toml"
+    config.write_text("ue_root = 'missing_ue'\nproject = 'missing.uproject'\n", encoding="utf-8")
     selected = resolve_host_profile(
-        profile_path=profile,
+        config_path=config,
         ue_executable=tmp_path / "missing.exe",
         project=tmp_path / "missing.uproject",
     )
@@ -40,9 +38,7 @@ def test_missing_empty_and_lfs_assets_fail_when_robot_is_requested(tmp_path: Pat
         asset.unlink()
     else:
         asset.write_bytes(contents)
-    # Default host check is robot-agnostic.
     assert check_host(selected).ok
-    # Explicit --robot cartpole dynamically validates the registered robot asset.
     report = check_host(selected, robot_ids=("cartpole",))
     failures = [check for check in report.checks if not check.ok]
     assert len(failures) == 1
@@ -103,9 +99,9 @@ def test_directory_instead_of_executable_fails(tmp_path: Path) -> None:
 
 
 def make_host(root: Path) -> HostProfile:
-    """Create dummy files, not usable UE binaries or valid UE content."""
     files = [
         "UE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe",
+        "UE/Engine/Build/BatchFiles/Build.bat",
         "UE/Engine/Content/Maps/Entry.umap",
         "host project/Binaries/Win64/UnrealEditor-UERLHost.dll",
         "host project/Plugins/UERLTraining/Binaries/Win64/UnrealEditor-UERLWorker.dll",
@@ -144,9 +140,9 @@ def make_host(root: Path) -> HostProfile:
         ),
         encoding="utf-8",
     )
-    profile = root / "host.toml"
-    profile.write_text(
-        "project = 'host project/UERLHost.uproject'\nue_executable = 'UE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'\n",
+    config = root / ".uerl.toml"
+    config.write_text(
+        "ue_root = 'UE'\nproject = 'host project/UERLHost.uproject'\n",
         encoding="utf-8",
     )
-    return resolve_host_profile(profile_path=profile)
+    return resolve_host_profile(config_path=config)

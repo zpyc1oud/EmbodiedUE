@@ -1,11 +1,3 @@
-"""End-to-end deploy parity: ReferencePolicyRunner vs reviewed expected corpus.
-
-Traverses ``tests/parity/cases/deploy/<task>/*.json``.
-Both Python and UE assert against committed ``expected_action`` /
-``expected_targets`` — not against each other.  Targets are flattened in
-action-plan command-field order, matching UE's packed physical vector.
-"""
-
 from __future__ import annotations
 
 import json
@@ -21,7 +13,7 @@ from uerl.policy.reference import ReferencePolicyRunner
 
 _CASES_ROOT = Path(__file__).resolve().parent / "cases" / "deploy"
 _REPO = Path(__file__).resolve().parents[2]
-_MIN_STEPS = 3  # AC_003: cover previous_action state advance
+_MIN_STEPS = 3
 
 
 def _deploy_case_files() -> list[Path]:
@@ -39,23 +31,8 @@ def test_deploy_parity_corpus_is_present() -> None:
     assert _deploy_case_files(), f"no deploy parity cases under {_CASES_ROOT}"
 
 
-def test_ac_parity_deploy_003_multistep_exceeds_history() -> None:
-    """AC_PARITY_DEPLOY_003: at least one sequence with >= 3 steps."""
-
-    cases = _deploy_case_files()
-    assert cases, "deploy corpus empty"
-    longest = 0
-    for path in cases:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        longest = max(longest, len(payload.get("steps", [])))
-    assert longest >= _MIN_STEPS, (
-        f"longest deploy sequence has {longest} steps; need >= {_MIN_STEPS} to exercise previous_action advance"
-    )
-
-
 @pytest.mark.parametrize("case_path", _deploy_case_files(), ids=lambda p: f"{p.parent.name}/{p.stem}")
-def test_ac_parity_deploy_001_002_004_python_onnx_matches_expected(case_path: Path) -> None:
-    """AC_PARITY_DEPLOY_001/002/004: Python ONNX matches reviewed expected."""
+def test_python_onnx_matches_expected(case_path: Path) -> None:
 
     payload = json.loads(case_path.read_text(encoding="utf-8"))
     assert "artifact" in payload and "steps" in payload

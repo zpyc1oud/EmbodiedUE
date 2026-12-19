@@ -117,6 +117,7 @@ namespace UERLRayGroundPrivate
 				{
 					Slot.Actors = *Actors;
 				}
+				Slot.bUseEndOnMiss = Binding.Slot.AtlasColumn != INDEX_NONE;
 				Slot.bUseDeploymentChannel = bDeploymentSlot && !bHasExplicitActors;
 				Slot.GroundTraceChannel = Binding.Slot.GroundTraceChannel;
 				Slot.CollisionProfile = Binding.Slot.CollisionProfile;
@@ -211,7 +212,7 @@ namespace UERLRayGroundPrivate
 			}
 			TArray<FVector> ImpactPointsCm;
 			if (!QueryUERLGroundHitsBatch_Locked(
-				Slot->World.Get(), PermittedComps, Query, StartsCm, EndsCm, TEXT("declared-ray"), ImpactPointsCm, OutError))
+				Slot->World.Get(), PermittedComps, Query, StartsCm, EndsCm, TEXT("declared-ray"), ImpactPointsCm, OutError, Slot->bUseEndOnMiss))
 			{
 				return false;
 			}
@@ -234,6 +235,7 @@ namespace UERLRayGroundPrivate
 			TArray<TWeakObjectPtr<UPrimitiveComponent>> CachedComponents;
 			FUERLSlotCollisionProfile CollisionProfile;
 			ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
+			bool bUseEndOnMiss = false;
 			bool bUseDeploymentChannel = false;
 			TArray<FHitResult> Hits;
 		};

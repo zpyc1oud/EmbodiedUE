@@ -1,10 +1,10 @@
-"""Install UERLEngine non-invasively, diagnose host physics/packaging, and apply opt-in changes."""
-
 from __future__ import annotations
 
 import json
+import shutil
+import stat
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -102,7 +102,6 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     assert any("skipped plugin" in line for line in second)
     assert any("skipped SK_PhantomX.uasset" in line for line in second)
 
-    # Explicit opt-in physics modification preserves stricter step/substeps and unrelated keys.
     install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
     ini = (game / "Config" / "DefaultEngine.ini").read_text(encoding="utf-8")
     assert "bTickPhysicsAsync=False" in ini
@@ -121,6 +120,114 @@ def test_existing_assets_and_stricter_physics_are_preserved_unless_forced(tmp_pa
     assert not marker.exists()
     assert (game / "Plugins" / "UERLEngine" / "UERLEngine.uplugin").read_text(encoding="utf-8") == '{"forced": true}\n'
     assert mesh.read_text(encoding="utf-8") == "new-mesh"
+
+
+@pytest.mark.parametrize("redirected", ["plugin", "plugins", "ancestor", "broken"])
+def test_force_install_refuses_redirected_destination(
+    redirected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, game = _layout(tmp_path)
+    outside = tmp_path / "separate fixture"
+    _write(outside / "do-not-change.txt", "outside")
+    if redirected == "plugins":
+        link = game / "Plugins"
+    elif redirected == "ancestor":
+        link = tmp_path / "linked game"
+    else:
+        link = game / "Plugins" / "UERLEngine"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link_target = {
+        "ancestor": game,
+        "broken": tmp_path / "missing",
+        "plugins": outside,
+        "plugin": outside,
+    }[redirected]
+    try:
+        link.symlink_to(link_target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink unavailable: {exc}")
+
+    # Never perform a replacement on a redirected path, even against the broken baseline.
+    def forbid_replacement(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("installer reached a write on a redirected destination")
+
+    monkeypatch.setattr(shutil, "rmtree", forbid_replacement)
+    monkeypatch.setattr(shutil, "copytree", forbid_replacement)
+    project = link if redirected == "ancestor" else game
+    with pytest.raises(project_installer.InstallError, match="redirect"):
+        project_installer.install(project_dir=project, repo_root=repo, force=True)
+
+    assert link.is_symlink()
+    assert (outside / "do-not-change.txt").read_text(encoding="utf-8") == "outside"
+    assert not list(outside.glob("UERLEngine*"))
+
+
+def test_force_install_refuses_junction_reparse_attribute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, game = _layout(tmp_path)
+    destination = game / "Plugins" / "UERLEngine"
+    _write(destination / "old.txt", "old")
+    path_lstat = Path.lstat
+
+    def lstat(path: Path) -> object:
+        info = path_lstat(path)
+        if path == destination.parent:
+            return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        return info
+
+    def forbid_replacement(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("installer reached a write on a reparse point")
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    monkeypatch.setattr(shutil, "rmtree", forbid_replacement)
+    monkeypatch.setattr(shutil, "copytree", forbid_replacement)
+    with pytest.raises(project_installer.InstallError, match="redirect"):
+        project_installer.install(project_dir=game, repo_root=repo, force=True)
+    assert (destination / "old.txt").read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.parametrize("fail_at", ["copy", "swap", "rollback", "after-swap"])
+def test_force_install_keeps_previous_plugin_when_replacement_fails(
+    fail_at: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, game = _layout(tmp_path)
+    destination = game / "Plugins" / "UERLEngine"
+    _write(destination / "old.txt", "old version")
+    project = game / "CleanGame.uproject"
+    before = project.read_bytes()
+    real_rename = Path.rename
+
+    def fail_copy(_src: Path, target: Path, **_kwargs: object) -> Path:
+        _write(target / "partially-copied.txt", "incomplete")
+        raise OSError("injected copy failure")
+
+    def rename(source: Path, target: Path) -> Path:
+        if target == destination and (
+            fail_at == "rollback" or (fail_at == "swap" and not (source / "old.txt").is_file())
+        ):
+            raise OSError("injected rename failure")
+        return real_rename(source, target)
+
+    def fail_enable(_project: Path) -> str:
+        raise OSError("injected project update failure")
+
+    if fail_at == "copy":
+        monkeypatch.setattr(shutil, "copytree", fail_copy)
+    elif fail_at == "after-swap":
+        monkeypatch.setattr(project_installer, "enable_plugins", fail_enable)
+    monkeypatch.setattr(Path, "rename", rename)
+    with pytest.raises(project_installer.InstallError) as error:
+        project_installer.install(project_dir=game, repo_root=repo, force=True)
+    assert project.read_bytes() == before
+    markers = list(game.rglob("old.txt"))
+    assert len(markers) == 1
+    assert markers[0].read_text(encoding="utf-8") == "old version"
+    if fail_at == "rollback":
+        assert not destination.exists()
+        assert str(markers[0].parent) in str(error.value)
+    else:
+        assert markers == [destination / "old.txt"]
+        assert sorted(item.name for item in destination.parent.iterdir()) == ["UERLEngine"]
+        assert not list(game.glob(".uerl-install-*"))
 
 
 def test_from_package_copies_the_given_directory(tmp_path: Path) -> None:
@@ -162,13 +269,11 @@ def test_preflight_is_read_only_and_classifies_default_ue58_as_advisory(tmp_path
     assert after["packaging"].passed is True
     assert after["packaging"].severity == "advisory"
 
-    # Strict mode promotes physics timing advisory to failure.
     strict_after = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
     assert strict_after["physics"].passed is False
     assert strict_after["physics"].severity == "fail"
     assert strict_after["physics"].tier == "InstabilityRisk"
 
-    # Opt-in physics + C++ target or prebuilt binary promotes checks to Ready/pass.
     install.upsert_physics_ini(game / "Config" / "DefaultEngine.ini")
     install.scaffold_game_module(game, game / "CleanGame.uproject")
     ready = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
@@ -176,7 +281,7 @@ def test_preflight_is_read_only_and_classifies_default_ue58_as_advisory(tmp_path
     assert ready["physics"].tier == "Ready"
 
 
-def test_preflight_accepts_matching_async_physics_and_prebuilt_game_binaries(tmp_path: Path) -> None:
+def test_preflight_rejects_async_physics_and_accepts_prebuilt_game_binaries(tmp_path: Path) -> None:
     install = _load()
     repo, game = _layout(tmp_path)
     install.install(project_dir=game, repo_root=repo)
@@ -190,9 +295,11 @@ def test_preflight_accepts_matching_async_physics_and_prebuilt_game_binaries(tmp
         "prebuilt",
     )
 
-    checks = {check.name: check for check in install.check_project(project_dir=game, strict_physics=True)}
-    assert checks["physics"].severity == "pass"
-    assert checks["physics"].tier == "Ready"
+    checks = {check.name: check for check in install.check_project(project_dir=game, strict_physics=False)}
+    assert not checks["physics"].passed
+    assert checks["physics"].severity == "fail"
+    assert checks["physics"].tier == "Unsupported"
+    assert "bTickPhysicsAsync" in checks["physics"].detail
     assert checks["packaging"].severity == "pass"
     assert "UnrealGame-UERLInterface.dll" in checks["packaging"].detail
 
@@ -208,7 +315,7 @@ def test_preflight_reports_invalid_artifact_and_physics_failure(tmp_path: Path) 
         ini_path.read_text(encoding="utf-8").replace("MaxSubsteps=7", "MaxSubsteps=1"),
         encoding="utf-8",
     )
-    artifact = tmp_path / "invalid.uerlpol"
+    artifact = tmp_path / "invalid.onnx"
     artifact.write_bytes(b"not an artifact")
 
     advisories = {
@@ -269,7 +376,6 @@ def test_preflight_rejects_invalid_physics_step_and_explicit_apply_repairs_it(tm
     assert not physics_check.passed
     assert physics_check.tier == "Unsupported"
 
-    # Dry-run plan shows exact diff without mutating disk.
     plan = installer.plan_physics_ini_changes(ini)
     assert plan.changed is True
     assert ("MaxSubstepDeltaTime", value, "0.005") in plan.changes
@@ -303,9 +409,9 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
     ini = game / "Config/DefaultEngine.ini"
     installer.upsert_physics_ini(ini)
     ini.write_text(ini.read_text().replace("MaxSubstepDeltaTime=0.005", f"MaxSubstepDeltaTime={host_dt}"))
-    fixture = REPO_ROOT / "tests/parity/cases/artifact/tiny_mlp.uerlpol"
+    fixture = REPO_ROOT / "tests/parity/cases/artifact/tiny_mlp.onnx"
     policy = replace(PolicyArtifact.read(fixture), timing=ArtifactTiming(physics_dt, 1, decimation))
-    artifact = tmp_path / "policy.uerlpol"
+    artifact = tmp_path / "policy.onnx"
     policy.write(artifact)
     before = ini.read_bytes()
 
@@ -314,7 +420,6 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
     assert not next(check for check in checks if check.name == "physics").passed
     assert ini.read_bytes() == before
 
-    # Explicit opt-in apply with artifact timing updates only required keys.
     installer.upsert_physics_ini(ini, timing=policy.timing)
     checks_after = installer.check_project(project_dir=game, artifact=artifact, strict_physics=True)
     assert next(check for check in checks_after if check.name == "physics").passed
@@ -324,7 +429,6 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
 
 
 def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -> None:
-    """Acceptance test: adding UERLEngine to an existing C++ game leaves physics/Source untouched."""
     repo, game = _layout(tmp_path)
     uproject = game / "ThirdPersonGame.uproject"
     (game / "CleanGame.uproject").unlink()
@@ -352,20 +456,16 @@ def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -
     )
     _write(ini_path, original_ini)
 
-    # 1. Default install keeps DefaultEngine.ini and Source/ untouched.
     assert deploy.main(["--project", str(game), "--repo-root", str(repo)]) == 0
     assert ini_path.read_text(encoding="utf-8") == original_ini
     assert (game / "Source" / "ThirdPersonGame.Target.cs").read_text(encoding="utf-8") == "// existing target\n"
 
-    # 2. Read-only --check returns 0 (non-strict advisory) and does not modify DefaultEngine.ini.
-    assert deploy.main(["--project", str(game), "--check"]) == 0
+    assert deploy.main(["--project", str(game), "--check"]) == 1
     assert ini_path.read_text(encoding="utf-8") == original_ini
 
-    # 3. --apply-physics --dry-run previews diff without modifying DefaultEngine.ini.
     assert deploy.main(["--project", str(game), "--apply-physics", "--dry-run"]) == 0
     assert ini_path.read_text(encoding="utf-8") == original_ini
 
-    # 4. Explicit --apply-physics updates only [PhysicsSettings] while preserving unrelated keys.
     assert deploy.main(["--project", str(game), "--apply-physics"]) == 0
     updated_ini = ini_path.read_text(encoding="utf-8")
     assert "GlobalDefaultGameMode=/Game/ThirdPerson/Blueprints/BP_ThirdPersonGameMode" in updated_ini

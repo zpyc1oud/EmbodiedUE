@@ -12,7 +12,6 @@ from ..core.config.canonical import to_jsonable
 from ..errors import ConfigError
 from .run_config import RESOLVED_CONFIG_FILENAME, RunConfigSource, load_run_config_source
 
-# Changes here affect process placement, evidence or the additional training budget.
 _ALLOWED_CHANGES = frozenset(
     {
         "session.mode",
@@ -73,8 +72,6 @@ class Continuation:
         *,
         launch_overrides: Mapping[str, str] | None = None,
     ) -> ResolvedRunConfig:
-        # First check explicit input separately: raw Worker arguments must not
-        # bypass map/physics restrictions. The host builder owns generated args.
         explicit = self.source.resolve({**overrides, "runner.checkpoint": str(self.checkpoint)}).config
         for change in self.changes(explicit, overrides):
             if change.path not in _ALLOWED_CHANGES and change.path != "session.worker_args":

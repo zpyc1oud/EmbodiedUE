@@ -1,10 +1,3 @@
-"""Independent SI acceptance calculations for completed physical traces.
-
-These functions consume measurements. They do not invoke product conversion,
-kinematics, drive-law, or observation code. Their unit tests are sensitivity
-checks; physical acceptance still requires a real UE trace.
-"""
-
 from __future__ import annotations
 
 import math
@@ -14,8 +7,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class JointConsistency:
-    """Signed position change, integrated velocity, and a fixed error budget."""
-
     displacement: float
     integrated_velocity: float
     error: float
@@ -36,15 +27,6 @@ def joint_consistency(
     physics_dt: float,
     absolute_budget: float = 0.008,
 ) -> JointConsistency:
-    """Compare unwrapped displacement with trapezoidal velocity integration.
-
-    Every row must belong to the next completed solver step. The integration
-    allowance is dt/2 times measured velocity variation; it cannot conceal a
-    persistent velocity offset in a stationary joint. Check every prefix so
-    opposite errors cannot cancel and later variation cannot relax an earlier
-    failure. A separate absolute
-    allowance accounts for accumulated pose readback error.
-    """
     if not (len(times) == len(positions) == len(velocities) and len(times) >= 3):
         raise ValueError("A complete trace needs at least three aligned samples")
     if not math.isfinite(physics_dt) or physics_dt <= 0:
@@ -86,12 +68,6 @@ def force_trajectory_matches(
     absolute_budget: float = 1e-4,
     relative_budget: float = 0.005,
 ) -> bool:
-    """Check every body's velocity after every independently declared force.
-
-    The first velocity row is the initial condition. Each force row contains
-    the force applied during the following solver step, one scalar axis per
-    named body. Callers fix the body order before they submit the commands.
-    """
     if len(velocities) != len(forces) + 1 or not forces or not masses:
         raise ValueError("Force trace has incomplete initial or terminal state")
     if not math.isfinite(physics_dt) or physics_dt <= 0:

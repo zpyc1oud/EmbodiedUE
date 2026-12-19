@@ -79,15 +79,11 @@ class ManagerBasedTask(DirectTask):
 
     @property
     def num_actions(self) -> int:
-        """Return the policy action width from the assembled ActionManager."""
-
         if self._actions is not None:
             return self._actions.policy_width
         return super().num_actions
 
     def use_command_source(self, source: CommandSource) -> None:
-        """Replace the command publisher before the observation plan is assembled."""
-
         if self._observations is not None:
             raise RuntimeError("command source is fixed once the task is assembled")
         super().use_command_source(source)
@@ -104,8 +100,6 @@ class ManagerBasedTask(DirectTask):
         robot_spec: RobotSpec,
         observation_shapes: ObservationShapeTable | None,
     ) -> None:
-        """Assemble managers in fixed order: action → observation → termination → reward."""
-
         if observation_shapes is None:
             raise ConfigError(
                 "ManagerBasedTask requires the UE observation shape table before binding RobotSpec",
@@ -125,7 +119,19 @@ class ManagerBasedTask(DirectTask):
         self._cfg = cfg
         self.robot_spec = robot_spec
         self.observation_shapes = observation_shapes
-        self._actions = ActionManager(cfg.actions, robot_spec)
+        actions = ActionManager(cfg.actions, robot_spec)
+        columns = [(joint, term.target_mode) for term in cfg.actions.terms.values() for joint in term.entity.joint_ids]
+        if len(columns) != len(robot_spec.actuators):
+            raise ConfigError("action column count differs from robot", code="ACTION_BINDING_MISMATCH", path="actions")
+        for index, ((joint, mode), actuator) in enumerate(zip(columns, robot_spec.actuators, strict=True)):
+            if joint != actuator.joint_index or mode != actuator.target_mode:
+                field = "joint" if joint != actuator.joint_index else "target_mode"
+                raise ConfigError(
+                    f"action column {index} does not match {actuator.joint} {actuator.target_mode}",
+                    code="ACTION_BINDING_MISMATCH",
+                    path=f"actions[{index}].{field}",
+                )
+        self._actions = actions
         declared = self._commands.channels()
         command_channels = {name: int(width) for name, width in declared.items()}
         self._observations = ObservationManager(
@@ -200,15 +206,11 @@ class ManagerBasedTask(DirectTask):
         )
 
     def enable_observation_corruption(self, generator: torch.Generator) -> None:
-        """Enable training-only observation noise on the assembled ObservationManager."""
-
         self._noise_generator = generator
         if self._observations is not None:
             self._observations.enable_corruption(generator)
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
-        """Evaluate this Task's TerminationManager."""
-
         if self._terminations is None:
             raise RuntimeError("ManagerBasedTask must bind RobotSpec before termination evaluation")
         return self._terminations.compute(context)
@@ -218,26 +220,18 @@ class ManagerBasedTask(DirectTask):
         context: StepContext,
         terminations: TerminationResult,
     ) -> torch.Tensor:
-        """Evaluate this Task's RewardManager."""
-
         return self._require_rewards().compute(self.context_with_command(context), terminations)
 
     def capture_reward_terms(self, enabled: bool) -> None:
-        """Toggle per-term reward value capture for step diagnostics."""
-
         if self._rewards is not None:
             self._rewards.capture_step_values = bool(enabled)
 
     def debug_reward_terms(self) -> Mapping[str, torch.Tensor] | None:
-        """Return per-term reward values captured during the last compute_rewards call."""
-
         if self._rewards is None:
             return None
         return self._rewards.debug_step_values
 
     def episode_reward_log(self, reset_mask: torch.Tensor) -> dict[str, float]:
-        """Pop episode-summed reward metrics for rows reset in ``reset_mask``."""
-
         if self._rewards is None:
             return {}
         return dict(self._rewards.episode_log(reset_mask))
@@ -247,8 +241,6 @@ class ManagerBasedTask(DirectTask):
         reset_mask: torch.Tensor,
         post_reset_values: Mapping[str, torch.Tensor],
     ) -> dict[str, Any]:
-        """Notify task-owned managers after selected Slots enter post-reset state."""
-
         extras = dict(super().on_reset(reset_mask, post_reset_values) or {})
         if self._actions is not None:
             extras.update(self._actions.reset(reset_mask))
@@ -261,18 +253,39 @@ class ManagerBasedTask(DirectTask):
         return extras
 
     @property
-    def capabilities(self) -> TaskCapabilities:
-        """Report train/evaluate/export support for a ManagerBasedTask."""
-
-        manager_ready = (
+    def _managers_ready(self) -> bool:
+        return (
             self._actions is not None
             and self._observations is not None
             and self._terminations is not None
             and self._rewards is not None
         )
-        custom_action = type(self).preprocess_actions is not ManagerBasedTask.preprocess_actions
-        custom_observation = type(self).build_observations is not ManagerBasedTask.build_observations
-        if not manager_ready:
+
+    def _policy_overrides(self) -> tuple[str, ...]:
+        cls = type(self)
+        return tuple(
+            name
+            for name, changed in (
+                ("preprocess_actions", cls.preprocess_actions is not ManagerBasedTask.preprocess_actions),
+                ("build_observations", cls.build_observations is not ManagerBasedTask.build_observations),
+                ("observation_plan", cls.observation_plan is not ManagerBasedTask.observation_plan),
+                ("action_plan", cls.action_plan is not ManagerBasedTask.action_plan),
+                ("capabilities", cls.capabilities is not ManagerBasedTask.capabilities),
+            )
+            if changed
+        )
+
+    @property
+    def clean_export_declarations(self) -> tuple[ObservationPlan, ActionPlan, ControlInterface] | None:
+        if not self._managers_ready or self._policy_overrides():
+            return None
+        if self._cfg is None or self._cfg.control_interface is None:
+            return None
+        return self.observation_plan, self.action_plan, self.control_interface
+
+    @property
+    def capabilities(self) -> TaskCapabilities:
+        if not self._managers_ready:
             return TaskCapabilities(
                 train=TaskCapability(
                     CapabilityStatus.UNKNOWN,
@@ -289,37 +302,19 @@ class ManagerBasedTask(DirectTask):
             )
 
         runtime_capability = TaskCapability(CapabilityStatus.SUPPORTED)
-        custom_execution = tuple(
-            name
-            for name, overridden in (
-                ("preprocess_actions", custom_action),
-                ("build_observations", custom_observation),
-            )
-            if overridden
-        )
-        custom_plan = (
-            type(self).observation_plan is not ManagerBasedTask.observation_plan
-            or type(self).action_plan is not ManagerBasedTask.action_plan
-        )
-        if custom_execution:
+        if overrides := self._policy_overrides():
             plan_capability = TaskCapability(
                 CapabilityStatus.UNKNOWN,
-                "Python execution override(s) "
-                + ", ".join(custom_execution)
-                + " may differ from Manager plans; plan equivalence is not established",
+                f"Python override(s) {', '.join(overrides)} may differ from Manager plans; "
+                "plan equivalence is not established",
             )
-        elif self._observations is not None and self._observations.corruption_enabled:
+        elif self._require_observations().corruption_enabled:
             plan_capability = TaskCapability(
                 CapabilityStatus.UNKNOWN,
                 "training-only observation corruption is enabled; disable corruption before export",
             )
-        elif not custom_plan:
-            plan_capability = TaskCapability(CapabilityStatus.SUPPORTED)
         else:
-            plan_capability = TaskCapability(
-                CapabilityStatus.UNKNOWN,
-                "custom plan properties are present, but their execution equivalence is not established",
-            )
+            plan_capability = TaskCapability(CapabilityStatus.SUPPORTED)
         return TaskCapabilities(
             train=runtime_capability,
             evaluate=runtime_capability,
@@ -343,32 +338,22 @@ class ManagerBasedTask(DirectTask):
 
     @property
     def reward_manager(self) -> RewardManager | None:
-        """Return the assembled RewardManager, if any."""
-
         return self._rewards
 
     @property
     def termination_manager(self) -> TerminationManager | None:
-        """Return the assembled TerminationManager, if any."""
-
         return self._terminations
 
     @property
     def observation_plan(self) -> ObservationPlan:
-        """Return the assembled policy observation plan."""
-
         return self._require_observations().plan
 
     @property
     def action_plan(self) -> ActionPlan:
-        """Return the assembled physical action plan."""
-
         return self._require_actions().plan
 
     @property
     def control_interface(self) -> ControlInterface:
-        """Return the declarative game-facing control interface for export."""
-
         if self._cfg is not None and self._cfg.control_interface is not None:
             return self._cfg.control_interface
         raise ConfigError(

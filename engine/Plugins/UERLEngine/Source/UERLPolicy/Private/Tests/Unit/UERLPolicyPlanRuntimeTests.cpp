@@ -153,7 +153,6 @@ bool FUERLPolicyPlanRuntimeCompileErrorsTest::RunTest(const FString& Parameters)
 	};
 
 	{
-		// Missing slot reference: concat input names a slot that no op produces.
 		FUERLObservationPlan Plan;
 		Plan.PlanVersion = 1;
 		Plan.StateRequirements = {TEXT("robot.body.base_link.body_pose")};
@@ -166,13 +165,11 @@ bool FUERLPolicyPlanRuntimeCompileErrorsTest::RunTest(const FString& Parameters)
 
 		FUERLPlanRuntime Runtime;
 		FString Error;
-		// Structural Validate fails first on unknown slot — still a compile error.
 		TestFalse(TEXT("missing slot fails Compile"), Runtime.Compile(Plan, Available, Error));
 		TestTrue(TEXT("missing slot mentioned"), Error.Contains(TEXT("missing_slot")));
 	}
 
 	{
-		// Width mismatch: concat declares wrong width.
 		FUERLObservationPlan Plan = MakeSelectConcatPlan();
 		Plan.Ops[2].Width = 9;
 		Plan.GroupWidths[TEXT("policy")] = 9;
@@ -184,7 +181,6 @@ bool FUERLPolicyPlanRuntimeCompileErrorsTest::RunTest(const FString& Parameters)
 	}
 
 	{
-		// Field not in AvailableState.
 		FUERLObservationPlan Plan;
 		Plan.PlanVersion = 1;
 		Plan.StateRequirements = {TEXT("robot.body.base_link.body_pose")};
@@ -251,8 +247,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLPolicyPlanRuntimePreviousActionFirstFrameTest::RunTest(const FString& Parameters)
 {
-	// Episode reset is the controller's duty: pass zero PreviousAction on the
-	// first Execute after Reset. PlanRuntime does not cache previous_action.
 	RegisterBuiltinPlanOperators();
 
 	FUERLObservationPlan Plan;
@@ -320,7 +314,6 @@ bool FUERLPolicyPlanRuntimePreviousActionResetClearsResidueTest::RunTest(const F
 	}
 	TestEqual(TEXT("mid[0]"), Mid[0], 0.5f);
 
-	// Controller Reset(): re-supply zeros — operator must not retain prior values.
 	TArray<float> Zeros = {0.f, 0.f, 0.f};
 	FUERLPlanInputs ResetInputs;
 	ResetInputs.PreviousAction = Zeros;
@@ -473,4 +466,4 @@ bool FUERLPolicyPlanRuntimeControlFrameDtValidationTest::RunTest(const FString& 
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

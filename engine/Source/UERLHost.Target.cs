@@ -1,4 +1,3 @@
-// UERLHost 最小 Worker 宿主游戏 Target。
 using UnrealBuildTool;
 using System.Collections.Generic;
 

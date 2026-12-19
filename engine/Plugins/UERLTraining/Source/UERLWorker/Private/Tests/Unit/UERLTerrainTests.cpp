@@ -161,8 +161,6 @@ bool FUERLTerrainGeneratorTest::RunTest(const FString& Parameters)
 			SharedPlans[1].Meshes[0].SlotId, INDEX_NONE);
 	}
 
-	// Regression: changing downsampled_scale must change the spatial frequency
-	// while preserving the fine output grid resolution.
 	FUERLTerrainConfig CoarseSampleConfig = Config;
 	CoarseSampleConfig.Tiers[1].Params = MakeHeightfieldParams(0.5);
 	TArray<FUERLTerrainTierPlan> CoarseSamplePlans;
@@ -547,8 +545,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FUERLTerrainCatalogTest::RunTest(const FString& Parameters)
 {
-	// Prove all four catalog terrains actually produce geometry in UE:
-	// level 0 plane, 1 smooth heightfield, 2 blocky boxes, 3 hand-placed explicit boxes.
 	FUERLTerrainConfig Config;
 	Config.NumLevels = 4;
 	Config.CellSize[0] = 4.0;
@@ -585,7 +581,6 @@ bool FUERLTerrainCatalogTest::RunTest(const FString& Parameters)
 		MakeShared<FJsonValueNumber>(0.05), MakeShared<FJsonValueNumber>(0.2) });
 	Boxes.Params->SetBoolField(TEXT("holes"), false);
 
-	// Hand-placed obstacles enter through the boxes primitive's explicit escape hatch.
 	FUERLTerrainTierConfig& Explicit = Config.Tiers.AddDefaulted_GetRef();
 	Explicit.Level = 3;
 	Explicit.Primitive = EUERLTerrainPrimitive::Boxes;
@@ -618,7 +613,6 @@ bool FUERLTerrainCatalogTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Each terrain must land non-empty geometry.
 	TestEqual(TEXT("plane spawns solid geometry"), Plans[0].Boxes.Num(), 2);
 	TestEqual(TEXT("heightfield spawns one mesh per Slot"), Plans[1].Meshes.Num(), 2);
 	TestTrue(TEXT("smooth heightfield mesh carries vertices"),
@@ -657,15 +651,12 @@ bool FUERLTerrainCatalogTest::RunTest(const FString& Parameters)
 			const FVector& A = HeightfieldMesh.VerticesMeters[HeightfieldMesh.Triangles[TriangleIndex]];
 			const FVector& B = HeightfieldMesh.VerticesMeters[HeightfieldMesh.Triangles[TriangleIndex + 1]];
 			const FVector& C = HeightfieldMesh.VerticesMeters[HeightfieldMesh.Triangles[TriangleIndex + 2]];
-			// This is the same winding convention used by UE's procedural-mesh
-			// tangent calculation: (B-C) x (A-C) must point upward.
 			bFacesUpward = ((B - C) ^ (A - C)).Z > 0.0;
 		}
 		TestTrue(TEXT("heightfield triangles face upward"), bFacesUpward);
 		AddInfo(FString::Printf(TEXT("heightfield Z range: %.4f..%.4f m"), MinimumHeight, MaximumHeight));
 	}
 	TestTrue(TEXT("blocky boxes spawn solid geometry"), Plans[2].Boxes.Num() > 0);
-	// Explicit obstacle: one hand-placed box per Slot, at the requested extent.
 	TestEqual(TEXT("explicit obstacles spawn one box per Slot"), Plans[3].Boxes.Num(), 2);
 	if (Plans[3].Boxes.Num() > 0)
 	{
@@ -673,7 +664,6 @@ bool FUERLTerrainCatalogTest::RunTest(const FString& Parameters)
 			Plans[3].Boxes[0].ExtentMeters, FVector(0.2, 0.2, 0.15));
 	}
 
-	// Determinism across the whole catalog.
 	bool bDeterministic = true;
 	for (int32 TierIndex = 0; TierIndex < Plans.Num() && bDeterministic; ++TierIndex)
 	{

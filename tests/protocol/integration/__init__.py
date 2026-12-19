@@ -1,1 +1,1 @@
-"""Run Bridge integration tests."""
+pass

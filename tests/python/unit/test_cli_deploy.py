@@ -1,5 +1,3 @@
-"""Verify deploy prepares a project, separates check/apply/init actions, and prints import commands."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,12 +6,13 @@ from types import SimpleNamespace
 import pytest
 
 from uerl.cli import deploy
+from uerl.host import profile as host_profile_module
 from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
 
 def _artifact_tree(root: Path) -> tuple[Path, Path]:
     run_directory = root / "runs" / PHANTOMX_TASK_ID / "20260923-150000-walk"
-    artifact = run_directory / "exported" / f"{PHANTOMX_TASK_ID}.uerlpol"
+    artifact = run_directory / "exported" / f"{PHANTOMX_TASK_ID}.onnx"
     artifact.parent.mkdir(parents=True)
     artifact.write_bytes(b"artifact")
     (run_directory / "command.txt").write_text("train\n", encoding="utf-8")
@@ -29,9 +28,12 @@ def test_deploy_check_prints_the_import_command_without_installing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    config_file = tmp_path / ".uerl.toml"
+    config_file.write_text('ue_root = "UE_5.8"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, artifact = _artifact_tree(tmp_path)
+    fixture = Path(__file__).resolve().parents[2] / "parity/cases/artifact/tiny_mlp.onnx"
+    artifact.write_bytes(fixture.read_bytes())
     seen: dict[str, object] = {}
 
     def check_project(*, project_dir: Path, artifact: Path | None) -> tuple[SimpleNamespace, ...]:
@@ -100,6 +102,40 @@ def test_deploy_apply_physics_dry_run_and_apply(
     assert "bSubstepping=True" in ini_path.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("mode", [["--check"], ["--apply-physics", "--dry-run"], ["--apply-physics"]])
+@pytest.mark.parametrize("failure", ["unannotated", "corrupt", "unreadable", "missing"])
+def test_deploy_rejects_explicit_invalid_physics_policy_before_planning(
+    failure: str, mode: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from uerl.policy.artifact import PolicyArtifact
+
+    project, artifact = _artifact_tree(tmp_path)
+    ini = project.parent / "Config" / "DefaultEngine.ini"
+    ini.parent.mkdir()
+    ini.write_bytes(b"[/Script/Engine.PhysicsSettings]\nbTickPhysicsAsync=True\n")
+    before = ini.read_bytes()
+    if failure == "unannotated":
+        from tests.python.builders import build_tiny_mlp_onnx
+
+        artifact.write_bytes(build_tiny_mlp_onnx(4, 2))
+    elif failure == "unreadable":
+
+        def denied(_path: Path) -> PolicyArtifact:
+            raise PermissionError("injected permission denial")
+
+        monkeypatch.setattr(PolicyArtifact, "read", denied)
+    elif failure == "missing":
+        artifact = artifact.with_name("missing.onnx")
+
+    assert deploy.main(["--project", str(project), "--artifact", str(artifact), *mode]) == 1
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "[FAIL]" in output
+    assert "[IMPACT]" not in output
+    assert "[DIFF]" not in output
+    assert ini.read_bytes() == before
+
+
 def test_deploy_import_stops_when_the_editor_is_missing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -131,17 +167,16 @@ def test_deploy_import_stops_when_the_editor_is_missing(
     assert "Unreal Editor not found" in capsys.readouterr().out
 
 
-def test_deploy_uses_host_profile_and_allows_explicit_override(
+def test_deploy_uses_repo_config_and_allows_explicit_override(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    config_file = tmp_path / ".uerl.toml"
+    config_file.write_text('ue_root = "ConfiguredUE"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, _artifact = _artifact_tree(tmp_path)
-    profile = tmp_path / "host.toml"
-    profile.write_text('ue_executable = "Engine/Binaries/Win64/CustomEditor-Cmd.exe"\n', encoding="utf-8")
     override_editor = tmp_path / "OverrideEditor.exe"
 
     monkeypatch.setattr(
@@ -161,14 +196,12 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
                 PHANTOMX_TASK_ID,
                 "--artifact",
                 "latest",
-                "--host-profile",
-                str(profile),
             ]
         )
         == 0
     )
     out_profile = capsys.readouterr().out
-    assert str((tmp_path / "Engine/Binaries/Win64/CustomEditor-Cmd.exe").resolve()) in out_profile
+    assert str((tmp_path / "ConfiguredUE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()) in out_profile
 
     assert (
         deploy.main(
@@ -180,8 +213,6 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
                 PHANTOMX_TASK_ID,
                 "--artifact",
                 "latest",
-                "--host-profile",
-                str(profile),
                 "--ue-executable",
                 str(override_editor),
             ]
@@ -190,7 +221,7 @@ def test_deploy_uses_host_profile_and_allows_explicit_override(
     )
     out_override = capsys.readouterr().out
     assert str(override_editor.resolve()) in out_override
-    assert "CustomEditor-Cmd.exe" not in out_override
+    assert "ConfiguredUE" not in out_override
 
 
 def test_deploy_init_cpp_target_dry_run_and_apply(
@@ -218,7 +249,7 @@ def test_deploy_init_cpp_target_dry_run_and_apply(
 @pytest.mark.parametrize(
     "flags",
     [
-        ["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol", "--import"],
+        ["--project", "Game.uproject", "--check", "--artifact", "policy.onnx", "--import"],
         ["--project", "Game.uproject", "--check", "--init-cpp-target"],
         ["--project", "Game.uproject", "--check", "--apply-physics"],
         ["--project", "Game.uproject", "--dry-run"],

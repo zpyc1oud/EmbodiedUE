@@ -17,14 +17,10 @@ from uerl.errors import ConfigError
 
 from .base import ManagerBase, ResettableTerm
 
-# Episode metric keys match Isaac Lab's RewardManager extras prefix so training
-# dashboards and ticket-28 PhantomX metric migration stay character-stable.
 _EPISODE_REWARD_PREFIX = "Episode_Reward/"
 
 
 class _PreparedRewardTerm:
-    """One assembled reward term with resolved params."""
-
     __slots__ = ("name", "func", "weight", "params", "consumes_terminations", "time_mode")
 
     def __init__(
@@ -110,13 +106,9 @@ class RewardManager(ManagerBase):
 
     @property
     def active_terms(self) -> list[str]:
-        """Return ordered active reward term names."""
-
         return list(self._term_names)
 
     def get_term_cfg(self, term_name: str) -> RewTermCfg:
-        """Return the configuration of ``term_name``."""
-
         cfg = self._term_cfgs.get(term_name)
         if cfg is None:
             raise ConfigError(
@@ -127,8 +119,6 @@ class RewardManager(ManagerBase):
         return cfg
 
     def set_term_cfg(self, term_name: str, cfg: RewTermCfg) -> None:
-        """Replace the configuration of ``term_name`` and refresh its runtime term."""
-
         if term_name not in self._terms_by_name:
             raise ConfigError(
                 f"unknown reward term {term_name!r}",
@@ -154,8 +144,6 @@ class RewardManager(ManagerBase):
         self._terms_by_name[term_name] = updated
 
     def term_weight(self, name: str) -> float:
-        """Return the current weight of a named reward term."""
-
         term = self._terms_by_name.get(name)
         if term is None:
             raise ConfigError(
@@ -166,8 +154,6 @@ class RewardManager(ManagerBase):
         return float(term.weight)
 
     def set_term_weight(self, name: str, weight: float) -> None:
-        """Update a named reward term's weight in place (e.g. from curriculum)."""
-
         term = self._terms_by_name.get(name)
         if term is None:
             raise ConfigError(
@@ -186,8 +172,6 @@ class RewardManager(ManagerBase):
         self._term_cfgs[name] = replace(self._term_cfgs[name], weight=value)
 
     def set_term_param(self, term_name: str, param_name: str, value: Any) -> None:
-        """Update a named reward term's parameter (or ``weight``) in place."""
-
         if param_name == "weight":
             self.set_term_weight(term_name, float(value))
             return
@@ -208,8 +192,6 @@ class RewardManager(ManagerBase):
         ctx: StepContext,
         terminations: TerminationResult,
     ) -> Mapping[str, torch.Tensor]:
-        """Return per-term ``weight × value`` for the current step."""
-
         values: dict[str, torch.Tensor] = {}
         for term in self._terms:
             if term.consumes_terminations:
@@ -231,8 +213,6 @@ class RewardManager(ManagerBase):
         ctx: StepContext,
         terminations: TerminationResult,
     ) -> torch.Tensor:
-        """Return per-row total reward; accumulate episode sums for logging."""
-
         rows = ctx.episode_steps.shape[0]
         parts = self.term_step_values(ctx, terminations)
         self.debug_step_values = parts if self.capture_step_values else None
@@ -253,8 +233,6 @@ class RewardManager(ManagerBase):
         return total
 
     def episode_log(self, reset_mask: torch.Tensor) -> Mapping[str, float]:
-        """Mean per-term episode sum over rows marked finished (pre-reset)."""
-
         if reset_mask.dtype != torch.bool:
             raise ConfigError(
                 "reset_mask must be a boolean tensor",
@@ -270,8 +248,6 @@ class RewardManager(ManagerBase):
         return finished
 
     def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
-        """Return pre-reset episode reward logs, zero episode sums, and reset stateful terms."""
-
         if mask is None:
             extras: dict[str, Any] = {}
             if self._episode_sums:

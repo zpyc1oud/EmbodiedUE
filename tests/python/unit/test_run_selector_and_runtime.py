@@ -1,5 +1,3 @@
-"""Verify Run checkpoint selection and derived deployment actuator metadata."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -99,7 +97,7 @@ def test_play_infers_enabled_external_task_from_saved_run(
 ) -> None:
     from dataclasses import replace
 
-    external_task_id = "example.external-cartpole-v0"
+    external_task_id = "example.external-cartpole"
     builtin_registration = create_default_registry().resolve(CARTPOLE_TASK_ID)
     registry = TaskRegistry()
     registry.register(replace(builtin_registration, task_id=external_task_id, task_version="0.1.0"))

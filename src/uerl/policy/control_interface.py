@@ -1,4 +1,4 @@
-"""Gameplay control-interface schema models for ``.uerlpol`` artifacts."""
+"""Gameplay control-interface schema models for ``.onnx`` artifacts."""
 
 from __future__ import annotations
 

@@ -242,7 +242,6 @@ void FUERLPolicyViewportOverlayController::AttachToActiveViewports()
 		return;
 	}
 
-	// Prune expired viewports and skip if already attached.
 	AttachedOverlays.RemoveAll([](const TPair<TWeakPtr<SLevelViewport>, TSharedPtr<SWidget>>& Entry)
 	{
 		return !Entry.Key.IsValid();
@@ -389,7 +388,7 @@ FReply FUERLPolicyViewportOverlayController::HandleApplyPhysicsClicked()
 {
 	FString Summary;
 	const bool bOk = UERLPolicyEditorChecks::ConfirmAndApplyRecommendedDeployPhysicsSettings(nullptr, Summary);
-	RefreshCachedStatusIfNeeded(/*bForce=*/true);
+	RefreshCachedStatusIfNeeded(true);
 	FNotificationInfo Info(FText::FromString(Summary));
 	Info.bFireAndForget = true;
 	Info.ExpireDuration = 5.0f;

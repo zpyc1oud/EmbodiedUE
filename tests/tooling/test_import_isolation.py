@@ -1,5 +1,3 @@
-"""Verify lightweight import isolation, lazy public exports, and absence of circular imports."""
-
 from __future__ import annotations
 
 import os
@@ -23,12 +21,14 @@ class RejectTorch(importlib.abc.MetaPathFinder):
             raise AssertionError("host-only import attempted to load torch")
 sys.meta_path.insert(0, RejectTorch())
 import uerl
-from uerl.host import resolve_host_profile
-from scripts.test_runner_support import StageResult, positive_seconds
+from uerl.host import init_host_profile, resolve_host_profile
+from scripts.testing.test_runner_support import StageResult, positive_seconds
 assert "torch" not in sys.modules
 assert positive_seconds("2") == 2.0
 assert StageResult("native").status == "not_run"
 assert resolve_host_profile is not None
+assert init_host_profile is not None
+assert uerl.init is init_host_profile
 assert "UERLDirectEnv" in dir(uerl)
 try:
     uerl.no_such_public_type
@@ -110,12 +110,42 @@ for name in uerl.__all__:
 """,
     ),
     (
+        "check_task_without_algorithm_imports",
+        """
+import contextlib
+import importlib.abc
+import io
+import json
+import sys
+
+class RejectAlgorithm(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".")[0] in {"rsl_rl", "external_example"}:
+            raise AssertionError(f"task preflight imported {fullname}")
+
+sys.meta_path.insert(0, RejectAlgorithm())
+from uerl.cli.main import main
+
+option = "--runner.parameters.algorithm_class_name"
+for task, override, objective in (
+    ("UERL-CartPole-Direct", [], "per_step"),
+    ("UERL-PhantomX-Walk", [], "phantomx_physical_time_v1"),
+    ("UERL-CartPole-Direct", [option, "external_example:PPO"], "external_unverified"),
+):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert main(["check", "task", task, "--json", *override]) == 0
+    assert json.loads(out.getvalue())["algorithm"]["objective"] == objective
+assert main(["check", "task", "UERL-PhantomX-Walk", option, "rsl_rl.algorithms.ppo:PPO"]) == 1
+assert "uerl.training.rsl_rl" not in sys.modules
+""",
+    ),
+    (
         "runtime_config_without_policy_learning",
         """
 import sys
 from pathlib import Path
 from uerl.training import build_launch_overrides, build_run_config
-config = build_run_config('UERL-PhantomX-Walk-v0', overrides={'worker.slot_count': '64'})
+config = build_run_config('UERL-PhantomX-Walk', overrides={'worker.slot_count': '64'})
 assert config.worker.slot_count == 64
 launch = build_launch_overrides(
     ue_executable=Path('UE.exe'),
@@ -143,7 +173,6 @@ assert 'rsl_rl' in sys.modules
     ids=[case[0] for case in _IMPORT_ISOLATION_CASES],
 )
 def test_import_isolation(case_id: str, source: str) -> None:
-    """Verify each entry point respects lazy import boundaries in a fresh interpreter."""
     del case_id
     env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(REPO / "src"), str(REPO)))}
     result = subprocess.run(

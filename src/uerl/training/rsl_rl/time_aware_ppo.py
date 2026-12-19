@@ -8,9 +8,8 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
+from ..configuration import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 from .fast_ppo import FastPPO
-
-PHANTOMX_PHYSICAL_TIME_OBJECTIVE = "phantomx_physical_time_v1"
 
 
 class TimeAwarePPO(FastPPO):
@@ -33,8 +32,6 @@ class TimeAwarePPO(FastPPO):
         dones: torch.Tensor,
         extras: dict[str, Any],
     ) -> None:
-        """Record the transition and use its physical-time discount for timeout bootstrap."""
-
         transition_dt = float(extras["transition_dt"])
         if not math.isfinite(transition_dt) or transition_dt <= 0.0:
             raise ValueError("transition_dt must be finite and positive")
@@ -50,8 +47,6 @@ class TimeAwarePPO(FastPPO):
         self._time_factors.append((discount, trace))
 
     def compute_returns(self, obs: TensorDict) -> None:
-        """Compute PPO targets with each completed transition's discount and trace."""
-
         storage = self.storage
         if len(self._time_factors) != storage.num_transitions_per_env:
             raise ValueError("rollout transition times do not match storage length")
@@ -71,8 +66,6 @@ class TimeAwarePPO(FastPPO):
             storage.advantages = (storage.advantages - storage.advantages.mean()) / (storage.advantages.std() + 1e-8)
 
     def update(self) -> dict[str, float]:
-        """Release time factors together with RSL-RL's rollout storage."""
-
         losses = super().update()
         self._time_factors.clear()
         return losses

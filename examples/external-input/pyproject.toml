@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "uerl-example-input"
 version = "0.1.0"
-description = "Independent numeric input declaration example for EmbodiedUE"
+description = "Independent numeric input declaration example for KineGen"
 requires-python = ">=3.11,<3.12"
 dependencies = ["ue-rl-engine==0.1.0"]
 

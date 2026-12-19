@@ -30,7 +30,7 @@ namespace UERLGenericRobotStateFieldsDetail
 		FUERLFieldDescriptor Field;
 		const TCHAR* Namespace = TEXT("body");
 		Field.Name = FName(*FString::Printf(
-			TEXT("robot.%s.%s.%s"), Namespace, *BodyName.ToString(), UERLObservationTypeName(Type)));
+			TEXT("robot.%s.%s.%s"), Namespace, *BodyName.ToString().ToLower(), UERLObservationTypeName(Type)));
 		if (Width > 1)
 		{
 			Field.Shape = { Width };
@@ -59,7 +59,7 @@ namespace UERLGenericRobotStateFieldsDetail
 	{
 		FUERLFieldDescriptor Field;
 		Field.Name = FName(*FString::Printf(
-			TEXT("robot.joint.%s.%s"), *JointName.ToString(), UERLObservationTypeName(Type)));
+			TEXT("robot.joint.%s.%s"), *JointName.ToString().ToLower(), UERLObservationTypeName(Type)));
 		Field.Unit = Unit;
 		Field.CoordinateFrame = CoordinateFrame;
 		Field.Semantic = UERLObservationTypeName(Type);
@@ -148,12 +148,11 @@ namespace UERLGenericRobotStateFieldsDetail
 				*Actuator.JointName.ToString(), *Actuator.Unit, *ExpectedUnit);
 			return false;
 		}
-		const FString ExpectedMode = Actuator.Stiffness > 0.0 ? TEXT("position") : TEXT("effort");
-		if (Actuator.TargetMode != ExpectedMode)
+		if ((Actuator.TargetMode == TEXT("position") && Actuator.Stiffness <= 0.0)
+			|| (Actuator.TargetMode == TEXT("effort") && Actuator.Stiffness != 0.0))
 		{
-			OutError = FString::Printf(
-				TEXT("generic Robot actuator '%s' has target mode '%s', expected '%s'"),
-				*Actuator.JointName.ToString(), *Actuator.TargetMode, *ExpectedMode);
+			OutError = FString::Printf(TEXT("generic Robot actuator '%s' has incompatible target mode and stiffness"),
+				*Actuator.JointName.ToString());
 			return false;
 		}
 		if (Joint.bHasPositionLimit

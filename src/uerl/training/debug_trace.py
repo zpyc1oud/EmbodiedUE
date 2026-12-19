@@ -11,7 +11,6 @@ import yaml
 
 
 def tensor_values(value: Any) -> Any:
-    """Copy tensors immediately; preserve dimensions, dtypes, and named fields."""
     if isinstance(value, torch.Tensor):
         return {"shape": list(value.shape), "dtype": str(value.dtype), "data": value.detach().cpu().tolist()}
     if isinstance(value, Mapping):
@@ -52,7 +51,6 @@ class TrainingDebugRecorder:
             self._events += 1
 
     def snapshot(self, name: str, state: Mapping[str, object]) -> str:
-        """Save tensor model/optimizer state separately from readable step evidence."""
         path = self.path.with_name(f"{self.path.stem}-{name}.pt")
         with path.open("xb") as output:
             torch.save(state, output)

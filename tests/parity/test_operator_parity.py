@@ -1,12 +1,3 @@
-"""Cross-language operator parity: Python PlanExecutor vs reviewed expected.
-
-Traverses ``tests/parity/cases/<operator>/*.json`` (skips structure/artifact).
-Both sides assert against the reviewed ``expected`` field — not against each other.
-
-Negative cases use ``expected_error`` instead of ``expected``:
-``{"phase": "compile"|"execute", "contains": "<substring>"}``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +28,6 @@ _SKIP_CATEGORIES = frozenset(
 
 
 def _operator_case_files() -> list[Path]:
-    """Data-driven discovery — new operator dirs are picked up automatically."""
 
     if not _CASES_ROOT.is_dir():
         return []
@@ -53,7 +43,6 @@ def _operator_case_files() -> list[Path]:
 
 
 def test_operator_parity_corpus_is_present() -> None:
-    """Zero cases must fail — empty traversal would otherwise go green."""
 
     assert _CASES_ROOT.is_dir(), f"missing parity cases root: {_CASES_ROOT}"
     assert _operator_case_files(), f"no operator parity cases under {_CASES_ROOT}"
@@ -81,10 +70,8 @@ def _raw_state_from_layout(
 
 
 @pytest.mark.parametrize("case_path", _operator_case_files(), ids=lambda path: f"{path.parent.name}/{path.stem}")
-def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
-    """AC_PARITY_OP_*: PlanExecutor matches reviewed expected, or expected_error."""
+def test_python_matches_expected(case_path: Path) -> None:
 
-    # Arrange — corrupt / missing JSON must fail, not skip
     try:
         payload = json.loads(case_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -156,7 +143,6 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
     assert isinstance(expected, list), f"{case_path.name} 'expected' must be a list"
     tolerance = float(payload.get("tolerance", 2.0e-5))
 
-    # Act
     groups = PlanExecutor(plan, command_channels=command_channels).execute(
         PlanInputs(
             raw_state=raw_state,
@@ -167,7 +153,6 @@ def test_ac_parity_op_python_matches_expected(case_path: Path) -> None:
         )
     )
 
-    # Assert — policy group vs reviewed expected (not vs C++)
     assert "policy" in groups, f"{case_path.name}: plan must declare a 'policy' group"
     actual = groups["policy"].detach().cpu().reshape(-1).tolist()
     assert len(actual) == len(expected), f"{case_path.name}: width {len(actual)} != expected {len(expected)}"

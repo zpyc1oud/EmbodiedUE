@@ -1,5 +1,3 @@
-"""Verify user-facing Run directories and explicit resume references."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -24,11 +22,11 @@ from uerl.training.runs import (
 def test_make_run_directory_scopes_task_and_resolves_same_second_collision(tmp_path: Path) -> None:
     now = datetime(2026, 9, 23, 14, 30, 0)
 
-    first = make_run_directory("UERL-PhantomX-Walk-v0", root=tmp_path, run_name="walk", now=now)
-    second = make_run_directory("UERL-PhantomX-Walk-v0", root=tmp_path, run_name="walk", now=now)
+    first = make_run_directory("UERL-PhantomX-Walk", root=tmp_path, run_name="walk", now=now)
+    second = make_run_directory("UERL-PhantomX-Walk", root=tmp_path, run_name="walk", now=now)
 
-    assert first == tmp_path / "UERL-PhantomX-Walk-v0" / "20260923-143000-walk"
-    assert second == tmp_path / "UERL-PhantomX-Walk-v0" / "20260923-143000-walk-01"
+    assert first == tmp_path / "UERL-PhantomX-Walk" / "20260923-143000-walk"
+    assert second == tmp_path / "UERL-PhantomX-Walk" / "20260923-143000-walk-01"
     assert first.is_dir()
     assert second.is_dir()
 
@@ -74,14 +72,14 @@ def test_interrupted_run_resumes_from_the_highest_iteration(tmp_path: Path) -> N
 
 
 def test_latest_selects_the_newest_task_run(tmp_path: Path) -> None:
-    task_id = "UERL-PhantomX-Walk-v0"
+    task_id = "UERL-PhantomX-Walk"
     older = tmp_path / task_id / "20260923-140000-walk"
     newer = tmp_path / task_id / "20260923-150000-walk"
     for run_directory, name in ((older, "model_50.pt"), (newer, "model_100.pt")):
         (run_directory / "rsl_rl").mkdir(parents=True)
         (run_directory / "rsl_rl" / name).write_bytes(b"checkpoint")
         (run_directory / "command.txt").write_text("train\n", encoding="utf-8")
-    other = tmp_path / "UERL-CartPole-Direct-v0" / "20260923-160000-smoke"
+    other = tmp_path / "UERL-CartPole-Direct" / "20260923-160000-smoke"
     other.mkdir(parents=True)
     (other / "command.txt").write_text("train\n", encoding="utf-8")
 
@@ -92,7 +90,7 @@ def test_latest_selects_the_newest_task_run(tmp_path: Path) -> None:
 
 
 def test_run_discovery_reads_task_identity_from_yaml_manifest(tmp_path: Path) -> None:
-    task_id = "example.external-cartpole-v0"
+    task_id = "example.external-cartpole"
     run_directory = tmp_path / "misc" / "20261005-generated"
     run_directory.mkdir(parents=True)
     (run_directory / "manifest.yaml").write_text(

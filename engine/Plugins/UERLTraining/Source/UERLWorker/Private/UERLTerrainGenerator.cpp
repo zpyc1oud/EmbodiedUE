@@ -207,9 +207,6 @@ bool FUERLTerrainGenerator::GenerateShared(
 	for (FUERLSlotContext& Slot : SlotContexts)
 	{
 		Slot.TerrainHalfExtent = TerrainHalfExtent;
-		// SharedWorld keeps all Slot origins inside the active atlas tile.  The
-		// tile center is the atlas origin, not the individual Slot origin; retain
-		// that offset when a reset later selects another pre-generated level.
 		Slot.TerrainBoundsOriginOffset = -Slot.Origin;
 		Slot.bTerrainBoundsValid = true;
 	}
@@ -233,9 +230,6 @@ bool FUERLTerrainGenerator::SpawnPlans(
 	TArray<FUERLSlotContext>& SlotContexts,
 	FString& OutError)
 {
-	// Keep one owner per isolated Slot and attach every pre-generated tier to it.
-	// Visual instances are added in tier order; each collision layer is submitted
-	// only after all of that Slot's tiers have been merged.
 	for (int32 SlotId = 0; SlotId < SlotContexts.Num(); ++SlotId)
 	{
 		AActor* Owner = World.SpawnActor<AActor>(
@@ -417,8 +411,6 @@ bool FUERLTerrainGenerator::SpawnSharedPlans(
 	TArray<FUERLSlotContext>& SlotContexts,
 	FString& OutError)
 {
-	// SharedWorld owns one generated atlas actor.  Visual instances remain in
-	// tier order, while each collision layer is submitted as one final section.
 	const double SpawnStart = FPlatformTime::Seconds();
 	AActor* Owner = World.SpawnActor<AActor>(
 		AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);

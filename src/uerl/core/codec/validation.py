@@ -31,8 +31,6 @@ def _protocol_failure(message: str, *, code: str = "DTO_INVALID", phase: str = "
 
 
 def validate_topology(topology: Any) -> None:
-    """Validate the reflected topology once at the protocol boundary."""
-
     if not isinstance(topology, Mapping):
         raise _protocol_failure("Initialize topology is invalid")
     try:
@@ -48,8 +46,6 @@ def _validate_initialize_common(
     phase: str,
     extra_required: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Validate protocol, hashes, schemas, and topology shared by describe/commit."""
-
     required = _INITIALIZE_COMMON_FIELDS | extra_required
     if set(response) - required - {"extensions"} or not required.issubset(response) or response.get("phase") != phase:
         raise _protocol_failure(f"Initialize {phase} response contains invalid fields")
@@ -74,8 +70,6 @@ def _validate_initialize_common(
 
 
 def _validate_worker_config(worker_config: Mapping[str, Any]) -> None:
-    """Verify the four core Worker execution fields returned by Initialize commit."""
-
     required = ("num_slots", "physics_dt", "decimation", "world_map")
     if any(key not in worker_config for key in required):
         raise _protocol_failure("effective_worker_config is incomplete")
@@ -101,8 +95,6 @@ def validate_initialize_description(
     *,
     selected_protocol: tuple[int, int],
 ) -> None:
-    """Validate the topology/config DTO returned by Initialize describe."""
-
     _validate_initialize_common(response, selected_protocol=selected_protocol, phase="describe")
 
 
@@ -111,8 +103,6 @@ def validate_initialize_response(
     *,
     selected_protocol: tuple[int, int],
 ) -> None:
-    """Validate the required Initialize commit DTO before exposing it to Session."""
-
     worker_config = _validate_initialize_common(
         response,
         selected_protocol=selected_protocol,

@@ -46,8 +46,6 @@ class TransferPlans:
 
 
 def field_plan(segment: Segment) -> FieldPlan:
-    """Resolve wire slice metadata once for a negotiated Segment."""
-
     return FieldPlan(
         name=segment.name,
         offset=segment.offset,
@@ -58,8 +56,6 @@ def field_plan(segment: Segment) -> FieldPlan:
 
 
 def trusted_layout(descriptor: Mapping[str, Any]) -> Layout:
-    """Build a Layout from the validated Initialize response."""
-
     segments = tuple(
         Segment(
             str(item["name"]),
@@ -80,14 +76,10 @@ def trusted_layout(descriptor: Mapping[str, Any]) -> Layout:
 
 
 def descriptor_shape(descriptor: Mapping[str, Any], num_slots: int) -> tuple[int, ...]:
-    """Return the negotiated wire shape for one Task descriptor."""
-
     return (num_slots, *(int(dim) for dim in descriptor["shape"]))
 
 
 def require_segment(layout: Layout, name: str, dtype: str, shape: tuple[int, ...]) -> Segment:
-    """Require one protocol segment with the exact negotiated dtype and shape."""
-
     try:
         segment = layout.segment(name)
     except StopIteration as exc:
@@ -101,8 +93,6 @@ def compile_transfer_plans(
     layouts: Mapping[str, Layout],
     schema: SessionSchema,
 ) -> TransferPlans:
-    """Pre-resolve offsets, shapes, and NumPy dtypes once per committed layout set."""
-
     state_names = [str(descriptor["name"]) for descriptor in schema.state_requirements]
     state_decode: dict[str, tuple[FieldPlan, ...]] = {}
     meta_decode: dict[str, dict[str, FieldPlan]] = {}
@@ -136,8 +126,6 @@ def validate_layout_contract(
     terrain_enabled: bool,
     robot_spec: RobotSpec | None,
 ) -> None:
-    """Check Task-required segments against negotiated layouts once."""
-
     state_segments = {
         str(descriptor["name"]): (str(descriptor["dtype"]), descriptor_shape(descriptor, num_slots))
         for descriptor in schema.state_requirements
@@ -172,8 +160,6 @@ def validate_layout_contract(
 
 
 def encode_reset_mask(layout: Layout, reset_mask: torch.Tensor) -> bytes:
-    """Pack a boolean Slot mask into the negotiated bitset segment."""
-
     payload = bytearray(layout.payload_length)
     segment = layout.segment("system.reset_mask")
     mask = reset_mask.detach().to(device="cpu", dtype=torch.bool).reshape(-1).numpy()
@@ -188,8 +174,6 @@ def unpack_reset_mask(
     num_slots: int,
     device: torch.device,
 ) -> torch.Tensor:
-    """Unpack and validate a worker ResetResult bitset mask."""
-
     unused_bits = num_slots % 8
     if unused_bits and int(raw_bytes[-1]) & ~((1 << unused_bits) - 1):
         raise SessionError("Worker ResetResult mask sets unused Slot bits")

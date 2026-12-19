@@ -1,5 +1,3 @@
-"""Verify Config Resolver behavior at the user-input boundary."""
-
 import json
 from dataclasses import dataclass, field
 from typing import cast
@@ -24,8 +22,6 @@ from uerl.tasks.registry import RunnerConfigFactory, TaskConfigFactory, TaskFact
 
 @dataclass(frozen=True)
 class _Registration:
-    """Provide typed defaults without depending on the future Registry implementation."""
-
     task_version: str = "1.0"
     environment_id: str = "environment"
     robot_id: str = "robot"
@@ -42,17 +38,13 @@ class _Registration:
 
 
 class _Registry:
-    """Resolve one known registration for Resolver tests."""
-
     def resolve(self, task_id: str) -> _Registration:
-        """Return the deterministic registration used by boundary tests."""
 
         assert task_id == "example"
         return _Registration()
 
 
 def test_resolve_rejects_worker_robot_asset_path_override() -> None:
-    """Keep the internal Worker asset projection out of user override paths."""
 
     with pytest.raises(ConfigError) as raised:
         RunConfigResolver(_Registry()).resolve(
@@ -65,7 +57,6 @@ def test_resolve_rejects_worker_robot_asset_path_override() -> None:
 
 
 def test_resolve_applies_typed_overrides_and_computes_hash() -> None:
-    """Resolve defaults and point-path overrides into one immutable config."""
 
     resolver = RunConfigResolver(_Registry())
 
@@ -82,7 +73,7 @@ def test_resolve_applies_typed_overrides_and_computes_hash() -> None:
     assert result.worker.slot_count == 4
     assert result.worker.environment_config["gravity"] == 9.8
     assert len(result.normalized_hash) == 64
-    print(f"[VERIFY] VC-001: config_hash={result.normalized_hash}")
+    print(f"[VERIFY] config_hash={result.normalized_hash}")
 
 
 @pytest.mark.parametrize(
@@ -90,7 +81,6 @@ def test_resolve_applies_typed_overrides_and_computes_hash() -> None:
     ["4", "[0, 7]", "[-1, 7]", "[7, 1]", "[1, 1.0]", "[1, 2147483648]", "[true, 7]", '["1", 7]'],
 )
 def test_resolve_requires_an_ordered_int32_decimation_range(value: str) -> None:
-    """Reject the old scalar and invalid interval endpoints at the boundary."""
 
     with pytest.raises(ConfigError) as raised:
         RunConfigResolver(_Registry()).resolve("example", {"worker.decimation": value})
@@ -99,7 +89,6 @@ def test_resolve_requires_an_ordered_int32_decimation_range(value: str) -> None:
 
 
 def test_resolve_accepts_a_fixed_or_variable_decimation_range() -> None:
-    """Encode both fixed and variable ranges as the same tuple contract."""
 
     resolver = RunConfigResolver(_Registry())
     fixed = resolver.resolve("example", {"worker.decimation": "[4,4]"})
@@ -109,7 +98,6 @@ def test_resolve_accepts_a_fixed_or_variable_decimation_range() -> None:
 
 
 def test_resolve_accepts_valid_terrain_configuration() -> None:
-    """Accept the three terrain primitives and preserve the resolved object."""
     terrain = {
         "num_levels": 3,
         "cell_size": [4.0, 4.0],
@@ -155,14 +143,12 @@ def test_resolve_accepts_valid_terrain_configuration() -> None:
 
 
 def test_resolve_rejects_invalid_terrain_configuration() -> None:
-    """Reject terrain tiers that do not cover every contiguous level."""
     terrain = {"num_levels": 1, "cell_size": [4.0, 4.0], "border_width": 0.0, "tiers": []}
     with pytest.raises(ConfigError, match="terrain tiers"):
         RunConfigResolver(_Registry()).resolve("example", {"worker.terrain_config": json.dumps(terrain)})
 
 
 def test_resolve_rejects_non_canonical_terrain_seed() -> None:
-    """Reject seeds that UE cannot parse as canonical unsigned decimals."""
     terrain = {
         "num_levels": 1,
         "cell_size": [4.0, 4.0],
@@ -190,7 +176,6 @@ def test_resolve_rejects_invalid_boundary_overrides(
     expected_code: str,
     expected_path: str | None,
 ) -> None:
-    """Reject unknown paths, invalid types, and out-of-range partition values."""
 
     with pytest.raises(ConfigError) as raised:
         RunConfigResolver(_Registry()).resolve("example", {path: value})
@@ -201,7 +186,6 @@ def test_resolve_rejects_invalid_boundary_overrides(
 
 
 def test_same_resolved_input_has_same_hash() -> None:
-    """Keep normalized hashing deterministic for identical resolved inputs."""
 
     resolver = RunConfigResolver(_Registry())
 
@@ -222,7 +206,6 @@ def test_same_resolved_input_has_same_hash() -> None:
     ],
 )
 def test_resolve_rejects_registered_physical_binding_override(path: str, value: str) -> None:
-    """Keep user overrides from rebinding a registered UE Environment or Robot."""
 
     with pytest.raises(ConfigError) as raised:
         RunConfigResolver(_Registry()).resolve("example", {path: value})

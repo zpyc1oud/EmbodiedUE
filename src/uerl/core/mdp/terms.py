@@ -120,7 +120,7 @@ class ObsTermCfg:
     Convenience fields ``scale`` then ``clip`` expand to separate plan ops in
     that fixed order (scale into the target unit, then clip in that unit).
     ``noise`` is strictly training-only and never enters the compiled
-    ``ObservationPlan`` or exported ``.uerlpol`` artifacts.
+    ``ObservationPlan`` or exported ``.onnx`` artifacts.
     """
 
     op: str = MISSING

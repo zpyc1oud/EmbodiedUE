@@ -39,100 +39,44 @@ class ConfigRegistration(Protocol):
     """
 
     @property
-    def task_version(self) -> str:
-        """Return the registered Task version used for this Run."""
-        ...
+    def task_version(self) -> str: ...
 
     @property
-    def environment_id(self) -> str:
-        """Return the authoritative UE Environment binding."""
-        ...
+    def environment_id(self) -> str: ...
 
     @property
-    def robot_id(self) -> str:
-        """Return the authoritative UE Robot binding."""
-        ...
+    def robot_id(self) -> str: ...
 
     @property
-    def worker_config_factory(self) -> Callable[[], WorkerConfig]:
-        """Return a factory for one fresh Worker Config partition."""
-        ...
+    def worker_config_factory(self) -> Callable[[], WorkerConfig]: ...
 
     @property
-    def task_config_factory(self) -> Callable[[], DirectTaskConfig]:
-        """Return a factory for one fresh DirectTask Config partition."""
-        ...
+    def task_config_factory(self) -> Callable[[], DirectTaskConfig]: ...
 
     @property
-    def runner_config_factory(self) -> Callable[[], RslRlRunnerConfig]:
-        """Return a factory for one fresh Python runner Config partition."""
-        ...
+    def runner_config_factory(self) -> Callable[[], RslRlRunnerConfig]: ...
 
     @property
-    def session_config(self) -> SessionConfig:
-        """Return immutable Session endpoint and ownership defaults."""
-        ...
+    def session_config(self) -> SessionConfig: ...
 
     @property
-    def logging_config(self) -> LoggingConfig:
-        """Return immutable Run evidence and logging defaults."""
-        ...
+    def logging_config(self) -> LoggingConfig: ...
 
 
 class RegistrationSource(Protocol):
     """Resolve a registered Task ID into typed configuration defaults."""
 
     def resolve(self, task_id: str) -> ConfigRegistration:
-        """Return the registration for a user-supplied Task ID.
-
-        Args:
-            task_id: Stable, non-empty Task identifier selected by the caller.
-
-        Returns:
-            The unique typed registration for that identifier.
-
-        Raises:
-            RegistryError: If the identifier is unknown in the registration
-                source.
-        """
+        pass
 
 
 class RunConfigResolver:
     """Resolve typed defaults and user overrides into one immutable Run config."""
 
     def __init__(self, registry: RegistrationSource) -> None:
-        """Bind the Resolver to one explicit registration source.
-
-        Args:
-            registry: Registry seam used to resolve the stable Task ID. Runtime
-                module discovery is outside this class.
-        """
-
         self._registry = registry
 
     def resolve(self, task_id: str, overrides: Mapping[str, str] | None = None) -> ResolvedRunConfig:
-        """Resolve a registered Task and apply point-path overrides once.
-
-        Args:
-            task_id: Stable non-empty Task ID used to select typed defaults.
-            overrides: Optional mapping from dotted dataclass/mapping paths to
-                string boundary values. Each path is parsed and coerced exactly
-                once; ``normalized_hash`` is not user-overridable.
-
-        Returns:
-            A new immutable configuration with validated values and a canonical
-            ``normalized_hash`` covering every resolved field.
-
-        Raises:
-            ConfigError: If an override path is invalid, a value cannot be
-                coerced, or a boundary invariant fails.
-            RegistryError: If the registration source rejects the Task ID.
-
-        Side effects:
-            None on the registry or input mapping. The returned nested mappings
-            are frozen for the lifetime of the Run.
-        """
-
         if not task_id:
             raise ConfigError("Task ID must not be empty", code="EMPTY_TASK_ID", path="task_id")
 
@@ -401,8 +345,6 @@ def _validate_boundary_values(config: ResolvedRunConfig) -> None:
 
 
 def _validate_terrain_config(terrain_config: Mapping[str, object]) -> None:
-    """Validate the Python-owned terrain object before INIT projection."""
-
     if not terrain_config:
         return
     try:
@@ -419,8 +361,6 @@ def _validate_registered_binding(
     config: ResolvedRunConfig,
     registration: ConfigRegistration,
 ) -> None:
-    """Keep a Run bound to the physical pair selected by its Task registration."""
-
     if config.worker.environment_id != registration.environment_id:
         raise ConfigError(
             "environment_id is fixed by the Task registration",

@@ -18,14 +18,6 @@ class ConfigError(UERLError):
     """
 
     def __init__(self, message: str, *, code: str = "CONFIG_ERROR", path: str | None = None) -> None:
-        """Create a configuration error with stable boundary metadata.
-
-        Args:
-            message: Human-readable failure explanation.
-            code: Stable machine-readable error category.
-            path: Optional configuration path associated with the failure.
-        """
-
         super().__init__(message)
         self.code = code
         self.path = path
@@ -40,8 +32,6 @@ class RegistryError(UERLError):
     """
 
     def __init__(self, message: str, *, code: str = "REGISTRY_ERROR", task_id: str | None = None) -> None:
-        """Create a registry error with the failed Task identity."""
-
         super().__init__(message)
         self.code = code
         self.task_id = task_id
@@ -68,15 +58,6 @@ class BridgeProtocolError(ProtocolError):
         phase: str = "codec",
         details: dict[str, Any] | None = None,
     ) -> None:
-        """Create a protocol error with machine-readable diagnostics.
-
-        Args:
-            message: Human-readable protocol failure.
-            code: Stable failure category.
-            phase: Protocol phase that detected the failure.
-            details: Optional diagnostic mapping retained by the exception.
-        """
-
         super().__init__(message)
         self.code = code
         self.phase = phase

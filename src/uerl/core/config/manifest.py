@@ -63,13 +63,6 @@ class RunManifest:
 
 
 def capture_git_identity(repo_root: Path | None = None) -> Mapping[str, object]:
-    """Capture checkout Git identity or installed distribution provenance.
-
-    Wheels have no source checkout. Their commit is explicitly unavailable;
-    the package version occupies ref and dirty is not a Git-clean claim.
-    Explicit repository lookups retain their strict Git failure behavior.
-    """
-
     source_file = _SOURCE_REPOSITORY_ROOT / "src/uerl/core/config/manifest.py"
     if repo_root is None and Path(__file__).resolve() != source_file.resolve():
         return {
@@ -104,50 +97,12 @@ class RunRecorder:
     """Write resolved Config and Manifest files before ReadyAck."""
 
     def __init__(self, run_directory: Path) -> None:
-        """Create a recorder rooted at one Run directory.
-
-        Args:
-            run_directory: Directory receiving ``resolved_config.yaml`` and
-                ``manifest.yaml``. Parent directories are created on first write.
-        """
-
         self._run_directory = run_directory
 
     def write_resolved_config(self, config: ResolvedRunConfig) -> Path:
-        """Atomically write the resolved Config used by the Run.
-
-        Args:
-            config: The immutable resolved configuration that was used to build
-                the Worker projection.
-
-        Returns:
-            The path of the replaced ``resolved_config.yaml`` file.
-
-        Side effects:
-            Create the Run directory, write a temporary versioned YAML file,
-            flush it to disk, and replace the target without exposing a partial
-            file.
-        """
-
         return self._write_text("resolved_config.yaml", resolved_config_to_yaml(config))
 
     def write_manifest_atomic(self, manifest: RunManifest) -> str:
-        """Atomically write the Manifest and return its audit hash.
-
-        Args:
-            manifest: The resolved Config and external negotiation snapshot
-                captured before Ready acknowledgement.
-
-        Returns:
-            A SHA-256 hash of the canonical manifest identity excluding the local
-            ``run_directory`` path.
-
-        Side effects:
-            Atomically replace ``manifest.yaml`` after flushing the complete
-            YAML payload. The returned hash is the canonical identity later
-            sent in ReadyAck.
-        """
-
         payload = to_jsonable(manifest)
         identity_payload = dict(payload)
         identity_payload.pop("run_directory", None)
@@ -172,12 +127,8 @@ class RunRecorder:
                 temporary = Path(stream.name)
                 stream.write(serialized)
                 stream.write("\n")
-                # Flush before replace so Ready cannot acknowledge a record
-                # whose durable contents are only present in Python buffers.
                 stream.flush()
                 os.fsync(stream.fileno())
-            # Replace is atomic within the Run directory, so readers see either
-            # the previous complete file or the new complete file.
             os.replace(temporary, target)
         finally:
             if temporary is not None and temporary.exists():

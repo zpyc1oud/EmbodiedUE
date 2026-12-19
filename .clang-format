@@ -1,4 +1,4 @@
-# Unreal Engine 5.8 C++ formatting baseline for EmbodiedUE plugins
+# Unreal Engine 5.8 C++ formatting baseline for KineGen plugins
 BasedOnStyle: Microsoft
 AccessModifierOffset: -4
 AlignAfterOpenBracket: Align

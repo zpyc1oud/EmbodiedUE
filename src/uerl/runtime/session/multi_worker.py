@@ -13,6 +13,7 @@ import torch
 
 from ...core.codec import InitializeDescription, InitializeResult
 from ...core.config import LaunchMode, PresentationMode, ResolvedRunConfig
+from ...core.config.atlas import AtlasRoutes
 from ...core.config.manifest import RunRecorder
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
@@ -24,8 +25,6 @@ from .worker import _build_manifest
 
 
 class _WorkerAdapter(Protocol):
-    """Subset of UEWorkerSession required by MultiWorkerDirectSession."""
-
     num_slots: int
 
     @property
@@ -72,8 +71,6 @@ class _WorkerAdapter(Protocol):
 
 @runtime_checkable
 class _AbortableWorkerAdapter(Protocol):
-    """Optional immediate-abort capability for worker adapters."""
-
     def abort(self, reason: str = "aborted") -> None: ...
 
 
@@ -87,8 +84,6 @@ class _WorkerSlice:
 
 
 def partition_slot_ranges(total_slots: int, num_workers: int) -> list[tuple[int, int]]:
-    """Split ``total_slots`` into ``num_workers`` contiguous non-empty slices."""
-
     if num_workers < 2:
         raise ConfigError(
             "MultiWorkerDirectSession requires num_workers >= 2",
@@ -170,8 +165,6 @@ class MultiWorkerDirectSession:
         worker_factory: Callable[[ResolvedRunConfig, str | torch.device], _WorkerAdapter] | None = None,
         port_allocator: Callable[[int], list[int]] | None = None,
     ) -> MultiWorkerDirectSession:
-        """Launch ``num_workers`` parallel UE Worker sessions on contiguous slot slices."""
-
         if config.session.mode is not LaunchMode.LAUNCH:
             raise ConfigError(
                 "multi-worker training requires session.mode='launch'",
@@ -194,6 +187,7 @@ class MultiWorkerDirectSession:
 
         make_worker = worker_factory or (lambda cfg, dev: UEWorkerSession.open(cfg, device=dev))
 
+        atlas = AtlasRoutes.from_worker(config.worker)
         sub_configs: list[ResolvedRunConfig] = []
         base_dir = Path(config.logging.run_directory)
         for index, (start, end) in enumerate(ranges):
@@ -209,6 +203,9 @@ class MultiWorkerDirectSession:
                     worker=replace(
                         config.worker,
                         slot_count=end - start,
+                        environment_config=atlas.scalars(config.worker, start, end)
+                        if atlas
+                        else config.worker.environment_config,
                         run_seed=config.worker.run_seed + index,
                     ),
                     logging=replace(
@@ -255,26 +252,18 @@ class MultiWorkerDirectSession:
 
     @property
     def descriptor(self) -> Mapping[str, Any]:
-        """Return worker 0's UE Describe response used for shape negotiation."""
-
         return self._workers[0].adapter.descriptor
 
     @property
     def input_requirements(self) -> object:
-        """Return the effective input contract negotiated on worker 0."""
-
         return self._workers[0].adapter.input_requirements
 
     @property
     def last_step_timing(self) -> Mapping[str, float]:
-        """Return the critical-path (max-across-workers) Step timings."""
-
         return self._last_step_timing
 
     @property
     def last_reset_timing(self) -> Mapping[str, float]:
-        """Return the critical-path (max-across-workers) Reset timings."""
-
         return self._last_reset_timing
 
     def initialize_with_robot_spec(
@@ -282,8 +271,6 @@ class MultiWorkerDirectSession:
         schema: SessionSchema,
         bind_robot_spec: Callable[[RobotSpec, ObservationShapeTable], SessionSchema],
     ) -> InitialState:
-        """Describe topology on all workers in parallel, bind schema once, and commit in parallel."""
-
         self._ensure_operational()
         try:
             described = self._run_parallel(self._workers, lambda w: w.adapter.describe_topology(schema))
@@ -318,8 +305,6 @@ class MultiWorkerDirectSession:
         return InitialState(values, state_valid, fault_code, episode_index)
 
     def acknowledge_ready(self) -> None:
-        """Acknowledge Ready across all workers in parallel."""
-
         self._ensure_operational()
         try:
             self._run_parallel(self._workers, lambda w: w.adapter.acknowledge_ready())
@@ -328,8 +313,6 @@ class MultiWorkerDirectSession:
             raise
 
     def step(self, command: PhysicalCommandBatch, step_decimation: int | None = None) -> TransitionState:
-        """Dispatch full-batch commands across all workers in parallel and gather TransitionState."""
-
         self._ensure_operational()
         sub_commands = [
             PhysicalCommandBatch({name: tensor[w.start : w.end] for name, tensor in command.values.items()})
@@ -352,8 +335,6 @@ class MultiWorkerDirectSession:
         terrain_levels: torch.Tensor | None = None,
         reset_values: torch.Tensor | None = None,
     ) -> PostResetState:
-        """Reset only workers whose slice has ``True`` entries in ``reset_mask``."""
-
         self._ensure_operational()
         mask_vec = reset_mask.to(device=self._device, dtype=torch.bool).reshape(-1)
         if mask_vec.shape != (self.num_slots,):
@@ -419,8 +400,6 @@ class MultiWorkerDirectSession:
         return PostResetState(merged_values, mask_vec, fault_code, episode_index)
 
     def apply_event(self, effect: EventEffect) -> Mapping[str, Any]:
-        """Partition an event effect across workers whose masks select any rows."""
-
         self._ensure_operational()
         mask_vec = effect.mask.detach().to(device="cpu", dtype=torch.bool).reshape(-1)
         if mask_vec.numel() != self.num_slots:
@@ -464,8 +443,6 @@ class MultiWorkerDirectSession:
         return combined
 
     def close(self, reason: str = "session_close") -> None:
-        """Close all worker sessions in parallel once without leaving orphaned processes."""
-
         if self._closed:
             return
         self._closed = True

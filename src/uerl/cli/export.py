@@ -1,10 +1,9 @@
-"""Export a trained RSL-RL checkpoint offline into a .uerlpol policy artifact."""
+"""Export a trained RSL-RL checkpoint offline into an .onnx policy artifact."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -14,31 +13,10 @@ from uerl.core.config.yaml_loader import load_unique_yaml
 from uerl.errors import ConfigError
 
 
-def find_run_directory_for_checkpoint(checkpoint: Path) -> Path | None:
-    """Lazy wrapper so importing uerl.cli.export stays torch-free while remaining patchable."""
-    from uerl.application.run_config import find_run_directory_for_checkpoint as _impl
-
-    return _impl(checkpoint)
-
-
-def load_run_config_source(*args: Any, **kwargs: Any) -> Any:
-    """Lazy wrapper so importing uerl.cli.export stays torch-free while remaining patchable."""
-    from uerl.application.run_config import load_run_config_source as _impl
-
-    return _impl(*args, **kwargs)
-
-
-def export_policy_offline(*args: Any, **kwargs: Any) -> Any:
-    """Lazy wrapper so importing uerl.cli.export stays torch-free while remaining patchable."""
-    from uerl.training.export import export_policy_offline as _impl
-
-    return _impl(*args, **kwargs)
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Export one RSL-RL checkpoint offline to a .uerlpol artifact using the Run's recorded export_contract.yaml."
+            "Export one RSL-RL checkpoint offline to an .onnx artifact using the Run's recorded export_contract.yaml."
         ),
     )
     parser.add_argument(
@@ -58,7 +36,7 @@ def _parser() -> argparse.ArgumentParser:
             "and saved Run config for Task identity and trained settings. 'latest' requires --task."
         ),
     )
-    parser.add_argument("--output", type=Path, help="Destination .uerlpol path.")
+    parser.add_argument("--output", type=Path, help="Destination .onnx path.")
     parser.add_argument(
         "--robot-runtime",
         type=Path,
@@ -69,16 +47,15 @@ def _parser() -> argparse.ArgumentParser:
 
 @guard
 def main(argv: list[str] | None = None) -> int:
-    """Load a checkpoint and export a .uerlpol artifact offline via export_contract.yaml."""
-
+    from uerl.application.run_config import find_run_directory_for_checkpoint, load_run_config_source
     from uerl.core.config.manifest import capture_git_identity
     from uerl.policy.artifact import ArtifactMetadata, ArtifactTiming, RobotRuntime
-    from uerl.tasks.registry import create_default_registry
     from uerl.training import (
         resolve_resume_checkpoint,
         resolve_run_directory,
         robot_runtime_from_config,
     )
+    from uerl.training.export import export_policy_offline
     from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
 
     parser = _parser()
@@ -122,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[RUN] config={config_source} run_hash={resolved.run_hash}")
     if args.output is None:
         assert run_directory is not None
-        output = run_directory / "exported" / f"{config.task_id}.uerlpol"
+        output = run_directory / "exported" / f"{config.task_id}.onnx"
     else:
         output = args.output
 
@@ -141,9 +118,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--robot-runtime mapping keys must be strings")
         robot_runtime = RobotRuntime.from_json(runtime_payload)
 
-    registry = create_default_registry()
-    registration = registry.resolve(config.task_id)
-    task = registry.create_task(config.task_id, config.task)
+    registration = run_config_source.registration
+    task = registration.task_factory(config.task)
     task.capabilities.require("export", allow_unknown=True)
     metadata = ArtifactMetadata(
         run_hash=resolved.run_hash,

@@ -1,13 +1,11 @@
-"""Train, restore/export and infer the same declared-input policy in a game host."""
-
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
 
-from scripts.test_runner_support import TestRun
-from tests.e2e.support.worker_runner import UE_CMD, UPROJECT, run_owned_command
+from scripts.testing.test_runner_support import TestRun
+from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
 from uerl.policy.artifact import PolicyArtifact
 
 REPO = Path(__file__).resolve().parents[2]
@@ -16,7 +14,7 @@ GAME_CASE = "UERL.E2E.Policy.FreshExport"
 
 def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: Path) -> None:
     run = tmp_path / "run"
-    artifact = tmp_path / "fresh.uerlpol"
+    artifact = tmp_path / "fresh.onnx"
     fields = [f"robot.joint.{joint}.joint_{kind}" for joint in ("pole", "cart") for kind in ("position", "velocity")]
     inputs = json.dumps(
         [
@@ -28,7 +26,9 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
             }
         ]
     )
-    host = ["--ue-executable", UE_CMD, "--project", UPROJECT]
+    executable = ue_cmd()
+    project_path = uproject()
+    host = ["--ue-executable", executable, "--project", project_path]
     train = run_owned_command(
         [
             sys.executable,
@@ -36,7 +36,7 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
             "uerl.cli.train",
             *host,
             "--task",
-            "UERL-CartPole-Direct-v0",
+            "UERL-CartPole-Direct",
             "--num-envs",
             "2",
             "--max-iterations",
@@ -68,7 +68,7 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
     )
     assert export.returncode == 0, export.stdout + export.stderr
     policy = PolicyArtifact.read(artifact)
-    assert policy.format_version == 1
+    assert policy.format_version == 2
     assert len(policy.input_requirements) == 1
     assert [f.name for f in policy.input_requirements[0].fields] == fields
     validation = TestRun(tmp_path / "game", ["fresh policy game inference"], 180)
@@ -77,8 +77,8 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
         validation.run(
             0,
             [
-                UE_CMD,
-                UPROJECT,
+                executable,
+                project_path,
                 "/Engine/Maps/Entry",
                 "-unattended",
                 "-nullrhi",

@@ -9,7 +9,7 @@ def test_registration_builds_a_direct_task_and_reports_capabilities() -> None:
     config = registration.task_config_factory()
     task = registration.task_factory(config)
 
-    assert registration.task_id == "UERL-DirectCartPole-v0"
+    assert registration.task_id == "UERL-DirectCartPole"
     assert isinstance(task, DirectTask)
     assert task.capabilities.train.status is CapabilityStatus.SUPPORTED
     assert task.capabilities.evaluate.status is CapabilityStatus.SUPPORTED

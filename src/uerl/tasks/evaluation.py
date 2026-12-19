@@ -34,15 +34,13 @@ class TaskEvaluator(Protocol):
         dones: torch.Tensor,
         terminal_episode_lengths: torch.Tensor,
     ) -> None:
-        """Consume one post-step rollout observation without changing control flow."""
+        pass
 
     def finish(self, summary: EvaluationSummary) -> object:
-        """Build the Task-owned result from the common rollout summary."""
+        pass
 
 
 def format_generic_evaluation(result: EvaluationSummary) -> str:
-    """Format a Task-neutral evaluation result for CLI output."""
-
     return (
         f"[VERIFY] task={result.task_id} checkpoint={result.checkpoint} steps={result.steps} "
         f"episodes={result.completed_episodes} episode_length={result.mean_episode_length:.3f} "

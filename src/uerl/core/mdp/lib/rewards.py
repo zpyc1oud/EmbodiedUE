@@ -26,8 +26,6 @@ def track_lin_vel_xy(
     command_channel: str,
     std: float,
 ) -> torch.Tensor:
-    """Exponential planar velocity tracking error in the body frame."""
-
     if std <= 0.0:
         raise ConfigError(
             f"track_lin_vel_xy std must be positive, got {std}",
@@ -47,8 +45,6 @@ def track_ang_vel_z(
     command_channel: str,
     std: float,
 ) -> torch.Tensor:
-    """Exponential yaw angular-velocity tracking error in the body frame."""
-
     if std <= 0.0:
         raise ConfigError(
             f"track_ang_vel_z std must be positive, got {std}",
@@ -62,27 +58,19 @@ def track_ang_vel_z(
 
 
 def lin_vel_z_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Squared vertical linear velocity in the body frame (Isaac Lab ``lin_vel_z_l2``)."""
-
     return _cache.body_lin_vel_b(ctx, entity)[:, 2].square()
 
 
 def ang_vel_xy_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of squared body-frame roll/pitch angular velocities (Isaac Lab ``ang_vel_xy_l2``)."""
-
     return _cache.body_ang_vel_b(ctx, entity)[:, :2].square().sum(dim=1)
 
 
 def joint_vel_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of squared joint velocities for the selected joints (Isaac Lab ``joint_vel_l2``)."""
-
     velocities = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_velocity")
     return velocities.square().sum(dim=1)
 
 
 def joint_acc_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of squared finite-difference joint accelerations (Isaac Lab ``joint_acc_l2``)."""
-
     curr_vel = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_velocity")
     prev_vel = _cache.cached_state_fields(ctx, "raw", entity.joint_field_names, "joint_velocity")
     dt = max(float(ctx.transition_dt) if ctx.transition_dt is not None else 0.02, 1.0e-3)
@@ -91,14 +79,6 @@ def joint_acc_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
 
 
 def joint_torque_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of squared joint torques for the selected joints.
-
-    Uses ``applied_torque`` from ``transition_state`` when published; otherwise
-    computes the clamped PD effort ``kp * (target - q) - kd * qd`` from
-    ``ctx.physical_command[ROBOT_ACTUATOR_TARGET_FIELD]`` and the actuator gains
-    resolved onto ``entity``.
-    """
-
     if not entity.joint_field_names:
         raise ConfigError(
             "joint_torque_l2 requires an entity with at least one selected joint",
@@ -142,25 +122,14 @@ def joint_torque_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor
 
 
 def action_l2(ctx: StepContext) -> torch.Tensor:
-    """Sum of squared policy actions (Isaac Lab ``action_l2``)."""
-
     return ctx.policy_actions.square().sum(dim=1)
 
 
 def action_rate_l2(ctx: StepContext) -> torch.Tensor:
-    """Sum of squared changes between consecutive policy actions (Isaac Lab ``action_rate_l2``).
-
-    Exploration noise changes every decision independently of its interval, so
-    the change is not divided by time; a ``rate`` reward term already scales it
-    by the completed control interval.
-    """
-
     return (ctx.policy_actions - ctx.previous_policy_actions).square().sum(dim=1)
 
 
 def flat_orientation_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """L2 of the body-frame projected gravity xy components (flat = 0)."""
-
     projected = _cache.projected_gravity_b(ctx, entity)
     return projected[:, :2].pow(2).sum(dim=1)
 
@@ -171,8 +140,6 @@ def base_height_l2(
     entity: RobotEntityCfg,
     target_height_m: float,
 ) -> torch.Tensor:
-    """Squared height deviation above local terrain via ``ground_clearance``."""
-
     if not math.isfinite(target_height_m) or target_height_m < 0.0:
         raise ConfigError(
             f"base_height_l2 target_height_m must be finite and non-negative, got {target_height_m}",
@@ -184,15 +151,11 @@ def base_height_l2(
 
 
 def is_alive(ctx: StepContext, *, terminations: TerminationResult) -> torch.Tensor:
-    """1 where the row is not physically terminated (timeout still counts as alive)."""
-
     del ctx
     return (~terminations.terminated).to(dtype=torch.float32)
 
 
 def is_terminated(ctx: StepContext, *, terminations: TerminationResult) -> torch.Tensor:
-    """1 on physical termination rows (excludes pure timeout)."""
-
     del ctx
     return terminations.terminated.to(dtype=torch.float32)
 
@@ -203,8 +166,6 @@ def is_terminated_term(
     terminations: TerminationResult,
     term_name: str,
 ) -> torch.Tensor:
-    """1 where the named termination term fired on this step (Isaac Lab ``is_terminated_term``)."""
-
     del ctx
     mask = terminations.reason.get(term_name)
     if mask is None:
@@ -218,8 +179,6 @@ def is_terminated_term(
 
 
 def joint_pos_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of squared joint positions for the selected joints."""
-
     positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     return positions.pow(2).sum(dim=1)
 
@@ -230,8 +189,6 @@ def joint_deviation_l1(
     entity: RobotEntityCfg,
     default_positions: Sequence[float] | None = None,
 ) -> torch.Tensor:
-    """L1 deviation of selected joint positions from their default pose."""
-
     positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     defaults = _default_positions_tensor(positions, entity, default_positions)
     return (positions - defaults).abs().sum(dim=1)
@@ -243,8 +200,6 @@ def joint_deviation_l2(
     entity: RobotEntityCfg,
     default_positions: Sequence[float] | None = None,
 ) -> torch.Tensor:
-    """Squared L2 deviation of selected joint positions from their default pose."""
-
     positions = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_position")
     defaults = _default_positions_tensor(positions, entity, default_positions)
     return (positions - defaults).square().sum(dim=1)
@@ -256,8 +211,6 @@ def joint_pos_limits(
     entity: RobotEntityCfg,
     soft_limit_factor: float = 1.0,
 ) -> torch.Tensor:
-    """Soft joint position limit violation penalty (Isaac Lab ``joint_pos_limits``)."""
-
     if not math.isfinite(soft_limit_factor) or not 0.0 < soft_limit_factor <= 1.0:
         raise ConfigError(
             f"joint_pos_limits soft_limit_factor must be in (0, 1], got {soft_limit_factor}",
@@ -291,8 +244,6 @@ def undesired_contacts(
     threshold_n: float = 1.0,
     contact_semantic: str = "contact_force",
 ) -> torch.Tensor:
-    """Count selected bodies whose contact force magnitude exceeds ``threshold_n``."""
-
     if not math.isfinite(threshold_n) or threshold_n < 0.0:
         raise ConfigError(
             f"undesired_contacts threshold_n must be finite and non-negative, got {threshold_n}",
@@ -311,8 +262,6 @@ def stand_still_joint_deviation(
     command_threshold: float = 0.05,
     default_positions: Sequence[float] | None = None,
 ) -> torch.Tensor:
-    """L1 joint deviation from default pose gated by near-zero velocity command."""
-
     if not math.isfinite(command_threshold) or command_threshold < 0.0:
         raise ConfigError(
             f"stand_still_joint_deviation command_threshold must be non-negative, got {command_threshold}",
@@ -333,8 +282,6 @@ def feet_slide(
     contact_threshold: float = 0.25,
     contact_semantic: str = "contact_force",
 ) -> torch.Tensor:
-    """Penalize planar linear speed of feet while in ground contact (Isaac Lab ``feet_slide``)."""
-
     if not math.isfinite(contact_threshold) or contact_threshold < 0.0:
         raise ConfigError(
             f"feet_slide contact_threshold must be finite and non-negative, got {contact_threshold}",
@@ -383,8 +330,6 @@ class FeetAirTime:
             self._was_in_contact = torch.zeros((total_slots, num_feet), dtype=torch.bool, device=device)
 
     def reset(self, mask: torch.Tensor) -> None:
-        """Clear air-time accumulators for Slots selected by boolean ``mask``."""
-
         if self._current_air_time is None or self._was_in_contact is None:
             return
         bool_mask = mask.to(device=self._current_air_time.device, dtype=torch.bool).reshape(-1)
@@ -457,8 +402,6 @@ feet_air_time = FeetAirTime
 
 
 def joint_vel_l1(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Sum of absolute joint velocities for the selected joints."""
-
     velocities = _cache.cached_state_fields(ctx, "transition", entity.joint_field_names, "joint_velocity")
     return velocities.abs().sum(dim=1)
 
@@ -475,8 +418,6 @@ def gait_phase_contact(
     moving_threshold: float = 0.05,
     deadzone: float = 0.15,
 ) -> torch.Tensor:
-    """Reward alternating tripod stance/swing consistency with ``phase_clock(frequency_hz)``."""
-
     if not math.isfinite(frequency_hz) or frequency_hz <= 0.0:
         raise ConfigError(
             f"gait_phase_contact frequency_hz must be finite and positive, got {frequency_hz}",

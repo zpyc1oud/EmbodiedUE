@@ -1,5 +1,3 @@
-"""Verify play's UE-internal recording command surface."""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,7 @@ def test_play_accepts_viewport_recording_options() -> None:
     args = _parser().parse_args(
         [
             "--task",
-            "UERL-PhantomX-Walk-v0",
+            "UERL-PhantomX-Walk",
             "--checkpoint",
             "model.pt",
             "--record",

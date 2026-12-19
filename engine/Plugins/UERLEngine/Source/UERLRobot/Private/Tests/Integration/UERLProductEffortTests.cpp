@@ -29,8 +29,12 @@ bool FUERLProductForceMomentumTest::RunTest(const FString& Parameters)
 			Config.PlacementTransform = FTransform(FRotator(0.0, Yaw, 0.0), FVector(0.0, 0.0, 300.0));
 			FUERLSkeletalMeshRuntimeActuator& Actuator = Config.Actuators.AddDefaulted_GetRef();
 			Actuator.JointName = TEXT("cart");
-			Actuator.Stiffness = 0.0; // Select the actual generic effort path.
-			Actuator.Damping = 0.1; // The supported effort law includes viscous damping.
+			Actuator.TargetMode = TEXT("effort");
+			Actuator.Coordinate = TEXT("linear_x");
+			Actuator.Axis = TEXT("x");
+			Actuator.Unit = TEXT("N");
+			Actuator.Stiffness = 0.0;
+			Actuator.Damping = 0.1;
 			Actuator.EffortLimit = 10.0;
 			Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("cart")) });
 			Config.Observations.Add({ EUERLObservationType::JointVelocity, FName(TEXT("cart")) });
@@ -62,8 +66,6 @@ bool FUERLProductForceMomentumTest::RunTest(const FString& Parameters)
 			{
 				if (C) { C->DisableProjection(); C->DisableMassConditioning(); }
 			}
-			// A fixed pole gives one independent translational coordinate. This
-			// lets the supported target-minus-damping law have a closed solution.
 			FConstraintInstance* PoleJoint = Mesh->FindConstraintInstance(FName(TEXT("pole")));
 			if (!PoleJoint) { AddError(TEXT("missing pole fixture constraint")); return false; }
 			PoleJoint->SetAngularTwistMotion(EAngularConstraintMotion::ACM_Locked);
@@ -92,8 +94,6 @@ bool FUERLProductForceMomentumTest::RunTest(const FString& Parameters)
 			for (float Force : { 1.0f, 0.0f, -1.0f })
 			{
 				const float Targets[] = { Force };
-				// Publish once. The production solver-step command owner must
-				// retain this force and replace it with zero on the next phase.
 				if (!Runtime.ApplyActuatorTargets(Targets, Error)) { AddError(Error); return false; }
 				for (int32 Step = 0; Step < 40; ++Step)
 				{
@@ -147,6 +147,10 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         Config.PlacementTransform = FTransform(FRotator(0.0, Yaw, 0.0), FVector(0.0, 0.0, 300.0));
         auto& A = Config.Actuators.AddDefaulted_GetRef();
         A.JointName = TEXT("pole"); A.Stiffness = 0.0;
+        A.TargetMode = TEXT("effort");
+        A.Coordinate = TEXT("twist");
+        A.Axis = TEXT("x");
+        A.Unit = TEXT("N*m");
         A.Damping = 0.01; A.EffortLimit = 10.0;
         Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("pole")) });
         Config.Observations.Add({ EUERLObservationType::JointVelocity, FName(TEXT("pole")) });
@@ -166,8 +170,6 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         if (!Pole || !Cart || !Joint || !Rail) { AddError(TEXT("missing actual pole/rail fixture")); return false; }
         Joint->SetOrientationDriveTwistAndSwing(false, false);
         Joint->SetAngularVelocityDriveTwistAndSwing(false, false);
-        // Turn the actual rail into a fixed anchor. Keep the production effort
-        // publication, solver callback, joint mapping and unit conversion intact.
         Rail->SetLinearXMotion(ELinearConstraintMotion::LCM_Locked);
         Rail->SetLinearYMotion(ELinearConstraintMotion::LCM_Locked);
         Rail->SetLinearZMotion(ELinearConstraintMotion::LCM_Locked);
@@ -196,13 +198,11 @@ bool FUERLProductTorqueResponseTest::RunTest(const FString& Parameters)
         const FVector PrincipalI = Pole->GetBodyInertiaTensor() / 10000.0;
         const FVector AxisInMass = MassRotation.UnrotateVector(Axis);
         const FVector Offset = (Pole->GetCOMPosition() - ParentFrame.GetLocation()) / 100.0;
-        // Fixed-axis inertia includes the COM-to-anchor parallel-axis term.
-        // Inventory it before applying commands; never derive it from motion.
         const double Inertia = FVector::DotProduct(PrincipalI * AxisInMass, AxisInMass)
             + Mass * FVector::CrossProduct(Offset, Axis).SizeSquared();
         if (!TestTrue(TEXT("positive finite fixed-axis inertia"), FMath::IsFinite(Inertia) && Inertia > 1.0e-6)
             || !TestTrue(TEXT("declared pole mass reaches solver"), FMath::Abs(Pole->GetBodyMass() - Mass) < 1.0e-5)) { return false; }
-        const double Torque = Inertia * 0.5; // Declared acceleration 0.5 rad/s^2.
+        const double Torque = Inertia * 0.5;
         if (!TestTrue(TEXT("probe remains below the declared torque cap"), Torque < 10.0)) { return false; }
         const auto ReadQ = [&]()
         {

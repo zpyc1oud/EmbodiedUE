@@ -1,5 +1,3 @@
-"""Unit and contract tests for pure-Python MDP building blocks (Issue #87)."""
-
 from __future__ import annotations
 
 import math
@@ -49,12 +47,16 @@ def _biped_spec() -> RobotSpec:
         """
 actuators:
   - joint: hip_l
+    target_mode: position
+    coordinate: swing1
     stiffness: 20.0
     damping: 2.0
     effort_limit: 10.0
     default_pos: 0.2
     action_scale: 0.5
   - joint: hip_r
+    target_mode: position
+    coordinate: swing1
     stiffness: 20.0
     damping: 2.0
     effort_limit: 10.0
@@ -205,11 +207,6 @@ def _ctx(
     )
 
 
-# ---------------------------------------------------------------------------
-# Workstream 1: Repaired & expanded terminations and rewards + stateful reset
-# ---------------------------------------------------------------------------
-
-
 def test_terminations_contact_force_scalar_and_vector_and_ground_clearance() -> None:
     assert "time_out_seconds" in term_lib.__all__
     spec = _biped_spec()
@@ -218,7 +215,6 @@ def test_terminations_contact_force_scalar_and_vector_and_ground_clearance() -> 
     feet = RobotEntityCfg(body_names=("foot_l", "foot_r"))
     feet.resolve(spec)
 
-    # 1-D scalar UE contact forces (boundary == threshold does not fire)
     ctx_scalar = _ctx(
         rows=2,
         transition_state={
@@ -235,7 +231,6 @@ def test_terminations_contact_force_scalar_and_vector_and_ground_clearance() -> 
         True,
     ]
 
-    # Multi-body 1-D scalar contact forces
     ctx_multi = _ctx(
         rows=2,
         transition_state={
@@ -249,7 +244,7 @@ def test_terminations_contact_force_scalar_and_vector_and_ground_clearance() -> 
     ]
 
 
-def test_reward_lib_new_locomotion_terms_and_pd_effort_fallback() -> None:
+def test_locomotion_rewards_and_pd_effort_fallback_match_reference() -> None:
     spec = _biped_spec()
     joints = RobotEntityCfg(joint_names=("hip_l", "hip_r"))
     joints.resolve(spec)
@@ -273,26 +268,17 @@ def test_reward_lib_new_locomotion_terms_and_pd_effort_fallback() -> None:
         physical_command={ROBOT_ACTUATOR_TARGET_FIELD: torch.tensor([[0.5, -0.2], [1.5, -0.95]])},
     )
 
-    # Defaults from actuators: (0.2, -0.2)
     assert rew_lib.joint_deviation_l1(ctx, entity=joints).tolist() == pytest.approx([0.3, 1.5])
     assert rew_lib.joint_deviation_l2(ctx, entity=joints).tolist() == pytest.approx([0.09, 0.75**2 + 0.75**2])
-    # Soft limits: [-1, 1] * 0.9 -> [-0.9, 0.9]; row 0 inside, row 1 violates both by 0.05
     assert rew_lib.joint_pos_limits(ctx, entity=joints, soft_limit_factor=0.9).tolist() == pytest.approx([0.0, 0.1])
-    # Undesired contacts > 1.0 N
     assert rew_lib.undesired_contacts(ctx, entity=feet, threshold_n=1.0).tolist() == pytest.approx([1.0, 1.0])
-    # Stand-still gated by command speed <= 0.05
     assert rew_lib.stand_still_joint_deviation(
         ctx, entity=joints, command_channel="velocity", command_threshold=0.05
     ).tolist() == pytest.approx([0.3, 0.0])
-    # Feet slide: row 0 foot_l in contact with planar speed 5.0; row 1 foot_r in contact with speed 2.0
     assert rew_lib.feet_slide(ctx, entity=feet, contact_threshold=0.5).tolist() == pytest.approx([5.0, 2.0])
-    # Action L2
     assert rew_lib.action_l2(ctx).tolist() == pytest.approx([5.0, 0.5])
-    # PD effort fallback: row 0: hip_l kp*(0.5-0.5)-kd*1=-2, hip_r=0 -> 4.0
-    # row 1: hip_l kp*(1.5-0.95)=11 clamped to 10 -> 100.0, hip_r=0
     assert rew_lib.joint_torque_l2(ctx, entity=joints).tolist() == pytest.approx([4.0, 100.0])
 
-    # is_terminated_term
     term_res = TerminationResult(
         terminated=torch.tensor([True, False]),
         truncated=torch.tensor([False, True]),
@@ -332,7 +318,6 @@ def test_stateful_feet_air_time_and_manager_reset_with_sparse_slots() -> None:
         truncated=torch.zeros(2, dtype=torch.bool),
         reason={},
     )
-    # Step 1 & 2: both feet in air for dt=0.04 each -> air_time = 0.08s
     for _ in range(2):
         ctx_air = _ctx(
             rows=2,
@@ -345,10 +330,8 @@ def test_stateful_feet_air_time_and_manager_reset_with_sparse_slots() -> None:
         )
         assert manager.compute(ctx_air, alive).tolist() == pytest.approx([0.0, 0.0])
 
-    # Reset slot 0 only -> slot 0 air time cleared, slot 1 keeps 0.08s
     manager.reset(torch.tensor([True, False]))
 
-    # Step 3: sparse step for slot 1 landing foot_l -> reward = weight(2.0) * (0.08 - 0.05) = 0.06
     ctx_land = _ctx(
         rows=1,
         transition_dt=0.02,
@@ -386,11 +369,6 @@ def test_termination_manager_resets_stateful_term() -> None:
     assert resets == [[True, False]]
 
 
-# ---------------------------------------------------------------------------
-# Workstream 2: Declarative observation noise & privileged critic export purity
-# ---------------------------------------------------------------------------
-
-
 def test_observation_manager_noise_and_policy_only_export_plan() -> None:
     spec = _biped_spec()
     cfg = ObservationCfg(
@@ -424,7 +402,6 @@ def test_observation_manager_noise_and_policy_only_export_plan() -> None:
     )
     manager = ObservationManager(cfg, spec, policy_width=2, observation_shapes=_shapes())
 
-    # Export plan is strictly policy-only and has no privileged critic fields
     assert set(manager.plan.groups) == {"policy"}
     assert "robot.body.base.contact_force" not in manager.plan.state_requirements
     assert set(manager.runtime_plan.groups) == {"policy", "critic"}
@@ -438,7 +415,6 @@ def test_observation_manager_noise_and_policy_only_export_plan() -> None:
     assert torch.equal(clean["critic"][:, :2], clean["policy"])
     assert torch.equal(clean["critic"][:, 2:], torch.tensor([[12.0], [0.0]]))
 
-    # Enable training-only corruption -> policy noisy, critic clean, export plan matches clean policy
     manager.enable_corruption(torch.Generator().manual_seed(7))
     assert manager.corruption_enabled
     noisy = manager.compute_raw(raw_state, {})
@@ -447,11 +423,6 @@ def test_observation_manager_noise_and_policy_only_export_plan() -> None:
 
     exported = PlanExecutor(manager.plan).execute(PlanInputs(raw_state=raw_state, commands={}))
     assert torch.equal(exported["policy"], clean["policy"])
-
-
-# ---------------------------------------------------------------------------
-# Workstream 3: Reusable commands, parameter curricula, and reset events
-# ---------------------------------------------------------------------------
 
 
 def test_uniform_velocity_and_pose2d_commands() -> None:
@@ -474,27 +445,22 @@ def test_uniform_velocity_and_pose2d_commands() -> None:
     vel_cmd.reset(torch.tensor([True, True]), pose_zero)
     v0 = vel_cmd.current()["velocity"].clone()
     assert torch.all(v0[:, 0] >= 0.5) and torch.all(v0[:, 0] <= 1.0)
-    # heading target pi/2 vs current 0 -> clamped to max ang_vel_z = 1.0
     assert v0[:, 2].tolist() == pytest.approx([1.0, 1.0])
 
-    # Advance timer past 0.5s -> triggers resample
     vel_cmd.note_control_dt(0.6)
     vel_cmd.update(pose_zero)
     v1 = vel_cmd.current()["velocity"]
     assert not torch.equal(v0[:, 0], v1[:, 0])
 
-    # Pose2dCommand transforms world target into rotated body frame
     pose_cmd = cmd_lib.Pose2dCommand(
         cfg=cmd_lib.Pose2dCommandCfg(pos_x=(1.0, 1.0), pos_y=(0.0, 0.0), heading=(0.0, 0.0)),
         batch_size=1,
         run_seed=0,
     )
-    # Robot at origin facing +Y (yaw = +pi/2 -> quat z=sin(pi/4), w=cos(pi/4))
     s = math.sin(math.pi / 4.0)
     pose_rot = {"robot.body.base.body_pose": torch.tensor([[0.0, 0.0, 0.5, 0.0, 0.0, s, s]])}
     pose_cmd.reset(torch.tensor([True]), pose_rot)
     body_target = pose_cmd.current()["pose_2d"][0]
-    # World (+1, 0) in +Y-facing body frame is (0, -1), dheading = -pi/2
     assert body_target[0].item() == pytest.approx(0.0, abs=1e-5)
     assert body_target[1].item() == pytest.approx(-1.0, abs=1e-5)
     assert body_target[2].item() == pytest.approx(-math.pi / 2.0, abs=1e-5)
@@ -550,7 +516,6 @@ def test_dynamic_curriculum_weight_and_param_scheduling_with_checkpoint() -> Non
     curr_mgr.load_state_dict(saved)
     assert reward_mgr.term_weight("act") == pytest.approx(-0.3)
 
-    # Also verify threshold ModifyTermCfgTerm
     for _ in range(10):
         param_term.update(step)
     assert reward_mgr.term_weight("act") == pytest.approx(-1.0)
@@ -574,21 +539,18 @@ def test_declarative_reset_events_pack_and_chain_robot_spec_reset() -> None:
         bridge,
         mask,
         robot_spec=spec,
-        position_range=(2.0, 2.0),  # clamped to upper_limit=1.0
+        position_range=(2.0, 2.0),
         velocity_range=(0.1, 0.1),
         generator=gen,
     )
     assert bridge.robot_reset_values is not None
-    # Root x = 0.0 + 0.5 = 0.5, quat is unit norm, root vx = 0.2
     assert bridge.robot_reset_values[0, 0].item() == pytest.approx(0.5)
     quat = bridge.robot_reset_values[0, 3:7]
     assert torch.linalg.vector_norm(quat).item() == pytest.approx(1.0, abs=1e-5)
     assert bridge.robot_reset_values[0, 7].item() == pytest.approx(0.2)
-    # Joint positions clamped to upper_limit=1.0 for slot 0, untouched ref for slot 1
     assert bridge.robot_reset_values[0, 13].item() == pytest.approx(1.0)
     assert bridge.robot_reset_values[1, 13].item() == pytest.approx(0.2)
 
-    # Scale mode
     bridge2 = event_lib.RecordingEventBridge()
     event_lib.reset_joints_by_scale(
         bridge2,

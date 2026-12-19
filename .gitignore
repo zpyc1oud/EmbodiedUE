@@ -1,6 +1,9 @@
 # ===== Repository-local generated reports =====
 temp/ue_rl_engine_architecture.layout.json
 
+# ===== Local machine UE host config =====
+.uerl.toml
+
 # ===== Agent workflow state (local only)=====
 .agenticdoc/
 .worktrees/
@@ -29,7 +32,6 @@ DerivedDataCache/
 Saved/
 Build/
 .dist/
-demos/BossArena/Plugins/
 *.VC.db
 *.opensdf
 *.sdf
@@ -74,7 +76,3 @@ references/
 
 # Optional Fab content is installed locally by its licensed user, never bundled.
 /engine/Content/Stylized_Egypt/
-/demos/BossArena/Content/OvergrownFactoryENV/
-/demos/BossArena/Content/__ExternalActors__/OvergrownFactoryENV/
-/demos/BossArena/Content/__ExternalActors__/ThirdPerson/
-/demos/BossArena/artifacts/

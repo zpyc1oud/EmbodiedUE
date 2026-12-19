@@ -2,7 +2,7 @@
 
 from .artifact import (
     ARTIFACT_FORMAT_VERSION,
-    ARTIFACT_MAGIC,
+    POLICY_METADATA_KEY,
     ArtifactMetadata,
     ArtifactTiming,
     PolicyArtifact,
@@ -12,7 +12,7 @@ from .artifact import (
 
 __all__ = [
     "ARTIFACT_FORMAT_VERSION",
-    "ARTIFACT_MAGIC",
+    "POLICY_METADATA_KEY",
     "ArtifactMetadata",
     "ArtifactTiming",
     "PolicyArtifact",
@@ -23,8 +23,6 @@ __all__ = [
 
 
 def __getattr__(name: str) -> object:
-    """Lazy-load ReferencePolicyRunner so importing artifact does not need ort."""
-
     if name == "ReferencePolicyRunner":
         from .reference import ReferencePolicyRunner
 

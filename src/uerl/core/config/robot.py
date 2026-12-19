@@ -39,6 +39,7 @@ from .robot_config import (
 from .robot_config import (
     RobotConfig as RobotConfig,
 )
+from .robot_config import actuator_unit
 from .robot_config import (
     load_robot_config as load_robot_config,
 )
@@ -117,7 +118,6 @@ def _as_finite_float(value: object, error_message: str) -> float:
 
 
 def _constraint_frame_from_payload(payload: Mapping[str, object]) -> ConstraintFrame:
-    """Convert a validated UE constraint frame payload to its typed form."""
     try:
         if set(payload) != {"position_metres", "rotation_xyzw"}:
             raise ValueError("constraint frame keys are invalid")
@@ -277,7 +277,6 @@ class RobotTopology:
 
     @classmethod
     def from_response(cls, payload: Mapping[str, object]) -> RobotTopology:
-        """Build and validate a topology from the initialize response."""
         body_names, body_motion_types, root_body_index, fixed_base, joints_value = _validate_topology_bodies(payload)
         seen_joint_names: set[str] = set()
         parent_by_child: dict[int, int] = {}
@@ -339,8 +338,6 @@ class BoundResetTarget:
 
     @property
     def sample_key(self) -> str:
-        """Return the source distribution key used by Python reset sampling."""
-
         return f"{self.target_type.value}:{self.joint}" if self.joint else self.target_type.value
 
     @property
@@ -365,8 +362,6 @@ class RobotSpec:
         sampled: Mapping[str, tuple[float | tuple[float, ...], ...]],
         slot_index: int,
     ) -> tuple[float, ...]:
-        """Resolve one Slot's sampled offsets into the indexed absolute reset vector."""
-
         values: list[float] = []
         for target in self.reset:
             sampled_value = sampled[target.sample_key][slot_index]
@@ -416,10 +411,12 @@ def _bind_actuators(
                 code="ZERO_GAIN_ACTUATOR",
                 path=f"actuators[{index}]",
             )
-        target_mode = "position" if actuator.stiffness > 0.0 else "effort"
-        target_unit = (
-            joint.unit if target_mode == "position" else ("N" if joint.coordinate_type == "prismatic" else "N*m")
-        )
+        if actuator.coordinate != joint.coordinate:
+            raise ConfigError(
+                f"joint {actuator.joint} coordinate expected {actuator.coordinate}, got {joint.coordinate}",
+                code="ACTUATOR_COORDINATE_MISMATCH",
+                path=f"actuators[{index}].coordinate",
+            )
         actuators.append(
             ActuatorSpec(
                 joint=actuator.joint,
@@ -427,8 +424,8 @@ def _bind_actuators(
                 body_index=joint.child_body_index,
                 coordinate_type=joint.coordinate_type,
                 coordinate=joint.coordinate,
-                target_mode=target_mode,
-                target_unit=target_unit,
+                target_mode=actuator.target_mode,
+                target_unit=actuator_unit(joint.coordinate, actuator.target_mode),
                 stiffness=actuator.stiffness,
                 damping=actuator.damping,
                 effort_limit=actuator.effort_limit,
@@ -617,7 +614,6 @@ def _validate_actuator_default_positions(actuators: list[ActuatorSpec], topology
 
 
 def merge_robot_spec(config: RobotConfig, topology: RobotTopology) -> RobotSpec:
-    """Merge declared semantics with reflected topology into a ``RobotSpec``."""
     joint_by_name, body_index_by_name = _index_topology(topology)
     actuators = _bind_actuators(config.actuators, joint_by_name)
     observations = _bind_observations(config.observations, joint_by_name, body_index_by_name, topology.root_body_index)

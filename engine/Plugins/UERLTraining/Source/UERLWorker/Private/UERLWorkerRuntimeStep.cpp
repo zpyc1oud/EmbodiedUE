@@ -283,6 +283,7 @@ void FUERLWorkerRuntime::ExecuteReset(FUERLBridgeRequest& Request)
 	Request.ResetTiming.SafetySeconds = FPlatformTime::Seconds() - SafetyStartSeconds;
 	const double EpisodeStartSeconds = FPlatformTime::Seconds();
 	Request.EpisodeIndices = Pool->EpisodeIndices();
+	Request.AtlasPlacements = Pool->AtlasPlacements();
 	Request.ResetTiming.EpisodeCopySeconds = FPlatformTime::Seconds() - EpisodeStartSeconds;
 	Request.Succeed();
 }

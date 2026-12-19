@@ -1,5 +1,3 @@
-"""Check benchmark accounting and ownership without claiming runtime throughput."""
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -9,7 +7,7 @@ import pytest
 import torch
 import yaml
 
-from scripts import benchmark_runtime
+from scripts.reports import benchmark_runtime
 from uerl import UERLDirectEnv, UEWorkerSession
 
 
@@ -75,7 +73,7 @@ def test_existing_report_is_not_overwritten_or_followed_by_worker_launch(
     opener = Mock()
     monkeypatch.setattr(UEWorkerSession, "open", opener)
     with pytest.raises(SystemExit) as error:
-        benchmark_runtime.main(["--task", "UERL-CartPole-Direct-v0", "--output", str(path)])
+        benchmark_runtime.main(["--task", "UERL-CartPole-Direct", "--output", str(path)])
     assert error.value.code == 2
     assert path.read_text(encoding="utf-8") == "preserve"
     opener.assert_not_called()
@@ -96,7 +94,7 @@ def test_setup_failure_closes_owned_session_and_writes_failed_yaml(
         ),
     )
     path = tmp_path / "report.yaml"
-    result = benchmark_runtime.main(["--task", "UERL-CartPole-Direct-v0", "--output", str(path)])
+    result = benchmark_runtime.main(["--task", "UERL-CartPole-Direct", "--output", str(path)])
     assert result == 1
     session.close.assert_called_once_with("runtime_benchmark_setup_failed")
     report = yaml.safe_load(path.read_text(encoding="utf-8"))

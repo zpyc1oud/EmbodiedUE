@@ -5,14 +5,12 @@
 #include "UERLInterfaceTypes.h"
 #include "UERLProvider.h"
 #include "UERLSlotCollisionPlan.h"
-#include "UObject/StrongObjectPtr.h"
 
 class AActor;
-class UPhysicalMaterial;
 class USkeletalMeshComponent;
 class UWorld;
+struct FProxyTimestampBase;
 
-/** Canonical body pose/velocity sampled in Slot space at spawn. */
 struct FUERLGenericRobotCanonicalBody
 {
 	FTransform SlotTransform = FTransform::Identity;
@@ -20,14 +18,33 @@ struct FUERLGenericRobotCanonicalBody
 	FVector SlotAngularVelocity = FVector::ZeroVector;
 };
 
-/** Per-constraint authored angular drive settings restored after a component claim. */
-struct FUERLGenericRobotClaimedAngularDrive
+struct FUERLGenericRobotClaimedConstraintState
 {
 	int32 ConstraintIndex = INDEX_NONE;
+	TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> JointLifetime;
+	bool bProjectionEnabled = false;
+	FLinearDriveConstraint LinearDrive;
 	FAngularDriveConstraint AngularDrive;
 };
 
-/** One successfully spawned Slot owned by the AssetLoader until absorbed by the provider. */
+struct FUERLGenericRobotComponentLease
+{
+	bool bActive = false;
+	bool bPreserveOwnerTransform = false;
+	bool bPreservedAuthoredCollisionProfile = false;
+	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
+	TEnumAsByte<ECollisionEnabled::Type> CollisionEnabled = ECollisionEnabled::NoCollision;
+	FName CollisionProfile = NAME_None;
+	bool bNotifyRigidBodyCollision = false;
+	bool bGravityEnabled = true;
+	bool bTickEnabled = true;
+	bool bSimulatePhysics = false;
+	TWeakObjectPtr<USceneComponent> AttachParent;
+	FName AttachSocketName = NAME_None;
+	FTransform RelativeTransform = FTransform::Identity;
+	TArray<FUERLGenericRobotClaimedConstraintState> Constraints;
+};
+
 struct FUERLGenericRobotSpawnedSlot
 {
 	TWeakObjectPtr<AActor> Owner;
@@ -40,7 +57,6 @@ struct FUERLGenericRobotSpawnedSlot
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
-	/** Direct deployment observes body pose/velocity against world Up. */
 	bool bWorldUpObservationFrame = false;
 	FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
 	FVector TerrainBoundsOriginOffset = FVector::ZeroVector;
@@ -48,37 +64,15 @@ struct FUERLGenericRobotSpawnedSlot
 	TArray<FUERLGenericRobotCanonicalBody> CanonicalBodies;
 	TArray<float> Targets;
 	bool bOwnsActor = true;
-	bool bPreserveOwnerTransform = false;
-	bool bPreservedAuthoredCollisionProfile = false;
-	/** Claim cleanup restores the authored component settings and transform. */
-	FTransform ClaimedTransform = FTransform::Identity;
-	TEnumAsByte<EComponentMobility::Type> ClaimedMobility = EComponentMobility::Movable;
-	TEnumAsByte<ECollisionEnabled::Type> ClaimedCollisionEnabled = ECollisionEnabled::NoCollision;
-	FName ClaimedCollisionProfile = NAME_None;
-	bool bClaimedNotifyRigidBodyCollision = false;
-	bool bClaimedGravityEnabled = true;
-	bool bClaimedTickEnabled = true;
-	bool bHasClaimedSettings = false;
-	/** Original attachment and drive state restored when a claimed component is released. */
-	TWeakObjectPtr<USceneComponent> ClaimedAttachParent;
-	FTransform ClaimedRelativeTransform = FTransform::Identity;
-	bool bClaimedSimulatePhysics = false;
-	TArray<TPair<int32, bool>> ClaimedProjection;
-	TArray<FUERLGenericRobotClaimedAngularDrive> ClaimedAngularDrives;
-	TStrongObjectPtr<UPhysicalMaterial> ClaimedPhysMaterialOverride;
+	FUERLGenericRobotComponentLease ComponentLease;
 };
 
-/** Map each reflected joint to its runtime PhysicsAsset constraint index. */
 UERLROBOT_API bool ResolveGenericRobotRuntimeConstraintIndices(
 	USkeletalMeshComponent& Component,
 	const FUERLRobotTopology& Topology,
 	TArray<int32>& OutIndices,
 	FString& OutError);
 
-/**
- * Load the SkeletalMesh asset, spawn or claim Slot Actors, and initialize physics.
- * On failure, any partially spawned Actors in OutSlots are destroyed before return.
- */
 UERLROBOT_API bool SpawnGenericRobotSlots(
 	UWorld& World,
 	const FString& AssetPath,
@@ -91,5 +85,4 @@ UERLROBOT_API bool SpawnGenericRobotSlots(
 	USkeletalMeshComponent* ExplicitClaimedComponent = nullptr,
 	const FTransform* ExplicitPlacementTransform = nullptr);
 
-/** Destroy spawned Slot Actors / contact listeners created by SpawnGenericRobotSlots. */
 UERLROBOT_API void DestroyGenericRobotSpawnedSlots(TArray<FUERLGenericRobotSpawnedSlot>& Slots);

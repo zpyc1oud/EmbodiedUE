@@ -1,5 +1,3 @@
-"""Prove that tracing observes real PPO without changing its numerical result."""
-
 from pathlib import Path
 from typing import Any
 

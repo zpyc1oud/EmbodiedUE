@@ -83,14 +83,14 @@ struct UERLPOLICY_API FUERLPolicyChannelDefault
 	TArray<float> RecommendedMax;
 };
 
-/** Native UE DataAsset carrying an imported .uerlpol payload, target SkeletalMesh, and UE-unit defaults. */
+/** Native UE DataAsset carrying an imported .onnx payload, target SkeletalMesh, and UE-unit defaults. */
 UCLASS(BlueprintType)
 class UERLPOLICY_API UUERLPolicyAsset final : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	/** Opaque .uerlpol payload retained for runtime parsing and NNE loading. */
+	/** Opaque .onnx payload retained for runtime parsing and NNE loading. */
 	UPROPERTY()
 	TArray<uint8> ArtifactBytes;
 
@@ -137,10 +137,10 @@ public:
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 
-	/** Parse stored .uerlpol bytes through FUERLPolicyArtifact. */
+	/** Parse stored .onnx bytes through FUERLPolicyArtifact. */
 	bool LoadArtifact(FUERLPolicyArtifact& OutArtifact, FString& OutError) const;
 
-	/** Replace stored .uerlpol bytes and refresh Overview and UE-unit defaults atomically. */
+	/** Replace stored .onnx bytes and refresh Overview and UE-unit defaults atomically. */
 	bool SetImportedBytes(TConstArrayView<uint8> Bytes, FString& OutError);
 
 	/** Validate TargetMesh against the artifact's reflected PhysicsAsset topology. */

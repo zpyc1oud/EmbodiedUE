@@ -26,8 +26,6 @@ EXPORT_FLAGS = ("device",)
 
 
 def add_common_flags(parser: argparse._ActionsContainer, names: tuple[str, ...]) -> None:
-    """Add the everyday flags selected by one command."""
-
     for name in names:
         flag = f"--{name.replace('_', '-')}"
         if name == "device":
@@ -42,8 +40,6 @@ def apply_common_flags(
     overrides: dict[str, str],
     names: tuple[str, ...],
 ) -> dict[str, str]:
-    """Copy set flags into overrides, rejecting a dotted path for the same field."""
-
     merged = dict(overrides)
     parsed = vars(args)
     for name in names:
@@ -59,16 +55,14 @@ def apply_common_flags(
 
 
 def add_host_flags(parser: argparse._ActionsContainer) -> None:
-    """Add machine profile flags shared across host checks and runtime commands."""
-    parser.add_argument("--host-profile", type=Path, help="TOML profile; else UERL_HOST_PROFILE or ~/.uerl/host.toml.")
-    parser.add_argument("--ue-executable", type=Path, help="Override the profile's UnrealEditor-Cmd.exe path.")
-    parser.add_argument("--project", type=Path, help="Override the profile's host .uproject path.")
+    parser.add_argument("--ue-root", type=Path, help="Override the configured UE 5.8 root directory.")
+    parser.add_argument("--ue-executable", type=Path, help="Override the configured UnrealEditor-Cmd.exe path.")
+    parser.add_argument("--project", type=Path, help="Override the configured host .uproject path.")
 
 
 def resolve_host_flags(args: argparse.Namespace) -> HostProfile:
-    """Resolve machine paths only when the caller needs a local host."""
     return resolve_host_profile(
-        profile_path=args.host_profile,
+        ue_root=args.ue_root,
         ue_executable=args.ue_executable,
         project=args.project,
     )
@@ -81,12 +75,11 @@ def build_host_launch_overrides(
     *,
     extra_worker_args: Sequence[str] = (),
 ) -> dict[str, str]:
-    """Build UE Worker launch overrides unless attaching to a running session."""
     if direct_overrides.get("session.mode") == "attach":
         return {}
     from ..core.config import PresentationMode
     from ..core.config.snapshot import decode_worker_args, encode_worker_args
-    from ..training import build_launch_overrides
+    from ..host.launch import build_launch_overrides
 
     host = resolve_host_flags(args)
     launch_overrides = build_launch_overrides(

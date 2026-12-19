@@ -1,5 +1,3 @@
-"""Continuation uses recorded semantics and permits only explicit operational changes."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -31,7 +29,7 @@ def test_continuation_reuses_captured_source_and_reports_budget(tmp_path: Path) 
         ),
     )
     continuation = Continuation.open(CARTPOLE_TASK_ID, run / "model_final.pt")
-    snapshot.unlink()  # Neither the second build nor defaults may replace the captured semantics.
+    snapshot.unlink()
     overrides = {"runner.max_iterations": "7", "runner.device": "cpu"}
     first = continuation.resolve(overrides)
     final = continuation.resolve(overrides, launch_overrides={"session.port": "45001"})

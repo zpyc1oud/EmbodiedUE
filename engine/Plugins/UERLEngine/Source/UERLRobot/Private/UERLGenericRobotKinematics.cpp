@@ -46,8 +46,6 @@ bool ResolveGenericJointCoordinate(
 
 FVector GenericJointCoordinateAxis(EUERLJointCoordinate Coordinate)
 {
-	// UE Chaos defines twist=X, swing1=Z, and swing2=Y; this matches
-	// FChaosEngineInterface::GetCurrentSwing1/2/Twist.
 	switch (Coordinate)
 	{
 	case EUERLJointCoordinate::LinearX:

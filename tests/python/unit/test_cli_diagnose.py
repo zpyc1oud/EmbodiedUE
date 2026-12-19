@@ -1,5 +1,3 @@
-"""Verify the unified ``uerl diagnose`` CLI command group."""
-
 from __future__ import annotations
 
 from pathlib import Path

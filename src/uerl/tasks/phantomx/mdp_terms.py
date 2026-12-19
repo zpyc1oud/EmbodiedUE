@@ -17,9 +17,6 @@ from uerl.errors import ConfigError
 from uerl.tasks.phantomx.commands import velocity_command_from_latches
 from uerl.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS, PHANTOMX_FEET, PhantomXTaskConfig
 
-# Ticket 28 metric ownership. Keys stay ``phantomx/*`` (AC_003 / evaluator).
-# ``lib`` — computed via ``core.mdp.lib.metrics``.
-# ``task`` — PhantomX-exclusive command / actuator / reset diagnostics.
 PHANTOMX_METRIC_OWNERSHIP: Mapping[str, str] = {
     "phantomx/forward_velocity": "lib",
     "phantomx/lateral_velocity": "lib",
@@ -54,14 +51,7 @@ def collect_phantomx_metrics(
     config: PhantomXTaskConfig,
     robot_spec: RobotSpec,
 ) -> Mapping[str, torch.Tensor | float]:
-    """Assemble the pre-migration ``phantomx/*`` key set (AC_003).
-
-    Ownership is recorded in ``PHANTOMX_METRIC_OWNERSHIP``: lib helpers
-    and task-exclusive diagnostics.
-    """
-
     del terminations
-    # Targets, gains, and reset defaults use actuator order, not topology order.
     spec_assets = _resolve_phantomx_spec_assets(robot_spec)
     entity = spec_assets.base_entity
     feet = spec_assets.feet_entity
@@ -152,8 +142,6 @@ def _velocity_from_state(
 
 
 class _PhantomXSpecAssets:
-    """Resolved entities and actuator parameter tables cached per live RobotSpec."""
-
     __slots__ = (
         "robot_spec",
         "base_entity",

@@ -57,13 +57,11 @@ public:
 	UUERLRobotMovementComponent();
 	virtual ~UUERLRobotMovementComponent() override;
 
-	// === Behavior ===
 
 	/** Policy DataAsset loaded on Activate. With bAutoActivate=true, the robot stands and balances with zero BeginPlay code. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior")
 	TObjectPtr<UUERLPolicyAsset> DefaultBehavior = nullptr;
 
-	// === Locomotion ===
 
 	/** How locomotion commands are sourced (StandardMovement consumes AddMovementInput/AI pathing; Manual uses explicit calls). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion")
@@ -94,7 +92,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion", meta = (Units = "deg", ClampMin = "45.0", ClampMax = "180.0"))
 	float ReverseAngleThreshold = 135.0f;
 
-	// === Physics & Ground ===
 
 	/** Trace channel used for ground clearance, terrain scan, foot support, and pose reset queries. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground")
@@ -104,11 +101,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float ActuatorStrengthScale = 1.0f;
 
-	/** Default crossfade blend time when switching behaviors via SwitchBehavior with a negative BlendTime. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (Units = "s", ClampMin = "0.0"))
-	float BehaviorBlendTime = 0.25f;
-
-	// === Events (Optional, off by default) ===
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (AdvancedDisplay))
 	bool bEnableFallDetection = false;
@@ -133,7 +125,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (EditCondition = "bEnableContactEvents", AdvancedDisplay))
 	TArray<FName> MonitoredBones;
 
-	// === Advanced ===
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", meta = (ClampMin = "0.0", ClampMax = "1.0", AdvancedDisplay))
 	float ActionBlendWeight = 1.0f;
@@ -148,7 +139,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", meta = (AdvancedDisplay))
 	bool bStrictPhysicsTimingCheck = false;
 
-	// === Delegates ===
 
 	UPROPERTY(BlueprintAssignable, Category = "Robot|Events")
 	FUERLRobotFallenSignature OnRobotFallen;
@@ -168,11 +158,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Robot|Events")
 	FUERLRobotCommandTimeoutSignature OnCommandTimeout;
 
-	// === Blueprint / Runtime API ===
 
-	/** Hot-swap to another policy targeting the same SkeletalMesh topology. BlendTime < 0 uses BehaviorBlendTime. */
+	/** Hot-swap to another policy targeting the same SkeletalMesh topology. */
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
-	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior, float BlendTime = -1.0f);
+	bool SwitchBehavior(UUERLPolicyAsset* NewBehavior);
 
 	/** Reset physical chassis and joints to neutral reference pose at current XY on the ground under GroundTraceChannel. */
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
@@ -245,7 +234,6 @@ public:
 	FUERLPolicyController& GetPolicyController();
 	const FUERLPolicyController& GetPolicyController() const;
 
-	// === UPawnMovementComponent / UNavMovementComponent overrides ===
 
 	virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	virtual void SetComponentTickEnabled(bool bEnabled) override;

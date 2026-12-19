@@ -23,8 +23,6 @@ namespace
 		}
 	}
 
-	// Every segment starts on an 8-byte boundary so the field-major payload
-	// has one deterministic layout on both the UE and Python sides.
 	uint32 Align8(uint32 Value) { return (Value + 7u) & ~7u; }
 
 	uint32 DTypeSize(const FString& DType)
@@ -82,9 +80,6 @@ namespace
 
 	bool FinishLayout(FLayout& Layout, FString& OutError)
 	{
-		// Hash the negotiated metadata, not the derived offsets alone, so a
-		// change to protocol version, byte order, alignment, or field order
-		// creates a new layout identity.
 		TSharedRef<FJsonObject> HashInput = MakeShared<FJsonObject>();
 		HashInput->SetObjectField(TEXT("protocol_version"), []
 		{
@@ -140,8 +135,6 @@ namespace
 
 	bool HasZeroPadding(const FLayout& Layout, const TArray<uint8>& Payload, FString& OutError)
 	{
-		// Zero padding and unused Reset State rows prevent uninitialized memory
-		// from becoming part of a deterministic wire payload.
 		uint32 Cursor = 0;
 		for (const FSegment& Segment : Layout.Segments)
 		{
@@ -190,7 +183,7 @@ const UERLBatchLayout::FLayout* UERLBatchLayout::FSet::Find(EKind Kind) const
 	}
 }
 
-bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FSet& OutLayouts, FString& OutError)
+bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FSet& OutLayouts, FString& OutError, bool bAtlas)
 {
 	if (NumSlots <= 0 || !Schema.IsValid()) { OutError = TEXT("cannot compile layouts for invalid schema"); return false; }
 	OutLayouts = FSet();
@@ -205,8 +198,6 @@ bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FS
 	OutLayouts.StepResult.Kind = EKind::StepResult;
 	OutLayouts.StepResult.BatchSize = NumSlots;
 	AddFields(OutLayouts.StepResult, NumSlots, Schema.StateFields);
-	// System segments are appended after user fields so Task field order stays
-	// stable while the protocol can add validity and fault metadata uniformly.
 	AddSegment(OutLayouts.StepResult, TEXT("system.state_valid"), TEXT("uint8"), { NumSlots });
 	AddSegment(OutLayouts.StepResult, TEXT("system.slot_fault_code"), TEXT("uint16"), { NumSlots });
 	OutLayouts.ResetRequest.Kind = EKind::ResetRequest;
@@ -222,6 +213,11 @@ bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FS
 	AddFields(OutLayouts.ResetResult, NumSlots, Schema.StateFields);
 	AddSegment(OutLayouts.ResetResult, TEXT("system.reset_mask"), TEXT("uint8"), { (NumSlots + 7) / 8 });
 	AddSegment(OutLayouts.ResetResult, TEXT("system.episode_index"), TEXT("uint64"), { NumSlots });
+	if (bAtlas)
+	{
+		AddSegment(OutLayouts.InitialState, TEXT("system.atlas_placement"), TEXT("float32"), { NumSlots, 5 });
+		AddSegment(OutLayouts.ResetResult, TEXT("system.atlas_placement"), TEXT("float32"), { NumSlots, 5 });
+	}
 	return FinishLayout(OutLayouts.InitialState, OutError)
 		&& FinishLayout(OutLayouts.StepAction, OutError)
 		&& FinishLayout(OutLayouts.StepResult, OutError)
@@ -414,8 +410,6 @@ bool UERLBatchLayout::DecodeResetMask(
 	{
 		return false;
 	}
-	// The final byte is only partially used when the Slot count is not a
-	// multiple of eight; accepting extra bits would acknowledge nonexistent Slots.
 	const int32 UsedBits = NumSlots % 8;
 	if (UsedBits != 0 && (Payload[Mask->Offset + Mask->ByteLength - 1] & ~((1u << UsedBits) - 1u)) != 0)
 	{
@@ -487,7 +481,8 @@ bool UERLBatchLayout::EncodeState(
 	const TArray<uint64>& Episodes,
 	const TArray<int32>* ResetSlots,
 	TArray<uint8>& OutPayload,
-	FString& OutError)
+	FString& OutError,
+	TConstArrayView<float> AtlasPlacements)
 {
 	if (!States.IsValid() || !Faults.IsValid() || Episodes.Num() != States.NumRows || Faults.NumRows != States.NumRows)
 	{
@@ -501,11 +496,25 @@ bool UERLBatchLayout::EncodeState(
 		for (int32 Slot : *ResetSlots) { if (Included.IsValidIndex(Slot)) { Included[Slot] = true; } }
 	}
 	OutPayload.SetNumZeroed(Layout.PayloadLength);
-	// Start from zero so alignment gaps and non-selected Reset State rows are
-	// deterministic and cannot leak stale staging values.
 	for (const FSegment& Segment : Layout.Segments)
 	{
-		if (Segment.DType == TEXT("float32") && Segment.BatchColumn >= 0)
+		if (Segment.Name == TEXT("system.atlas_placement"))
+		{
+			if (AtlasPlacements.Num() != 5 * States.NumRows)
+			{
+				OutError = TEXT("missing committed atlas placements");
+				return false;
+			}
+			for (int32 Index = 0; Index < AtlasPlacements.Num(); ++Index)
+			{
+				const float Value = AtlasPlacements[Index];
+				if (!FMath::IsFinite(Value)) { OutError = TEXT("invalid atlas placement"); return false; }
+				uint32 Bits;
+				FMemory::Memcpy(&Bits, &Value, sizeof(float));
+				Put32LE(OutPayload.GetData() + Segment.Offset + Index * 4, Bits);
+			}
+		}
+		else if (Segment.DType == TEXT("float32") && Segment.BatchColumn >= 0)
 		{
 			if (!EncodeFloat32Segment(Segment, States, Included, OutPayload, OutError)) { return false; }
 		}

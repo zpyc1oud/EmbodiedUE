@@ -7,8 +7,7 @@ from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.manager_task import ManagerBasedTask
 from ...core.direct.robot_observation import ObservationShapeTable
-from ..registry.models import TaskRegistration
-from ..registry.tasks import TaskRegistry
+from ..registry import TaskRegistration, TaskRegistry
 from .composed import build_cartpole_composed_cfg
 from .config import (
     CARTPOLE_CONTROL_DT,
@@ -22,20 +21,14 @@ from .config import (
 
 
 def create_cartpole_task_config() -> CartPoleTaskConfig:
-    """Create one fresh typed Cart-Pole Task Config from canonical YAML."""
-
     return load_cartpole_training_config().task
 
 
 def create_cartpole_worker_config() -> WorkerConfig:
-    """Create one fresh Worker Config from the canonical Cart-Pole YAML."""
-
     return load_cartpole_training_config().worker
 
 
 def create_cartpole_runner_config() -> RslRlRunnerConfig:
-    """Create the Python-only runner settings from the canonical Cart-Pole YAML."""
-
     return load_cartpole_training_config().runner
 
 
@@ -45,8 +38,6 @@ def create_cartpole_task(
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
 ) -> ManagerBasedTask:
-    """Create one Cart-Pole DirectTask from resolved Config and optional RobotSpec."""
-
     params = CartPoleTaskConfig.from_direct(config)
     training = load_cartpole_training_config()
     return ManagerBasedTask(
@@ -61,8 +52,6 @@ def create_cartpole_task(
 
 
 def create_cartpole_registration() -> TaskRegistration:
-    """Create the explicit registration metadata for Cart-Pole."""
-
     return TaskRegistration(
         task_id=CARTPOLE_TASK_ID,
         task_version=CARTPOLE_TASK_VERSION,
@@ -78,8 +67,6 @@ def create_cartpole_registration() -> TaskRegistration:
 
 
 def register_cartpole(registry: TaskRegistry) -> None:
-    """Register Cart-Pole explicitly in a caller-owned Task Registry."""
-
     registry.register(create_cartpole_registration())
 
 

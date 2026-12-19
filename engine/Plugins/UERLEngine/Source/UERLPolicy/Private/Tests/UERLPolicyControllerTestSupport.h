@@ -19,14 +19,14 @@ namespace UERLPolicyControllerTestsPrivate
 			TEXT("parity"),
 			TEXT("cases"),
 			TEXT("controller"),
-			TEXT("cartpole_controller.uerlpol"))));
+			TEXT("cartpole_controller.onnx"))));
 		Candidates.Add(FPaths::ConvertRelativePathToFull(FPaths::Combine(
 			FPaths::ProjectDir(),
 			TEXT("tests"),
 			TEXT("parity"),
 			TEXT("cases"),
 			TEXT("controller"),
-			TEXT("cartpole_controller.uerlpol"))));
+			TEXT("cartpole_controller.onnx"))));
 
 		for (const FString& Candidate : Candidates)
 		{

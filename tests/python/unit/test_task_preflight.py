@@ -1,19 +1,17 @@
-"""Check effective configuration before any UE process exists."""
-
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import yaml
 
-from tests.python.unit.test_policy_artifact import _make_artifact
+from tests.python.builders import build_sample_policy_artifact
 from uerl.cli.check import _task_report, main
 from uerl.core.config.snapshot import resolved_config_to_yaml
 from uerl.errors import ConfigError
 from uerl.policy.artifact import ArtifactTiming
 from uerl.training import build_run_config, robot_runtime_from_config
 
-TASK = "UERL-PhantomX-Walk-v0"
+TASK = "UERL-PhantomX-Walk"
 
 
 def test_override_report_contains_actual_timing_and_actuators() -> None:
@@ -49,13 +47,13 @@ def test_saved_run_uses_recorded_timing_and_refuses_override(tmp_path: Path) -> 
 def test_artifact_matching_and_timing_mismatch_use_real_file(tmp_path: Path) -> None:
     config = build_run_config(TASK)
     artifact = replace(
-        _make_artifact(act_width=18),
+        build_sample_policy_artifact(act_width=18),
         task_id=TASK,
         robot_id=config.worker.robot_id,
         robot_runtime=robot_runtime_from_config(config),
         timing=ArtifactTiming(config.worker.physics_dt, *config.worker.decimation),
     )
-    path = tmp_path / "policy.uerlpol"
+    path = tmp_path / "policy.onnx"
     artifact.write(path)
     report, _ = _task_report(TASK, artifact_path=path)
     assert report["artifact"] is not None
@@ -69,7 +67,7 @@ def test_artifact_matching_and_timing_mismatch_use_real_file(tmp_path: Path) -> 
 def test_artifact_identity_or_actuator_mismatch_names_field(tmp_path: Path, field: str) -> None:
     config = build_run_config(TASK)
     artifact = replace(
-        _make_artifact(act_width=18),
+        build_sample_policy_artifact(act_width=18),
         task_id=TASK,
         robot_id=config.worker.robot_id,
         robot_runtime=robot_runtime_from_config(config),
@@ -83,7 +81,7 @@ def test_artifact_identity_or_actuator_mismatch_names_field(tmp_path: Path, fiel
         first, *rest = artifact.robot_runtime.actuators
         runtime = replace(artifact.robot_runtime, actuators=(replace(first, damping=first.damping + 1), *rest))
         artifact = replace(artifact, robot_runtime=runtime)
-    path = tmp_path / "mismatch.uerlpol"
+    path = tmp_path / "mismatch.onnx"
     artifact.write(path)
     with pytest.raises(ConfigError) as error:
         _task_report(TASK, artifact_path=path)

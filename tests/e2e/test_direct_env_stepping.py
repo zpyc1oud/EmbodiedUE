@@ -1,5 +1,3 @@
-"""Verify the product CartPole DirectEnv lifecycle against real UE."""
-
 from __future__ import annotations
 
 import json
@@ -10,7 +8,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
+from tests.e2e.support.shared_host import SharedWorkerPool
+from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
 from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UEWorkerSession
 from uerl.core.config.robot import ObservationConfig, ObsType
 from uerl.core.config.yaml_loader import load_unique_yaml
@@ -40,8 +39,6 @@ RAY = RayGroundFactory().validate(
 
 
 class _SparseResetCartPoleTask(ManagerBasedTask):
-    """Keep product RobotSpec binding while making sparse Reset deterministic."""
-
     def __init__(self, config: object, declared_inputs: bool = False) -> None:
         self.declared_inputs = declared_inputs
         params = CartPoleTaskConfig.from_direct(config)  # type: ignore[arg-type]
@@ -86,7 +83,6 @@ class _SparseResetCartPoleTask(ManagerBasedTask):
         return observations
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
-        """Terminate row zero each step and time out the remaining rows at the limit."""
 
         terminated = torch.zeros(context.episode_steps.shape[0], dtype=torch.bool)
         terminated[0] = context.episode_steps[0] == 1
@@ -96,19 +92,25 @@ class _SparseResetCartPoleTask(ManagerBasedTask):
         )
 
     def compute_rewards(self, context: StepContext, terminations: TerminationResult) -> torch.Tensor:
-        """Return one neutral reward per valid row for lifecycle-only evidence."""
 
         return torch.ones(context.episode_steps.shape[0])
 
 
-def _config(run_directory: Path, declared_inputs: bool = False) -> ResolvedRunConfig:
-    """Resolve the canonical generic CartPole product with the acceptance batch."""
+def _config(
+    run_directory: Path,
+    declared_inputs: bool = False,
+    *,
+    attach_port: int | None = None,
+) -> ResolvedRunConfig:
 
     overrides = build_launch_overrides(
-        ue_executable=Path(UE_CMD),
-        project=Path(UPROJECT),
+        ue_executable=Path(ue_cmd()),
+        project=Path(uproject()),
         map_name=TRAIN_MAP,
+        port=attach_port,
     )
+    if attach_port is not None:
+        overrides["session.mode"] = "attach"
     overrides.update(
         {
             "worker.slot_count": str(SLOT_COUNT),
@@ -151,53 +153,58 @@ def _config(run_directory: Path, declared_inputs: bool = False) -> ResolvedRunCo
 
 
 @pytest.mark.parametrize("declared_inputs", [False, True], ids=["legacy", "declared-inputs"])
-def test_ac_ue_generic_013_cartpole_completes_real_ue_lifecycle(tmp_path: Path, declared_inputs: bool) -> None:
-    """Prove Describe, generic Commit, Step, sparse Reset, and shutdown against UE."""
+def test_cartpole_completes_real_ue_lifecycle(
+    tmp_path: Path,
+    declared_inputs: bool,
+    shared_ue_host: SharedWorkerPool,
+) -> None:
 
-    config = _config(tmp_path / "run", declared_inputs)
-    raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-    task = _SparseResetCartPoleTask(config.task, declared_inputs)
-    env = UERLDirectEnv(
-        UEWorkerSession(raw_session),
-        task,
-        resolved_config=config,
-    )
-    try:
-        manifest_value = load_unique_yaml((config.logging.run_directory / "manifest.yaml").read_text(encoding="utf-8"))
-        assert isinstance(manifest_value, dict)
-        manifest: dict[str, object] = manifest_value
-        resolved_config = manifest.get("resolved_config")
-        assert isinstance(resolved_config, dict)
-        state_names = tuple(field["name"] for field in task.schema.state_requirements)
-        action_names = tuple(field["name"] for field in task.schema.action_schema)
-        assert raw_session.state is SessionState.READY
-        assert config.worker.robot_id == "uerl.robot.skeletal_mesh"
-        assert config.worker.environment_id == "uerl.environment.shared_world"
-        assert task.robot_spec is not None
-        assert state_names == (
-            "robot.joint.pole.joint_position",
-            "robot.joint.pole.joint_velocity",
-            "robot.joint.cart.joint_position",
-            "robot.joint.cart.joint_velocity",
-        ) + (("robot.body.pole.body_pose", "input.ground_probe.height") if declared_inputs else ())
-        if declared_inputs:
-            assert len(raw_session.input_requirements) == 2
-            assert raw_session.input_requirements[1] == RAY
-        assert action_names == ("robot.actuator.target",)
-        assert resolved_config["normalized_hash"] == config.normalized_hash
-        assert manifest["run_seed"] == config.worker.run_seed
-        assert manifest["layout_hashes"]
-        initial_obs = {key: value.clone() for key, value in env.get_observations().items()}
-        initial_policy = initial_obs["policy"]
-        first_actions = torch.zeros(SLOT_COUNT, 1)
-        first_actions[1, 0] = 0.5
-        first_obs, first_reward, first_terminated, first_truncated, first_info = env.step(first_actions)
-        first_episode_length_buf = env.episode_length_buf.clone()
-        second_obs, second_reward, second_terminated, second_truncated, second_info = env.step(
-            torch.zeros(SLOT_COUNT, 1)
+    with shared_ue_host.session(TRAIN_MAP) as port:
+        config = _config(tmp_path / "run", declared_inputs, attach_port=port)
+        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
+        task = _SparseResetCartPoleTask(config.task, declared_inputs)
+        env = UERLDirectEnv(
+            UEWorkerSession(raw_session),
+            task,
+            resolved_config=config,
         )
-    finally:
-        env.close("p2_generic_direct_env_e2e")
+        try:
+            manifest_text = (config.logging.run_directory / "manifest.yaml").read_text(encoding="utf-8")
+            manifest_value = load_unique_yaml(manifest_text)
+            assert isinstance(manifest_value, dict)
+            manifest: dict[str, object] = manifest_value
+            resolved_config = manifest.get("resolved_config")
+            assert isinstance(resolved_config, dict)
+            state_names = tuple(field["name"] for field in task.schema.state_requirements)
+            action_names = tuple(field["name"] for field in task.schema.action_schema)
+            assert raw_session.state is SessionState.READY
+            assert config.worker.robot_id == "uerl.robot.skeletal_mesh"
+            assert config.worker.environment_id == "uerl.environment.shared_world"
+            assert task.robot_spec is not None
+            assert state_names == (
+                "robot.joint.pole.joint_position",
+                "robot.joint.pole.joint_velocity",
+                "robot.joint.cart.joint_position",
+                "robot.joint.cart.joint_velocity",
+            ) + (("robot.body.pole.body_pose", "input.ground_probe.height") if declared_inputs else ())
+            if declared_inputs:
+                assert len(raw_session.input_requirements) == 2
+                assert raw_session.input_requirements[1] == RAY
+            assert action_names == ("robot.actuator.target",)
+            assert resolved_config["normalized_hash"] == config.normalized_hash
+            assert manifest["run_seed"] == config.worker.run_seed
+            assert manifest["layout_hashes"]
+            initial_obs = {key: value.clone() for key, value in env.get_observations().items()}
+            initial_policy = initial_obs["policy"]
+            first_actions = torch.zeros(SLOT_COUNT, 1)
+            first_actions[1, 0] = 0.5
+            first_obs, first_reward, first_terminated, first_truncated, first_info = env.step(first_actions)
+            first_episode_length_buf = env.episode_length_buf.clone()
+            second_obs, second_reward, second_terminated, second_truncated, second_info = env.step(
+                torch.zeros(SLOT_COUNT, 1)
+            )
+        finally:
+            env.close("p2_generic_direct_env_e2e")
 
     expected_terminated = torch.zeros(SLOT_COUNT, dtype=torch.bool)
     expected_terminated[0] = True
@@ -219,8 +226,6 @@ def test_ac_ue_generic_013_cartpole_completes_real_ue_lifecycle(tmp_path: Path, 
     assert second_obs["policy"].shape == (SLOT_COUNT, 4)
     assert second_info["terminal_observation"]["policy"].shape == (SLOT_COUNT, 4)
     if declared_inputs:
-        # The procedural plane is at z=0. Body telemetry is an independent SI
-        # oracle for each ray's signed height relative to the pole attachment.
         for observations in (initial_obs, first_obs, second_obs):
             _assert_ground_height(observations["rays"], observations["pole_pose"])
         for info in (first_info, second_info):
@@ -230,7 +235,7 @@ def test_ac_ue_generic_013_cartpole_completes_real_ue_lifecycle(tmp_path: Path, 
         torch.testing.assert_close(first_obs["rays"][1:], first_terminal[1:], atol=0, rtol=0)
         assert not second_info["slot_fault_code"].any()
     assert raw_session.state is SessionState.CLOSED  # type: ignore[comparison-overlap]
-    print("[VERIFY] AC-UE-GENERIC-013: slots=64 action=nonzero step=2 sparse_reset=1 shutdown=PASS")
+    print("[VERIFY] slots=64 action=nonzero step=2 sparse_reset=1 shutdown=PASS")
 
 
 def _assert_ground_height(rays: torch.Tensor, pose: torch.Tensor) -> None:

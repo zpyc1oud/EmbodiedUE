@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 import torch
 
 from ...errors import SessionError
 from ..config import ResolvedRunConfig
+from ..config.atlas import terrain_level_count
 from .curriculum import CurriculumManager
 
 _DEFAULT_PHYSICS_DT = 1.0 / 60.0
@@ -46,10 +47,10 @@ class DirectEnvLedger:
             dtype=torch.float32,
             device=device,
         )
-        terrain_config = resolved_config.worker.terrain_config if resolved_config is not None else {}
-        self.terrain_enabled = bool(terrain_config)
+        num_levels = terrain_level_count(worker_config) if worker_config is not None else 0
+        self.terrain_enabled = num_levels > 0
         self.terrain_levels = self._resolve_initial_terrain_levels(
-            terrain_config=terrain_config,
+            num_levels=num_levels,
             curriculum_manager=curriculum_manager,
             initial_terrain_level=initial_terrain_level,
         )
@@ -61,13 +62,9 @@ class DirectEnvLedger:
 
     @property
     def min_control_dt(self) -> float:
-        """Shortest physical control window negotiated for this Session."""
-
         return self.physics_dt * self.decimation_range[0]
 
     def bind_action_dim(self, num_actions: int) -> None:
-        """Allocate the previous-action buffer once task action width is known."""
-
         self.previous_policy_actions = torch.zeros(
             (self.num_envs, num_actions),
             dtype=torch.float32,
@@ -75,13 +72,9 @@ class DirectEnvLedger:
         )
 
     def episode_elapsed_s(self) -> torch.Tensor:
-        """Return elapsed episode duration in seconds for every Slot."""
-
         return self.episode_solver_steps.to(dtype=torch.float64) * self.physics_dt
 
     def sample_step_decimation(self) -> int:
-        """Sample one inclusive decimation range value shared by all Slots."""
-
         minimum, maximum = self.decimation_range
         if minimum == maximum:
             return minimum
@@ -96,15 +89,11 @@ class DirectEnvLedger:
         )
 
     def advance_step(self, step_decimation: int) -> torch.Tensor:
-        """Increment episode step and solver counters and return elapsed seconds."""
-
         self.episode_length_buf += 1
         self.episode_solver_steps += step_decimation
         return self.episode_elapsed_s()
 
     def reset_all(self) -> None:
-        """Zero all episode, return, action, and timing buffers across every Slot."""
-
         self.episode_length_buf.zero_()
         self.episode_solver_steps.zero_()
         self.episode_return.zero_()
@@ -118,8 +107,6 @@ class DirectEnvLedger:
         next_policy_actions: torch.Tensor,
         next_action_interval_dt: torch.Tensor,
     ) -> None:
-        """Zero episode buffers strictly for Slots selected by ``reset_mask``."""
-
         self.episode_length_buf[reset_mask] = 0
         self.episode_solver_steps[reset_mask] = 0
         self.episode_return[reset_mask] = 0.0
@@ -127,8 +114,6 @@ class DirectEnvLedger:
         next_action_interval_dt[reset_mask] = self.min_control_dt
 
     def set_terrain_levels(self, levels: torch.Tensor, *, mask: torch.Tensor | None = None) -> None:
-        """Replace all or masked Slot terrain levels."""
-
         if mask is None:
             self.terrain_levels = levels.to(device=self.device, dtype=torch.uint16)
             return
@@ -137,8 +122,6 @@ class DirectEnvLedger:
         self.terrain_levels = merged.to(dtype=torch.uint16)
 
     def apply_terrain_event_levels(self, response: Mapping[str, Any]) -> None:
-        """Merge Worker-selected pre-generated terrain tiers into local state."""
-
         levels = response.get("terrain_levels")
         if not isinstance(levels, list):
             return
@@ -160,13 +143,9 @@ class DirectEnvLedger:
         self.terrain_levels = merged.to(dtype=torch.uint16)
 
     def random_state_dict(self) -> dict[str, object]:
-        """Return the dedicated per-step decimation sampler state."""
-
         return {"step_decimation_generator": self.decimation_generator.get_state().clone()}
 
     def load_random_state_dict(self, state: Mapping[str, object]) -> None:
-        """Restore the dedicated per-step decimation sampler state."""
-
         if set(state) != {"step_decimation_generator"}:
             raise ValueError("DirectEnv random state fields are invalid")
         generator_state = state["step_decimation_generator"]
@@ -177,7 +156,7 @@ class DirectEnvLedger:
     def _resolve_initial_terrain_levels(
         self,
         *,
-        terrain_config: Mapping[str, Any],
+        num_levels: int,
         curriculum_manager: CurriculumManager | None,
         initial_terrain_level: int | None,
     ) -> torch.Tensor:
@@ -185,7 +164,6 @@ class DirectEnvLedger:
         if initial_terrain_level is not None:
             if not self.terrain_enabled:
                 raise SessionError("initial terrain level requires a terrain configuration")
-            num_levels = cast(int, terrain_config["num_levels"])
             if not 0 <= initial_terrain_level < num_levels:
                 raise SessionError("initial terrain level is outside the configured range")
             initial_levels: tuple[int, ...] = (initial_terrain_level,) * self.num_envs

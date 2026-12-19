@@ -210,6 +210,19 @@ bool UUERLPolicyAsset::SetImportedBytes(TConstArrayView<uint8> Bytes, FString& O
 		return false;
 	}
 
+#if WITH_EDITOR
+	FUERLPolicyNetwork Candidate;
+	if (!Candidate.Build(Parsed, OutError))
+	{
+		return false;
+	}
+	const int32* Width = Parsed.ObservationPlan().GroupWidths.Find(TEXT("policy"));
+	if (!Width || *Width != Candidate.InputWidth() || Parsed.ActionPlan().PolicyWidth != Candidate.OutputWidth())
+	{
+		OutError = TEXT("ONNX tensor widths disagree with deployment metadata");
+		return false;
+	}
+#endif
 	ArtifactBytes.Reset(Bytes.Num());
 	ArtifactBytes.Append(Bytes.GetData(), Bytes.Num());
 	Overview.ReadFrom(Parsed);
@@ -294,7 +307,7 @@ bool UUERLPolicyAsset::ValidateForDeployment(FString& OutError) const
 	FUERLPolicyArtifact Parsed;
 	if (!LoadArtifact(Parsed, OutError))
 	{
-		OutError += TEXT("; reimport the .uerlpol source to repair the asset");
+		OutError += TEXT("; reimport the .onnx source to repair the asset");
 		return false;
 	}
 	if (!TargetMesh)

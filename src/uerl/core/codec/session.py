@@ -108,27 +108,6 @@ class SocketBridgeSession:
         request_timeout_s: float = 10.0,
         protocol_range: tuple[int, int, int] = (PROTOCOL[0], 0, PROTOCOL[1]),
     ) -> None:
-        """Configure one single-request-in-flight Bridge session.
-
-        Args:
-            host: Worker endpoint host.
-            port: Worker endpoint port.
-            client_name: Client identity sent during Hello.
-            client_version: Client version sent during Hello.
-            session_id: Optional stable UUID; a new UUID is generated when
-                omitted.
-            transport_factory: Optional connected transport factory.
-            connect_timeout_s: Total deadline for connecting and completing the
-                external Worker availability wait.
-            request_timeout_s: Absolute deadline budget for each exchange.
-            protocol_range: ``(major, min_minor, max_minor)`` requested during
-                Hello.
-
-        Side effects:
-            None until ``connect``. This object owns the transport after
-            connection and closes it on protocol, timeout, or transport failure.
-        """
-
         self._host = host
         self._port = port
         self._client_name = client_name
@@ -155,56 +134,21 @@ class SocketBridgeSession:
 
     @property
     def state(self) -> BridgeState:
-        """Return the current session state.
-
-        Returns:
-            The lifecycle state used to gate public exchanges. FAILED is retained
-            after cleanup so callers can distinguish an invalidated session from
-            an intentional close.
-        """
-
         return self._state
 
     @property
     def in_flight_max(self) -> int:
-        """Return the largest number of simultaneous exchanges observed.
-
-        Returns:
-            The maximum number of concurrent calls admitted by the exchange lock;
-            a correct synchronous client observes one.
-        """
-
         return self._in_flight_max
 
     @property
     def last_step_timing(self) -> Mapping[str, float]:
-        """Return exclusive client timings for the latest successful Step."""
-
         return self._last_step_timing
 
     @property
     def last_reset_timing(self) -> Mapping[str, float]:
-        """Return exclusive client timings for the latest successful Reset."""
-
         return self._last_reset_timing
 
     def connect(self) -> dict[str, Any]:
-        """Open the transport and complete the bootstrap Hello exchange.
-
-        Returns:
-            The validated Hello negotiation response, including selected protocol
-            and Worker capabilities.
-
-        Raises:
-            SessionError: If transport creation or connection fails.
-            BridgeProtocolError: If the Hello envelope, selected version, or
-                response DTO is invalid. The transport is closed on failure.
-
-        Side effects:
-            Move the session from DISCONNECTED to CONNECTED and retain the
-            selected protocol. This operation is valid only once.
-        """
-
         self._ensure_state(BridgeState.DISCONNECTED)
         try:
             self._transport = self._transport_factory(self._host, self._port, self._connect_timeout_s)
@@ -244,26 +188,6 @@ class SocketBridgeSession:
         return response
 
     def initialize(self, request: dict[str, Any]) -> InitializeResult:
-        """Initialize the Worker and receive its InitialState frame.
-
-        Args:
-            request: JSON-compatible Worker projection and Task schema request.
-                It is serialized once for the Initialize exchange.
-
-        Returns:
-            The validated Initialize response and the following InitialState
-            frame, with all negotiated layouts retained by this session.
-
-        Raises:
-            SessionError: If the transport, timeout, or lifecycle exchange fails.
-            BridgeProtocolError: If the DTO, layout identities, or InitialState
-                payload violates the protocol. Failure closes the transport.
-
-        Side effects:
-            Negotiate and cache all required layouts, validate the first state
-            batch, and move from CONNECTED to INITIALIZED.
-        """
-
         if self._state is not BridgeState.CONNECTED:
             self._raise_protocol(
                 f"Initialize is not valid in state {self._state.value}",
@@ -327,8 +251,6 @@ class SocketBridgeSession:
         return InitializeResult(response, initial_header, initial_payload)
 
     def describe(self, request: dict[str, Any]) -> InitializeDescription:
-        """Run the first, non-committing Initialize phase."""
-
         if self._state is not BridgeState.CONNECTED:
             self._raise_protocol(
                 f"Describe is not valid in state {self._state.value}",
@@ -357,24 +279,6 @@ class SocketBridgeSession:
         return self._pending_description
 
     def acknowledge_ready(self, manifest_hash: str) -> dict[str, Any]:
-        """Send the persisted Manifest hash and enter Ready.
-
-        Args:
-            manifest_hash: Canonical hash of the Manifest persisted before this
-                call. It is sent as the Worker audit identity.
-
-        Returns:
-            The accepted Ready response.
-
-        Raises:
-            SessionError: If the session is not INITIALIZED or the exchange fails.
-            BridgeProtocolError: If the Worker rejects the hash or response DTO.
-
-        Side effects:
-            Move the session to READY. Protocol failure closes the transport and
-            leaves the state FAILED.
-        """
-
         if self._state is not BridgeState.INITIALIZED:
             previous_state = self._state.value
             self._fail_and_close()
@@ -395,50 +299,14 @@ class SocketBridgeSession:
         return response
 
     def step(self, layout_id: int, payload: bytes) -> tuple[FrameHeader, bytes]:
-        """Exchange one Step payload while the session is Ready.
-
-        Args:
-            layout_id: Exact negotiated ``step_action`` layout identity.
-            payload: Binary command batch whose length, padding, and finite
-                values match that layout.
-
-        Returns:
-            The response header and validated ``step_result`` payload.
-
-        Raises:
-            SessionError: If the state, single-request rule, or transport
-                deadline is invalid.
-            BridgeProtocolError: If request or response layout/payload checks
-                fail; the session is then FAILED and closed.
-        """
-
         self._ensure_state(BridgeState.READY)
         return self._exchange_batch("step_action", "step_result", STEP, layout_id, payload)
 
     def reset(self, layout_id: int, payload: bytes) -> tuple[FrameHeader, bytes]:
-        """Exchange one Reset payload while the session is Ready.
-
-        Args:
-            layout_id: Exact negotiated ``reset_request`` layout identity.
-            payload: Binary reset-mask batch whose padding and length match the
-                negotiated layout.
-
-        Returns:
-            The response header and validated ``reset_result`` payload.
-
-        Raises:
-            SessionError: If the state, single-request rule, or transport
-                deadline is invalid.
-            BridgeProtocolError: If request or response layout/payload checks
-                fail; the session is then FAILED and closed.
-        """
-
         self._ensure_state(BridgeState.READY)
         return self._exchange_batch("reset_request", "reset_result", RESET, layout_id, payload)
 
     def event(self, request: Mapping[str, Any]) -> dict[str, Any]:
-        """Apply one Session-mediated event mutation to selected Slots."""
-
         self._ensure_state(BridgeState.READY)
         try:
             _header, response_payload = self._exchange(EVENT, 0, canonical_json(dict(request)))
@@ -492,24 +360,6 @@ class SocketBridgeSession:
             raise
 
     def shutdown(self, reason: str) -> dict[str, Any]:
-        """Send Shutdown and close the connection without retry.
-
-        Args:
-            reason: Audit reason included in the Shutdown control DTO.
-
-        Returns:
-            The Worker shutdown acknowledgement when the exchange succeeds.
-
-        Raises:
-            SessionError: If shutdown is requested before Hello or after close.
-            BridgeProtocolError: If the Worker response is malformed. Transport
-                cleanup still runs in the ``finally`` path.
-
-        Side effects:
-            Request Worker shutdown, close the transport, and move to CLOSED on
-            success. No resend or reconnect is attempted.
-        """
-
         self._ensure_state(BridgeState.CONNECTED, BridgeState.INITIALIZED, BridgeState.READY)
         try:
             _header, response_payload = self._exchange(SHUTDOWN, 0, canonical_json({"reason": reason}))
@@ -523,13 +373,6 @@ class SocketBridgeSession:
             self.close()
 
     def close(self) -> None:
-        """Close the current transport; never reconnect or resend a request.
-
-        Side effects:
-            Release the current transport and mark a non-FAILED session CLOSED.
-            FAILED remains FAILED after cleanup. Repeated calls are idempotent.
-        """
-
         transport, self._transport = self._transport, None
         if transport is not None:
             transport.close()
@@ -578,8 +421,6 @@ class SocketBridgeSession:
         self._in_flight += 1
         self._in_flight_max = max(self._in_flight_max, self._in_flight)
         try:
-            # One absolute deadline covers the complete exchange; refreshing a
-            # timeout for each fragment would allow a stalled peer to hang forever.
             deadline = time.monotonic() + self._request_timeout_s
             self._last_exchange_deadline = deadline
             apply_transport_deadline(transport, deadline)
@@ -641,8 +482,6 @@ class SocketBridgeSession:
         while remaining:
             if deadline is not None:
                 apply_transport_deadline(transport, deadline)
-            # TCP may fragment any frame boundary, so accumulate until the
-            # requested header or payload length is complete.
             chunk = transport.recv(remaining)
             if not chunk:
                 raise ConnectionError("SocketBridge disconnected during frame")

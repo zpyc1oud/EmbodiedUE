@@ -347,7 +347,8 @@ bool QueryUERLGroundHitsBatch_Locked(
 	TConstArrayView<FVector> EndsCm,
 	const TCHAR* QueryName,
 	TArray<FVector>& OutImpactPointsCm,
-	FString& OutError)
+	FString& OutError,
+	bool bUseEndOnMiss)
 {
 	const int32 NumRays = StartsCm.Num();
 	if (EndsCm.Num() != NumRays)
@@ -368,6 +369,12 @@ bool QueryUERLGroundHitsBatch_Locked(
 			if (!QueryUERLGroundHit_PreparedLocked(
 				Query, PreparedTargets, StartsCm[Index], EndsCm[Index], QueryName, ImpactPoint, TraceError))
 			{
+				// A grid can extend beyond its tile's collision mesh before the root crosses the edge.
+				if (bUseEndOnMiss && !PermittedComponents.IsEmpty())
+				{
+					OutImpactPointsCm[Index] = EndsCm[Index];
+					continue;
+				}
 				TraceError = FString::Printf(TEXT("ray %d: %s"), Index, *TraceError);
 				bTraceOk = false;
 				return;
@@ -540,8 +547,6 @@ bool ExecuteChaosTerrainQuery(
 
 	TArray<FHitResult> ScratchHits;
 
-	// Single hoisted physics read lock for all prepared-shape slots, deduplicating
-	// shared terrain targets across slots that reference the same live ground primitives.
 	if (!PreparedSpans.IsEmpty())
 	{
 		FPhysicsCommand::ExecuteRead(Scene, [&]()
@@ -601,7 +606,6 @@ bool ExecuteChaosTerrainQuery(
 		});
 	}
 
-	// Deployment / WorldStatic fallback traces outside the read lock.
 	for (const FSlotRaySpan& Span : WorldTraceSpans)
 	{
 		const FUERLChaosSlotCache& Slot = Slots[Span.SlotIdx];

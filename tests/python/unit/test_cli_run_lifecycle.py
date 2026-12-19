@@ -1,5 +1,3 @@
-"""Verify the training CLI's explicit Run and resume contract."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -100,3 +98,23 @@ def test_train_resume_resolves_source_and_writes_new_run_command(
     assert "--resume" in command and str(source) in command
     assert "--max-iterations 7" in command
     assert str(output) in command
+
+
+@pytest.mark.parametrize("existing", ["export_contract.yaml", "model_final.pt", "rsl_rl/model_7.pt"])
+def test_new_training_protects_previous_run_before_recording_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], existing: str
+) -> None:
+    from unittest.mock import Mock
+
+    files = {"command.txt": b"old command", existing: b"old data"}
+    for name, content in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(content)
+    start = Mock()
+    monkeypatch.setattr(training, "run_training", start)
+    status = train.main(["--task", CARTPOLE_TASK_ID, "--session.mode", "attach", "--run-dir", str(tmp_path)])
+    assert status == 1
+    assert "--run-dir" in capsys.readouterr().out
+    start.assert_not_called()
+    assert all((tmp_path / name).read_bytes() == content for name, content in files.items())

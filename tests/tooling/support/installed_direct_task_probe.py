@@ -1,5 +1,3 @@
-"""Run installed Direct Task wheels through the shared DirectEnv lifecycle."""
-
 from __future__ import annotations
 
 import importlib
@@ -92,8 +90,6 @@ def _robot_spec() -> RobotSpec:
 
 
 class _ScriptedSession:
-    """Supply one deterministic CartPole transition to the installed Task."""
-
     num_slots = 1
 
     def __init__(self, robot_spec: RobotSpec) -> None:
@@ -200,10 +196,9 @@ def main() -> None:
     assert Path(uerl.__file__).resolve().is_relative_to(_INSTALLED_TARGET)
     import os
 
-    os.environ["UERL_TASK_PLUGINS"] = "example-direct-cartpole,direct-balance-demo"
-    _verify_installed_task("UERL-DirectCartPole-v0")
-    _verify_installed_task("UERL-DirectBalanceDemo-v0")
-    print("[PASS] installed Direct Tasks stepped through DirectEnv")
+    os.environ["UERL_TASK_PLUGINS"] = "example-direct-cartpole"
+    _verify_installed_task("UERL-DirectCartPole")
+    print("[PASS] installed Direct Task stepped through DirectEnv")
 
 
 if __name__ == "__main__":

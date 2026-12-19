@@ -25,7 +25,7 @@ from ...core.config.training_spec import (
 )
 from ...errors import ConfigError
 
-CARTPOLE_TASK_ID = "UERL-CartPole-Direct-v0"
+CARTPOLE_TASK_ID = "UERL-CartPole-Direct"
 CARTPOLE_TASK_VERSION = "1.0.0"
 CARTPOLE_ENVIRONMENT_ID = "uerl.environment.shared_world"
 CARTPOLE_ROBOT_ID = "uerl.robot.skeletal_mesh"
@@ -83,8 +83,6 @@ class CartPoleTaskConfig(DirectTaskConfig):
 
     @classmethod
     def from_direct(cls, config: DirectTaskConfig) -> CartPoleTaskConfig:
-        """Convert a generic DirectTask Config to Cart-Pole defaults."""
-
         if isinstance(config, cls):
             return config
         return cls(
@@ -104,8 +102,6 @@ CartPoleTrainingCfg = CartPoleTrainingConfig
 
 
 def load_cartpole_training_config(path: Path | None = None) -> CartPoleTrainingConfig:
-    """Load training YAML through configspec and assemble runtime partitions."""
-
     config_path = DEFAULT_CARTPOLE_TRAINING_CONFIG if path is None else path
     text = read_training_yaml_text(config_path, label="Cart-Pole training config")
     return parse_cartpole_training_config(text, source=str(config_path))
@@ -116,8 +112,6 @@ def parse_cartpole_training_config(
     *,
     source: str = "<string>",
 ) -> CartPoleTrainingConfig:
-    """Parse Cart-Pole training YAML with ``from_mapping`` validation."""
-
     document = load_yaml_mapping(text, source=source, label="Cart-Pole training config")
     header, task = parse_training_document(
         document,
@@ -133,8 +127,6 @@ def parse_cartpole_training_config(
 
 
 def load_cartpole_terrain_config(path: Path | None = None) -> Mapping[str, object]:
-    """Load the flat shared-world plane under CartPole slots."""
-
     return load_terrain_yaml(
         DEFAULT_CARTPOLE_TERRAIN_CONFIG if path is None else path,
         label="Cart-Pole terrain config",
@@ -145,8 +137,6 @@ def _assemble_cartpole_training_config(
     header: TrainingDocumentHeaderCfg,
     task: CartPoleTaskConfig,
 ) -> CartPoleTrainingConfig:
-    """Apply Cart-Pole invariants and build runtime Worker/Task/runner objects."""
-
     _validate_cartpole_invariants(header, task)
     if not header.robot.asset_path.startswith("/Game/"):
         raise ConfigError(
@@ -204,8 +194,6 @@ def _shared_world_layout(
     trace_start_z_m: float,
     trace_depth_m: float,
 ) -> dict[str, object]:
-    """Centre a slot lattice on the generated plane patch."""
-
     if columns < 2:
         raise ConfigError(
             "shared_world columns must be at least 2 for a spawn lattice",
@@ -248,8 +236,6 @@ def _shared_world_layout(
 
 
 def _validate_cartpole_invariants(header: TrainingDocumentHeaderCfg, task: CartPoleTaskConfig) -> None:
-    """Enforce Cart-Pole fixed step baseline and shared-world columns integrity."""
-
     if task.max_episode_steps != CARTPOLE_MAX_EPISODE_STEPS:
         raise ConfigError(
             "Cart-Pole requires a five-second episode at 60 Hz",

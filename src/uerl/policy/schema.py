@@ -1,4 +1,4 @@
-"""Core timing, robot-runtime, and provenance schema models for ``.uerlpol`` artifacts."""
+"""Core timing, robot-runtime, and provenance schema models for ``.onnx`` artifacts."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Final
 
+from uerl.core.config.robot_config import JOINT_AXES, actuator_unit
 from uerl.errors import ConfigError
 
 from ._validation import _reject_unknown_keys, _require_mapping
@@ -15,7 +16,20 @@ from ._validation import _reject_unknown_keys, _require_mapping
 _METADATA_KEYS: Final[frozenset[str]] = frozenset({"run_hash", "git_identity"})
 _GIT_IDENTITY_KEYS: Final[frozenset[str]] = frozenset({"commit", "ref", "dirty"})
 _ROBOT_RUNTIME_KEYS: Final[frozenset[str]] = frozenset({"actuators"})
-_ACTUATOR_KEYS: Final[frozenset[str]] = frozenset({"joint", "stiffness", "damping", "effort_limit", "default_position"})
+_ACTUATOR_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "index",
+        "target_mode",
+        "unit",
+        "coordinate",
+        "axis",
+        "joint",
+        "stiffness",
+        "damping",
+        "effort_limit",
+        "default_position",
+    }
+)
 _TIMING_KEYS: Final[frozenset[str]] = frozenset({"physics_dt", "decimation_min", "decimation_max"})
 _DECIMATION_INT32_MAX: Final[int] = 2**31 - 1
 
@@ -72,14 +86,10 @@ class ArtifactTiming:
 
     @property
     def dt_min(self) -> float:
-        """Return the shortest possible control interval in seconds."""
-
         return self.physics_dt * self.decimation_min
 
     @property
     def dt_max(self) -> float:
-        """Return the longest possible control interval in seconds."""
-
         return self.physics_dt * self.decimation_max
 
     def to_json(self) -> dict[str, Any]:
@@ -126,14 +136,36 @@ class RobotRuntimeActuator:
     observation plan's ``state_requirements``.
     """
 
+    index: int
     joint: str
+    target_mode: str
+    unit: str
+    coordinate: str
+    axis: str
     stiffness: float
     damping: float
     effort_limit: float
     default_position: float
 
     def __post_init__(self) -> None:
-        if not isinstance(self.joint, str) or not self.joint:
+        path = f"robot_runtime.actuators[{self.index}]"
+
+        def invalid(field: str) -> ConfigError:
+            return ConfigError(
+                f"invalid actuator binding at {path}.{field}", code="ARTIFACT_TYPE_MISMATCH", path=f"{path}.{field}"
+            )
+
+        if type(self.index) is not int or self.index < 0:
+            raise invalid("index")
+        if not isinstance(self.coordinate, str) or self.coordinate not in JOINT_AXES:
+            raise invalid("coordinate")
+        if self.axis != JOINT_AXES[self.coordinate]:
+            raise invalid("axis")
+        if self.target_mode not in ("position", "effort"):
+            raise invalid("target_mode")
+        if self.unit != actuator_unit(self.coordinate, self.target_mode):
+            raise invalid("unit")
+        if not isinstance(self.joint, str) or not self.joint or self.joint.casefold() == "none":
             raise ConfigError(
                 "actuator joint must be a non-empty string",
                 code="ARTIFACT_TYPE_MISMATCH",
@@ -158,10 +190,21 @@ class RobotRuntimeActuator:
                     path=f"robot_runtime.actuators.{name}",
                 )
             object.__setattr__(self, name, float(value))
+        if self.stiffness < 0 or (self.target_mode == "position") != (self.stiffness > 0):
+            raise invalid("stiffness")
+        if self.damping < 0 or (self.target_mode == "effort" and self.damping == 0):
+            raise invalid("damping")
+        if self.effort_limit <= 0:
+            raise invalid("effort_limit")
 
     def to_json(self) -> dict[str, Any]:
         return {
+            "index": self.index,
             "joint": self.joint,
+            "coordinate": self.coordinate,
+            "axis": self.axis,
+            "target_mode": self.target_mode,
+            "unit": self.unit,
             "stiffness": self.stiffness,
             "damping": self.damping,
             "effort_limit": self.effort_limit,
@@ -179,8 +222,17 @@ class RobotRuntimeActuator:
                     code="ARTIFACT_MISSING_FIELD",
                     path=f"{path}.{key}",
                 )
+        if type(mapping["index"]) is not int or mapping["index"] < 0:
+            raise ConfigError(
+                f"invalid actuator binding at {path}.index", code="ARTIFACT_TYPE_MISMATCH", path=f"{path}.index"
+            )
         return cls(
+            index=mapping["index"],
             joint=mapping["joint"],
+            coordinate=mapping["coordinate"],
+            axis=mapping["axis"],
+            target_mode=mapping["target_mode"],
+            unit=mapping["unit"],
             stiffness=mapping["stiffness"],
             damping=mapping["damping"],
             effort_limit=mapping["effort_limit"],
@@ -196,6 +248,16 @@ class RobotRuntime:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "actuators", tuple(self.actuators))
+        seen: set[str] = set()
+        for i, actuator in enumerate(self.actuators):
+            if actuator.index != i or actuator.joint.casefold() in seen:
+                field = "index" if actuator.index != i else "joint"
+                raise ConfigError(
+                    f"invalid ordered actuator binding at robot_runtime.actuators[{i}].{field}",
+                    code="ARTIFACT_TYPE_MISMATCH",
+                    path=f"robot_runtime.actuators[{i}].{field}",
+                )
+            seen.add(actuator.joint.casefold())
         if not self.actuators:
             raise ConfigError(
                 "robot_runtime.actuators must be a non-empty list",

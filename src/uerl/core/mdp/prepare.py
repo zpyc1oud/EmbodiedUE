@@ -10,8 +10,6 @@ from uerl.errors import ConfigError
 
 
 def prepare_term_params(params: dict[str, Any], spec: RobotSpec) -> dict[str, Any]:
-    """Resolve ``RobotEntityCfg`` values inside term params against ``spec``."""
-
     prepared: dict[str, Any] = {}
     for key, value in params.items():
         if isinstance(value, RobotEntityCfg):
@@ -30,8 +28,6 @@ def validate_scale_param(
     path: str,
     width_label: str = "term width",
 ) -> float | tuple[float, ...]:
-    """Validate a scalar or per-column scale parameter against expected width."""
-
     if isinstance(scale, tuple):
         if len(scale) != width:
             raise ConfigError(

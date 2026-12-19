@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 
 import torch
 
 from ..core.config import ResolvedRunConfig
-from ..core.direct.curriculum import CurriculumManager
-from ..core.mdp.lib.curriculum import TerrainLevelTerm
+from ..core.config.atlas import terrain_level_count
 from ..errors import ConfigError
 from ..tasks.registry import create_default_registry
+from .configuration import build_run_curriculum
 from .rsl_rl.runner import TRAINING_OPTIONS_KEY
 from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
@@ -47,8 +47,6 @@ def _load_checkpoint_payload(checkpoint: Path | None) -> Mapping[str, Any]:
     try:
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     except Exception as exc:
-        # Scope the conversion to file reading/deserialization, not validation.
-        # Exception deliberately excludes KeyboardInterrupt and SystemExit.
         raise ConfigError(
             "cannot read checkpoint; restore a complete trusted checkpoint "
             "(fetch the actual Git LFS content if needed) and retry",
@@ -132,8 +130,6 @@ def inspect_resume_checkpoint(
     *,
     terrain_level: int | None = None,
 ) -> ResumeState:
-    """Validate saved continuation state before starting UE."""
-
     payload = _load_checkpoint_payload(config.runner.checkpoint)
     iteration = _validate_model_and_optimizer_state(payload)
     raw_infos = payload.get("infos")
@@ -162,39 +158,16 @@ def _validate_curriculum(
     options: TrainingOptions,
     state: Mapping[str, object],
 ) -> None:
-    manager = create_default_registry().create_curriculum(
-        config.task_id,
-        config.task,
-        num_envs=config.worker.slot_count,
-        device="cpu",
-        run_seed=config.worker.run_seed,
-    )
-    terrain = config.worker.terrain_config
-    if options.terrain_level is not None:
-        if not terrain or not 0 <= options.terrain_level < cast(int, terrain["num_levels"]):
-            _fail("fixed terrain level is outside the recorded terrain", "terrain_level")
-    elif terrain:
-        term = TerrainLevelTerm(
-            num_levels=cast(int, terrain["num_levels"]),
-            num_envs=config.worker.slot_count,
-            terrain_size_x=float(cast(Sequence[float], terrain["cell_size"])[0]),
-            device="cpu",
-            seed=config.worker.run_seed,
-        )
-        if manager is None:
-            manager = CurriculumManager({"terrain": term})
-        else:
-            if "terrain" in manager.terms:
-                _fail("Task already registers terrain curriculum", "uerl_curriculum")
-            manager = CurriculumManager({**manager.terms, "terrain": term})
-    if manager is None:
-        if state:
-            _fail("checkpoint contains curriculum but this Task has none", "uerl_curriculum")
-    else:
-        try:
+    if options.terrain_level is not None and not 0 <= options.terrain_level < terrain_level_count(config.worker):
+        _fail("fixed terrain level is outside the recorded terrain", "terrain_level")
+    try:
+        manager = build_run_curriculum(create_default_registry(), config, terrain_level=options.terrain_level)
+        if manager is not None:
             manager.load_state_dict(state)
-        except (ValueError, TypeError, KeyError) as exc:
-            _fail(str(exc), "uerl_curriculum")
+        elif state:
+            _fail("checkpoint contains curriculum but this Task has none", "uerl_curriculum")
+    except (ValueError, TypeError, KeyError) as exc:
+        _fail(str(exc), "uerl_curriculum")
 
 
 def _fail(message: str, path: str) -> NoReturn:

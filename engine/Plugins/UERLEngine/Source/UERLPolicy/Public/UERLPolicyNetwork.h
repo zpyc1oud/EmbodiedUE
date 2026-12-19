@@ -11,7 +11,7 @@ class UNNEModelData;
 inline constexpr TCHAR GUERLPolicyNneRuntimeName[] = TEXT("NNERuntimeORTCpu");
 
 /**
- * Load an ONNX policy from a .uerlpol artifact and evaluate it through an
+ * Load an ONNX policy and evaluate it through an
  * abstracted IUERLInferenceBackend (defaulting to NNERuntimeORTCpu).
  *
  * Input/output widths come from the model tensor descriptors — never from

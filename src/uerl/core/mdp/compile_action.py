@@ -13,12 +13,6 @@ from uerl.errors import ConfigError
 
 
 def compile_action_plan(cfg: ActionCfg, spec: RobotSpec) -> ActionPlan:
-    """Expand ``ActionCfg`` into a plan using only the closed operator set.
-
-    ``use_default_offset`` is expanded here into a numeric ``offset`` bias from
-    each actuator's ``default_pos``. The plan never contains ``offset_default``.
-    """
-
     if not cfg.terms:
         raise ConfigError(
             "ActionCfg.terms must not be empty",
@@ -94,7 +88,6 @@ def compile_action_plan(cfg: ActionCfg, spec: RobotSpec) -> ActionPlan:
                 code="CONFIG_OUT_OF_RANGE",
                 path=f"terms.{name}",
             )
-        # Rename final slot to the command field via identity scale 1.0 when names differ.
         if current != command_field:
             ops.append(PlanOp("scale", (current,), command_field, width, {"factor": 1.0}))
         command_fields.append(command_field)

@@ -1,5 +1,3 @@
-"""Verify Describe-time Robot schema agreement before Initialize commit."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -28,6 +26,8 @@ def _robot_spec() -> RobotSpec:
         """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -75,8 +75,6 @@ reset:
 
 
 class _AgreementSession:
-    """Invoke the production bind callback with a reflected but inconsistent descriptor."""
-
     num_slots = 1
 
     def __init__(self) -> None:

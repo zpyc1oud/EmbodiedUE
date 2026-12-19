@@ -1,5 +1,3 @@
-"""Export and play rebuild Robot, timing and Task settings from the Run that trained them."""
-
 from __future__ import annotations
 
 import json
@@ -68,8 +66,8 @@ def test_resolve_run_config_rejects_a_different_task(tmp_path: Path) -> None:
     config = build_run_config(CARTPOLE_TASK_ID)
     run = _write_run(tmp_path, to_jsonable(config))
 
-    with pytest.raises(ConfigError, match="not 'UERL-PhantomX-Walk-v0'"):
-        resolve_run_config("UERL-PhantomX-Walk-v0", run, {})
+    with pytest.raises(ConfigError, match="not 'UERL-PhantomX-Walk'"):
+        resolve_run_config("UERL-PhantomX-Walk", run, {})
 
 
 def test_strict_restore_identifies_task_from_run_and_keeps_its_semantics(tmp_path: Path) -> None:
@@ -199,7 +197,7 @@ def test_strict_restore_checks_explicit_task_against_run_identity(tmp_path: Path
     run = _write_run(tmp_path, to_jsonable(build_run_config(CARTPOLE_TASK_ID)))
 
     with pytest.raises(ConfigError) as error:
-        resolve_run_config("UERL-PhantomX-Walk-v0", run, {}, strict=True)
+        resolve_run_config("UERL-PhantomX-Walk", run, {}, strict=True)
 
     assert error.value.code == "RUN_TASK_MISMATCH"
 
@@ -223,7 +221,7 @@ def test_strict_restore_resolves_enabled_external_task_identity(
 
     from uerl.tasks.registry import TaskRegistry, create_default_registry
 
-    external_task_id = "example.external-cartpole-v0"
+    external_task_id = "example.external-cartpole"
     built_in = create_default_registry().resolve(CARTPOLE_TASK_ID)
     registry = TaskRegistry()
     registry.register(replace(built_in, task_id=external_task_id, task_version="0.1.0"))

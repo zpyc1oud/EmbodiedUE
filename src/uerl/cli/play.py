@@ -8,12 +8,11 @@ from typing import Protocol, cast, runtime_checkable
 
 from ..core.config.canonical import canonical_json
 from ..core.config.manifest import capture_git_identity
-from ..host.profile import DEFAULT_UE_EXECUTABLE
 from ..presentation import InternalViewportRecorder
 from .boundary import guard, parse_overrides, validate_saved_run_overrides
 from .flags import PLAY_FLAGS, add_common_flags, add_host_flags, apply_common_flags, build_host_launch_overrides
 
-__all__ = ["DEFAULT_UE_EXECUTABLE", "InternalViewportRecorder", "_parser", "main"]
+__all__ = ["InternalViewportRecorder", "_parser", "main"]
 
 
 @runtime_checkable
@@ -28,8 +27,6 @@ def _write_record_evidence(
     *,
     terrain_level: int | None,
 ) -> Path:
-    """Persist one evaluation and its UE-internal recording metadata beside the video."""
-
     evidence_path = recorder.output.with_suffix(".json")
     termination_events = result.termination_events if isinstance(result, _HasTerminationEvents) else ()
     payload = {
@@ -84,9 +81,12 @@ def _parser() -> argparse.ArgumentParser:
     target_group.add_argument(
         "--terrain-level",
         type=int,
-        help="Fix the procedural terrain level for playback; omit to use the task curriculum.",
+        help="Fix the terrain level for playback; omit to use the task curriculum.",
     )
 
+    target_group.add_argument(
+        "--terrain-column", type=int, help="Select the zero-based column of an authored terrain atlas."
+    )
     host_group = parser.add_argument_group("UE host & display")
     add_host_flags(host_group)
     host_group.add_argument(
@@ -227,6 +227,15 @@ def main(argv: list[str] | None = None) -> int:
     base_config = run_config_source.resolve(direct_overrides).config
     if base_config.worker.slot_count != 1:
         parser.error("play controls one robot")
+    if args.terrain_column is not None:
+        from ..core.config.atlas import AtlasRoutes
+
+        atlas = AtlasRoutes.from_worker(base_config.worker)
+        if atlas is None or "atlas_column" not in base_config.worker.environment_config:
+            parser.error("--terrain-column requires an authored terrain atlas")
+        if not 0 <= args.terrain_column < atlas.width:
+            parser.error("--terrain-column is outside the authored atlas")
+        direct_overrides["worker.environment_config.atlas_column"] = str(args.terrain_column)
     map_name = base_config.session.map_path
     recorder = _start_viewport_recorder(parser, args, direct_overrides)
 
@@ -251,7 +260,6 @@ def main(argv: list[str] | None = None) -> int:
             checkpoint=checkpoint,
             steps=args.steps,
             terrain_level=args.terrain_level,
-            # Playback is one Slot; checkpoint curriculum state is per-Slot training state.
             restore_curriculum=False,
             play_controller=args.controller,
             fixed_velocity=fixed_velocity,

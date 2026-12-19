@@ -1,9 +1,3 @@
-"""Parameterized behavioral contracts shared across all MDP ManagerBase subclasses.
-
-Locks down recurring semantic regressions (naming drift, cold-start reset crashes,
-and in-place buffer aliasing corrupting previously returned tensors).
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -48,8 +42,6 @@ from uerl.errors import ConfigError
 
 
 class _StatefulDoneTerm:
-    """Minimal stateful termination term verifying cold-start and masked resets."""
-
     def __init__(self) -> None:
         self.reset_calls: list[torch.Tensor | None] = []
 
@@ -61,8 +53,6 @@ class _StatefulDoneTerm:
 
 
 class _StatefulRewardTerm:
-    """Minimal stateful reward term verifying cold-start and masked resets."""
-
     def __init__(self) -> None:
         self.reset_calls: list[torch.Tensor | None] = []
 
@@ -74,8 +64,6 @@ class _StatefulRewardTerm:
 
 
 class _DummyCommandSource:
-    """Minimal CommandSource implementing channels/current/reset."""
-
     def __init__(self) -> None:
         self._channels = {"velocity": 2}
         self._cmd = torch.ones((3, 2), dtype=torch.float32)
@@ -228,7 +216,6 @@ def test_manager_base_surface_and_cold_start_reset_contract(
     label: str,
     factory: Callable[[], ManagerBase],
 ) -> None:
-    """Every ManagerBase subclass supports active_terms, find_terms, and cold-start reset()."""
 
     del label
     manager = factory()
@@ -241,14 +228,12 @@ def test_manager_base_surface_and_cold_start_reset_contract(
         expected_flat = [name for names in active.values() for name in names]
         assert manager.find_terms(".*") == expected_flat
 
-    # Cold-start resets (before any compute/step call) must never raise and always return a dict.
     assert isinstance(manager.reset(None), dict)
     assert isinstance(manager.reset(torch.tensor([False, False, False], dtype=torch.bool)), dict)
     assert isinstance(manager.reset(torch.tensor([True, False, True], dtype=torch.bool)), dict)
 
 
 def test_config_backed_managers_expose_isaac_lab_get_term_cfg() -> None:
-    """Config-backed managers standardize on get_term_cfg(name) rather than drifting to get_term."""
 
     for manager in (
         _make_action_manager(),
@@ -267,7 +252,6 @@ def test_config_backed_managers_expose_isaac_lab_get_term_cfg() -> None:
 
 
 def test_termination_manager_reset_isolates_returned_result_and_handles_cold_start() -> None:
-    """TerminationManager.reset(mask) must not mutate tensors already returned by compute()."""
 
     stateful = _StatefulDoneTerm()
     manager = TerminationManager(
@@ -280,7 +264,6 @@ def test_termination_manager_reset_isolates_returned_result_and_handles_cold_sta
         build_tiny_robot_spec(),
     )
 
-    # Cold-start reset must still invoke stateful term reset before compute().
     manager.reset(None)
     assert len(stateful.reset_calls) == 1
 
@@ -290,7 +273,6 @@ def test_termination_manager_reset_isolates_returned_result_and_handles_cold_sta
     truncated_snap = result.truncated.clone()
     reason_snaps = {name: val.clone() for name, val in result.reason.items()}
 
-    # Reset all rows in-place on the manager; returned TerminationResult must stay untouched.
     reset_mask = torch.tensor([True, True, True], dtype=torch.bool)
     manager.reset(reset_mask)
 
@@ -304,7 +286,6 @@ def test_termination_manager_reset_isolates_returned_result_and_handles_cold_sta
 
 
 def test_reward_manager_reset_isolates_returned_reward_tensor() -> None:
-    """RewardManager.reset(mask) must not mutate the reward tensor returned by compute()."""
 
     stateful = _StatefulRewardTerm()
     manager = RewardManager(
@@ -328,7 +309,6 @@ def test_reward_manager_reset_isolates_returned_reward_tensor() -> None:
 
 
 def test_reward_manager_reset_returns_episode_log_and_clears_sums() -> None:
-    """Isaac Lab contract: RewardManager.reset(mask) returns Episode_Reward/* logs before zeroing."""
 
     manager = _make_reward_manager()
     ctx = build_step_context()
@@ -341,13 +321,11 @@ def test_reward_manager_reset_returns_episode_log_and_clears_sums() -> None:
     logs = manager.reset(torch.tensor([True, False, True], dtype=torch.bool))
     assert "Episode_Reward/alive" in logs
     assert logs["Episode_Reward/alive"] > 0.0
-    # After reset, those same rows have zeroed episode sums.
     second = manager.reset(torch.tensor([True, False, True], dtype=torch.bool))
     assert second["Episode_Reward/alive"] == 0.0
 
 
 def test_manager_term_base_serialize_and_reset_contract() -> None:
-    """ManagerTermBase exposes Isaac Lab serialize() and reset() -> None defaults."""
 
     class _SampleTerm(ManagerTermBase):
         def __call__(self, *args: object, **kwargs: object) -> int:

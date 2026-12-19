@@ -18,7 +18,7 @@ from uerl.tasks.cartpole import CARTPOLE_CONTROL_DT, CartPoleTaskConfig
 from uerl.tasks.cartpole.registration import create_cartpole_registration, create_cartpole_task_config
 from uerl.tasks.registry import TaskRegistration
 
-TASK_ID = "UERL-DirectCartPole-v0"
+TASK_ID = "UERL-DirectCartPole"
 _POLE_POSITION = "robot.joint.pole.joint_position"
 _POLE_VELOCITY = "robot.joint.pole.joint_velocity"
 _CART_POSITION = "robot.joint.cart.joint_position"
@@ -82,7 +82,7 @@ class DirectCartPoleTask(DirectTask):
         pole_fell = state[_POLE_POSITION].reshape(-1).abs() > self.params.pole_angle_limit
         terminated = cart_out | pole_fell
         timed_out = (
-            context.episode_steps >= self.params.max_episode_steps - 1
+            context.episode_steps >= self.params.max_episode_steps
             if self.params.max_episode_steps > 0
             else torch.zeros_like(terminated)
         )

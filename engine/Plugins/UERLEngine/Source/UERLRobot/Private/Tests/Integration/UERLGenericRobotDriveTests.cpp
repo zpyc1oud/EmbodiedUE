@@ -13,6 +13,7 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -385,7 +386,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// SpawnGround's 50 cm cube is centred at Z=-50, so its top face is Z=-25.
 	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
 	Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
 	FUERLSkeletalMeshRobotRuntime Runtime;
@@ -409,7 +409,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 	}
 	constexpr float PhysicsDt = 0.005f;
 	constexpr int32 ControlDecimation = 7;
-	// Four seconds of an unchanged standing command is far beyond any settling transient.
 	for (int32 Frame = 0; Frame < 800; ++Frame)
 	{
 		if (Frame % ControlDecimation == 0 && !Runtime.ApplyActuatorTargets(Targets, Error))
@@ -539,8 +538,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("claimed robot bodies never sleep while controlled"),
 		CountBodiesWithSleepType(Chaos::ESleepType::NeverSleep), AuthoredMesh->Bodies.Num());
-	// Material replacement uses the same component API as ground-friction events.
-	// The original must survive GC while it is no longer referenced by the mesh.
 	AuthoredMesh->SetPhysMaterialOverride(NewObject<UPhysicalMaterial>(GetTransientPackage()));
 	CollectGarbage(RF_NoFlags);
 	TestTrue(TEXT("claimed original material survives garbage collection"), AuthoredMaterial.IsValid());
@@ -572,7 +569,6 @@ bool FUERLGenericRobotIdleDriveTargetTest::RunTest(const FString& Parameters)
 
 namespace UERLGenericRobotDriveTestsPrivate
 {
-	/** Pin synchronous 5 ms Chaos steps: deployment substeps, or one lockstep step per tick. */
 	struct FFiveMillisecondPhysicsGuard
 	{
 		explicit FFiveMillisecondPhysicsGuard(bool bSubstepping = true)
@@ -673,7 +669,6 @@ bool FUERLGenericRobotRevoluteDriveCoordinateTest::RunTest(const FString& Parame
 			? EAngularConstraintMotion::ACM_Free : EAngularConstraintMotion::ACM_Locked, 0.0f);
 		Owner->AddInstanceComponent(Case.Joint);
 		Case.Joint->RegisterComponent();
-		// Robot constraints bind the child body as Frame1 and the parent as Frame2.
 		Case.Joint->SetConstrainedComponents(Case.Child, NAME_None, Case.Parent, NAME_None);
 		Case.Child->SetEnableGravity(false);
 		Case.Child->SetAngularDamping(0.0f);
@@ -722,7 +717,6 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 {
 	using namespace UERLGenericRobotTestsPrivate;
 	using namespace UERLGenericRobotDriveTestsPrivate;
-	// The real CartPole cart: zero stiffness makes it an effort actuator.
 	constexpr double CartDamping = 1.0;
 	constexpr double CartEffortLimit = 100.0;
 	constexpr float CartEffort = 20.0f;
@@ -784,7 +778,6 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 		return false;
 	}
 
-	// Training reference: the Worker re-applies the command before every lockstep frame.
 	float TrainingPosition = 0.0f;
 	float TrainingVelocity = 0.0f;
 	{
@@ -826,7 +819,6 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 		Robot->DestroySlots();
 	}
 
-	// Deployment: one command, then three game frames of three synchronous substeps each.
 	FFiveMillisecondPhysicsGuard Substepped(true);
 	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
 	UWorld* World = PreviewScene->GetWorld();
@@ -836,6 +828,10 @@ bool FUERLGenericRobotDeployedEffortSolverStepTest::RunTest(const FString& Param
 	Config.GroundOrigin = Origin;
 	FUERLSkeletalMeshRuntimeActuator& Cart = Config.Actuators.AddDefaulted_GetRef();
 	Cart.JointName = CartJointName;
+	Cart.TargetMode = TEXT("effort");
+	Cart.Coordinate = TEXT("linear_x");
+	Cart.Axis = TEXT("x");
+	Cart.Unit = TEXT("N");
 	Cart.Damping = CartDamping;
 	Cart.EffortLimit = CartEffortLimit;
 	Config.Observations.Add({ EUERLObservationType::JointPosition, CartJointName });
@@ -908,7 +904,6 @@ bool FUERLDeploymentOverheadGroundTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// A 10 cm slab 2.5 m above the root, like a ceiling over an indoor floor.
 	AActor* Ceiling = SpawnWorldStaticBox(
 		*World, StartPose.GetLocation() + FVector(0.0, 0.0, 250.0), FVector(5.0, 5.0, 0.1));
 	TestNotNull(TEXT("overhead WorldStatic slab created"), Ceiling);
@@ -927,7 +922,6 @@ bool FUERLDeploymentOverheadGroundTest::RunTest(const FString& Parameters)
 	{
 		bSameObservation = FMath::IsNearlyEqual(UnderCeiling[Index], OpenSky[Index], 1.0e-4f);
 	}
-	// State order follows Config.Observations: 35 scan values (index 12 is under the root), then clearance.
 	AddInfo(FString::Printf(TEXT("[VERIFY] root clearance open=%.4f under ceiling=%.4f; scan under root open=%.4f under ceiling=%.4f"),
 		OpenSky.Last(), UnderCeiling.Last(), OpenSky[12], UnderCeiling[12]));
 	TestTrue(TEXT("terrain scan and clearance ignore WorldStatic geometry overhead"), bSameObservation);
@@ -962,7 +956,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	UWorld* World = PreviewScene->GetWorld();
 	if (!TestNotNull(TEXT("world"), World)) { return false; }
 
-	// Build a movable WorldDynamic platform that blocks ECC_GameTraceChannel1 and PhysicsBody, ignoring ECC_WorldStatic.
 	AActor* Floor = SpawnWorldStaticBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
 	if (!TestNotNull(TEXT("dynamic ground"), Floor)) { return false; }
 	UStaticMeshComponent* FloorComp = Cast<UStaticMeshComponent>(Floor->GetRootComponent());
@@ -974,7 +967,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 	FloorComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 	FloorComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 
-	// Authored actor mesh with custom responses that deployment must preserve.
 	AActor* ClaimHost = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(FVector(0.0, 0.0, -25.0 + 18.0)));
 	USkeletalMeshComponent* AuthoredMesh = NewObject<USkeletalMeshComponent>(ClaimHost);
 	AuthoredMesh->SetSkeletalMesh(LoadObject<USkeletalMesh>(nullptr, PhantomXRobotAsset));
@@ -1035,7 +1027,6 @@ bool FUERLDeploymentCollisionAndChannelTest::RunTest(const FString& Parameters)
 
 	Runtime.Reset();
 
-	// Training path with bPreserveAuthoredCollisionProfile = false still enforces Slot channel isolation.
 	TSharedRef<IUERLRobotFactory> Factory = UERLGenericRobot::MakeFactory();
 	FUERLProviderConfig InputConfig;
 	InputConfig.AssetPath = PhantomXRobotAsset;
@@ -1222,7 +1213,6 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		}
 		const float SettledThigh = SettledState[0];
 
-		// Shift thigh_rf target by +0.5 rad on PT and verify measurable convergence.
 		Targets[ThighActuatorIndex] = SettledThigh + 0.5f;
 		if (!TestTrue(FString::Printf(TEXT("%s shifted targets apply"), Label), Runtime.ApplyActuatorTargets(Targets, Error)))
 		{
@@ -1249,7 +1239,6 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		TestTrue(FString::Printf(TEXT("%s thigh_rf tracks +0.5 rad target on PT"), Label),
 			MovedThigh - SettledThigh > 0.15f);
 
-		// Verify TorqueScale=0.0f releases drives on PT without crash/NaN, then restore to 1.0f.
 		TestTrue(FString::Printf(TEXT("%s TorqueScale=0 applies"), Label), Runtime.SetTorqueScale(0.0f, Error));
 		for (int32 Frame = 0; Frame < 10; ++Frame)
 		{
@@ -1285,19 +1274,16 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		return true;
 	};
 
-	// 1. Synchronous substepping (5ms substep, 20ms GT frames).
 	if (!RunDriveScenario(TEXT("Sync5ms"), false, 0.016667f, true, 0.005f, 7, 0.020f, 30, 30))
 	{
 		return false;
 	}
 
-	// 2. Async Physics (5ms fixed PT step, 10ms GT frames).
 	if (!RunDriveScenario(TEXT("Async5ms"), true, 0.005f, false, 0.005f, 6, 0.010f, 60, 60))
 	{
 		return false;
 	}
 
-	// 3. Async Physics 120Hz GT (~8.33ms) vs 30Hz PT (~33.33ms): verify zero-substep GT frames do not fault or invent progress.
 	{
 		FAsyncSyncPhysicsGuard PhysicsGuard(true, 1.0f / 30.0f, false, 0.016667f, 6);
 		TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
@@ -1362,6 +1348,308 @@ bool FUERLAsyncAndSyncPhysicsThreadDrivesTest::RunTest(const FString& Parameters
 		PreviewScene.Reset();
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPureRayObservationRefreshTest,
+	"UERL.Integration.Robot.GenericRobot.PureRayObservationRefreshesAcrossFrames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPureRayObservationRefreshTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("pure ray preview world"), World))
+	{
+		return false;
+	}
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("pure ray ground"), Ground))
+	{
+		return false;
+	}
+
+	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+	Config.Observations.Reset();
+	Config.InitialRootHeightMeters = 0.60;
+
+	FUERLResolvedInput RayInput;
+	RayInput.Spec.Name = TEXT("probe");
+	RayInput.Spec.ProviderId = TEXT("uerl.ray_ground");
+	RayInput.Spec.Attachment = TEXT("root");
+	RayInput.Spec.ParametersJson = TEXT("{\"offsets_m\":[[0,0]],\"output\":\"clearance\"}");
+	Config.Inputs.Add(MoveTemp(RayInput));
+	Config.StateFieldNames = { FName(TEXT("input.probe.clearance")) };
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	if (!TestTrue(TEXT("pure ray runtime initializes"), Runtime.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestEqual(TEXT("pure ray runtime state width"), Runtime.StateWidth(), 1);
+
+	TArray<float> State0;
+	if (!TestTrue(TEXT("pure ray collects initial state"), Runtime.CollectState(State0, Error)))
+	{
+		AddError(Error);
+		Runtime.Reset();
+		return false;
+	}
+	if (!TestEqual(TEXT("pure ray initial state width"), State0.Num(), 1))
+	{
+		Runtime.Reset();
+		return false;
+	}
+	TestTrue(TEXT("pure ray initial clearance reflects elevated spawn"),
+		FMath::IsFinite(State0[0]) && State0[0] > 0.35f);
+
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		World->Tick(ELevelTick::LEVELTICK_All, 0.01f);
+		++GFrameCounter;
+	}
+
+	TArray<float> State1;
+	if (!TestTrue(TEXT("pure ray collects refreshed post-drop state"), Runtime.CollectState(State1, Error)))
+	{
+		AddError(Error);
+		Runtime.Reset();
+		return false;
+	}
+	if (!TestEqual(TEXT("pure ray refreshed state width"), State1.Num(), 1))
+	{
+		Runtime.Reset();
+		return false;
+	}
+	TestTrue(TEXT("pure ray clearance decreases across frames without robot.* state fields"),
+		FMath::IsFinite(State1[0]) && (State0[0] - State1[0] > 0.15f));
+
+	Runtime.Reset();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLNonRootComponentLeaseReleaseTest,
+	"UERL.Integration.Robot.GenericRobot.NonRootComponentLeasePreservesOwnerAndSocketAndLinearDrive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLNonRootComponentLeaseReleaseTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakePhysicsPreviewScene();
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("non-root lease world"), World))
+	{
+		return false;
+	}
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("non-root lease ground"), Ground))
+	{
+		return false;
+	}
+
+	const FTransform InitialOwnerTransform(FVector(100.0, 50.0, 100.0));
+	AActor* Owner = World->SpawnActor<AActor>(AActor::StaticClass(), InitialOwnerTransform);
+	USkeletalMesh* MeshAsset = LoadObject<USkeletalMesh>(nullptr, PhantomXRobotAsset);
+	if (!TestNotNull(TEXT("non-root lease owner"), Owner) || !TestNotNull(TEXT("non-root lease mesh asset"), MeshAsset))
+	{
+		return false;
+	}
+
+	USkeletalMeshComponent* ParentMesh = NewObject<USkeletalMeshComponent>(Owner);
+	ParentMesh->SetSkeletalMesh(MeshAsset);
+	Owner->SetRootComponent(ParentMesh);
+	ParentMesh->RegisterComponent();
+
+	const FName SocketName(TEXT("c1_rf"));
+	const FTransform AuthoredRelTransform(FRotator(0.0, 15.0, 0.0).Quaternion(), FVector(5.0, -3.0, 8.0));
+	USkeletalMeshComponent* ChildMesh = NewObject<USkeletalMeshComponent>(Owner);
+	ChildMesh->SetSkeletalMesh(MeshAsset);
+	ChildMesh->SetupAttachment(ParentMesh, SocketName);
+	ChildMesh->SetRelativeTransform(AuthoredRelTransform);
+	ChildMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	ChildMesh->RegisterComponent();
+	ChildMesh->SetSimulatePhysics(false);
+
+	if (!TestTrue(TEXT("child fixture has constraints"), ChildMesh->Constraints.Num() == 18))
+	{
+		return false;
+	}
+	FConstraintInstance* C0 = ChildMesh->GetConstraintInstanceByIndex(0);
+	if (!TestNotNull(TEXT("child constraint 0"), C0))
+	{
+		return false;
+	}
+	C0->SetLinearPositionDrive(true, false, true);
+	C0->SetLinearVelocityDrive(false, true, false);
+	C0->SetLinearDriveParams(12.0f, 3.0f, 45.0f);
+	C0->SetLinearPositionTarget(FVector(1.0, 2.0, 3.0));
+	C0->SetLinearVelocityTarget(FVector(0.5, 0.0, -0.5));
+	C0->SetLinearDriveAccelerationMode(false);
+	C0->SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
+	C0->SetOrientationDriveTwistAndSwing(true, true);
+	C0->SetAngularVelocityDriveTwistAndSwing(true, false);
+	C0->SetAngularDriveParams(18.0f, 2.5f, 33.0f);
+
+	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector(0.0, 0.0, -25.0));
+	Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = ChildMesh;
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	if (!TestTrue(TEXT("non-root claim initializes"), Runtime.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestTrue(TEXT("claim enables physics on child mesh"), ChildMesh->IsSimulatingPhysics());
+	TestFalse(TEXT("claim disables authored linear position drive"), C0->ProfileInstance.LinearDrive.IsPositionDriveEnabled());
+	TestFalse(TEXT("claim disables authored linear velocity drive"), C0->ProfileInstance.LinearDrive.IsVelocityDriveEnabled());
+
+	const FTransform MovedOwnerTransform(FRotator(0.0, 45.0, 0.0).Quaternion(), FVector(420.0, -180.0, 150.0));
+	Owner->SetActorTransform(MovedOwnerTransform, false, nullptr, ETeleportType::TeleportPhysics);
+
+	Runtime.Reset();
+
+	TestTrue(TEXT("release preserves moved non-root owner actor transform"),
+		Owner->GetActorTransform().Equals(MovedOwnerTransform, 1.0e-3));
+	TestEqual(TEXT("release reattaches child to original parent"), ChildMesh->GetAttachParent(), static_cast<USceneComponent*>(ParentMesh));
+	TestEqual(TEXT("release restores original attach socket name"), ChildMesh->GetAttachSocketName(), SocketName);
+	TestTrue(TEXT("release restores original relative transform"),
+		ChildMesh->GetRelativeTransform().Equals(AuthoredRelTransform, 1.0e-3));
+	TestFalse(TEXT("release restores non-simulating state"), ChildMesh->IsSimulatingPhysics());
+
+	const FConstraintInstance* RestoredC0 = ChildMesh->GetConstraintInstanceByIndex(0);
+	if (!TestNotNull(TEXT("restored constraint 0"), RestoredC0))
+	{
+		return false;
+	}
+	TestTrue(TEXT("release restores linear position drive flags"),
+		RestoredC0->ProfileInstance.LinearDrive.XDrive.bEnablePositionDrive == 1
+		&& RestoredC0->ProfileInstance.LinearDrive.YDrive.bEnablePositionDrive == 0
+		&& RestoredC0->ProfileInstance.LinearDrive.ZDrive.bEnablePositionDrive == 1);
+	TestTrue(TEXT("release restores linear velocity drive flags"),
+		RestoredC0->ProfileInstance.LinearDrive.XDrive.bEnableVelocityDrive == 0
+		&& RestoredC0->ProfileInstance.LinearDrive.YDrive.bEnableVelocityDrive == 1
+		&& RestoredC0->ProfileInstance.LinearDrive.ZDrive.bEnableVelocityDrive == 0);
+	TestTrue(TEXT("release restores linear drive stiffness and max force"),
+		FMath::IsNearlyEqual(RestoredC0->ProfileInstance.LinearDrive.XDrive.Stiffness, 12.0f, 1.0e-4f)
+		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.LinearDrive.YDrive.Damping, 3.0f, 1.0e-4f)
+		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.LinearDrive.ZDrive.MaxForce, 45.0f, 1.0e-4f));
+	TestTrue(TEXT("release restores linear drive targets and force mode"),
+		RestoredC0->ProfileInstance.LinearDrive.PositionTarget.Equals(FVector(1.0, 2.0, 3.0), 1.0e-4)
+		&& RestoredC0->ProfileInstance.LinearDrive.VelocityTarget.Equals(FVector(0.5, 0.0, -0.5), 1.0e-4)
+		&& !RestoredC0->ProfileInstance.LinearDrive.bAccelerationMode);
+	TestTrue(TEXT("release restores angular drive flags and stiffness"),
+		RestoredC0->ProfileInstance.AngularDrive.TwistDrive.bEnablePositionDrive == 1
+		&& RestoredC0->ProfileInstance.AngularDrive.SwingDrive.bEnablePositionDrive == 1
+		&& FMath::IsNearlyEqual(RestoredC0->ProfileInstance.AngularDrive.TwistDrive.Stiffness, 18.0f, 1.0e-4f));
+
+	for (const bool bChangeAsset : { false, true })
+	{
+		UPhysicsAsset* Asset = ChildMesh->GetPhysicsAsset();
+		if (!TestNotNull(TEXT("fixture physics asset"), Asset))
+		{
+			return false;
+		}
+		FConstraintInstance* Original = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("constraint before re-claim"), Original))
+		{
+			return false;
+		}
+		Original->EnableProjection();
+		Original->SetLinearPositionTarget(FVector(1.0, 2.0, 3.0));
+		Original->SetAngularDriveParams(18.0f, 2.5f, 33.0f);
+		if (!Runtime.Initialize(*World, Config, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		UPhysicsAsset* Replacement = bChangeAsset ? DuplicateObject<UPhysicsAsset>(Asset, GetTransientPackage()) : Asset;
+		ChildMesh->SetPhysicsAsset(Replacement, true);
+		FConstraintInstance* Rebuilt = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("rebuilt constraint"), Rebuilt))
+		{
+			return false;
+		}
+		Rebuilt->DisableProjection();
+		Rebuilt->SetLinearPositionTarget(FVector(7.0, 8.0, 9.0));
+		Rebuilt->SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
+		Rebuilt->SetAngularDriveParams(42.0f, 4.0f, 77.0f);
+		Runtime.Reset();
+		const FConstraintInstance* Live = ChildMesh->GetConstraintInstanceByIndex(0);
+		if (!TestNotNull(TEXT("live constraint after stale lease release"), Live))
+		{
+			return false;
+		}
+		TestTrue(bChangeAsset ? TEXT("release preserves constraints on a different asset")
+			: TEXT("release preserves constraints rebuilt on the same asset"),
+			!Live->IsProjectionEnabled()
+			&& Live->ProfileInstance.LinearDrive.PositionTarget.Equals(FVector(7.0, 8.0, 9.0))
+			&& FMath::IsNearlyEqual(Live->ProfileInstance.AngularDrive.TwistDrive.Stiffness, 42.0f, 1.0e-4f));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLGenericRobotMissingClaimedMeshRejectedTest,
+	"UERL.Integration.Robot.GenericRobot.ClaimedAuthoredRequiresExplicitClaimedMesh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLGenericRobotMissingClaimedMeshRejectedTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLGenericRobotTestsPrivate;
+	using namespace UERLGenericRobotDriveTestsPrivate;
+	USkeletalMesh* MeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"));
+	if (!TestNotNull(TEXT("load PhantomX mesh"), MeshAsset))
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true)
+			.SetTransactional(false)
+			.SetEditor(false));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("preview world"), World))
+	{
+		return false;
+	}
+
+	AActor* UnclaimedActor = World->SpawnActor<AActor>(
+		AActor::StaticClass(), FVector(0.0, 0.0, 20.0), FRotator::ZeroRotator);
+	USkeletalMeshComponent* UnclaimedMesh = NewObject<USkeletalMeshComponent>(UnclaimedActor);
+	UnclaimedActor->SetRootComponent(UnclaimedMesh);
+	UnclaimedMesh->SetSkeletalMesh(MeshAsset);
+	UnclaimedMesh->RegisterComponent();
+
+	FUERLSkeletalMeshRobotRuntimeConfig Config = PhantomXRuntimeConfig(FVector::ZeroVector);
+	Config.Observations.Add({ EUERLObservationType::JointPosition, FName(TEXT("thigh_rf")) });
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = nullptr;
+
+	FUERLSkeletalMeshRobotRuntime Runtime;
+	FString Error;
+	TestFalse(
+		TEXT("bClaimAuthoredActor without ClaimedMesh rejects instead of scanning World actors"),
+		Runtime.Initialize(*World, Config, Error));
+	TestTrue(TEXT("rejection mentions ClaimedMesh"), Error.Contains(TEXT("ClaimedMesh")));
+	TestFalse(TEXT("runtime remains uninitialized on rejection"), Runtime.IsInitialized());
 	return true;
 }
 

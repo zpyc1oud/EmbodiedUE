@@ -32,8 +32,6 @@ class TaskTrainingConfig(Generic[TaskConfigT]):
     runner: RslRlRunnerConfig
 
     def resolve_robot_spec(self, topology: Mapping[str, object]) -> RobotSpec:
-        """Bind the configured Robot semantics to one UE topology response."""
-
         return merge_robot_spec(self.robot_config, RobotTopology.from_response(topology))
 
 
@@ -58,8 +56,6 @@ class SharedWorldLayoutCfg:
     trace_depth_m: float = spec_field(default=20.0, gt=0.0, finite=True)
 
     def to_environment_config(self) -> dict[str, float]:
-        """Project validated layout scalars into UE environment scalar keys."""
-
         if not float(self.columns).is_integer():
             raise ConfigError(
                 "layout.columns must be an integer count",
@@ -146,8 +142,6 @@ class TrainingDocumentHeaderCfg:
 
 
 def validate_obs_group_names(groups: RslRlObsGroupsCfg) -> None:
-    """Reject blank observation group names that configspec cannot yet constrain."""
-
     for group_name, values in (("actor", groups.actor), ("critic", groups.critic)):
         for index, item in enumerate(values):
             if not item:
@@ -159,8 +153,6 @@ def validate_obs_group_names(groups: RslRlObsGroupsCfg) -> None:
 
 
 def read_training_yaml_text(path: Path, *, label: str) -> str:
-    """Read a training YAML file or raise ``CONFIG_NOT_FOUND``."""
-
     try:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -172,8 +164,6 @@ def read_training_yaml_text(path: Path, *, label: str) -> str:
 
 
 def load_yaml_mapping(text: str, *, source: str, label: str) -> dict[str, object]:
-    """Parse YAML text and require a top-level mapping with unique keys."""
-
     try:
         document = load_unique_yaml(text)
     except yaml.YAMLError as exc:
@@ -202,8 +192,6 @@ def parse_training_document(
     *,
     parse_task: Callable[[object], TaskConfigT],
 ) -> tuple[TrainingDocumentHeaderCfg, TaskConfigT]:
-    """Validate the four standard top-level training YAML keys and parse each partition."""
-
     allowed_keys = {"robot", "task", "worker", "runner"}
     for key in document:
         if key not in allowed_keys:
@@ -237,8 +225,6 @@ def parse_task_with_reward_section(
     runtime_defaults: Mapping[str, object],
     non_null_fields: tuple[str, ...] = (),
 ) -> TaskConfigT:
-    """Parse a YAML ``task`` mapping with a nested ``reward`` block directly into ``task_cls``."""
-
     if not isinstance(raw_task, Mapping):
         raise ConfigError("expected a mapping for 'task'", code="CONFIG_NOT_MAPPING", path="task")
     forbidden = set(runtime_defaults) | set(reward_field_map.values())
@@ -275,8 +261,6 @@ def build_worker_and_runner(
     terrain_config: Mapping[str, object] | None = None,
     terrain_config_path: Path | None = None,
 ) -> tuple[WorkerConfig, RslRlRunnerConfig]:
-    """Validate shared runner/worker invariants and construct runtime config partitions."""
-
     validate_obs_group_names(header.runner.parameters.obs_groups)
     validate_decimation_int32_range(header.worker.decimation)
     worker = WorkerConfig(
@@ -304,8 +288,6 @@ def build_worker_and_runner(
 
 
 def load_terrain_yaml(path: Path, *, label: str) -> dict[str, object]:
-    """Load and validate a Python-owned terrain profile YAML file."""
-
     text = read_training_yaml_text(path, label=label)
     document = load_yaml_mapping(text, source=str(path), label=label)
     return parse_terrain_config(document)

@@ -1,4 +1,4 @@
-"""Build PhantomX ``DirectTaskCfg`` variants via ``replace`` derivation."""
+"""Assemble the PhantomX flat-walk manager declarations."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import ObsType, RobotSpec
 from uerl.core.direct.task import DirectTaskCfg
 from uerl.core.mdp import lib as mdp
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
 from uerl.core.mdp.terms import (
     ActionCfg,
     ActionTermCfg,
@@ -26,10 +25,8 @@ from uerl.core.mdp.terms import (
 from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
 from uerl.tasks.phantomx.config import (
     PHANTOMX_CONTROL_FRAME_DT_SCALE,
-    PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH,
     PHANTOMX_FEET,
     PHANTOMX_JOINTS,
-    PHANTOMX_TERRAIN_CONFIG_PATH,
     PhantomXObservationNoiseConfig,
     PhantomXTaskConfig,
 )
@@ -41,9 +38,8 @@ def build_phantomx_observation_cfg(
     *,
     gait_frequency_hz: float = 2.0,
     observation_noise: PhantomXObservationNoiseConfig | None = None,
+    height_field: str | None = None,
 ) -> ObservationCfg:
-    """Declarative observation terms matching ticket 11 / ``build_phantomx_observation_plan``."""
-
     noise = PhantomXObservationNoiseConfig() if observation_noise is None else observation_noise
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
     defaults_by_joint.update({actuator.joint: actuator.default_pos for actuator in robot_spec.actuators})
@@ -64,7 +60,8 @@ def build_phantomx_observation_cfg(
         {
             "terrain": ObsTermCfg(
                 op="select",
-                params={"field": "robot.body.base_link.terrain_height"},
+                params={"field": height_field or "robot.body.base_link.terrain_height"},
+                clip=(-1.0, 1.0) if height_field else None,
             ),
             "clearance": ObsTermCfg(
                 op="select",
@@ -87,6 +84,28 @@ def build_phantomx_observation_cfg(
             "gait_phase": ObsTermCfg(op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)}),
         },
     )
+
+    if height_field is not None:
+        terms["joint_vel"] = replace(terms["joint_vel"], scale=0.05)
+        for key in ("clearance", "control_frame_dt", "gait_phase"):
+            del terms[key]
+        rough_members = (
+            "lin_vel_b",
+            "ang_vel_b",
+            "gravity_b",
+            "velocity_cmd",
+            "joint_pos_rel",
+            "joint_vel",
+            "prev_action",
+            "contacts",
+            "terrain",
+        )
+        return ObservationCfg(
+            groups={
+                "policy": ObsGroupCfg(terms=terms, members=rough_members, enable_corruption=False),
+                "critic": ObsGroupCfg(terms={}, members=rough_members, enable_corruption=False),
+            }
+        )
 
     policy_members = (
         "lin_vel_b",
@@ -162,11 +181,8 @@ def build_phantomx_walk_cfg(
     params: PhantomXTaskConfig,
     robot_spec: RobotSpec,
     *,
-    control_dt: float,
+    height_field: str | None = None,
 ) -> DirectTaskCfg:
-    """Flat-walk composed task (pursuit reuses this MDP; terrain variants ``replace`` it)."""
-
-    del control_dt
     base = RobotEntityCfg(body_names="base_link")
     tripod_a = RobotEntityCfg(body_names=("tibia_rf", "tibia_lm", "tibia_rr"))
     tripod_b = RobotEntityCfg(body_names=("tibia_lf", "tibia_rm", "tibia_lr"))
@@ -298,69 +314,17 @@ def build_phantomx_walk_cfg(
             robot_spec,
             gait_frequency_hz=params.gait_frequency_hz,
             observation_noise=params.observation_noise,
+            height_field=height_field,
         ),
         terminations=terminations,
         rewards=rewards,
-        curriculum=_phantomx_command_curriculum_cfg(),
-        terrain_config_path=None,
+        curriculum=CurriculumCfg(terms={"command": CurrTermCfg(term_class=PhantomXCommandCurriculum, params={})}),
         control_interface=control_interface,
-    )
-
-
-def _phantomx_command_curriculum_cfg() -> CurriculumCfg:
-    """Declarative command curriculum (runtime params filled by curriculum factory)."""
-
-    return CurriculumCfg(
-        terms={
-            "command": CurrTermCfg(term_class=PhantomXCommandCurriculum, params={}),
-        }
-    )
-
-
-def _phantomx_terrain_curriculum_cfg() -> CurriculumCfg:
-    """Command + terrain-level terms (terrain instance still assembled at train time)."""
-
-    return CurriculumCfg(
-        terms={
-            "command": CurrTermCfg(term_class=PhantomXCommandCurriculum, params={}),
-            "terrain": CurrTermCfg(term_class=TerrainLevelTerm, params={}),
-        }
-    )
-
-
-def build_phantomx_continuous_terrain_cfg(
-    params: PhantomXTaskConfig,
-    robot_spec: RobotSpec,
-    *,
-    control_dt: float,
-) -> DirectTaskCfg:
-    """Continuous terrain: walk MDP + terrain curriculum + continuous atlas path."""
-
-    return replace(
-        build_phantomx_walk_cfg(params, robot_spec, control_dt=control_dt),
-        curriculum=_phantomx_terrain_curriculum_cfg(),
-        terrain_config_path=PHANTOMX_TERRAIN_CONFIG_PATH,
-    )
-
-
-def build_phantomx_discrete_terrain_cfg(
-    params: PhantomXTaskConfig,
-    robot_spec: RobotSpec,
-    *,
-    control_dt: float,
-) -> DirectTaskCfg:
-    """Discrete terrain: continuous cfg with discrete atlas path."""
-
-    return replace(
-        build_phantomx_continuous_terrain_cfg(params, robot_spec, control_dt=control_dt),
-        terrain_config_path=PHANTOMX_DISCRETE_TERRAIN_CONFIG_PATH,
     )
 
 
 __all__ = [
     "build_phantomx_action_cfg",
-    "build_phantomx_continuous_terrain_cfg",
-    "build_phantomx_discrete_terrain_cfg",
     "build_phantomx_observation_cfg",
     "build_phantomx_walk_cfg",
 ]

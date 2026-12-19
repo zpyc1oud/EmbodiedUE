@@ -1,5 +1,3 @@
-"""Verify policy export binds DirectTask plans with RSL-RL ONNX into .uerlpol."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -10,9 +8,15 @@ import numpy as np
 import onnxruntime as ort
 import pytest
 import torch
+import yaml
 from rsl_rl.models.mlp_model import MLPModel
 from tensordict import TensorDict
 
+from tests.python.builders import (
+    CARTPOLE_SHAPES,
+    build_cartpole_robot_spec,
+    build_tiny_mlp_onnx,
+)
 from tests.python.builders import (
     build_sample_action_plan as _action_plan,
 )
@@ -25,9 +29,7 @@ from tests.python.builders import (
 from tests.python.builders import (
     build_sample_robot_runtime as _robot_runtime,
 )
-from tests.python.builders import (
-    build_tiny_mlp_onnx,
-)
+from uerl.application.run_config import build_run_config
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import InputField, InputSpec, ResolvedInput
@@ -42,23 +44,27 @@ from uerl.policy.artifact import (
     LocomotionMapping,
     PolicyArtifact,
 )
-from uerl.training.configuration import build_run_config
-from uerl.training.export import _export_policy_artifact, export_policy, export_policy_offline
+from uerl.training.export import (
+    _export_policy_artifact,
+    export_policy,
+    export_policy_offline,
+    robot_runtime_from_actuators,
+)
 from uerl.training.export_contract import (
     EXPORT_CONTRACT_SCHEMA_VERSION,
+    ActorRecipe,
     ExportContract,
     export_contract_from_yaml,
     load_export_contract,
     write_export_contract,
 )
 from uerl.training.rsl_rl import UERLOnPolicyRunner
-from uerl.training.runner import build_rsl_rl_train_config
+from uerl.training.rsl_rl.config import build_rsl_rl_train_config
 
 
 def _make_rsl_deterministic_export(
     tmp_path: Path,
 ) -> tuple[ort.InferenceSession, np.ndarray, np.ndarray, float, torch.nn.Module]:
-    """Export a real RSL-RL MLP wrapper with normalization and a non-zero Gaussian std."""
 
     torch.manual_seed(20260911)
     model = MLPModel(
@@ -92,8 +98,6 @@ def _make_rsl_deterministic_export(
         .numpy()
     )
 
-    # The model has a non-zero exploration std, but the export wrapper must use
-    # the deterministic output transform and keep normalization inside the graph.
     model(
         TensorDict({"policy": observation_tensor}, batch_size=[1]),
         stochastic_output=True,
@@ -115,10 +119,9 @@ def _make_rsl_deterministic_export(
     return session, observation, reference, std, onnx_model
 
 
-def test_ac_py_unit_export_006_rsl_onnx_is_bitwise_stable_for_nonzero_observation(
+def test_rsl_onnx_is_bitwise_stable_for_nonzero_observation(
     tmp_path: Path,
 ) -> None:
-    """AC_PY_UNIT_EXPORT_006: repeated ONNX inference is byte-identical."""
 
     session, observation, reference, std, _ = _make_rsl_deterministic_export(tmp_path)
     outputs = [session.run(["actions"], {"obs": observation})[0] for _ in range(3)]
@@ -129,8 +132,7 @@ def test_ac_py_unit_export_006_rsl_onnx_is_bitwise_stable_for_nonzero_observatio
     np.testing.assert_allclose(outputs[0], reference, atol=2.0e-5, rtol=2.0e-5)
 
 
-def test_ac_py_unit_export_007_deterministic_reference_rejects_fixed_noise(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_007: ONNX matches PyTorch, while injected noise does not."""
+def test_deterministic_reference_rejects_fixed_noise(tmp_path: Path) -> None:
 
     session, observation, reference, _, onnx_model = _make_rsl_deterministic_export(tmp_path)
     output = session.run(["actions"], {"obs": observation})[0]
@@ -144,8 +146,6 @@ def test_ac_py_unit_export_007_deterministic_reference_rejects_fixed_noise(tmp_p
         def forward(self, values: torch.Tensor) -> torch.Tensor:
             return cast(torch.Tensor, self.base(values)) + 0.125
 
-    # A fixed non-zero perturbation is a concrete wrong export; it must not be
-    # accepted by the same deterministic reference tolerance.
     wrong_path = tmp_path / "rsl_wrong_noise.onnx"
     wrong_model = _FixedNoiseExport(onnx_model).eval()
     observation_tensor = torch.from_numpy(observation)
@@ -172,19 +172,15 @@ def _timing() -> ArtifactTiming:
 
 
 def _bound_manager_task() -> ManagerBasedTask:
-    """Create a real Manager Task whose capability can safely authorize export."""
 
-    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
 
     task = create_cartpole_task(CartPoleTaskConfig())
-    task.bind_robot_spec(_robot_spec(), observation_shapes=CARTPOLE_SHAPES)
+    task.bind_robot_spec(build_cartpole_robot_spec(), observation_shapes=CARTPOLE_SHAPES)
     return task
 
 
 class _FakeOnnxRunner:
-    """Test-only runner: writes a fixed ONNX file via export_policy_to_onnx."""
-
     def __init__(self, onnx_bytes: bytes, *, fail: bool = False) -> None:
         self._onnx_bytes = onnx_bytes
         self._fail = fail
@@ -208,10 +204,27 @@ class _FakeOnnxRunner:
             raise RuntimeError("forced export failure")
 
 
-def test_ac_py_unit_export_001_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_001: exported artifact is readable/valid; widths match ONNX."""
+def test_export_rejects_unbound_runtime_before_onnx(tmp_path: Path) -> None:
+    task = _bound_manager_task()
+    assert task.robot_spec is not None
+    runtime = robot_runtime_from_actuators(task.robot_spec.actuators)
+    runner = _FakeOnnxRunner(b"unused")
+    with pytest.raises(ConfigError, match="joint"):
+        export_policy(
+            task=task,
+            runner=runner,
+            output=tmp_path / "invalid.onnx",
+            metadata=_metadata(),
+            robot_runtime=replace(runtime, actuators=(replace(runtime.actuators[0], joint="other"),)),
+            timing=_timing(),
+            task_id="cartpole.balance",
+            robot_id="cartpole",
+        )
+    assert runner.export_calls == 0
 
-    # Arrange
+
+def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
+
     task = _bound_manager_task()
     assert task.robot_spec is not None
     observation_plan = task.observation_plan
@@ -220,15 +233,14 @@ def test_ac_py_unit_export_001_artifact_read_validate_matches_plan_widths(tmp_pa
     act_width = action_plan.policy_width
     onnx_bytes = _make_onnx(obs_width, act_width)
     runner = _FakeOnnxRunner(onnx_bytes)
-    output = tmp_path / "policy.uerlpol"
+    output = tmp_path / "policy.onnx"
 
-    # Act
     written = export_policy(
         task=task,
         runner=runner,
         output=output,
         metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=len(task.robot_spec.actuators)),
+        robot_runtime=robot_runtime_from_actuators(task.robot_spec.actuators),
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
@@ -236,7 +248,6 @@ def test_ac_py_unit_export_001_artifact_read_validate_matches_plan_widths(tmp_pa
     restored = PolicyArtifact.read(output)
     restored.validate()
 
-    # Assert
     assert written.format_version == ARTIFACT_FORMAT_VERSION
     assert restored.onnx == onnx_bytes
     assert restored.timing == _timing()
@@ -245,14 +256,11 @@ def test_ac_py_unit_export_001_artifact_read_validate_matches_plan_widths(tmp_pa
     assert runner.export_calls == 1
 
 
-def test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_002: returned and saved plans preserve the supported Task declaration."""
+def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
 
-    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
-    # A supported Manager declaration deliberately differs from CartPole defaults.
-    spec = _robot_spec()
+    spec = build_cartpole_robot_spec()
     cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), spec)
     policy = cfg.observations.groups["policy"]
     policy = replace(
@@ -270,25 +278,22 @@ def test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild(tmp_path: P
     observation_plan = task.observation_plan
     action_plan = task.action_plan
     runner = _FakeOnnxRunner(_make_onnx(observation_plan.group_widths["policy"], action_plan.policy_width))
-    output = tmp_path / "policy.uerlpol"
+    output = tmp_path / "policy.onnx"
 
-    # Act
     artifact = export_policy(
         task=task,
         runner=runner,
         output=output,
         metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=len(task.robot_spec.actuators)),
+        robot_runtime=robot_runtime_from_actuators(task.robot_spec.actuators),
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
     )
 
-    # Assert object identity excludes reconstruction from task config.
     assert artifact.observation_plan is observation_plan
     assert artifact.action_plan is action_plan
 
-    # Validate the shipped file, not only the object returned by the service.
     restored = PolicyArtifact.read(output)
     assert restored.observation_plan.groups["policy"] == ("cart_vel", "cart_pos", "pole_vel", "pole_pos")
     inputs = PlanInputs(
@@ -300,31 +305,22 @@ def test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild(tmp_path: P
         }
     )
     processed = PlanExecutor(restored.observation_plan).execute(inputs)["policy"]
-    # Absolute tolerance covers float32 scaling and representation of the -0.4 literal.
     torch.testing.assert_close(
         processed, torch.tensor([[4.0, 3.0, 2.0, 1.0], [-8.0, 7.0, -6.0, -0.4]]), rtol=0, atol=1e-7
     )
 
 
-def test_ac_py_unit_export_003_same_checkpoint_yields_identical_artifact_bytes(
+def test_same_checkpoint_yields_identical_artifact_bytes(
     tmp_path: Path,
 ) -> None:
-    """AC_PY_UNIT_EXPORT_003: identical inputs → bitwise-identical artifact bytes.
 
-    ArtifactMetadata has no timestamps; fixed metadata + fixed ONNX bytes make
-    byte identity the primary criterion (no degradation to inference-output
-    comparison needed for this fake-runner path).
-    """
-
-    # Arrange
     onnx_bytes = _make_onnx(4, 2)
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     metadata = _metadata()
-    first_out = tmp_path / "a.uerlpol"
-    second_out = tmp_path / "b.uerlpol"
+    first_out = tmp_path / "a.onnx"
+    second_out = tmp_path / "b.onnx"
 
-    # Act
     _export_policy_artifact(
         observation_plan=observation_plan,
         action_plan=action_plan,
@@ -350,25 +346,17 @@ def test_ac_py_unit_export_003_same_checkpoint_yields_identical_artifact_bytes(
         control_interface=ControlInterface(kind="custom", channels=()),
     )
 
-    # Assert
     assert first_out.read_bytes() == second_out.read_bytes()
 
 
-def test_ac_py_unit_export_004_onnx_segment_matches_runner_file_bytes(tmp_path: Path) -> None:
-    """AC_PY_UNIT_EXPORT_004: artifact ONNX bytes == runner.export_policy_to_onnx output.
+def test_onnx_segment_matches_runner_file_bytes(tmp_path: Path) -> None:
 
-    Proves the exporter did not re-serialize, quantize, or otherwise transform
-    weights between RSL-RL's file and the artifact segment.
-    """
-
-    # Arrange
     onnx_bytes = _make_onnx(4, 2)
     runner = _FakeOnnxRunner(onnx_bytes)
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
-    output = tmp_path / "policy.uerlpol"
+    output = tmp_path / "policy.onnx"
 
-    # Act
     artifact = _export_policy_artifact(
         observation_plan=observation_plan,
         action_plan=action_plan,
@@ -382,17 +370,15 @@ def test_ac_py_unit_export_004_onnx_segment_matches_runner_file_bytes(tmp_path: 
         control_interface=ControlInterface(kind="custom", channels=()),
     )
 
-    # Assert — byte identity with what the runner wrote (captured before cleanup).
     assert artifact.onnx == onnx_bytes
     restored = PolicyArtifact.read(output)
     assert restored.onnx == onnx_bytes
 
 
-def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
+def test_temp_files_cleaned_on_success_and_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AC_PY_UNIT_EXPORT_005: temporary export directory is removed on both paths."""
 
     import tempfile
 
@@ -413,10 +399,9 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     onnx_bytes = _make_onnx(4, 2)
-    success_out = tmp_path / "ok.uerlpol"
-    fail_out = tmp_path / "fail.uerlpol"
+    success_out = tmp_path / "ok.onnx"
+    fail_out = tmp_path / "fail.onnx"
 
-    # Act — success path
     _export_policy_artifact(
         observation_plan=observation_plan,
         action_plan=action_plan,
@@ -429,7 +414,6 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
         robot_id="cartpole",
         control_interface=ControlInterface(kind="custom", channels=()),
     )
-    # Act — failure path (runner writes then raises)
     with pytest.raises(RuntimeError, match="forced export failure"):
         _export_policy_artifact(
             observation_plan=observation_plan,
@@ -444,7 +428,6 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
             control_interface=ControlInterface(kind="custom", channels=()),
         )
 
-    # Assert
     assert len(created) == 2
     for path in created:
         assert not path.exists(), f"temp export dir left behind: {path}"
@@ -453,7 +436,6 @@ def test_ac_py_unit_export_005_temp_files_cleaned_on_success_and_failure(
 
 
 def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path: Path) -> None:
-    """Unsupported Python task math must fail before the expensive exporter runs."""
 
     task = DirectTask()
     runner = _FakeOnnxRunner(b"not reached")
@@ -462,7 +444,7 @@ def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path:
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "unsupported.uerlpol",
+            output=tmp_path / "unsupported.onnx",
             metadata=_metadata(),
             robot_runtime=_robot_runtime(actuator_count=1),
             timing=_timing(),
@@ -474,14 +456,13 @@ def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path:
     assert raised.value.path == "task.capabilities.export"
     assert "Manager-generated" in str(raised.value)
     assert runner.export_calls == 0
-    assert not (tmp_path / "unsupported.uerlpol").exists()
+    assert not (tmp_path / "unsupported.onnx").exists()
 
 
 def test_export_capability_rejects_unknown_before_onnx_export(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An unresolved Manager export status cannot proceed as an assumption."""
 
     from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
 
@@ -492,7 +473,7 @@ def test_export_capability_rejects_unknown_before_onnx_export(
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "unknown.uerlpol",
+            output=tmp_path / "unknown.onnx",
             metadata=_metadata(),
             robot_runtime=_robot_runtime(actuator_count=1),
             timing=_timing(),
@@ -505,17 +486,17 @@ def test_export_capability_rejects_unknown_before_onnx_export(
     assert "after binding" in str(raised.value)
     assert "export=unknown" in capsys.readouterr().out
     assert runner.export_calls == 0
-    assert not (tmp_path / "unknown.uerlpol").exists()
+    assert not (tmp_path / "unknown.onnx").exists()
 
 
 def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) -> None:
-    """Persist and validate ExportContract schema and observation group widths."""
 
     obs_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     contract = ExportContract(
-        task_id="UERL-CartPole-Direct-v0",
+        task_id="UERL-CartPole-Direct",
         robot_id="uerl.robot.cartpole",
+        actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("left", "right")),
         observation_plan=obs_plan,
         action_plan=action_plan,
         input_requirements=(
@@ -533,8 +514,10 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
                 ),
             ),
         ),
-        observation_group_widths={"policy": 4},
+        observation_group_widths={"policy": 4, "left": 2, "right": 2},
         num_actions=2,
+        robot_runtime=_robot_runtime(),
+        timing=_timing(),
         control_interface=ControlInterface(kind="custom", channels=()),
     )
     path = tmp_path / "export_contract.yaml"
@@ -542,6 +525,30 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     loaded = load_export_contract(path)
 
     assert loaded == contract
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert export_contract_from_yaml(yaml.safe_dump(payload, sort_keys=True)) == contract
+    for section, key in (("robot_runtime", "actuators"), ("input_contract", "requirements"), ("timing", "physics_dt")):
+        changed = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if section == "timing":
+            changed[section][key] *= 2
+        elif section == "input_contract":
+            changed[section][key][0]["fields"][0]["unit"] = "cm"
+        else:
+            changed[section][key].reverse()
+        with pytest.raises(ConfigError, match="binding"):
+            export_contract_from_yaml(yaml.safe_dump(changed))
+
+    payload["actor"]["obs_groups"].reverse()
+    with pytest.raises(ConfigError, match="binding"):
+        export_contract_from_yaml(yaml.safe_dump(payload))
+    del payload["binding_sha256"]
+    with pytest.raises(ConfigError, match="binding_sha256"):
+        export_contract_from_yaml(yaml.safe_dump(payload))
+    del payload["timing"], payload["robot_runtime"]
+    payload["schema_version"] = 2
+    with pytest.raises(ConfigError, match="original matching version") as old:
+        export_contract_from_yaml(yaml.safe_dump(payload))
+    assert old.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
     tampered = path.read_text(encoding="utf-8").replace(
         "observation_group_widths:\n  policy: 4",
@@ -551,32 +558,38 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
         export_contract_from_yaml(tampered, path=str(path))
     assert raised.value.code == "EXPORT_CONTRACT_INVALID"
 
-    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 2", "schema_version: 99")
+    bad_schema = path.read_text(encoding="utf-8").replace("schema_version: 4", "schema_version: 99")
     with pytest.raises(ConfigError) as schema_err:
         export_contract_from_yaml(bad_schema, path=str(path))
     assert schema_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
 
-def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_path: Path) -> None:
-    """Export one real normalized checkpoint offline and verify ONNX parity."""
+@pytest.mark.parametrize(
+    ("keep_keys", "missing"),
+    [
+        (None, None),
+        (("actor_state_dict", "infos"), None),
+        (("actor_state_dict",), "infos"),
+        (("infos",), "actor_state_dict"),
+    ],
+)
+def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
+    tmp_path: Path, keep_keys: tuple[str, ...] | None, missing: str | None
+) -> None:
 
     from rsl_rl.env import VecEnv
+
+    from uerl.training.export import robot_runtime_from_config
 
     class _TrainDirectEnvStub:
         def curriculum_state_dict(self) -> dict[str, object]:
             return {}
 
-        def load_curriculum_state_dict(self, state: object) -> None:
-            del state
-
-        def load_random_state_dict(self, state: object) -> None:
-            del state
-
     class _TrainVecEnvStub(VecEnv):  # type: ignore[misc]
         def __init__(self) -> None:
             self.direct_env = _TrainDirectEnvStub()
             self.num_envs = 2
-            self.num_actions = 2
+            self.num_actions = 1
             self.max_episode_length = 10
             self.device = "cpu"
             self.cfg = object()
@@ -594,7 +607,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
 
     torch.manual_seed(20260912)
     base_cfg = build_run_config(
-        "UERL-CartPole-Direct-v0",
+        "UERL-CartPole-Direct",
         overrides={
             "worker.slot_count": "2",
             "runner.device": "cpu",
@@ -605,9 +618,11 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
     params["hidden_dims"] = (8, 8)
     params["obs_normalization"] = True
     train_cfg = replace(base_cfg, runner=replace(base_cfg.runner, parameters=params))
+    train_config = build_rsl_rl_train_config(train_cfg)
+    recipe = ActorRecipe.from_train_config(train_config)
     runner = UERLOnPolicyRunner(
         _TrainVecEnvStub(),
-        build_rsl_rl_train_config(train_cfg),
+        train_config,
         log_dir=None,
         device="cpu",
     )
@@ -617,21 +632,28 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
     )
     runner.alg.actor.update_normalization(sample_obs)
     checkpoint = tmp_path / "model_final.pt"
-    runner.save(str(checkpoint), infos={"uerl_direct_env_random": {"seed": 7}})
-
     contract = ExportContract(
         task_id=train_cfg.task_id,
         robot_id=train_cfg.worker.robot_id,
+        actor=recipe,
         observation_plan=_observation_plan(4),
-        action_plan=_action_plan(2),
+        action_plan=_action_plan(1),
         input_requirements=(),
         observation_group_widths={"policy": 4},
-        num_actions=2,
+        num_actions=1,
+        robot_runtime=robot_runtime_from_config(train_cfg),
+        timing=ArtifactTiming(train_cfg.worker.physics_dt, *train_cfg.worker.decimation),
         control_interface=ControlInterface(kind="custom", channels=()),
     )
-    output = tmp_path / "offline.uerlpol"
+    runner.export_binding_sha256 = contract.binding_sha256
+    runner.save(str(checkpoint), infos={"uerl_direct_env_random": {"seed": 7}})
+    if keep_keys is not None:
+        payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        torch.save({name: payload[name] for name in keep_keys}, checkpoint)
+
+    output = tmp_path / "offline.onnx"
     export_cfg = build_run_config(
-        "UERL-CartPole-Direct-v0",
+        "UERL-CartPole-Direct",
         overrides={
             "worker.slot_count": "1",
             "runner.device": "cpu",
@@ -641,17 +663,30 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
     export_params = dict(export_cfg.runner.parameters)
     export_params["hidden_dims"] = (8, 8)
     export_params["obs_normalization"] = True
+    export_params["learning_rate"] = 0.00123
+    export_params["init_std"] = 0.9
     export_cfg = replace(export_cfg, runner=replace(export_cfg.runner, parameters=export_params))
 
-    artifact = export_policy_offline(
-        contract=contract,
-        checkpoint=checkpoint,
-        config=export_cfg,
-        output=output,
-        metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=2),
-        timing=_timing(),
-    )
+    def export() -> PolicyArtifact:
+        return export_policy_offline(
+            contract=contract,
+            checkpoint=checkpoint,
+            config=export_cfg,
+            output=output,
+            metadata=_metadata(),
+            robot_runtime=contract.robot_runtime,
+            timing=contract.timing,
+        )
+
+    if missing is not None:
+        with pytest.raises(ConfigError) as error:
+            export()
+        assert error.value.code == "INVALID_CHECKPOINT"
+        assert error.value.path == missing
+        assert not output.exists()
+        return
+
+    artifact = export()
     reloaded = PolicyArtifact.read(output)
     assert reloaded.task_id == artifact.task_id
 
@@ -668,18 +703,13 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(tmp_
 
 
 def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() -> None:
-    """PhantomX composed configs declare planar_locomotion bounds in SI units."""
 
-    from tests.python.unit.test_phantomx_variants import CONTROL_DT, _robot_spec
-    from uerl.tasks.phantomx.composed import (
-        build_phantomx_continuous_terrain_cfg,
-        build_phantomx_discrete_terrain_cfg,
-        build_phantomx_walk_cfg,
-    )
+    from tests.python.builders import build_phantomx_robot_spec
+    from uerl.tasks.phantomx.composed import build_phantomx_walk_cfg
     from uerl.tasks.phantomx.config import PhantomXCommandConfig, PhantomXTaskConfig
 
-    spec = _robot_spec()
-    default_cfg = build_phantomx_walk_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT)
+    spec = build_phantomx_robot_spec()
+    default_cfg = build_phantomx_walk_cfg(PhantomXTaskConfig(), spec)
     expected_default = ControlInterface(
         kind="planar_locomotion",
         coordinate_frame="ue_left_handed_z_up",
@@ -701,15 +731,6 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
         ),
     )
     assert default_cfg.control_interface == expected_default
-    assert (
-        build_phantomx_continuous_terrain_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT).control_interface
-        == expected_default
-    )
-    assert (
-        build_phantomx_discrete_terrain_cfg(PhantomXTaskConfig(), spec, control_dt=CONTROL_DT).control_interface
-        == expected_default
-    )
-
     custom_params = PhantomXTaskConfig(
         max_yaw_rate=1.0,
         command=PhantomXCommandConfig(
@@ -721,26 +742,23 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
             yaw_rate_max=0.5,
         ),
     )
-    custom_cfg = build_phantomx_walk_cfg(custom_params, spec, control_dt=CONTROL_DT)
+    custom_cfg = build_phantomx_walk_cfg(custom_params, spec)
     assert custom_cfg.control_interface is not None
     assert custom_cfg.control_interface.channels[0].recommended_min == (-0.8, -0.3, -1.5)
     assert custom_cfg.control_interface.channels[0].recommended_max == (0.8, 0.3, 1.5)
 
 
 def test_cartpole_composed_cfg_declares_custom_empty_control_interface() -> None:
-    """CartPole composed config explicitly declares a zero-channel custom ControlInterface."""
 
-    from tests.python.unit.test_cartpole_product_task import _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
-    cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), _robot_spec())
+    cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), build_cartpole_robot_spec())
     assert cfg.control_interface == ControlInterface(kind="custom", channels=())
 
 
-def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> None:
-    """ExportContract schema v2 round-trips control_interface and rejects schema v1."""
+def test_export_contract_round_trips_control_interface_v4(tmp_path: Path) -> None:
 
-    assert EXPORT_CONTRACT_SCHEMA_VERSION == 2
+    assert EXPORT_CONTRACT_SCHEMA_VERSION == 4
     control_interface = ControlInterface(
         kind="planar_locomotion",
         channels=(
@@ -761,13 +779,16 @@ def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> Non
         ),
     )
     contract = ExportContract(
-        task_id="UERL-PhantomX-Walk-v0",
+        task_id="UERL-PhantomX-Walk",
         robot_id="uerl.robot.skeletal_mesh",
+        actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("policy",)),
         observation_plan=_observation_plan(4),
         action_plan=_action_plan(2),
         input_requirements=(),
         observation_group_widths={"policy": 4},
         num_actions=2,
+        robot_runtime=_robot_runtime(),
+        timing=_timing(),
         control_interface=control_interface,
     )
     path = tmp_path / "export_contract.yaml"
@@ -776,12 +797,11 @@ def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> Non
     assert loaded == contract
     assert loaded.control_interface == control_interface
 
-    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 2", "schema_version: 1", 1)
+    v1_yaml = path.read_text(encoding="utf-8").replace("schema_version: 4", "schema_version: 1", 1)
     with pytest.raises(ConfigError) as v1_err:
         export_contract_from_yaml(v1_yaml, path=str(path))
     assert v1_err.value.code == "UNSUPPORTED_EXPORT_CONTRACT_SCHEMA"
 
-    # Realistic v1 export_contract.yaml has schema_version: 1 and omits control_interface.
     realistic_v1_yaml = v1_yaml.split("\ncontrol_interface:", 1)[0] + "\n"
     assert "control_interface" not in realistic_v1_yaml
     with pytest.raises(ConfigError) as realistic_v1_err:
@@ -790,15 +810,14 @@ def test_export_contract_round_trips_control_interface_v2(tmp_path: Path) -> Non
 
 
 def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Path) -> None:
-    """Tasks without DirectTaskCfg.control_interface fail export unless explicitly provided."""
 
-    from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
     from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
-    spec = _robot_spec()
+    spec = build_cartpole_robot_spec()
     cfg = replace(build_cartpole_composed_cfg(CartPoleTaskConfig(), spec), control_interface=None)
     task = ManagerBasedTask(cfg, robot_spec=spec, observation_shapes=CARTPOLE_SHAPES)
 
+    assert task.clean_export_declarations is None
     with pytest.raises(ConfigError) as prop_err:
         _ = task.control_interface
     assert prop_err.value.code == "MISSING_CONTROL_INTERFACE"
@@ -809,9 +828,9 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "missing_ci.uerlpol",
+            output=tmp_path / "missing_ci.onnx",
             metadata=_metadata(),
-            robot_runtime=_robot_runtime(actuator_count=len(spec.actuators)),
+            robot_runtime=robot_runtime_from_actuators(spec.actuators),
             timing=_timing(),
             task_id="cartpole.balance",
             robot_id="cartpole",
@@ -824,20 +843,19 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
     artifact = export_policy(
         task=task,
         runner=runner,
-        output=tmp_path / "explicit_ci.uerlpol",
+        output=tmp_path / "explicit_ci.onnx",
         metadata=_metadata(),
-        robot_runtime=_robot_runtime(actuator_count=len(spec.actuators)),
+        robot_runtime=robot_runtime_from_actuators(spec.actuators),
         timing=_timing(),
         task_id="cartpole.balance",
         robot_id="cartpole",
         control_interface=explicit_ci,
     )
     assert artifact.control_interface == explicit_ci
-    assert PolicyArtifact.read(tmp_path / "explicit_ci.uerlpol").control_interface == explicit_ci
+    assert PolicyArtifact.read(tmp_path / "explicit_ci.onnx").control_interface == explicit_ci
 
 
 def _build_recurrent_onnx_bytes(*, multi_input: bool, obs_width: int = 4, act_width: int = 2) -> bytes:
-    """Build a minimal valid ONNX graph with recurrent hidden-state IO tensors."""
 
     from onnx import TensorProto, helper
 
@@ -865,7 +883,6 @@ def _build_recurrent_onnx_bytes(*, multi_input: bool, obs_width: int = 4, act_wi
 
 
 def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp_path: Path) -> None:
-    """Export runs ORT numerical parity against PyTorch policy and rejects divergent exports."""
 
     torch.manual_seed(20260913)
     model = MLPModel(
@@ -902,7 +919,7 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
             del device
             return self._ref_model
 
-    good_out = tmp_path / "parity_ok.uerlpol"
+    good_out = tmp_path / "parity_ok.onnx"
     artifact = _export_policy_artifact(
         observation_plan=_observation_plan(4),
         action_plan=_action_plan(2),
@@ -926,7 +943,7 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
         def forward(self, values: torch.Tensor) -> torch.Tensor:
             return cast(torch.Tensor, self.base(values)) + 0.125
 
-    bad_out = tmp_path / "parity_fail.uerlpol"
+    bad_out = tmp_path / "parity_fail.onnx"
     with pytest.raises(ConfigError) as raised:
         _export_policy_artifact(
             observation_plan=_observation_plan(4),
@@ -946,9 +963,8 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
 
 
 def test_export_policy_rejects_multi_input_and_multi_output_recurrent_models(tmp_path: Path) -> None:
-    """Multi-input and multi-output (recurrent) ONNX graphs are rejected before writing artifacts."""
 
-    multi_in_out = tmp_path / "recurrent_multi_in.uerlpol"
+    multi_in_out = tmp_path / "recurrent_multi_in.onnx"
     with pytest.raises(ConfigError) as in_err:
         _export_policy_artifact(
             observation_plan=_observation_plan(4),
@@ -966,7 +982,7 @@ def test_export_policy_rejects_multi_input_and_multi_output_recurrent_models(tmp
     assert in_err.value.path == "onnx.input"
     assert not multi_in_out.exists()
 
-    multi_out_path = tmp_path / "recurrent_multi_out.uerlpol"
+    multi_out_path = tmp_path / "recurrent_multi_out.onnx"
     with pytest.raises(ConfigError) as out_err:
         _export_policy_artifact(
             observation_plan=_observation_plan(4),

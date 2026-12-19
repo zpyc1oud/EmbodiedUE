@@ -37,13 +37,6 @@ struct UERLPOLICY_API FUERLPolicyCommandChannel
  */
 struct UERLPOLICY_API FUERLPolicyCore
 {
-	struct FStateCopySpan
-	{
-		int32 SrcOffset = 0;
-		int32 DstOffset = 0;
-		int32 Width = 0;
-	};
-
 	FUERLPolicyCore() = default;
 	FUERLPolicyCore(FUERLPolicyCore&&) = default;
 	FUERLPolicyCore& operator=(FUERLPolicyCore&&) = default;
@@ -62,10 +55,8 @@ struct UERLPOLICY_API FUERLPolicyCore
 	TArray<float> Action;
 	TArray<float> Targets;
 	TArray<float> PreviousAction;
-	TArray<FStateCopySpan> UnionStateCopyMap;
-	TArray<int32> ActuatorRemap;
 
-	/** Load a .uerlpol artifact directly from memory without touching UE worlds or actors. */
+	/** Load an ONNX policy directly from memory without touching UE worlds or actors. */
 	bool LoadArtifactFromBytes(TConstArrayView<uint8> ArtifactBytes, FString& OutError);
 
 	/** Compile network, observation plan, and action plan against AvailableStateFields and ActuatorCount. */
@@ -98,9 +89,6 @@ struct UERLPOLICY_API FUERLPolicyCore
 		double ObservationDtSeconds,
 		double EpisodeElapsedSeconds,
 		FString& OutError);
-
-	/** Copy this core's selected state spans out of a union raw-state buffer (crossfade path). */
-	void CopyStateFromUnion(TConstArrayView<float> UnionRawState);
 
 	/** Commit the latest evaluated Action into PreviousAction for the next control step. */
 	void CommitActionHistory();
@@ -212,17 +200,6 @@ UERLPOLICY_API bool ValidateUERLFiniteValues(
 	TConstArrayView<float> Values,
 	const TCHAR* Label,
 	FString& OutError);
-
-/** Compute smoothstep crossfade alpha in [0, 1] for a hot-swap transition. */
-UERLPOLICY_API float ComputeUERLCrossfadeAlpha(float ElapsedSeconds, float DurationSeconds);
-
-/** Blend ActiveTargets toward remapped PendingTargets by Alpha in [0, 1]. */
-UERLPOLICY_API void BlendUERLActuatorTargets(
-	TConstArrayView<float> ActiveTargets,
-	TConstArrayView<float> PendingTargets,
-	TConstArrayView<int32> PendingRemap,
-	float Alpha,
-	TArray<float>& OutBlended);
 
 /** Lerp InOutTargets from Baseline toward InOutTargets by ActionWeight. */
 UERLPOLICY_API void BlendUERLTargetsWithBaseline(

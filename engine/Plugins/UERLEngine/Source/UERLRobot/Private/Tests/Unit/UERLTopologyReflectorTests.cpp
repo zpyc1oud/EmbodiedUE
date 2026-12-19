@@ -13,7 +13,6 @@
 
 namespace
 {
-	/** Add a named body to the PhysicsAsset and return its bone name. */
 	FName AddBody(
 		UPhysicsAsset& Asset,
 		const TCHAR* BoneName,
@@ -26,10 +25,6 @@ namespace
 		return Body->BoneName;
 	}
 
-	/**
-	 * Add a constraint wiring Child relative to Parent with the supplied angular
-	 * twist motion, mirroring how a PhysicsAsset stores joint limits.
-	 */
 	void AddConstraint(
 		UPhysicsAsset& Asset,
 		const TCHAR* JointName,
@@ -57,7 +52,6 @@ namespace
 		Asset.ConstraintSetup.Add(Constraint);
 	}
 
-	/** Add a constraint with one linear X coordinate and all other axes locked. */
 	void AddPrismaticConstraint(
 		UPhysicsAsset& Asset,
 		const TCHAR* JointName,
@@ -95,7 +89,6 @@ bool FUERLTopologyReflectorCartPoleTest::RunTest(const FString& Parameters)
 	UPhysicsAsset* Asset = NewObject<UPhysicsAsset>(GetTransientPackageAsObject());
 	const FName Cart = AddBody(*Asset, TEXT("cart"), PhysType_Kinematic);
 	const FName Pole = AddBody(*Asset, TEXT("pole"));
-	// The pole is a free-swinging revolute joint; UE stores the child as Bone1.
 	AddConstraint(*Asset, TEXT("cart_to_pole"), Cart, Pole,
 		EAngularConstraintMotion::ACM_Free, 0.0f);
 
@@ -140,11 +133,9 @@ bool FUERLTopologyReflectorFailLoudlyTest::RunTest(const FString& Parameters)
 	FUERLRobotTopology Topology;
 	FString Error;
 
-	// A null PhysicsAsset is a hard structural error, never a silent downgrade.
 	TestFalse(TEXT("null asset fails"), ReflectPhysicsAssetTopology(nullptr, Topology, Error));
 	TestFalse(TEXT("null asset reports error"), Error.IsEmpty());
 
-	// A constraint referencing an unknown body is a hard structural error.
 	UPhysicsAsset* Asset = NewObject<UPhysicsAsset>(GetTransientPackageAsObject());
 	AddBody(*Asset, TEXT("cart"));
 	AddConstraint(*Asset, TEXT("cart_to_ghost"), FName(TEXT("cart")), FName(TEXT("ghost")),

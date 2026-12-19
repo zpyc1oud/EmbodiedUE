@@ -1,5 +1,3 @@
-"""Verify explicit RobotConfig parsing and RobotSpec binding."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -26,6 +24,8 @@ _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 _VALID_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -140,7 +140,7 @@ def test_parse_valid_config_produces_explicit_typed_declarations() -> None:
     config = parse_robot_config(_VALID_YAML)
 
     assert isinstance(config, RobotConfig)
-    assert config.actuators == (ActuatorConfig("cart", 0.0, 1.0, 100.0, 0.0, 100.0),)
+    assert config.actuators == (ActuatorConfig("cart", "effort", "linear_x", 0.0, 1.0, 100.0, 0.0, 100.0),)
     assert config.observations == (
         ObservationConfig(ObsType.JOINT_POSITION, "pole", "joint"),
         ObservationConfig(ObsType.JOINT_VELOCITY, "cart", "joint"),
@@ -215,6 +215,8 @@ def test_zero_gain_actuator_is_rejected() -> None:
 
 def test_duplicate_actuator_is_rejected() -> None:
     duplicate = """  - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -256,7 +258,7 @@ def test_reset_sampling_is_reproducible_and_slot_scoped() -> None:
     assert all(isinstance(value, float) and -0.05 <= value <= 0.05 for value in first["joint_position:pole"])
 
 
-def test_ac_py_unit_generic_008_joint_reset_offsets_use_actuator_reference() -> None:
+def test_joint_reset_offsets_use_actuator_reference() -> None:
     reset_block = """    - type: joint_position
       joint: pole
       distribution:
@@ -288,7 +290,7 @@ def test_ac_py_unit_generic_008_joint_reset_offsets_use_actuator_reference() -> 
     assert raised.value.code == "RESET_POSITION_OUT_OF_RANGE"
 
 
-def test_ac_py_unit_generic_009_passive_joint_reset_uses_asset_reference() -> None:
+def test_passive_joint_reset_uses_asset_reference() -> None:
     config = parse_robot_config(_VALID_YAML)
     spec = merge_robot_spec(config, _cartpole_topology(pole_default=0.4))
     sampled = config.reset.sample(seed=7, episode_index=1, slot_ids=(0,))
@@ -359,7 +361,7 @@ def test_floating_root_reset_expands_absolute_pose_and_velocity_vectors() -> Non
     assert all(target.component_count == 6 for target in spec.reset[7:])
 
 
-def test_ac_py_unit_generic_004_merge_rejects_duplicate_observation_primitive() -> None:
+def test_merge_rejects_duplicate_observation_primitive() -> None:
     duplicate = """  - type: joint_position
     joint: pole
 """

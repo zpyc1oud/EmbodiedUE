@@ -24,7 +24,7 @@ namespace
 	bool WritePortFileAtomic(const FString& PortFilePath, int32 BoundPort, FString& OutError)
 	{
 		const FString ParentDir = FPaths::GetPath(PortFilePath);
-		if (!ParentDir.IsEmpty() && !IFileManager::Get().MakeDirectory(*ParentDir, /*Tree=*/true))
+		if (!ParentDir.IsEmpty() && !IFileManager::Get().MakeDirectory(*ParentDir, true))
 		{
 			OutError = FString::Printf(TEXT("cannot create parent directory '%s'"), *ParentDir);
 			return false;
@@ -36,17 +36,17 @@ namespace
 			*TempPath,
 			FFileHelper::EEncodingOptions::ForceAnsi))
 		{
-			IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true);
+			IFileManager::Get().Delete(*TempPath, false, true, true);
 			OutError = FString::Printf(TEXT("failed to write temporary port file '%s'"), *TempPath);
 			return false;
 		}
 		if (!IFileManager::Get().Move(
 			*PortFilePath,
 			*TempPath,
-			/*bReplace=*/true,
-			/*bEvenIfReadOnly=*/true))
+			true,
+			true))
 		{
-			IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true);
+			IFileManager::Get().Delete(*TempPath, false, true, true);
 			OutError = FString::Printf(TEXT("failed to rename '%s' to '%s'"), *TempPath, *PortFilePath);
 			return false;
 		}
@@ -425,6 +425,10 @@ void FUERLWorkerRuntime::NotifyBridgeDisconnected()
 {
 	bBridgeDisconnected.Store(true);
 	WakeRequestWaiter();
+	if (Phase.Load() == EUERLWorkerPhase::Failed)
+	{
+		NotifySessionEnded(EUERLSessionEndReason::WorkerFatal);
+	}
 }
 
 void FUERLWorkerRuntime::WakeRequestWaiter()
@@ -786,7 +790,7 @@ void FUERLWorkerRuntime::CommitInitialize(FUERLBridgeRequest& Request)
 	}
 #endif
 
-	if (!Pool->InitializeSlots(Request.TerrainLevels, Error))
+	if (!Pool->InitializeSlots(Request.TerrainLevels, Error, Request.ResetValues))
 	{
 		FailWorker(Error, &Request);
 		return;
@@ -857,6 +861,7 @@ void FUERLWorkerRuntime::FinishInitializeStabilization()
 		return;
 	}
 	ActiveInitializeRequest.EpisodeIndices = Pool->EpisodeIndices();
+	ActiveInitializeRequest.AtlasPlacements = Pool->AtlasPlacements();
 	ActiveInitializeRequest.Succeed();
 	Phase.Store(EUERLWorkerPhase::WaitingReady);
 	CompleteRequest(ActiveInitializeRequest);

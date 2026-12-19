@@ -1,5 +1,5 @@
 {
-  "artifact": "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.uerlpol",
+  "artifact": "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx",
   "steps": [
     {
       "raw_state": {

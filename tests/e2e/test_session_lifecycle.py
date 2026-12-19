@@ -1,5 +1,3 @@
-"""Verify the formal UERLSession against real UE."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from tests.e2e.support.worker_runner import TRAIN_MAP, UE_CMD, UPROJECT
+from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
 from tests.e2e.support.worker_runner import free_port as _free_port
 from uerl import ResolvedRunConfig, UERLSession
 from uerl.core.codec import Layout, sha256_json
@@ -28,11 +26,10 @@ def _resolved_config(
     port: int,
     run_directory: Path,
 ) -> ResolvedRunConfig:
-    """Resolve the canonical Generic CartPole product for a raw Session test."""
 
     overrides = build_launch_overrides(
-        ue_executable=Path(UE_CMD),
-        project=Path(UPROJECT),
+        ue_executable=Path(ue_cmd()),
+        project=Path(uproject()),
         map_name=TRAIN_MAP,
         port=port,
     )
@@ -41,7 +38,6 @@ def _resolved_config(
 
 
 def _batch_zero(layout: Layout, field_name: str) -> bytes:
-    """Build a zeroed field-major batch for one negotiated layout."""
 
     payload = bytearray(layout.payload_length)
     segment = layout.segment(field_name)
@@ -51,7 +47,6 @@ def _batch_zero(layout: Layout, field_name: str) -> bytes:
 
 
 def _step_action(layout: Layout, *, step_decimation: int) -> bytes:
-    """Move the two Slots differently and write an in-range decimation."""
 
     payload = bytearray(_batch_zero(layout, "robot.actuator.target"))
     target = layout.segment("robot.actuator.target")
@@ -64,7 +59,6 @@ def _step_action(layout: Layout, *, step_decimation: int) -> bytes:
 
 
 def _reset_one(layout: Layout) -> bytes:
-    """Build a reset mask selecting Slot 0."""
 
     payload = bytearray(layout.payload_length)
     segment = layout.segment("system.reset_mask")
@@ -77,7 +71,6 @@ def _drive_formal_session(
     *,
     perform_reset: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, np.ndarray[Any, np.dtype[np.float32]]]]:
-    """Drive one formal Session and return its persisted Manifest and response."""
 
     session = UERLSession.open(
         config,
@@ -142,14 +135,11 @@ def _drive_formal_session(
                 after = np.frombuffer(
                     reset_payload, dtype="<f4", count=after_segment.byte_length // 4, offset=after_segment.offset
                 ).reshape(2, -1)
-                # Wire ResetResult deliberately zero-fills unselected rows.
                 np.testing.assert_array_equal(after[1], 0.0, err_msg=f"wire padding Slot1 {name}")
                 np.testing.assert_allclose(after[0], 0.0, atol=1e-5, rtol=0, err_msg=f"reset Slot0 {name}")
                 if name == "robot.joint.cart.joint_velocity":
                     assert abs(float(before[0, 0])) > 1e-4, "selected Slot must move before reset"
 
-        # A subsequent Step observes both physical Slots. Compare Slot1 with a
-        # separate, identical two-Step run that performs no intervening Reset.
         _, next_payload = session.step(
             layouts["step_action"].layout_id,
             _step_action(layouts["step_action"], step_decimation=int(config.worker.decimation[0])),
@@ -171,15 +161,12 @@ def _drive_formal_session(
 
 
 def test_formal_session_completes_real_ue_initialize_step_reset_shutdown(tmp_path: Path) -> None:
-    """Prove the formal Session path and repeatability against real headless UE."""
 
     port = _free_port()
     config = _resolved_config(port, tmp_path / "run")
     first_manifest, first_response, after_sparse = _drive_formal_session(config)
     second_manifest, second_response, without_reset = _drive_formal_session(config, perform_reset=False)
     for name, expected in without_reset.items():
-        # Float32 roundoff budget for two same-host fixed steps; well below the
-        # independently required 1e-4 motion, so an accidental reset is visible.
         np.testing.assert_allclose(
             after_sparse[name], expected, atol=1e-6, rtol=0, err_msg=f"physical unselected Slot1 {name}"
         )
@@ -195,5 +182,5 @@ def test_formal_session_completes_real_ue_initialize_step_reset_shutdown(tmp_pat
     ):
         assert first_manifest[key] == second_manifest[key]
     assert first_response["effective_worker_config_hash"] == second_response["effective_worker_config_hash"]
-    print("[VERIFY] VC-006: init=1 step=2 reset=1 shutdown=1 sparse_reset=VERIFIED")
-    print("[VERIFY] VC-009: config_hash=EQUAL manifest_contract=EQUAL seed_derivation=EQUAL")
+    print("[VERIFY] init=1 step=2 reset=1 shutdown=1 sparse_reset=VERIFIED")
+    print("[VERIFY] config_hash=EQUAL manifest_contract=EQUAL seed_derivation=EQUAL")

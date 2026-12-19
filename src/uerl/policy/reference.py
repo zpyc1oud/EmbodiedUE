@@ -26,8 +26,6 @@ except ImportError as exc:  # pragma: no cover - exercised when ort missing
 
 
 def _command_channels_from_plan(ops: tuple[PlanOp, ...]) -> dict[str, int]:
-    """Widths for ``command`` ops (Compile-time check against host channels)."""
-
     channels: dict[str, int] = {}
     for op in ops:
         if op.op != "command":
@@ -41,8 +39,6 @@ def _command_channels_from_plan(ops: tuple[PlanOp, ...]) -> dict[str, int]:
 
 
 def _as_batch1(values: Mapping[str, Any]) -> dict[str, torch.Tensor]:
-    """Coerce named float sequences / tensors to rank-2 float32 batch rows."""
-
     out: dict[str, torch.Tensor] = {}
     for name, value in values.items():
         if isinstance(value, torch.Tensor):
@@ -91,8 +87,6 @@ class ReferencePolicyRunner:
         return self._artifact
 
     def reset(self, previous_action: torch.Tensor | None = None) -> None:
-        """Clear history, optionally installing an explicit bootstrap action."""
-
         if previous_action is None:
             self._previous_action = torch.zeros(1, self._action_width, dtype=torch.float32)
             return
@@ -113,13 +107,6 @@ class ReferencePolicyRunner:
         reset_history: bool = False,
         previous_action: torch.Tensor | None = None,
     ) -> Mapping[str, torch.Tensor]:
-        """One deploy step: obs plan -> ONNX -> action plan.
-
-        Returns:
-            Mapping with ``action`` (raw policy output, shape ``(1, A)``) and
-            each ``action_plan.command_fields`` entry (physical targets).
-        """
-
         if reset_history:
             self.reset()
         if previous_action is not None:

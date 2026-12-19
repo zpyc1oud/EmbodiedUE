@@ -48,6 +48,7 @@ PHANTOMX_CFG = RobotAssetCfg(
     actuators=(
         ActuatorGroupCfg(
             joint_names=".*",
+            coordinate="twist",
             target_mode="position",
             stiffness=18.0,
             damping=0.45,

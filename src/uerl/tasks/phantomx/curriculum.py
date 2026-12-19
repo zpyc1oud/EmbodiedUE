@@ -38,13 +38,9 @@ class PhantomXCommandCurriculum(CurriculumTerm):
 
     @property
     def turn_enabled(self) -> torch.Tensor:
-        """Whether each Slot's next reset should sample a turn command."""
-
         return self._turn_enabled
 
     def update(self, step: CurriculumStep) -> Mapping[str, torch.Tensor | float]:
-        """Update rolling episode success and latch promotion at reset boundaries."""
-
         valid = step.state_valid
         if bool(valid.any()):
             error = step.metrics["phantomx/linear_velocity_error"]
@@ -56,8 +52,6 @@ class PhantomXCommandCurriculum(CurriculumTerm):
         completed = step.terminated | step.truncated
         for slot_id in torch.nonzero(completed, as_tuple=False).flatten().tolist():
             mean_error = self._error_sum[slot_id] / self._valid_seconds[slot_id].clamp_min(1e-12)
-            # Only a pure timeout is a successful curriculum episode; a
-            # physical failure must not be upgraded by an overlapping timeout.
             succeeded = (
                 bool(step.truncated[slot_id])
                 and not bool(step.terminated[slot_id])
@@ -89,16 +83,12 @@ class PhantomXCommandCurriculum(CurriculumTerm):
         reset_mask: torch.Tensor,
         post_reset_state: Mapping[str, torch.Tensor],
     ) -> None:
-        """Apply the promoted stage to resetting Slots. Sampling belongs to the command item."""
-
         del post_reset_state
         self._turn_enabled[reset_mask] = self._stage == 1
         self._error_sum[reset_mask] = 0.0
         self._valid_seconds[reset_mask] = 0
 
     def state_dict(self) -> Mapping[str, object]:
-        """Persist global stage and rolling promotion evidence."""
-
         return {
             "stage": self._stage,
             "straight_history": list(self._straight_history),
@@ -106,8 +96,6 @@ class PhantomXCommandCurriculum(CurriculumTerm):
         }
 
     def load_state_dict(self, state: Mapping[str, object]) -> None:
-        """Restore promotion state while the new Session owns fresh episodes."""
-
         if set(state) != {"stage", "straight_history", "turn_history"}:
             raise ValueError("PhantomX command curriculum checkpoint fields are invalid")
         stage = state["stage"]
@@ -137,8 +125,6 @@ def create_phantomx_curriculum(
     device: str | torch.device,
     run_seed: int,
 ) -> CurriculumManager:
-    """Build the task's named terms behind the generic manager interface."""
-
     return CurriculumManager(
         {
             "command": PhantomXCommandCurriculum(

@@ -1,4 +1,4 @@
-"""Read-only filesystem checks for the Windows/UE 5.8 EmbodiedUE training host."""
+"""Read-only filesystem checks for the Windows/UE 5.8 KineGen training host."""
 
 from __future__ import annotations
 
@@ -202,13 +202,6 @@ def check_host(
     *,
     robot_ids: Sequence[str] = (),
 ) -> HostReport:
-    """Inspect the selected host without launching processes or changing files.
-
-    Checks host executables, project/plugin descriptors, and compiled host/worker
-    binaries. Pass ``robot_ids`` to additionally verify specific registered robot
-    assets resolved dynamically from ``uerl.assets.robots``.
-    """
-
     checks: list[HostCheck] = []
     _check_file(
         checks,

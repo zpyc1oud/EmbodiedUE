@@ -1,7 +1,7 @@
 #pragma once
 
 // Generated from protocol/bridge_protocol.json. DO NOT EDIT.
-// Regenerate with: uv run python scripts/generate_protocol.py
+// Regenerate with: uv run python scripts/dev.py gen protocol
 
 #include "CoreMinimal.h"
 

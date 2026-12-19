@@ -142,8 +142,6 @@ bool FUERLGenericRobotCartPoleContentSmokeTest::RunTest(const FString& Parameter
 		return false;
 	}
 
-	// Keep the Robot within the 2 m ground-clearance probe.  SpawnGround places a
-	// 50 cm tall cube centered at Z=-50, so its top face is near Z=-25.
 	const FVector SlotOrigin(0.0, 0.0, 50.0);
 	TArray<FUERLSlotContext> Slots = {
 		FUERLSlotContext{ 0, SlotOrigin, 0.0, FVector::UpVector, { Ground } },

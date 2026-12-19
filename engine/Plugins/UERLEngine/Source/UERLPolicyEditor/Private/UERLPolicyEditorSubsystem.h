@@ -9,7 +9,6 @@
 struct IConsoleCommand;
 class UUERLPolicyAsset;
 
-/** Latest and previous behavior verification snapshots for one policy asset. */
 struct FUERLAssetVerificationHistory
 {
 	bool bHasLatest = false;
@@ -28,30 +27,22 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	/** Run packaging/artifact/physics checks and report through the UERL message log. */
 	void RunProjectChecks();
 
-	/** Execute the repeatable behavior check for Asset synchronously and optionally record history. */
 	FUERLBehaviorVerificationReport RunBehaviorVerification(
 		UUERLPolicyAsset* Asset,
 		bool bRecordHistory = true,
 		bool bStrictPhysics = false);
 
-	/** Store a completed verification report (e.g., from a full preview run) for Details display & delta comparison. */
 	void RecordBehaviorVerificationReport(
 		const UUERLPolicyAsset& Asset,
 		const FUERLBehaviorVerificationReport& Report);
 
-	/**
-	 * Query current verification status for Asset, automatically returning Stale if
-	 * Asset bytes, TargetMesh, PhysicsAsset masses/constraints, or project UPhysicsSettings changed.
-	 */
 	EUERLBehaviorVerificationStatus GetVerificationStatus(
 		const UUERLPolicyAsset& Asset,
 		const FUERLBehaviorVerificationReport*& OutLatest,
 		const FUERLBehaviorVerificationReport*& OutPrevious) const;
 
-	/** Open or focus the live 3D Policy Behavior Preview tab for Asset. */
 	void OpenBehaviorPreview(UUERLPolicyAsset* Asset);
 
 	FSimpleMulticastDelegate& OnVerificationHistoryChanged() { return VerificationHistoryChanged; }

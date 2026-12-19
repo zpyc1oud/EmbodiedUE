@@ -1,10 +1,8 @@
-"""Verify external minimal and Manager Tasks share DirectEnv behavior."""
-
 from __future__ import annotations
 
 import importlib
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
@@ -13,8 +11,8 @@ from typing import Any, TypeVar, cast
 import pytest
 import torch
 
-from tests.python.unit.test_cartpole_product_task import CARTPOLE_SHAPES, _robot_spec
-from uerl import UERLDirectEnv
+from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
+from uerl import UERLDirectEnv, UEWorkerSession
 from uerl.core.config.models import DirectTaskConfig
 from uerl.core.config.robot import RobotSpec
 from uerl.core.direct import (
@@ -37,10 +35,11 @@ from uerl.tasks.cartpole import (
     create_cartpole_registration,
 )
 from uerl.tasks.registry import TaskRegistration, create_default_registry
+from uerl.training.rsl_rl import UERLVecEnvWrapper
 
-EXTERNAL_TASK_ID = "Test-CartPole-Minimal-v0"
+EXTERNAL_TASK_ID = "Test-CartPole-Minimal"
 EXTERNAL_ENTRY_POINT = "test-minimal-cartpole"
-EXTERNAL_MANAGER_TASK_ID = "Test-CartPole-Manager-v0"
+EXTERNAL_MANAGER_TASK_ID = "Test-CartPole-Manager"
 EXTERNAL_MANAGER_ENTRY_POINT = "test-manager-cartpole"
 _OBSERVATION_FIELDS = (
     "robot.joint.pole.joint_position",
@@ -54,7 +53,6 @@ _StateBatchT = TypeVar("_StateBatchT", bound=StateBatch)
 
 
 def _external_config() -> CartPoleTaskConfig:
-    """Represent a user reward-only edit without depending on the generator."""
 
     return replace(CartPoleTaskConfig(), rew_scale_pole_pos=-2.0, max_episode_steps=3)
 
@@ -83,7 +81,6 @@ def _create_external_minimal_task(
 
 
 def create_external_minimal_registration() -> TaskRegistration:
-    """Entry-point fixture used to exercise real external registry discovery."""
 
     return replace(
         create_cartpole_registration(),
@@ -95,7 +92,6 @@ def create_external_minimal_registration() -> TaskRegistration:
 
 
 def create_external_manager_registration() -> TaskRegistration:
-    """Expose the composed Manager path through a second external entry point."""
 
     return replace(
         create_cartpole_registration(),
@@ -122,11 +118,10 @@ class _Trajectory:
 
 
 class _ScriptedCartPoleSession:
-    """Return reviewed state cases and retain action/reset effects at the seam."""
-
-    def __init__(self) -> None:
+    def __init__(self, *, expected_decimation: int = 1) -> None:
+        self.expected_decimation = expected_decimation
         self.num_slots = _SLOT_COUNT
-        self.robot_spec = _robot_spec()
+        self.robot_spec = build_cartpole_robot_spec()
         self.observation_shapes = CARTPOLE_SHAPES
         self.descriptor = {
             "available_state_schema": list(robot_observation_schema(self.robot_spec, self.observation_shapes)),
@@ -179,6 +174,11 @@ class _ScriptedCartPoleSession:
             ),
             _make_batch(
                 TransitionState,
+                ((0.0, 0.0, 0.0, 0.0),) * _SLOT_COUNT,
+                episode_index=(0, 1, 0, 1),
+            ),
+            _make_batch(
+                TransitionState,
                 (
                     (0.2, 0.1, 0.3, 0.2),
                     (0.05, 0.2, -0.3, 0.1),
@@ -218,7 +218,7 @@ class _ScriptedCartPoleSession:
         command: PhysicalCommandBatch,
         step_decimation: int | None = None,
     ) -> TransitionState:
-        assert step_decimation == 1
+        assert step_decimation == self.expected_decimation
         self.step_commands.append(command[_ACTION_FIELD].clone())
         state = self.transitions[self._transition_index]
         self._transition_index += 1
@@ -275,11 +275,14 @@ def _run_scripted_trajectory(task: DirectTask, *, scalar_fields: bool = False) -
         initial = dict(env.get_observations())
         actions = (
             torch.tensor([[0.25], [2.0], [-0.5], [1.5]]),
+            torch.zeros(_SLOT_COUNT, 1),
             torch.tensor([[0.1], [-0.2], [0.3], [0.4]]),
         )
         results = []
-        for action in actions:
+        for step, action in enumerate(actions, start=1):
             observations, rewards, terminated, truncated, info = env.step(action)
+            if step < 3:
+                assert not truncated.any()
             results.append(_StepResult(dict(observations), rewards, terminated, truncated, info))
         return _Trajectory(initial, tuple(results), session)
     finally:
@@ -296,7 +299,7 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
             -2.0,
         ]
     )
-    second_rewards = torch.tensor(
+    third_rewards = torch.tensor(
         [
             1.0 + pole_weight * 0.04 - 0.002 - 0.0005,
             1.0 + pole_weight * 0.0025 - 0.001 - 0.001,
@@ -304,11 +307,10 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
             1.0 + pole_weight * 0.09 - 0.003 - 0.001,
         ]
     )
-    first, second = result.steps
+    first, second, third = result.steps
     torch.testing.assert_close(result.initial_observations["policy"], torch.zeros(_SLOT_COUNT, 4))
     torch.testing.assert_close(first.rewards, first_rewards, atol=1.0e-6, rtol=0.0)
     assert torch.equal(first.terminated, torch.tensor([False, True, False, True]))
-    assert torch.equal(first.truncated, torch.tensor([False, False, False, False]))
     torch.testing.assert_close(
         first.observations["policy"],
         torch.tensor(
@@ -334,11 +336,15 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
     assert first.info["terminal_raw_state"][_OBSERVATION_FIELDS[0]][3].item() == 100.0
     assert torch.equal(first.info["episode_index"], torch.tensor([0, 1, 0, 1], dtype=torch.uint64))
 
-    torch.testing.assert_close(second.rewards, second_rewards, atol=1.0e-6, rtol=0.0)
-    assert torch.equal(second.terminated, torch.tensor([False, False, False, False]))
-    assert torch.equal(second.truncated, torch.tensor([True, False, True, False]))
+    assert not second.terminated.any()
+    assert second.info["terminal_episode_length"].tolist() == [2, 1, 2, 1]
+
+    assert third.info["terminal_episode_length"].tolist() == [3, 2, 3, 2]
+    torch.testing.assert_close(third.rewards, third_rewards, atol=1.0e-6, rtol=0.0)
+    assert torch.equal(third.terminated, torch.tensor([False, False, False, False]))
+    assert torch.equal(third.truncated, torch.tensor([True, False, True, False]))
     torch.testing.assert_close(
-        second.observations["policy"],
+        third.observations["policy"],
         torch.tensor(
             [
                 [0.0, 0.0, -0.1, 0.0],
@@ -350,12 +356,12 @@ def _assert_reviewed_behavior(result: _Trajectory, *, edited_reward: bool) -> No
         atol=1.0e-6,
         rtol=0.0,
     )
-    assert torch.equal(second.info["episode_index"], torch.ones(_SLOT_COUNT, dtype=torch.uint64))
+    assert torch.equal(third.info["episode_index"], torch.ones(_SLOT_COUNT, dtype=torch.uint64))
     assert torch.equal(result.session.reset_masks[0], torch.ones(_SLOT_COUNT, dtype=torch.bool))
     assert torch.equal(result.session.reset_masks[1], torch.tensor([False, True, False, True]))
     assert torch.equal(result.session.reset_masks[2], torch.tensor([True, False, True, False]))
     torch.testing.assert_close(result.session.step_commands[0], torch.tensor([[25.0], [100.0], [-50.0], [100.0]]))
-    torch.testing.assert_close(result.session.step_commands[1], torch.tensor([[10.0], [-20.0], [30.0], [40.0]]))
+    torch.testing.assert_close(result.session.step_commands[2], torch.tensor([[10.0], [-20.0], [30.0], [40.0]]))
     assert result.session.close_calls == 1
 
 
@@ -434,7 +440,407 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
 
 
 def test_external_direct_task_handles_worker_scalar_fields_and_sparse_reset() -> None:
-    """Actual Worker scalar fields have shape (slots,), including reset states."""
     task = _create_external_minimal_task(_external_config())
     result = _run_scripted_trajectory(task, scalar_fields=True)
     _assert_reviewed_behavior(result, edited_reward=True)
+
+
+@pytest.mark.parametrize("register", [create_external_minimal_registration, create_external_manager_registration])
+def test_cartpole_rejects_malformed_policy_batches_before_session(register: Callable[[], TaskRegistration]) -> None:
+
+    session = _ScriptedCartPoleSession()
+    task = register().task_factory(_external_config())
+    wrapper = UERLVecEnvWrapper(UERLDirectEnv(session, task))
+    try:
+        for shape in [(_SLOT_COUNT,), (_SLOT_COUNT, 1, 1), (_SLOT_COUNT, 2)]:
+            with pytest.raises(ValueError, match="num_actions"):
+                wrapper.step(torch.zeros(shape))
+        for dtype in (torch.int64, torch.bool, torch.complex64):
+            with pytest.raises(ValueError, match="floating"):
+                wrapper.step(torch.zeros(_SLOT_COUNT, 1, dtype=dtype))
+        assert not session.step_commands
+        wrapper.step(torch.full((_SLOT_COUNT, 1), 1.4))
+        torch.testing.assert_close(session.step_commands[0], torch.full((_SLOT_COUNT, 1), 100.0))
+    finally:
+        wrapper.close()
+
+
+@pytest.mark.parametrize("inputs", ["missing", "invalid", "empty", "resolved"])
+def test_training_records_the_single_bound_managers_clean_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inputs: str
+) -> None:
+    from unittest.mock import Mock
+
+    import uerl.training.runner as module
+    from uerl.core.inputs import InputField, InputSpec, ResolvedInput
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training import build_run_config, run_training
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
+
+    session = _ScriptedCartPoleSession()
+    resolved = ResolvedInput(
+        spec=InputSpec(name="hinge_pos", provider_id="uerl.test", provider_version=1),
+        fields=(InputField("hinge_pos.value", (1,), "radians", "local", "joint_position", "input"),),
+    )
+    if inputs != "missing":
+        value = {"resolved": (resolved,), "empty": (), "invalid": (resolved, None)}[inputs]
+        monkeypatch.setattr(session, "input_requirements", value, raising=False)
+    registry = Mock(wraps=create_default_registry())
+    runner = Mock()
+    monkeypatch.setattr(module, "create_default_registry", lambda: registry)
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
+    monkeypatch.setattr(module, "UERLOnPolicyRunner", runner)
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={"worker.slot_count": str(_SLOT_COUNT), "logging.run_directory": str(tmp_path)},
+    )
+    run_training(config)
+
+    registry.create_task.assert_called_once_with(config.task_id, config.task)
+    assert session.close_calls == 1
+    task = runner.call_args.args[0].direct_env.task
+    assert task.capabilities.export.status is CapabilityStatus.UNKNOWN
+    path = tmp_path / EXPORT_CONTRACT_FILENAME
+    if inputs in {"missing", "invalid"}:
+        assert not path.exists()
+        return
+    contract = load_export_contract(path)
+    assert contract.task_id == config.task_id
+    assert contract.robot_id == config.worker.robot_id
+    assert contract.observation_plan == task.observation_plan
+    assert contract.action_plan == task.action_plan
+    assert contract.observation_group_widths == {"policy": 4}
+    assert contract.num_actions == 1
+    assert contract.input_requirements == ((resolved,) if inputs == "resolved" else ())
+
+
+def test_manager_training_does_not_require_a_game_control_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID, build_cartpole_composed_cfg
+    from uerl.training import build_run_config, run_training
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME
+
+    monkeypatch.setattr(
+        "uerl.tasks.cartpole.registration.build_cartpole_composed_cfg",
+        lambda params, spec: replace(build_cartpole_composed_cfg(params, spec), control_interface=None),
+    )
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={
+            "worker.slot_count": str(_SLOT_COUNT),
+            "runner.device": "cpu",
+            "runner.rollout_length": "1",
+            "runner.max_iterations": "1",
+            "logging.run_directory": str(tmp_path),
+        },
+    )
+    session = _ScriptedCartPoleSession(expected_decimation=config.worker.decimation[0])
+    monkeypatch.setattr(session, "input_requirements", (), raising=False)
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
+
+    result = run_training(config)
+    assert result.checkpoint.is_file()
+    assert len(session.step_commands) == 1
+    assert session.close_calls == 1
+    assert not (tmp_path / EXPORT_CONTRACT_FILENAME).exists()
+    assert (
+        "uerl_export_binding_sha256"
+        not in torch.load(result.checkpoint, map_location="cpu", weights_only=True)["infos"]
+    )
+
+
+@pytest.mark.parametrize("case", ["same", "missing", "different", "checkpoint_only"])
+def test_programmatic_training_never_pairs_a_stale_contract_with_a_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from unittest.mock import Mock
+
+    import uerl.training.runner as module
+    from uerl.errors import ConfigError
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training import build_run_config, run_training
+    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract, write_export_contract
+
+    first, second = _ScriptedCartPoleSession(), _ScriptedCartPoleSession()
+    if case != "checkpoint_only":
+        monkeypatch.setattr(first, "input_requirements", (), raising=False)
+    if case != "missing":
+        monkeypatch.setattr(second, "input_requirements", (), raising=False)
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(side_effect=[first, second]))
+    runner = Mock()
+    monkeypatch.setattr(module, "UERLOnPolicyRunner", runner)
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={"worker.slot_count": str(_SLOT_COUNT), "logging.run_directory": str(tmp_path)},
+    )
+    checkpoint = run_training(config).checkpoint
+    checkpoint.write_bytes(b"prior checkpoint")
+    path = tmp_path / EXPORT_CONTRACT_FILENAME
+    if case == "different":
+        old = load_export_contract(path)
+        write_export_contract(path, replace(old, observation_group_widths={"policy": 4, "critic": 8}))
+    if path.exists():
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write("# retained original YAML\n")
+    before = path.read_bytes() if path.exists() else None
+    if case == "same":
+        run_training(replace(config, runner=replace(config.runner, checkpoint=checkpoint)))
+        runner.return_value.load.assert_called_once()
+    else:
+        with pytest.raises(ConfigError, match="--run-dir"):
+            run_training(config)
+        assert runner.call_count == 1
+    assert (path.read_bytes() if path.exists() else None) == before
+    assert checkpoint.read_bytes() == b"prior checkpoint"
+    assert second.close_calls == 1
+
+
+@pytest.fixture
+def export_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    from unittest.mock import Mock
+
+    from uerl.core.config.snapshot import resolved_config_to_yaml
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training import build_run_config, run_training
+
+    config = build_run_config(
+        CARTPOLE_TASK_ID,
+        overrides={
+            "worker.slot_count": str(_SLOT_COUNT),
+            "runner.device": "cpu",
+            "runner.rollout_length": "1",
+            "runner.max_iterations": "1",
+            "logging.run_directory": str(tmp_path),
+        },
+    )
+    session = _ScriptedCartPoleSession(expected_decimation=config.worker.decimation[0])
+    monkeypatch.setattr(session, "input_requirements", (), raising=False)
+    opened = Mock(return_value=session)
+    monkeypatch.setattr(UEWorkerSession, "open", opened)
+    (tmp_path / "resolved_config.yaml").write_text(resolved_config_to_yaml(config), encoding="utf-8")
+    yield run_training(config).checkpoint
+    opened.assert_called_once()
+
+
+def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], export_checkpoint: Path
+) -> None:
+    import yaml
+
+    from uerl.cli import export as cli
+    from uerl.core.codec import sha256_json
+    from uerl.policy.artifact import PolicyArtifact
+
+    checkpoint = export_checkpoint
+    output = tmp_path / "bound.onnx"
+    sidecar = tmp_path / "export_contract.yaml"
+    original = sidecar.read_text(encoding="utf-8")
+    args = ["--checkpoint", str(checkpoint), "--device", "cpu", "--output", str(output)]
+    assert cli.main(args) == 0
+    PolicyArtifact.read(output).validate()
+    before = output.read_bytes()
+    capsys.readouterr()
+
+    def unexpected_export(**kwargs: object) -> None:
+        pytest.fail("an unbound checkpoint must never reach ONNX generation")
+
+    monkeypatch.setattr("uerl.training.export._export_policy_artifact", unexpected_export)
+    for modification in ("scale", "nonfinite", "rehashed_scale", "rehashed_order"):
+        payload = yaml.safe_load(original)
+        if modification == "rehashed_order":
+            payload["observation_plan"]["groups"]["policy"].reverse()
+        else:
+            scales = [op["params"] for op in payload["action_plan"]["ops"] if op["op"] == "scale"]
+            assert scales[0]["factor"] == 100.0
+            scales[0]["factor"] = float("nan") if modification == "nonfinite" else 50.0
+        if modification.startswith("rehashed"):
+            del payload["binding_sha256"]
+            payload["binding_sha256"] = sha256_json(payload)
+        sidecar.write_text(yaml.safe_dump(payload), encoding="utf-8")
+        assert cli.main(args) == 1
+        message = capsys.readouterr().out
+        assert "binding" in message
+        assert ("infos.uerl_export_binding_sha256" in message) == modification.startswith("rehashed")
+        assert output.read_bytes() == before
+
+    sidecar.write_text(original, encoding="utf-8")
+    runtime = yaml.safe_load(original)["robot_runtime"]
+    runtime["actuators"][0]["damping"] += 1.0
+    override = tmp_path / "runtime.yaml"
+    override.write_text(yaml.safe_dump(runtime), encoding="utf-8")
+    assert cli.main([*args, "--robot-runtime", str(override)]) == 1
+    assert "robot runtime" in capsys.readouterr().out
+    assert output.read_bytes() == before
+
+    binding = yaml.safe_load(original)["binding_sha256"]
+    for saved in (checkpoint, tmp_path / "rsl_rl" / "model_0.pt"):
+        infos = torch.load(saved, map_location="cpu", weights_only=True)["infos"]
+        assert infos["uerl_export_binding_sha256"] == binding
+    unsigned = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    del unsigned["infos"]["uerl_export_binding_sha256"]
+    torch.save(unsigned, checkpoint)
+    assert cli.main(args) == 1
+    assert "binding" in capsys.readouterr().out
+    assert output.read_bytes() == before
+
+
+def test_slim_checkpoint_checks_actor_before_construction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], export_checkpoint: Path
+) -> None:
+    from unittest.mock import Mock
+
+    from uerl.application.run_config import resolve_run_config
+    from uerl.cli import export as cli
+    from uerl.core.config.snapshot import resolved_config_to_yaml
+    from uerl.errors import ConfigError
+    from uerl.policy.artifact import PolicyArtifact
+    from uerl.training import export_policy_offline
+    from uerl.training.export_contract import EXPORT_BINDING_KEY, load_export_contract, write_export_contract
+
+    sidecar = tmp_path / "export_contract.yaml"
+    contract = load_export_contract(sidecar)
+    config = resolve_run_config(None, tmp_path, {"worker.slot_count": "1"}, strict=True).config
+    full = torch.load(export_checkpoint, map_location="cpu", weights_only=True)
+    slim = {
+        "actor_state_dict": full["actor_state_dict"],
+        "infos": {EXPORT_BINDING_KEY: full["infos"][EXPORT_BINDING_KEY]},
+    }
+    torch.save(slim, export_checkpoint)
+    output = tmp_path / "bound.onnx"
+    args = ["--device", "cpu", "--output", str(output)]
+    assert cli.main(["--run", str(tmp_path), *args]) == 0
+    before = output.read_bytes()
+    artifact = PolicyArtifact.read(output)
+    capsys.readouterr()
+
+    constructor = Mock(side_effect=AssertionError("mismatched weights must not construct the actor"))
+    monkeypatch.setattr("uerl.training.rsl_rl.offline_vecenv.OnPolicyRunner", constructor)
+    for key, value in (
+        ("activation", "relu"),
+        ("actor_class_name", "no.such:Model"),
+        ("obs_normalization", True),
+        ("hidden_dims", (16, 16)),
+    ):
+        changed = replace(config, runner=replace(config.runner, parameters={**config.runner.parameters, key: value}))
+        with pytest.raises(ConfigError) as mismatch:
+            export_policy_offline(
+                contract=contract,
+                checkpoint=export_checkpoint,
+                config=changed,
+                output=output,
+                metadata=artifact.metadata,
+                robot_runtime=contract.robot_runtime,
+                timing=contract.timing,
+            )
+        assert mismatch.value.code == "EXPORT_CONTRACT_MISMATCH"
+        assert mismatch.value.path == "actor"
+        assert output.read_bytes() == before
+    changed = replace(
+        config, runner=replace(config.runner, parameters={**config.runner.parameters, "activation": "relu"})
+    )
+    (tmp_path / "resolved_config.yaml").write_text(resolved_config_to_yaml(changed), encoding="utf-8")
+    for source in (["--run", str(tmp_path)], ["--checkpoint", str(export_checkpoint)]):
+        assert cli.main([*source, *args]) == 1
+        assert "actor settings differ" in capsys.readouterr().out
+        assert output.read_bytes() == before
+
+    write_export_contract(sidecar, replace(contract, actor=replace(contract.actor, activation="relu")))
+    assert cli.main(["--run", str(tmp_path), *args]) == 1
+    assert f"infos.{EXPORT_BINDING_KEY}" in capsys.readouterr().out
+    assert output.read_bytes() == before
+    constructor.assert_not_called()
+
+
+def test_train_cli_resume_applies_saved_normalization_on_first_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+    from torch.utils import tensorboard
+
+    from uerl.cli.main import main
+    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
+    from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
+
+    class BufferedWriter(tensorboard.SummaryWriter):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.deferred: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+        def add_scalar(self, tag: str, *args: Any, **kwargs: Any) -> None:
+            if tag == "Perf/learning_time":
+                self.deferred.append(((tag, *args), kwargs))
+            else:
+                super().add_scalar(tag, *args, **kwargs)
+
+        def close(self) -> None:
+            for args, kwargs in self.deferred:
+                super().add_scalar(*args, **kwargs)
+            self.deferred.clear()
+            super().close()
+
+    monkeypatch.setattr(tensorboard, "SummaryWriter", BufferedWriter)
+
+    def train(directory: Path, velocity_offset: float, *args: str) -> dict[str, Any]:
+        session = _ScriptedCartPoleSession(expected_decimation=2)
+        session.transitions = (
+            _make_batch(
+                TransitionState,
+                tuple((0.0, 0.0, 0.0, velocity_offset + i) for i in range(_SLOT_COUNT)),
+                episode_index=(0,) * _SLOT_COUNT,
+            ),
+        )
+        monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
+        argv = ["train", "--task", CARTPOLE_TASK_ID, "--max-iterations", "1", "--run-dir", str(directory)]
+        assert main([*argv, *args]) == 0
+        metrics = EventAccumulator(str(directory / "rsl_rl")).Reload()
+        assert metrics.Tags()["scalars"].count("Perf/learning_time") == 1
+        assert len(metrics.Scalars("Perf/learning_time")) == 1
+        assert len(session.step_commands) == 1
+        assert session.close_calls == 1
+        return cast(dict[str, Any], torch.load(directory / "model_final.pt", map_location="cpu", weights_only=True))
+
+    source = tmp_path / "source"
+    original = train(
+        source,
+        0.0,
+        "--num-envs",
+        str(_SLOT_COUNT),
+        "--device",
+        "cpu",
+        "--runner.rollout_length",
+        "1",
+        "--runner.parameters.obs_normalization",
+        "true",
+        "--runner.parameters.num_learning_epochs",
+        "1",
+        "--runner.parameters.num_mini_batches",
+        "1",
+    )
+    original["infos"][TRAINING_OPTIONS_KEY]["freeze_observation_normalization"] = True
+    torch.save(original, source / "frozen.pt")
+    before = {p: p.read_bytes() for p in source.rglob("*") if p.is_file()}
+
+    frozen = train(tmp_path / "frozen", 2.0, "--resume", str(source / "frozen.pt"))
+    updating = train(tmp_path / "updating", 2.0, "--resume", str(source / "model_final.pt"))
+
+    assert before == {p: p.read_bytes() for p in source.rglob("*") if p.is_file()}
+    adam = original["optimizer_state_dict"]["state"]
+    assert adam and all(state["step"] == 1 for state in adam.values())
+    for result in (frozen, updating):
+        steps = result["optimizer_state_dict"]["state"]
+        assert steps.keys() == adam.keys()
+        assert all(state["step"] == 2 for state in steps.values())
+    for key in ("actor_state_dict", "critic_state_dict"):
+        previous = original[key]
+        for name in ("count", "_mean", "_var", "_std"):
+            field = f"obs_normalizer.{name}"
+            assert torch.equal(frozen[key][field], previous[field])
+        assert previous["obs_normalizer.count"] == 4
+        assert updating[key]["obs_normalizer.count"] == 8
+        assert previous["obs_normalizer._mean"][0, 3].item() == pytest.approx(1.5)
+        assert updating[key]["obs_normalizer._mean"][0, 3].item() == pytest.approx(2.5)

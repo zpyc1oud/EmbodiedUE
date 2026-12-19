@@ -137,7 +137,7 @@ namespace UERLPolicyNetworkTestsPrivate
 		FString Error;
 		FUERLPolicyArtifact Artifact;
 		FUERLPolicyNetwork Network;
-		const FString ArtifactPath = FPaths::Combine(CorpusDir, Stem + TEXT(".uerlpol"));
+		const FString ArtifactPath = FPaths::Combine(CorpusDir, Stem + TEXT(".onnx"));
 		if (!LoadArtifactAndBuild(ArtifactPath, Artifact, Network, Error))
 		{
 			Test.AddError(FString::Printf(TEXT("%s build: %s"), *Stem, *Error));
@@ -167,7 +167,7 @@ bool FUERLPolicyNetworkBuildWidthsTest::RunTest(const FString& Parameters)
 
 	FUERLPolicyArtifact Artifact;
 	FUERLPolicyNetwork Network;
-	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.onnx"));
 	TestTrue(TEXT("build mlp_2x64"), LoadArtifactAndBuild(ArtifactPath, Artifact, Network, Error));
 	if (!Error.IsEmpty())
 	{
@@ -175,8 +175,6 @@ bool FUERLPolicyNetworkBuildWidthsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Widths must come from model descriptors, not from plan/config constants.
-	// Plan group width happens to match, but the network reports descriptor widths.
 	TestEqual(TEXT("input width from descriptor"), Network.InputWidth(), 8);
 	TestEqual(TEXT("output width from descriptor"), Network.OutputWidth(), 4);
 	TestTrue(TEXT("network is built"), Network.IsBuilt());
@@ -204,7 +202,7 @@ bool FUERLPolicyNetworkTwoShapesTest::RunTest(const FString& Parameters)
 	{
 		FUERLPolicyArtifact Artifact;
 		FUERLPolicyNetwork Network;
-		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
+		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.onnx"));
 		if (!LoadArtifactAndBuild(Path, Artifact, Network, Error))
 		{
 			AddError(FString::Printf(TEXT("mlp_2x64: %s"), *Error));
@@ -220,7 +218,7 @@ bool FUERLPolicyNetworkTwoShapesTest::RunTest(const FString& Parameters)
 	{
 		FUERLPolicyArtifact Artifact;
 		FUERLPolicyNetwork Network;
-		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_5x256.uerlpol"));
+		const FString Path = FPaths::Combine(CorpusDir, TEXT("mlp_5x256.onnx"));
 		if (!LoadArtifactAndBuild(Path, Artifact, Network, Error))
 		{
 			AddError(FString::Printf(TEXT("mlp_5x256: %s"), *Error));
@@ -244,7 +242,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyNetworkNoDoubleNormTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyNetworkTestsPrivate;
-	// Critical: mean≠0 / std≠1 fixture. Double-normalization in C++ would miss expected.
 	FString CorpusDir;
 	FString Error;
 	TestTrue(TEXT("resolve policynet corpus"), ResolvePolicyNetCorpusDir(CorpusDir, Error));
@@ -275,7 +272,7 @@ bool FUERLPolicyNetworkWrongInputWidthTest::RunTest(const FString& Parameters)
 
 	FUERLPolicyArtifact Artifact;
 	FUERLPolicyNetwork Network;
-	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.onnx"));
 	TestTrue(TEXT("build mlp_2x64"), LoadArtifactAndBuild(ArtifactPath, Artifact, Network, Error));
 	if (!Error.IsEmpty())
 	{
@@ -304,7 +301,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyNetworkPhantomXParityTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyNetworkTestsPrivate;
-	// Same 18 expected floats as the NNE parity fixture, tolerance 2e-5.
 	FString CorpusDir;
 	FString Error;
 	TestTrue(TEXT("resolve policynet corpus"), ResolvePolicyNetCorpusDir(CorpusDir, Error));
@@ -341,8 +337,8 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<uint8> Bytes;
-	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
-	if (!TestTrue(TEXT("read mlp_2x64.uerlpol"), FFileHelper::LoadFileToArray(Bytes, *ArtifactPath)))
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.onnx"));
+	if (!TestTrue(TEXT("read mlp_2x64.onnx"), FFileHelper::LoadFileToArray(Bytes, *ArtifactPath)))
 	{
 		return false;
 	}
@@ -362,7 +358,6 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("CookedModelData outer is PolicyAsset"), CookedData->GetOuter(), static_cast<UObject*>(Asset.Get()));
 
-	// Passing an unloaded artifact proves Build uses CookedModelData directly without reading Artifact ONNX bytes.
 	FUERLPolicyArtifact UnloadedArtifact;
 	FUERLPolicyNetwork Network;
 	if (!TestTrue(TEXT("build directly from CookedModelData"), Network.Build(UnloadedArtifact, Error, CookedData)))
@@ -374,7 +369,6 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("cooked model output width"), Network.OutputWidth(), 4);
 	const bool bParityOk = EvaluateReviewedCase(*this, Network, CorpusDir, TEXT("mlp_2x64"));
 
-	// PreSave must refresh missing CookedModelData and survive empty or invalid bytes without crashing.
 	Asset->CookedModelData = nullptr;
 	{
 		FObjectSaveContextData SaveData;
@@ -398,7 +392,7 @@ bool FUERLPolicyNetworkCookedModelPathTest::RunTest(const FString& Parameters)
 
 	return bParityOk;
 }
-#endif // WITH_EDITOR
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLPolicyNetworkTransientLifecycleTest,
@@ -417,8 +411,8 @@ bool FUERLPolicyNetworkTransientLifecycleTest::RunTest(const FString& Parameters
 	}
 
 	TArray<uint8> Bytes;
-	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.uerlpol"));
-	if (!TestTrue(TEXT("read mlp_2x64.uerlpol"), FFileHelper::LoadFileToArray(Bytes, *ArtifactPath)))
+	const FString ArtifactPath = FPaths::Combine(CorpusDir, TEXT("mlp_2x64.onnx"));
+	if (!TestTrue(TEXT("read mlp_2x64.onnx"), FFileHelper::LoadFileToArray(Bytes, *ArtifactPath)))
 	{
 		return false;
 	}
@@ -459,4 +453,4 @@ bool FUERLPolicyNetworkTransientLifecycleTest::RunTest(const FString& Parameters
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif
