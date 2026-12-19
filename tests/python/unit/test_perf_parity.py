@@ -1,5 +1,3 @@
-"""Parity and contract tests for Stage 1A DirectEnv, MDP cache, and Codec optimizations."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -52,8 +50,6 @@ from uerl.tasks.phantomx.task import PhantomXTask
 
 
 class _FreshOwnershipTask(DirectTask):
-    """Minimal task for checking include_terminal_info and fresh batch ownership."""
-
     def __init__(self) -> None:
         super().__init__(DirectTaskConfig(max_episode_steps=3, slot_fault_reward=-5.0))
 
@@ -126,8 +122,6 @@ class _FreshOwnershipTask(DirectTask):
 
 
 class _FreshSessionFake:
-    """Fake session mirroring UEWorkerSession's fresh-buffer contract."""
-
     owns_fresh_batches = True
     num_slots = 4
     descriptor: Mapping[str, Any] = {}
@@ -210,7 +204,6 @@ def _env_config() -> ResolvedRunConfig:
 
 
 def test_direct_env_without_terminal_info_matches_outputs_across_resets() -> None:
-    """Disabling terminal info skips terminal obs/raw state while matching step outputs exactly."""
 
     steps = [
         TransitionState(
@@ -278,7 +271,6 @@ def _phantomx_spec() -> RobotSpec:
 
 
 def test_shared_step_context_cache_preserves_phantomx_rewards_terminations_and_metrics() -> None:
-    """Caching shared kinematics across rewards, terminations, and metrics matches uncached values."""
 
     torch.manual_seed(42)
     num_envs = 8
@@ -348,7 +340,6 @@ def test_shared_step_context_cache_preserves_phantomx_rewards_terminations_and_m
     rew_shared = task.compute_rewards(ctx_shared, term_shared)
     met_shared = task.collect_metrics(ctx_shared, term_shared)
 
-    # Uncached fresh contexts per evaluation
     ctx_t = StepContext(
         raw_state=prev_state,
         previous_policy_actions=prev_act,
@@ -395,7 +386,6 @@ def test_shared_step_context_cache_preserves_phantomx_rewards_terminations_and_m
     )
     met_ref = task.collect_metrics(ctx_m, term_ref)
 
-    # Also cross-check direct mathematical definitions for body_lin_vel_b, body_ang_vel_b, projected_gravity
     assert task.reward_manager is not None
     base_ent = task.reward_manager._terms[0].params["entity"]
     pose = mdp_metrics.body_pose(ctx_shared.transition_state, base_ent)
@@ -441,7 +431,6 @@ def _make_layout(kind: str, payload_length: int, segments: list[dict[str, object
 
 
 def test_batch_codec_fast_validation_and_session_adapter_isolation() -> None:
-    """BatchCodec still enforces length, gap/tail zero padding, and finiteness across segments."""
 
     step_layout, step_desc = _make_layout(
         "step_result",
@@ -462,21 +451,18 @@ def test_batch_codec_fast_validation_and_session_adapter_isolation() -> None:
     mapped = BatchCodec.validate_and_map(step_layout, bytes(payload))
     assert np.frombuffer(mapped["b.f"], dtype="<f4").reshape(2, 2).tolist() == [[3.0, 4.0], [5.0, 6.0]]
 
-    # Non-zero gap padding must fail
     bad_pad = bytearray(payload)
     bad_pad[29] = 1
     with pytest.raises(BridgeProtocolError, match="padding") as exc_pad:
         BatchCodec.validate_and_map(step_layout, bytes(bad_pad))
     assert exc_pad.value.code == "PAYLOAD_PADDING"
 
-    # Non-finite value in second contiguous float32 segment must fail
     bad_nan = bytearray(payload)
     bad_nan[16:20] = np.asarray([float("nan")], dtype="<f4").tobytes()
     with pytest.raises(BridgeProtocolError, match="non-finite") as exc_nan:
         BatchCodec.validate_and_map(step_layout, bytes(bad_nan))
     assert exc_nan.value.code == "PAYLOAD_NON_FINITE"
 
-    # Adapter encode/decode produces fresh un-aliased tensors matching bytes
     init_layout, init_desc = _make_layout(
         "initial_state",
         40,

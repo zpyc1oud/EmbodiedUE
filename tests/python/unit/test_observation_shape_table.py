@@ -1,5 +1,3 @@
-"""Verify descriptor-owned Robot observation shape negotiation."""
-
 from __future__ import annotations
 
 import pytest

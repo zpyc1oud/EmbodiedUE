@@ -10,13 +10,12 @@ namespace
 
 	bool bBuiltinsRegistered = false;
 
-	int32 SelectOutputWidth(TConstArrayView<int32> /*InputWidths*/, const FUERLPlanParams& /*Params*/)
+	int32 SelectOutputWidth(TConstArrayView<int32> , const FUERLPlanParams& )
 	{
-		// Width is declared on the plan op (ticket 02); source derivation is skipped.
 		return 0;
 	}
 
-	int32 ConcatOutputWidth(TConstArrayView<int32> InputWidths, const FUERLPlanParams& /*Params*/)
+	int32 ConcatOutputWidth(TConstArrayView<int32> InputWidths, const FUERLPlanParams& )
 	{
 		int32 Total = 0;
 		for (const int32 Width : InputWidths)
@@ -39,22 +38,21 @@ namespace
 		}
 	}
 
-	int32 Fixed3OutputWidth(TConstArrayView<int32> /*InputWidths*/, const FUERLPlanParams& /*Params*/)
+	int32 Fixed3OutputWidth(TConstArrayView<int32> , const FUERLPlanParams& )
 	{
 		return 3;
 	}
 
-	int32 Fixed1OutputWidth(TConstArrayView<int32> /*InputWidths*/, const FUERLPlanParams& /*Params*/)
+	int32 Fixed1OutputWidth(TConstArrayView<int32> , const FUERLPlanParams& )
 	{
 		return 1;
 	}
 
-	int32 Fixed2OutputWidth(TConstArrayView<int32> /*InputWidths*/, const FUERLPlanParams& /*Params*/)
+	int32 Fixed2OutputWidth(TConstArrayView<int32> , const FUERLPlanParams& )
 	{
 		return 2;
 	}
 
-	/** Plan quaternions are xyzw — FQuat(X,Y,Z,W) matches that layout. */
 	FQuat QuatFromPlanXyzw(TConstArrayView<float> Q)
 	{
 		check(Q.Num() == 4);
@@ -92,7 +90,7 @@ namespace
 		WriteVector3(Context.Output, Rotation.UnrotateVector(WorldGravity));
 	}
 
-	int32 IdentityOutputWidth(TConstArrayView<int32> InputWidths, const FUERLPlanParams& /*Params*/)
+	int32 IdentityOutputWidth(TConstArrayView<int32> InputWidths, const FUERLPlanParams& )
 	{
 		check(InputWidths.Num() == 1);
 		return InputWidths[0];
@@ -175,7 +173,6 @@ namespace
 		for (int32 Index = 0; Index < In.Num(); ++Index)
 		{
 			const float Value = In[Index];
-			// NaN passthrough: finite clip only; finiteness is an upper-layer concern.
 			if (FMath::IsNaN(Value))
 			{
 				Context.Output[Index] = Value;
@@ -187,7 +184,7 @@ namespace
 		}
 	}
 
-	int32 SliceOutputWidth(TConstArrayView<int32> /*InputWidths*/, const FUERLPlanParams& Params)
+	int32 SliceOutputWidth(TConstArrayView<int32> , const FUERLPlanParams& Params)
 	{
 		const double* Width = Params.Scalars.Find(TEXT("width"));
 		checkf(Width != nullptr, TEXT("slice requires params.width"));

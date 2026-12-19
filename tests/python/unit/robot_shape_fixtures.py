@@ -1,12 +1,9 @@
-"""Test-owned UE descriptor projections used by offline RobotSpec tests."""
-
 from __future__ import annotations
 
 from uerl.core.direct.robot_observation import ObservationShapeTable
 
 
 def scalar_robot_observation_shapes() -> ObservationShapeTable:
-    """Return the scalar-only descriptor used by small manager fixtures."""
 
     return ObservationShapeTable.from_descriptor(
         {
@@ -41,7 +38,6 @@ def scalar_robot_observation_shapes() -> ObservationShapeTable:
 
 
 def generic_robot_observation_shapes() -> ObservationShapeTable:
-    """Return the UE Generic Robot semantic shapes for PhantomX fixtures."""
 
     return ObservationShapeTable.from_descriptor(
         {

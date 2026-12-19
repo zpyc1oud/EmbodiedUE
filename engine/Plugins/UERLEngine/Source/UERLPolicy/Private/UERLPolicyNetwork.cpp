@@ -8,7 +8,6 @@
 
 namespace
 {
-	// Unique name: unity builds merge TUs and collide on anonymous Fail helpers.
 	bool PolicyNetworkFail(FString& OutError, const FString& Message)
 	{
 		OutError = Message;
@@ -214,7 +213,6 @@ namespace
 				return 0;
 			}
 
-			// Feature width is the last concrete (>0) dimension — batch may be symbolic (-1).
 			for (int32 Index = Dims.Num() - 1; Index >= 0; --Index)
 			{
 				if (Dims[Index] > 0)

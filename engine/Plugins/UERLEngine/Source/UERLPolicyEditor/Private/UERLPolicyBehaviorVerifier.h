@@ -13,7 +13,6 @@ class UUERLPhysicalControlComponent;
 class UUERLPolicyAsset;
 class UWorld;
 
-/** Behavior verification status tracked independently from TargetMesh binding. */
 enum class EUERLBehaviorVerificationStatus : uint8
 {
 	NotVerified,
@@ -23,7 +22,6 @@ enum class EUERLBehaviorVerificationStatus : uint8
 	Stale,
 };
 
-/** One repeatable command phase in the policy verification scenario. */
 struct FUERLBehaviorPhaseSpec
 {
 	FName Name;
@@ -33,7 +31,6 @@ struct FUERLBehaviorPhaseSpec
 	float TargetYawRateDegPerSec = 0.0f;
 };
 
-/** Measured behavioral metrics for one completed verification phase. */
 struct FUERLBehaviorPhaseResult
 {
 	FName PhaseName;
@@ -53,10 +50,6 @@ struct FUERLBehaviorPhaseResult
 	float ContactStepRatio = 0.0f;
 };
 
-/**
- * Snapshot fingerprint tying a verification run to the exact policy bytes, TargetMesh,
- * PhysicsAsset geometry/masses/constraints, and active project Chaos physics settings.
- */
 struct FUERLBehaviorVerificationFingerprint
 {
 	FString AssetPath;
@@ -73,7 +66,6 @@ struct FUERLBehaviorVerificationFingerprint
 	}
 };
 
-/** Full repeatable verification report for one UUERLPolicyAsset. */
 struct FUERLBehaviorVerificationReport
 {
 	EUERLBehaviorVerificationStatus Status = EUERLBehaviorVerificationStatus::NotVerified;
@@ -90,11 +82,6 @@ struct FUERLBehaviorVerificationReport
 	static const TCHAR* StatusToString(EUERLBehaviorVerificationStatus InStatus);
 };
 
-/**
- * Stateful physics preview/verification session driving a UUERLPolicyAsset through
- * repeatable phases inside either a caller-owned UWorld (for live 3D viewport) or
- * a self-owned FPreviewScene (for synchronous / headless checks).
- */
 class FUERLBehaviorVerificationSession final
 {
 public:
@@ -114,7 +101,6 @@ public:
 	bool Restart(int32 SinglePhaseIndex, FString& OutError);
 	void Shutdown();
 
-	/** Advance simulation by DeltaSeconds (clamped safely for viewport ticking). */
 	void Step(float DeltaSeconds);
 
 	bool IsInitialized() const { return bInitialized; }
@@ -193,16 +179,12 @@ private:
 
 namespace UERLPolicyBehaviorVerifier
 {
-	/** Compute recommended neutral spawn height above a Z=0 floor for Asset in cm. */
 	double ComputeRecommendedSpawnHeightCm(const UUERLPolicyAsset& Asset);
 
-	/** Compute deterministic verification fingerprint from asset, mesh, PhysicsAsset, and UPhysicsSettings. */
 	FUERLBehaviorVerificationFingerprint ComputeFingerprint(const UUERLPolicyAsset& Asset);
 
-	/** Build the repeatable phase list (Stand/Forward/Turn/Stop for locomotion; HoldDefaults for custom). */
 	TArray<FUERLBehaviorPhaseSpec> BuildStandardPhases(const UUERLPolicyAsset& Asset);
 
-	/** Run the full scenario synchronously in an isolated FPreviewScene using current project physics settings. */
 	bool RunSynchronous(
 		UUERLPolicyAsset& Asset,
 		FUERLBehaviorVerificationReport& OutReport,

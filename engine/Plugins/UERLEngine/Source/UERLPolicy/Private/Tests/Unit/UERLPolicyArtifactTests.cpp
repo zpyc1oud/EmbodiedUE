@@ -4,11 +4,10 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 #include "UERLPolicyArtifact.h"
+#include "../UERLPolicyArtifactFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -41,7 +40,6 @@ namespace UERLPolicyArtifactTestsPrivate
 
 	bool ListArtifactCases(const FString& CorpusDir, TArray<FString>& OutArtifactPaths, FString& OutError)
 	{
-		// Traverse the corpus directory — do not hard-code case names (testing.md §5.2).
 		TArray<FString> Names;
 		IFileManager::Get().FindFiles(Names, *FPaths::Combine(CorpusDir, TEXT("*.uerlpol")), true, false);
 		Names.Sort();
@@ -72,85 +70,6 @@ namespace UERLPolicyArtifactTestsPrivate
 			OutError = TEXT("expected json failed to deserialize");
 			return false;
 		}
-		return true;
-	}
-
-	bool ReadArtifactJson(const TArray<uint8>& Bytes, TSharedPtr<FJsonObject>& OutObject, FString& OutError)
-	{
-		if (Bytes.Num() < 16)
-		{
-			OutError = TEXT("artifact bytes are too short for a JSON segment");
-			return false;
-		}
-		uint32 JsonLength = 0;
-		FMemory::Memcpy(&JsonLength, Bytes.GetData() + 12, sizeof(JsonLength));
-		if (JsonLength > static_cast<uint32>(Bytes.Num() - 16))
-		{
-			OutError = TEXT("artifact JSON segment exceeds the input");
-			return false;
-		}
-		const FUTF8ToTCHAR Converted(
-			reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + 16), static_cast<int32>(JsonLength));
-		const FString JsonText(Converted.Length(), Converted.Get());
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
-		if (!FJsonSerializer::Deserialize(Reader, OutObject) || !OutObject.IsValid())
-		{
-			OutError = TEXT("artifact JSON segment failed to deserialize");
-			return false;
-		}
-		return true;
-	}
-
-	bool RewriteArtifactJson(
-		const TArray<uint8>& Original,
-		const TSharedRef<FJsonObject>& Root,
-		TArray<uint8>& OutBytes,
-		FString& OutError)
-	{
-		if (Original.Num() < 16)
-		{
-			OutError = TEXT("artifact bytes are too short for JSON rewrite");
-			return false;
-		}
-		uint32 OriginalJsonLength = 0;
-		FMemory::Memcpy(&OriginalJsonLength, Original.GetData() + 12, sizeof(OriginalJsonLength));
-		const int64 OnnxLengthOffset = 16ll + OriginalJsonLength;
-		if (OnnxLengthOffset < 16 || OnnxLengthOffset + 8 > Original.Num())
-		{
-			OutError = TEXT("artifact JSON length is invalid for rewrite");
-			return false;
-		}
-		uint64 OnnxLength = 0;
-		FMemory::Memcpy(&OnnxLength, Original.GetData() + OnnxLengthOffset, sizeof(OnnxLength));
-		if (OnnxLength > static_cast<uint64>(Original.Num()) - static_cast<uint64>(OnnxLengthOffset + 8))
-		{
-			OutError = TEXT("artifact ONNX length is invalid for rewrite");
-			return false;
-		}
-
-		FString JsonText;
-		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonText);
-		if (!FJsonSerializer::Serialize(Root, Writer))
-		{
-			OutError = TEXT("artifact JSON rewrite failed to serialize");
-			return false;
-		}
-		const FTCHARToUTF8 JsonUtf8(*JsonText);
-		if (static_cast<uint64>(JsonUtf8.Length()) > static_cast<uint64>(TNumericLimits<uint32>::Max()))
-		{
-			OutError = TEXT("artifact JSON rewrite is too large");
-			return false;
-		}
-
-		OutBytes.Reset();
-		OutBytes.Append(Original.GetData(), 16);
-		const uint32 NewJsonLength = static_cast<uint32>(JsonUtf8.Length());
-		FMemory::Memcpy(OutBytes.GetData() + 12, &NewJsonLength, sizeof(NewJsonLength));
-		OutBytes.Append(reinterpret_cast<const uint8*>(JsonUtf8.Get()), JsonUtf8.Length());
-		OutBytes.Append(
-			Original.GetData() + OnnxLengthOffset,
-			static_cast<int32>(8 + OnnxLength));
 		return true;
 	}
 
@@ -426,7 +345,6 @@ bool FUERLPolicyArtifactLoadCorpusTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		// Trust Load's ONNX payload; compare against reviewed expected length (no re-slice).
 		double ExpectedNBytes = 0.0;
 		TestTrue(
 			*FString::Printf(TEXT("%s onnx_nbytes present"), *Stem),
@@ -507,25 +425,92 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 			LoadError.Contains(ExpectedToken, ESearchCase::IgnoreCase));
 	};
 
-	// These are the same format/segment mismatches rejected by the Python reader.
+	{
+		TArray<uint8> Bytes;
+		if (!TestTrue(TEXT("read FlatWalk sample"), FFileHelper::LoadFileToArray(Bytes, *FPaths::Combine(
+			FPaths::ProjectDir(), TEXT("Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.uerlpol"))))) { return false; }
+		FUERLPolicyArtifact Sample;
+		if (!TestTrue(TEXT("sample accepts actuator order distinct from topology"), Sample.LoadFromBytes(Bytes, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		for (const FString Field : { TEXT("joint"), TEXT("command_fields"), TEXT("slice") })
+		{
+			TSharedPtr<FJsonObject> Json;
+			if (!ReadArtifactJson(Bytes, Json, Error)) { AddError(Error); return false; }
+			const auto& Plan = Json->GetObjectField(TEXT("action_plan"));
+			if (Field == TEXT("joint"))
+			{
+				const auto& Rows = Json->GetObjectField(TEXT("robot_runtime"))->GetArrayField(TEXT("actuators"));
+				const FString First = Rows[0]->AsObject()->GetStringField(Field);
+				Rows[0]->AsObject()->SetStringField(Field, Rows[1]->AsObject()->GetStringField(Field));
+				Rows[1]->AsObject()->SetStringField(Field, First);
+			}
+			else if (Field == TEXT("command_fields"))
+			{
+				auto Fields = Plan->GetArrayField(Field);
+				Fields.Swap(0, 1);
+				Plan->SetArrayField(Field, Fields);
+			}
+			else
+			{
+				TArray<TSharedPtr<FJsonObject>> Slices;
+				for (const auto& Value : Plan->GetArrayField(TEXT("ops")))
+				{
+					const auto& Op = Value->AsObject();
+					if (Op->GetStringField(TEXT("op")) == Field) { Slices.Add(Op->GetObjectField(TEXT("params"))); }
+				}
+				if (!TestTrue(TEXT("sample has multiple slices"), Slices.Num() >= 2)) { return false; }
+				const double First = Slices[0]->GetNumberField(TEXT("start"));
+				Slices[0]->SetNumberField(TEXT("start"), Slices[1]->GetNumberField(TEXT("start")));
+				Slices[1]->SetNumberField(TEXT("start"), First);
+			}
+			TArray<uint8> Invalid;
+			if (!RewriteArtifactJson(Bytes, Json.ToSharedRef(), Invalid, Error)) { AddError(Error); return false; }
+			ExpectLoadFails(Invalid, *Field, *Field);
+		}
+	}
+
 	{
 		TArray<uint8> InputBytes;
 		if (!TestTrue(TEXT("read declared-input artifact"), FFileHelper::LoadFileToArray(InputBytes,
 			*FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"))))) { return false; }
 		FUERLPolicyArtifact InputBaseline;
-		if (!TestTrue(TEXT("valid v1 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
+		if (!TestTrue(TEXT("valid v2 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
 		TArray<uint8> WrongVersion = InputBytes;
-		const uint32 UnsupportedVersion = 2;
+		const uint32 UnsupportedVersion = 1;
 		FMemory::Memcpy(WrongVersion.GetData() + 8, &UnsupportedVersion, sizeof(UnsupportedVersion));
-		ExpectLoadFails(WrongVersion, TEXT("bad_version_2"), TEXT("version"));
+		ExpectLoadFails(WrongVersion, TEXT("legacy_version_1"), TEXT("version"));
 		TSharedPtr<FJsonObject> Root;
-		if (!TestTrue(TEXT("read v1 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
+		if (!TestTrue(TEXT("read v2 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
 		Root->RemoveField(TEXT("input_contract"));
 		TArray<uint8> Missing;
 		if (!TestTrue(TEXT("rewrite missing contract"), RewriteArtifactJson(InputBytes, Root.ToSharedRef(), Missing, Error))) { return false; }
 		ExpectLoadFails(Missing, TEXT("missing_contract"), TEXT("input_contract"));
 	}
 
+	{
+		for (const TCHAR* Field : { TEXT("axis"), TEXT("coordinate"), TEXT("unit"), TEXT("target_mode"), TEXT("index") })
+		{
+			TSharedPtr<FJsonObject> Json;
+			if (!ReadArtifactJson(Good, Json, Error)) { AddError(Error); return false; }
+			const auto& Runtime = Json->GetObjectField(TEXT("robot_runtime"));
+			TArray<TSharedPtr<FJsonValue>> Rows = Runtime->GetArrayField(TEXT("actuators"));
+			if (FCString::Strcmp(Field, TEXT("index")) == 0)
+			{
+				Rows.Swap(0, 1);
+				Runtime->SetArrayField(TEXT("actuators"), Rows);
+			}
+			else
+			{
+				Rows[0]->AsObject()->SetStringField(Field, TEXT("z"));
+			}
+			TArray<uint8> Invalid;
+			if (!RewriteArtifactJson(Good, Json.ToSharedRef(), Invalid, Error)) { AddError(Error); return false; }
+			ExpectLoadFails(Invalid, Field, Field);
+		}
+	}
 	{
 		TArray<uint8> BadMagic = Good;
 		const ANSICHAR Poison[] = "BADMAGIC";
@@ -775,7 +760,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		return false;
 	}
 
-	// 1. Corpus tiny_mlp round-trip against expected JSON.
 	TArray<uint8> Good;
 	if (!TestTrue(TEXT("read tiny_mlp corpus"), FFileHelper::LoadFileToArray(Good, *ArtifactPaths[0])))
 	{
@@ -814,7 +798,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		TestNull(TEXT("tiny_mlp FindChannel missing"), TinyArtifact.ControlInterface().FindChannel(TEXT("velocity")));
 	}
 
-	// 2. 3-DOF planar_locomotion corpus round-trip (phantomx_variable_dt.uerlpol).
 	{
 		const FString PlanarCorpusPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
 			FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.uerlpol")));
@@ -951,7 +934,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		}
 	};
 
-	// 3. Rejection cases.
 	{
 		TSharedPtr<FJsonObject> Root;
 		TestTrue(TEXT("parse baseline for missing_control_interface"), ReadArtifactJson(Good, Root, Error));
@@ -1121,7 +1103,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		}
 	}
 
-	// 4. 2-DOF planar_locomotion (lateral_index: null) succeeds with bHasLateral == false.
 	{
 		TSharedPtr<FJsonObject> Root;
 		TestTrue(TEXT("parse baseline for 2dof_planar"), ReadArtifactJson(Good, Root, Error));
@@ -1179,4 +1160,4 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

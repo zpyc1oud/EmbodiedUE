@@ -1,5 +1,3 @@
-"""Parity and checkpoint tests for Stage 1B FastPPO, TimeAwarePPO, and logger aggregation."""
-
 from __future__ import annotations
 
 import copy
@@ -85,7 +83,6 @@ def _devices() -> list[str]:
 @pytest.mark.parametrize("alg_kind", ["ppo", "time_aware"])
 @pytest.mark.parametrize("schedule", ["adaptive", "fixed"])
 def test_fast_ppo_and_time_aware_ppo_update_parity(device: str, alg_kind: str, schedule: str) -> None:
-    """FastPPO (including CUDA Graph replay) matches upstream PPO losses and weights."""
 
     num_envs, num_steps = 16, 8
     torch.manual_seed(17)
@@ -182,7 +179,6 @@ def test_fast_ppo_and_time_aware_ppo_update_parity(device: str, alg_kind: str, s
 
 @pytest.mark.parametrize("device", _devices())
 def test_fast_ppo_checkpoint_save_and_load_roundtrip(device: str) -> None:
-    """FastPPO serializes scalar float LR and loads checkpoints from both FastPPO and upstream PPO."""
 
     actor1, critic1, storage1, obs1 = _build_models_and_storage(device)
     alg1 = FastPPO(actor1, critic1, storage1, num_learning_epochs=2, num_mini_batches=2, device=device)
@@ -205,7 +201,6 @@ def test_fast_ppo_checkpoint_save_and_load_roundtrip(device: str) -> None:
     assert isinstance(alg2.learning_rate, float)
     assert alg2.learning_rate == pytest.approx(alg1.learning_rate)
 
-    # Also verify upstream PPO checkpoint loads cleanly into FastPPO and runs update().
     actor3, critic3, storage3, obs3 = _build_models_and_storage(device)
     upstream = PPO(actor3, critic3, storage3, num_learning_epochs=2, num_mini_batches=2, device=device)
     _fill_rollout(
@@ -233,7 +228,6 @@ def test_fast_ppo_checkpoint_save_and_load_roundtrip(device: str) -> None:
 
 
 def test_aggregate_episode_extras_matches_rsl_rl_logger() -> None:
-    """CPU pre-aggregation matches upstream Logger.log element-weighted torch.cat means."""
 
     extras: list[dict[str, Any]] = [
         {

@@ -131,7 +131,6 @@ bool FUERLEnvironmentPoolSharedGroundFrictionTest::RunTest(const FString& Parame
 		return false;
 	}
 
-	// Static >= dynamic so Chaos' max(dynamic, static) static rule keeps the declared value.
 	const FVector SlotFriction[] = { FVector(0.9, 0.6, 0.0), FVector(1.05, 0.8, 0.0) };
 	FUERLEventBatch Event;
 	Event.Kind = EUERLEventKind::GroundFriction;
@@ -147,7 +146,6 @@ bool FUERLEnvironmentPoolSharedGroundFrictionTest::RunTest(const FString& Parame
 			Robots.Add(Candidate);
 		}
 	}
-	// SharedMap places Slot 0 first along +X.
 	Robots.Sort([](const USkeletalMeshComponent& Left, const USkeletalMeshComponent& Right)
 	{
 		return Left.GetComponentLocation().X < Right.GetComponentLocation().X;
@@ -185,7 +183,6 @@ bool FUERLEnvironmentPoolSharedGroundFrictionTest::RunTest(const FString& Parame
 		TestTrue(TEXT("contact dynamic friction equals the declared Slot value"),
 			FMath::IsNearlyEqual(Dynamic, SlotFriction[SlotId].Y, 1.0e-5));
 	}
-	// Repeated events must not replace the saved original with the transient material.
 	TestTrue(TEXT("repeated ground friction applies"), Pool.ApplyEvent(Event, Error));
 	Pool.Destroy();
 	TestNull(TEXT("shutdown restores an absent authored material override"), Ground->GetPhysicsMaterialOverride());

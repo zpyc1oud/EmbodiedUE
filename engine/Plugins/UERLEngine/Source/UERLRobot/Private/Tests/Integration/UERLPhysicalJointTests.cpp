@@ -13,7 +13,6 @@ bool FUERLJointCoordinateResponseTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPhysicsResponseTests;
 	FLockstepSettings Settings;
-	// Literal axis declarations are independent of GenericJointCoordinateAxis.
 	const EUERLJointCoordinate Coordinates[] = { EUERLJointCoordinate::Twist,
 		EUERLJointCoordinate::Swing1, EUERLJointCoordinate::Swing2,
 		EUERLJointCoordinate::LinearX, EUERLJointCoordinate::LinearY, EUERLJointCoordinate::LinearZ };
@@ -36,7 +35,6 @@ bool FUERLJointCoordinateResponseTest::RunTest(const FString& Parameters)
 			Joint->SetLinearXLimit(Index == 3 ? ELinearConstraintMotion::LCM_Free : ELinearConstraintMotion::LCM_Locked, 0.0f);
 			Joint->SetLinearYLimit(Index == 4 ? ELinearConstraintMotion::LCM_Free : ELinearConstraintMotion::LCM_Locked, 0.0f);
 			Joint->SetLinearZLimit(Index == 5 ? ELinearConstraintMotion::LCM_Free : ELinearConstraintMotion::LCM_Locked, 0.0f);
-			// Recreate reference frames after changing the fixture orientation.
 			Joint->SetConstrainedComponents(Cube, NAME_None, nullptr, NAME_None);
 			Joint->ConstraintInstance.DisableProjection();
 			Joint->ConstraintInstance.SetOrientationDriveTwistAndSwing(false, false);
@@ -116,8 +114,6 @@ bool FUERLJointTransientResponseTest::RunTest(const FString& Parameters)
 			double MaximumError = 0.0;
 			double MaximumQ = 0.0;
 			double LastOutsideSettlingBand = 0.0;
-			// The fixed first-order bound uses the analytical decay rates, not a
-			// tolerance fitted to a measured trajectory.
 			const double PositionBudget = 1.0e-4 + 2.0 * Target * Dt * (Alpha + FMath::Sqrt(FMath::Abs(Discriminant)));
 			const int32 Steps = FMath::RoundToInt(8.0 / Dt);
 			for (int32 Step = 0; Step < Steps; ++Step)
@@ -221,7 +217,7 @@ bool FUERLPrismaticHardStopTest::RunTest(const FString& Parameters)
 		UPhysicsConstraintComponent* Joint = PinCube(*Cube, 0.0, 0.0, 1.0);
 		Joint->SetAngularTwistLimit(EAngularConstraintMotion::ACM_Locked, 0.0f);
 		Joint->ConstraintInstance.ProfileInstance.LinearLimit.bSoftConstraint = false;
-		Joint->SetLinearXLimit(ELinearConstraintMotion::LCM_Limited, 5.0f); // +/- 0.05 m
+		Joint->SetLinearXLimit(ELinearConstraintMotion::LCM_Limited, 5.0f);
 		if (!Tick(*this, *World, 0.005)) { return false; }
 		const FVector Start = Cube->GetBodyInstance()->GetCOMPosition();
 		for (int32 Step = 0; Step < 400; ++Step)
@@ -273,8 +269,6 @@ bool FUERLStaticAngularReactionTest::RunTest(const FString& Parameters)
 			const FVector Force = Sign * FVector(1.0, 2.0, 3.0);
 			const FVector Offset(0.1, -0.05, 0.02);
 			const FVector Torque = Sign * FVector(0.03, 0.04, -0.02);
-			// Reference point is the fixed world anchor at the body's COM.
-			// Gravity has zero moment there. The declared offset force does not.
 			const FVector Expected = -(Torque + FVector::CrossProduct(Offset, Force));
 			FVector Mean = FVector::ZeroVector;
 			const int32 Steps = FMath::RoundToInt(1.0 / Dt);
@@ -287,9 +281,6 @@ bool FUERLStaticAngularReactionTest::RunTest(const FString& Parameters)
 				{
 					FVector LinearOutput, AngularImpulseOutput;
 					Joint->ConstraintInstance.GetConstraintForce(LinearOutput, AngularImpulseOutput);
-					// UE 5.8 JointConstraintProxy forwards GetAngularImpulse into
-					// OutputData.Torque. Convert cm^2 to m^2 and divide by this dt.
-					// This is total constraint reaction, not isolated motor torque.
 					Mean += AngularImpulseOutput / (10000.0 * Dt * Steps);
 				}
 			}
@@ -357,8 +348,6 @@ bool FUERLHingeFiniteDifferenceTest::RunTest(const FString& Parameters)
             const double Centered = (Q[Step + 1] - Q[Step - 1]) / (2.0 * Dt);
             MaximumFiniteDifferenceError = FMath::Max(MaximumFiniteDifferenceError, FMath::Abs(Centered - W[Step]));
         }
-        // Constant acceleration has no centered-difference truncation term.
-        // First-order solver position/velocity staggering contributes O(a*dt).
         const double Budget = 1.0e-6 / Dt + FMath::Abs(Acceleration) * Dt;
         TestTrue(TEXT("centered pose derivative matches velocity at the same completed frame"),
             MaximumFiniteDifferenceError <= Budget);
@@ -405,8 +394,6 @@ bool FUERLStaticOffsetReactionWrenchTest::RunTest(const FString& Parameters)
         const FVector Torque = Frame.RotateVector(Sign * FVector(0.03, 0.04, -0.02));
         const FVector COMToApplication = Frame.RotateVector(FVector(-0.02, 0.05, 0.04));
         const FVector ExpectedForce = -(Mass * Gravity + Force);
-        // The reported angular constraint impulse is a couple at the anchor.
-        // Its separate linear impulse also creates a moment about the COM.
         const FVector ExpectedCouple = -(Torque
             + FVector::CrossProduct(AnchorToCOM + COMToApplication, Force)
             + FVector::CrossProduct(AnchorToCOM, Mass * Gravity));
@@ -421,9 +408,6 @@ bool FUERLStaticOffsetReactionWrenchTest::RunTest(const FString& Parameters)
             if (Step < Samples) { continue; }
             FVector LinearImpulse, AngularCoupleImpulse;
             Joint->ConstraintInstance.GetConstraintForce(LinearImpulse, AngularCoupleImpulse);
-            // UE 5.8.3 PBDJointContainerSolver:273-274 and JointConstraintProxy:
-            // the outputs are world-frame impulses on original Body1, despite
-            // the Force/Torque API names. Body1 is the cube in this fixture.
             MeanForce += LinearImpulse / (100.0 * Dt * Samples);
             MeanCouple += AngularCoupleImpulse / (10000.0 * Dt * Samples);
             MaximumSpeed = FMath::Max(MaximumSpeed, Body->GetUnrealWorldVelocity().Size() / 100.0);
@@ -484,7 +468,7 @@ bool FUERLSoftLimitResponseTest::RunTest(const FString& Parameters)
         C.SetAngularVelocityDriveTwistAndSwing(false, false);
         const double EffectiveMass = Angular ? Mass * 0.04 / 6.0 : Mass;
         const double K = Angular ? 0.2 : 20.0;
-        const double D = 3.0 * FMath::Sqrt(K * EffectiveMass); // overdamped
+        const double D = 3.0 * FMath::Sqrt(K * EffectiveMass);
         const double Load = K * 0.01;
         const double Limit = Angular ? 0.1 : 0.05;
         const double KScale = Angular ? Chaos::ConstraintSettings::SoftAngularStiffnessScale()

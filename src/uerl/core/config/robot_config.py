@@ -18,6 +18,16 @@ from .yaml_loader import load_unique_yaml
 ROBOT_CONFIG_FILENAME = "robot.yaml"
 
 
+# Positive local constraint axes follow Chaos's swing1=Z, swing2=Y convention.
+JOINT_AXES = {"linear_x": "x", "linear_y": "y", "linear_z": "z", "twist": "x", "swing1": "z", "swing2": "y"}
+
+
+def actuator_unit(coordinate: str, target_mode: str) -> str:
+    if coordinate.startswith("linear_"):
+        return "m" if target_mode == "position" else "N"
+    return "rad" if target_mode == "position" else "N*m"
+
+
 class ObsType(StrEnum):
     """Enumerate the closed observation-quantity list."""
 
@@ -46,11 +56,21 @@ class ActuatorConfig:
     """Declare one unified actuator."""
 
     joint: str
+    target_mode: str
+    coordinate: str
     stiffness: float
     damping: float
     effort_limit: float
     default_pos: float
     action_scale: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.coordinate, str) or self.coordinate not in JOINT_AXES:
+            raise ConfigError("invalid coordinate", code="INVALID_ROBOT_CONFIG", path=f"{self.joint}.coordinate")
+        if self.target_mode not in ("position", "effort") or (self.target_mode == "position") != (self.stiffness > 0):
+            raise ConfigError(
+                "invalid target_mode for gains", code="INVALID_ROBOT_CONFIG", path=f"{self.joint}.target_mode"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,8 +106,6 @@ class ResetTarget:
 
     @property
     def bounds(self) -> tuple[tuple[float, float], ...]:
-        """Return one lower/upper pair per scalar in the reset target."""
-
         if not self.lower_values:
             return ((self.lower, self.upper),)
         return tuple(zip(self.lower_values, self.upper_values, strict=True))
@@ -106,7 +124,6 @@ class ResetConfig:
         episode_index: int,
         slot_ids: Sequence[int],
     ) -> dict[str, tuple[float | tuple[float, ...], ...]]:
-        """Sample selected slots deterministically from each configured stream."""
         result: dict[str, tuple[float | tuple[float, ...], ...]] = {}
         for target in self.distributions:
             values: list[float | tuple[float, ...]] = []
@@ -124,7 +141,6 @@ class ResetConfig:
 
 
 def _stable_reset_seed(seed: int, episode_index: int, slot_id: int, stream_id: str) -> int:
-    """Derive a process-independent seed for one reset stream and Slot."""
     digest = hashlib.blake2b(digest_size=8)
     digest.update(str(seed).encode("utf-8"))
     digest.update(b"/")
@@ -146,7 +162,6 @@ class RobotConfig:
 
 
 def load_robot_config(path: Path) -> RobotConfig:
-    """Load and validate an explicit Robot semantics file."""
     config_path = path / ROBOT_CONFIG_FILENAME if path.is_dir() else path
     try:
         text = config_path.read_text(encoding="utf-8")
@@ -158,7 +173,6 @@ def load_robot_config(path: Path) -> RobotConfig:
 
 
 def parse_robot_config(text: str, *, source: str = "<string>") -> RobotConfig:
-    """Parse and validate explicit semantic YAML."""
     try:
         document = load_unique_yaml(text)
     except yaml.YAMLError as exc:
@@ -184,7 +198,16 @@ def _parse_actuators(raw: object) -> tuple[ActuatorConfig, ...]:
         raise ConfigError("actuators must be a non-empty list", code="INVALID_ROBOT_CONFIG", path="actuators")
     actuators: list[ActuatorConfig] = []
     seen: set[str] = set()
-    required = {"joint", "stiffness", "damping", "effort_limit", "default_pos", "action_scale"}
+    required = {
+        "joint",
+        "target_mode",
+        "coordinate",
+        "stiffness",
+        "damping",
+        "effort_limit",
+        "default_pos",
+        "action_scale",
+    }
     for index, item in enumerate(raw):
         path = f"actuators[{index}]"
         if not isinstance(item, dict):
@@ -212,6 +235,8 @@ def _parse_actuators(raw: object) -> tuple[ActuatorConfig, ...]:
         actuators.append(
             ActuatorConfig(
                 joint=joint,
+                target_mode=entry["target_mode"],
+                coordinate=entry["coordinate"],
                 stiffness=stiffness,
                 damping=damping,
                 effort_limit=_positive(entry["effort_limit"], path=f"{path}.effort_limit"),
@@ -357,8 +382,6 @@ def _finite(value: object, *, path: str) -> float:
 
 
 def _reset_values(value: object, *, path: str, expected_width: int | None) -> tuple[float, ...]:
-    """Parse a scalar or explicitly sized reset vector."""
-
     if isinstance(value, list):
         if expected_width == 1 or not value:
             raise ConfigError("reset bound vector has the wrong width", code="INVALID_ROBOT_CONFIG", path=path)

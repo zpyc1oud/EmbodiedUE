@@ -74,7 +74,6 @@ def _vector(value: object, width: int | None, path: str) -> list[float]:
 
 
 def _body_velocity(velocity: list[float], pose: list[float], path: str) -> list[float]:
-    # Inverse quaternion rotation: v + 2 * (w * (q x v) + q x (q x v)).
     x, y, z, w = pose[3:]
     norm = math.sqrt(x * x + y * y + z * z + w * w)
     if abs(norm - 1.0) > 1e-3:
@@ -282,7 +281,6 @@ def diagnose_task_trace(
     command: str = "velocity",
     low_motion_speed: float = 0.01,
 ) -> dict[str, object]:
-    """Report recorded intervals; do not infer missing force or success evidence."""
     if not math.isfinite(low_motion_speed) or low_motion_speed < 0:
         raise ValueError("low_motion_speed must be finite and nonnegative")
     trace, source, records = _load_task_trace(path)
@@ -299,7 +297,6 @@ def diagnose_task_trace(
 
 
 def summarize_training_scalars(directory: Path, *, last_iterations: int = 100) -> dict[str, object]:
-    """Summarize recorded TensorBoard scalars without mixing them with rollout metrics."""
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
     if last_iterations <= 0:
@@ -312,7 +309,6 @@ def summarize_training_scalars(directory: Path, *, last_iterations: int = 100) -
         raise ValueError(f"events: no scalar series in {directory}")
     report: dict[str, object] = {}
     for tag in sorted(tags):
-        # Continuation logs can contain the same step twice. Keep the last written value.
         by_step = {sample.step: sample.value for sample in events.Scalars(tag)}
         last_step = max(by_step)
         selected = sorted((step, value) for step, value in by_step.items() if step > last_step - last_iterations)

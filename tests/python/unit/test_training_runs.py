@@ -1,5 +1,3 @@
-"""Verify user-facing Run directories and explicit resume references."""
-
 from __future__ import annotations
 
 from datetime import datetime

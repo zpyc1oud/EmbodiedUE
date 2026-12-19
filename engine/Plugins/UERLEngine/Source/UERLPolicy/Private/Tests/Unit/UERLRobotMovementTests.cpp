@@ -37,7 +37,6 @@ bool FUERLRobotLocomotionBridgeMathTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 
-	// 1. OrientToMovement: aligned forward input yields full forward speed and zero yaw rate.
 	{
 		FUERLLocomotionBridgeInput In;
 		In.DesiredWorldMove = FVector(1.0, 0.0, 0.0);
@@ -53,7 +52,6 @@ bool FUERLRobotLocomotionBridgeMathTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("aligned forward produces 0 yaw rate"), FMath::IsNearlyEqual(Cmd.YawRateDegPerSec, 0.0f, 1e-3f));
 	}
 
-	// 2. OrientToMovement past ReverseAngleThreshold (180 deg behind): turns in place with zero translation.
 	{
 		FUERLLocomotionBridgeInput In;
 		In.DesiredWorldMove = FVector(-1.0, 0.05, 0.0);
@@ -70,7 +68,6 @@ bool FUERLRobotLocomotionBridgeMathTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("reverse angle commands max turn rate"), FMath::IsNearlyEqual(FMath::Abs(Cmd.YawRateDegPerSec), 60.0f, 1e-3f));
 	}
 
-	// 3. Non-holonomic 2-DOF (bSupportsStrafe = false): diagonal move zeroes strafe cleanly.
 	{
 		FUERLLocomotionBridgeInput In;
 		In.DesiredWorldMove = FVector(0.7071, 0.7071, 0.0);
@@ -86,7 +83,6 @@ bool FUERLRobotLocomotionBridgeMathTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("non-holonomic turns clockwise (+Y is +Yaw in UE Z-up)"), Cmd.YawRateDegPerSec > 0.0f);
 	}
 
-	// 4. FaceControllerYaw: strafes right (+Y) while turning toward controller yaw.
 	{
 		FUERLLocomotionBridgeInput In;
 		In.DesiredWorldMove = FVector(0.0, 1.0, 0.0);
@@ -103,7 +99,6 @@ bool FUERLRobotLocomotionBridgeMathTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("FaceControllerYaw turns toward +30 deg"), Cmd.YawRateDegPerSec > 10.0f);
 	}
 
-	// 5. Manual mode respects explicit velocities and clamps against limits.
 	{
 		FUERLLocomotionBridgeInput In;
 		In.RotationMode = EUERLRobotRotationMode::Manual;

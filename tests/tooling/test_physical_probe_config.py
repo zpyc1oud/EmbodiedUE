@@ -1,14 +1,16 @@
-"""Resolve real-process physical fixtures without launching an engine."""
-
+import csv
+import re
 import struct
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+import numpy as np
 import pytest
 
-from tests.e2e.test_phantomx_physical_response import _config, _wire_state
+from tests.e2e.support.physical_probe import JOINTS, assert_native_exchange, build_probe_config, decode_wire_state
 from uerl.core.codec.batch import Layout, Segment
+from uerl.core.config import LaunchMode
 
 
 @pytest.mark.parametrize("slots", [1, 2])
@@ -16,14 +18,12 @@ from uerl.core.codec.batch import Layout, Segment
 @pytest.mark.parametrize("generated", [False, True])
 def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     slots: int,
     decimation: int,
     generated: bool,
 ) -> None:
-    del monkeypatch
-    # Configuration-only check: reserve no socket and launch no process.
-    config = _config(tmp_path / "run", slots, decimation, generated_flat=generated)
+    config = build_probe_config(tmp_path / "run", slots, decimation, generated_flat=generated)
+    assert config.session.mode == LaunchMode.LAUNCH
     assert config.worker.slot_count == slots
     assert config.worker.decimation == (decimation, decimation)
     assert config.worker.physics_dt == pytest.approx(0.005)
@@ -47,9 +47,16 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
         assert not config.worker.terrain_config
 
 
+@pytest.mark.parametrize("generated", [False, True])
+def test_physical_probe_attaches_to_the_port_selected_by_the_shared_host(tmp_path: Path, generated: bool) -> None:
+    config = build_probe_config(tmp_path, 1, 4, generated_flat=generated, attach_port=45454)
+    assert config.session.mode == LaunchMode.ATTACH
+    assert config.session.port == 45454
+    assert config.session.map_path == ("/Engine/Maps/Entry" if generated else "/Game/Maps/NewMap")
+
+
 @pytest.mark.parametrize("valid,fault", [(1, 0), (0, 0), (1, 3)])
 def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault: int) -> None:
-    # This tests the capture's acceptance logic, not layout negotiation or UE.
     layout = Layout(
         "step_result",
         24,
@@ -67,22 +74,39 @@ def test_physical_wire_capture_rejects_invalid_or_faulted_rows(valid: int, fault
     struct.pack_into("<2f", payload, 16, 0.25, -0.5)
     names = ("robot.joint.test.joint_position",)
     if valid == 1 and fault == 0:
-        assert _wire_state(bytes(payload), layout, names, 2)[names[0]].tolist() == [[0.25], [-0.5]]
+        assert decode_wire_state(bytes(payload), layout, names, 2)[names[0]].tolist() == [[0.25], [-0.5]]
     else:
         with pytest.raises(AssertionError):
-            _wire_state(bytes(payload), layout, names, 2)
+            decode_wire_state(bytes(payload), layout, names, 2)
+
+
+_POSITION = "robot.joint.c1_rf.joint_position"
+_LINEAR_VELOCITY = "robot.body.c1_rf.body_linear_velocity[0]"
 
 
 @pytest.mark.parametrize(
-    "fault", [None, "sequence", "frame", "native", "staged", "missing", "duplicate", "nan", "phase", "reset_clock"]
+    "decimation, fault, reason",
+    [
+        (1, None, None),
+        (1, "sequence", "wrong physical transaction"),
+        (1, "frame", "wrong completed solver-frame count"),
+        (1, "native", re.escape(_POSITION)),
+        (1, "staged", re.escape(f"staging/wire mismatch: {_POSITION}")),
+        (1, "missing", "missing or extra native physical rows"),
+        (1, "duplicate", "missing or duplicate physical fields"),
+        (1, "nan", "nan"),
+        (1, "phase", "(?s)reset.*step|step.*reset"),
+        (1, "reset_clock", "wrong completed solver-frame count"),
+        (4, None, None),
+        (4, "frame", "wrong completed solver-frame count"),
+        (4, "time", r"0\.02"),
+        (4, "unit", re.escape(_LINEAR_VELOCITY)),
+        (4, "swapped", re.escape(_POSITION)),
+    ],
 )
-def test_native_exchange_oracle_rejects_corrupted_physical_capture(tmp_path: Path, fault: str | None) -> None:
-    import csv
-
-    import numpy as np
-
-    from tests.e2e.test_phantomx_physical_response import JOINTS, _assert_native_exchange
-
+def test_native_exchange_oracle_rejects_corrupted_physical_capture(
+    tmp_path: Path, decimation: int, fault: str | None, reason: str | None
+) -> None:
     names = [f"robot.joint.{joint}.{quantity}" for joint in JOINTS for quantity in ("joint_position", "joint_velocity")]
     widths = dict.fromkeys(names, 1)
     widths.update(
@@ -92,10 +116,17 @@ def test_native_exchange_oracle_rejects_corrupted_physical_capture(tmp_path: Pat
             for quantity, width in (("body_pose", 7), ("body_linear_velocity", 3), ("body_angular_velocity", 3))
         }
     )
-    rows = []
+    rows: list[list[float | str]] = []
     exchanges = []
+    completed = (101, 0.505) if decimation == 1 else (104, 0.520)
     for step, phase in enumerate(("reset", "step", "reset")):
-        completed_steps = min(step, 1)
+        frame, timestamp = (100, 0.500) if step == 0 else completed
+        if fault == "frame" and step > 0:
+            frame = 102 if decimation == 1 else 101
+        elif fault == "time" and step > 0:
+            timestamp = 0.505
+        elif fault == "reset_clock" and step == 2:
+            frame += 1
         state = {
             name: np.asarray([[np.float32((i + 1) * 0.01 + c * 0.02 + step * 0.03) for c in range(width)]])
             for i, (name, width) in enumerate(widths.items())
@@ -105,34 +136,36 @@ def test_native_exchange_oracle_rejects_corrupted_physical_capture(tmp_path: Pat
             for component in range(width):
                 value = float(state[name][0, component])
                 label = name if width == 1 else f"{name}[{component}]"
-                rows.append(
-                    [10 + step, 100 + completed_steps, 0.5 + completed_steps * 0.005, 0.005, phase, label, value, value]
-                )
+                rows.append([10 + step, frame, timestamp, 0.005, phase, label, value, value])
+
+    fields = {row[5]: row for row in rows if row[4] == "step"}
+    position = fields[_POSITION]
     if fault == "sequence":
-        rows[0][0] = 9
-    elif fault == "frame":
-        for row in rows[270:]:
-            row[1] = 102
+        position[0] = 9
     elif fault == "native":
-        rows[0][6] = 0.5
+        position[6] = 0.5
     elif fault == "staged":
-        rows[0][7] = 0.5
+        position[7] = 0.5
     elif fault == "missing":
         rows.pop()
     elif fault == "duplicate":
-        rows[0] = rows[1].copy()
+        position[5] = "robot.joint.c1_rf.joint_velocity"
     elif fault == "phase":
-        rows[0][4] = "step"
-    elif fault == "reset_clock":
-        for row in rows[540:]:
-            row[1] = 102
+        position[4] = "reset"
     elif fault == "nan":
-        rows[0][6] = float("nan")
+        position[6] = float("nan")
+    elif fault == "unit":
+        velocity = fields[_LINEAR_VELOCITY]
+        velocity[6] = float(velocity[6]) * 100
+    elif fault == "swapped":
+        speed = fields["robot.joint.c1_rf.joint_velocity"]
+        position[6], speed[6] = speed[6], position[6]
+
     path = tmp_path / "capture.csv"
     with path.open("w", newline="", encoding="utf-8") as stream:
         csv.writer(stream).writerows(rows)
-    if fault is None:
-        _assert_native_exchange(path, exchanges, 1)
+    if reason is None:
+        assert_native_exchange(path, exchanges, decimation)
     else:
-        with pytest.raises(AssertionError):
-            _assert_native_exchange(path, exchanges, 1)
+        with pytest.raises(AssertionError, match=reason):
+            assert_native_exchange(path, exchanges, decimation)

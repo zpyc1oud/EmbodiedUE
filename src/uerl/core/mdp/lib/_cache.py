@@ -1,5 +1,3 @@
-"""Shared per-step field concatenation and kinematics cache on StepContext."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -19,8 +17,6 @@ def _gravity_vec(dtype: torch.dtype, device: torch.device) -> torch.Tensor:
 
 
 def quat_rotate_inverse(quat_xyzw: torch.Tensor, vector: torch.Tensor) -> torch.Tensor:
-    """Rotate ``vector`` by the inverse of unit quaternion ``quat_xyzw`` (xyzw)."""
-
     xyz = quat_xyzw[:, :3]
     w = quat_xyzw[:, 3:4]
     return cast(
@@ -36,8 +32,6 @@ def concat_fields(
     prefixes: tuple[str, ...],
     semantic: str,
 ) -> torch.Tensor:
-    """Concatenate ordered named state fields along feature dim 1."""
-
     if not prefixes:
         raise ConfigError(
             f"entity resolved no targets for semantic {semantic!r}",
@@ -74,8 +68,6 @@ def cached_state_fields(
     prefixes: tuple[str, ...],
     semantic: str,
 ) -> torch.Tensor:
-    """Concatenate named fields once per StepContext and state source (transition vs raw)."""
-
     key = (state_slot, prefixes, semantic)
     cached = ctx._cache.get(key)
     if isinstance(cached, torch.Tensor):
@@ -87,14 +79,10 @@ def cached_state_fields(
 
 
 def body_pose(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
-    """Return cached Nx7 body pose from ``transition_state``."""
-
     return cached_state_fields(ctx, "transition", entity.body_field_names, "body_pose")
 
 
 def body_lin_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
-    """Return cached body-frame linear velocity (Nx3) from ``transition_state``."""
-
     key = ("body_lin_vel_b", entity.body_field_names)
     cached = ctx._cache.get(key)
     if isinstance(cached, torch.Tensor):
@@ -107,8 +95,6 @@ def body_lin_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
 
 
 def body_ang_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
-    """Return cached body-frame angular velocity (Nx3) from ``transition_state``."""
-
     key = ("body_ang_vel_b", entity.body_field_names)
     cached = ctx._cache.get(key)
     if isinstance(cached, torch.Tensor):
@@ -121,8 +107,6 @@ def body_ang_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
 
 
 def projected_gravity_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
-    """Return cached body-frame projected unit gravity (Nx3) from ``transition_state``."""
-
     key = ("projected_gravity_b", entity.body_field_names)
     cached = ctx._cache.get(key)
     if isinstance(cached, torch.Tensor):

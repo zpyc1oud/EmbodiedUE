@@ -23,8 +23,6 @@ namespace
 		}
 	}
 
-	// Every segment starts on an 8-byte boundary so the field-major payload
-	// has one deterministic layout on both the UE and Python sides.
 	uint32 Align8(uint32 Value) { return (Value + 7u) & ~7u; }
 
 	uint32 DTypeSize(const FString& DType)
@@ -82,9 +80,6 @@ namespace
 
 	bool FinishLayout(FLayout& Layout, FString& OutError)
 	{
-		// Hash the negotiated metadata, not the derived offsets alone, so a
-		// change to protocol version, byte order, alignment, or field order
-		// creates a new layout identity.
 		TSharedRef<FJsonObject> HashInput = MakeShared<FJsonObject>();
 		HashInput->SetObjectField(TEXT("protocol_version"), []
 		{
@@ -140,8 +135,6 @@ namespace
 
 	bool HasZeroPadding(const FLayout& Layout, const TArray<uint8>& Payload, FString& OutError)
 	{
-		// Zero padding and unused Reset State rows prevent uninitialized memory
-		// from becoming part of a deterministic wire payload.
 		uint32 Cursor = 0;
 		for (const FSegment& Segment : Layout.Segments)
 		{
@@ -205,8 +198,6 @@ bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FS
 	OutLayouts.StepResult.Kind = EKind::StepResult;
 	OutLayouts.StepResult.BatchSize = NumSlots;
 	AddFields(OutLayouts.StepResult, NumSlots, Schema.StateFields);
-	// System segments are appended after user fields so Task field order stays
-	// stable while the protocol can add validity and fault metadata uniformly.
 	AddSegment(OutLayouts.StepResult, TEXT("system.state_valid"), TEXT("uint8"), { NumSlots });
 	AddSegment(OutLayouts.StepResult, TEXT("system.slot_fault_code"), TEXT("uint16"), { NumSlots });
 	OutLayouts.ResetRequest.Kind = EKind::ResetRequest;
@@ -414,8 +405,6 @@ bool UERLBatchLayout::DecodeResetMask(
 	{
 		return false;
 	}
-	// The final byte is only partially used when the Slot count is not a
-	// multiple of eight; accepting extra bits would acknowledge nonexistent Slots.
 	const int32 UsedBits = NumSlots % 8;
 	if (UsedBits != 0 && (Payload[Mask->Offset + Mask->ByteLength - 1] & ~((1u << UsedBits) - 1u)) != 0)
 	{
@@ -501,8 +490,6 @@ bool UERLBatchLayout::EncodeState(
 		for (int32 Slot : *ResetSlots) { if (Included.IsValidIndex(Slot)) { Included[Slot] = true; } }
 	}
 	OutPayload.SetNumZeroed(Layout.PayloadLength);
-	// Start from zero so alignment gaps and non-selected Reset State rows are
-	// deterministic and cannot leak stale staging values.
 	for (const FSegment& Segment : Layout.Segments)
 	{
 		if (Segment.DType == TEXT("float32") && Segment.BatchColumn >= 0)

@@ -17,10 +17,10 @@ class EventSessionBridge(Protocol):
     """Session-facing sink for event effects (no direct UE/state writes)."""
 
     def write_robot_reset_values(self, values: torch.Tensor, mask: torch.Tensor) -> None:
-        """Stage ``robot.reset.values`` for the next Session reset encode."""
+        pass
 
     def write_terrain_levels(self, levels: torch.Tensor, mask: torch.Tensor) -> None:
-        """Stage per-Slot terrain levels for the next Session reset encode."""
+        pass
 
     def write_ground_friction(
         self,
@@ -28,13 +28,13 @@ class EventSessionBridge(Protocol):
         dynamic_friction: torch.Tensor,
         mask: torch.Tensor,
     ) -> None:
-        """Stage per-Slot static and dynamic ground friction."""
+        pass
 
     def write_terrain_tier_params(self, roughness_scale: torch.Tensor, mask: torch.Tensor) -> None:
-        """Stage per-Slot normalized terrain roughness controls."""
+        pass
 
     def write_root_push(self, velocity_mps: torch.Tensor, mask: torch.Tensor) -> None:
-        """Stage per-Slot root velocity changes in the Slot-local frame."""
+        pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,26 +80,18 @@ class RecordingEventBridge:
         dynamic_friction: torch.Tensor,
         mask: torch.Tensor,
     ) -> None:
-        """Record one full-batch ground-friction effect."""
-
         values = torch.stack((static_friction.reshape(-1), dynamic_friction.reshape(-1)), dim=-1).detach().clone()
         self._record_effect("ground_friction", "write_ground_friction", values, mask)
 
     def write_terrain_tier_params(self, roughness_scale: torch.Tensor, mask: torch.Tensor) -> None:
-        """Record one full-batch terrain-tier parameter effect."""
-
         values = roughness_scale.detach().clone().reshape(-1, 1)
         self._record_effect("terrain_tier_params", "write_terrain_tier_params", values, mask)
 
     def write_root_push(self, velocity_mps: torch.Tensor, mask: torch.Tensor) -> None:
-        """Record one full-batch Slot-local root push effect."""
-
         values = velocity_mps.detach().clone().reshape(-1, 3)
         self._record_effect("root_push", "write_root_push", values, mask)
 
     def drain_effects(self) -> tuple[EventEffect, ...]:
-        """Return and clear effects waiting for the next Session exchange."""
-
         effects = tuple(self.effects)
         self.effects.clear()
         return effects
@@ -111,8 +103,6 @@ class RecordingEventBridge:
         values: torch.Tensor,
         mask: torch.Tensor,
     ) -> None:
-        """Record a typed effect while preserving ticket30 call evidence."""
-
         effect_values = values.detach().clone()
         effect_mask = mask.detach().clone().to(dtype=torch.bool).reshape(-1)
         self.calls.append((call_name, effect_values.clone(), effect_mask.clone()))
@@ -126,8 +116,6 @@ def _uniform_range(
     selected: torch.Tensor,
     generator: torch.Generator,
 ) -> torch.Tensor:
-    """Sample a finite inclusive-exclusive uniform range into selected rows."""
-
     low, high = float(value_range[0]), float(value_range[1])
     if not math.isfinite(low) or not math.isfinite(high) or low > high:
         raise ValueError("event ranges must be finite and satisfy low <= high")
@@ -151,12 +139,6 @@ def randomize_ground_friction(
     dynamic_range: tuple[float, float],
     generator: torch.Generator,
 ) -> None:
-    """Sample and stage per-Slot static/dynamic ground friction.
-
-    Each range is sampled independently for selected Slots. Values are carried
-    to the Session as ``[static_friction, dynamic_friction]`` rows.
-    """
-
     del entity
     selected = torch.nonzero(mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
     static = _uniform_range(
@@ -181,8 +163,6 @@ def randomize_terrain_tier_params(
     roughness_scale_range: tuple[float, float],
     generator: torch.Generator,
 ) -> None:
-    """Sample and stage one normalized roughness scale per selected Slot."""
-
     selected = torch.nonzero(mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
     values = _uniform_range(
         roughness_scale_range,
@@ -201,13 +181,6 @@ def push_root(
     velocity_range_mps: tuple[float, float],
     generator: torch.Generator,
 ) -> None:
-    """Sample a 3-D Slot-local root velocity delta per selected Slot.
-
-    The scalar range applies independently to X, Y, and Z. The Worker applies
-    the resulting vector as a velocity change, so no mass-dependent impulse
-    interpretation is introduced at the event boundary.
-    """
-
     del entity
     selected = torch.nonzero(mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
     values = _uniform_range(
@@ -227,12 +200,6 @@ def sample_robot_reset_distributions(
     episode_index: torch.Tensor,
     reset_mask: torch.Tensor,
 ) -> torch.Tensor | None:
-    """Sample Python-owned Robot reset targets into the fixed wire vector.
-
-    Bit-stable with the pre-EventManager ``UERLSessionAdapter._sample_reset_values``
-    path: same ``ResetConfig.sample`` seeds and ``resolve_reset_values`` mapping.
-    """
-
     if not robot_spec.reset:
         return None
     selected_ids = torch.nonzero(reset_mask.to(device="cpu", dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
@@ -260,8 +227,6 @@ def sample_robot_reset_event(
     episode_index: torch.Tensor,
     generator: torch.Generator | None = None,
 ) -> None:
-    """Reset-mode term: sample distributions and stage them on the Session bridge."""
-
     del generator
     values = sample_robot_reset_distributions(
         robot_spec=robot_spec,
@@ -283,14 +248,6 @@ def reset_root_state_uniform(
     velocity_range: Mapping[str, tuple[float, float]] | None = None,
     generator: torch.Generator,
 ) -> None:
-    """Sample uniform root pose/velocity offsets and pack ``robot_spec.reset`` automatically.
-
-    ``pose_range`` accepts keys in ``{"x", "y", "z", "roll", "pitch", "yaw"}``
-    (metres / radians relative to the reference ``ROOT_POSE``).
-    ``velocity_range`` accepts keys in ``{"x", "y", "z", "roll", "pitch", "yaw"}``
-    (m/s and rad/s relative to the reference ``ROOT_VELOCITY``).
-    """
-
     if not robot_spec.reset:
         return
     valid_keys = {"x", "y", "z", "roll", "pitch", "yaw"}
@@ -376,8 +333,6 @@ def reset_joints_by_offset(
     entity: RobotEntityCfg | None = None,
     generator: torch.Generator,
 ) -> None:
-    """Sample additive uniform joint position/velocity offsets into ``robot_spec.reset``."""
-
     _reset_joints_wire(
         bridge,
         mask,
@@ -400,8 +355,6 @@ def reset_joints_by_scale(
     entity: RobotEntityCfg | None = None,
     generator: torch.Generator,
 ) -> None:
-    """Sample multiplicative uniform joint position/velocity scales into ``robot_spec.reset``."""
-
     _reset_joints_wire(
         bridge,
         mask,
@@ -508,8 +461,6 @@ def randomize_initial_terrain_levels(
     num_levels: int,
     generator: torch.Generator,
 ) -> None:
-    """Startup-mode term: sample terrain levels into ``[0, num_levels)`` per Slot."""
-
     if num_levels < 1:
         raise ValueError("num_levels must be positive")
     num_slots = int(mask.numel())

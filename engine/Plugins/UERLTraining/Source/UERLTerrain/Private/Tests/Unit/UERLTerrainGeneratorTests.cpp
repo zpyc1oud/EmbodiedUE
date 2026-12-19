@@ -97,7 +97,6 @@ bool FUERLTerrainGeneratorsGenerateAndValidateTest::RunTest(const FString& Param
 	if (Patch.Meshes.Num() == 1)
 	{
 		const FUERLTerrainMeshSpec& Mesh = Patch.Meshes[0];
-		// A 2 m square sampled every 0.25 m is a 9x9 vertex grid with 8x8 quads.
 		TestEqual(TEXT("heightfield has all 81 vertices"), Mesh.VerticesMeters.Num(), 81);
 		TestEqual(TEXT("heightfield has 128 complete triangles"), Mesh.Triangles.Num(), 384);
 		if (Mesh.VerticesMeters.Num() == 81)

@@ -1,5 +1,3 @@
-"""Verify atomic Run Manifest recording at the filesystem boundary."""
-
 from pathlib import Path
 
 import pytest
@@ -20,7 +18,6 @@ from uerl.core.config.yaml_loader import load_unique_yaml
 
 
 def _config() -> ResolvedRunConfig:
-    """Build a complete resolved Config for Manifest tests."""
 
     return ResolvedRunConfig(
         task_id="task",
@@ -30,7 +27,7 @@ def _config() -> ResolvedRunConfig:
             environment_id="environment",
             robot_id="robot",
             robot_config_path=Path("cartpole"),
-            terrain_config_path=Path("phantomx/terrain_continuous.yaml"),
+            terrain_config_path=Path("cartpole/terrain_flat.yaml"),
             run_seed=7,
         ),
         task=DirectTaskConfig(state_requirements=("state.value",)),
@@ -41,7 +38,6 @@ def _config() -> ResolvedRunConfig:
 
 
 def _manifest(run_directory: Path) -> RunManifest:
-    """Build a Manifest whose contract is independent of its output directory."""
 
     return RunManifest(
         resolved_config=_config(),
@@ -67,7 +63,7 @@ def test_manifest_identity_excludes_only_local_run_directory(tmp_path: Path) -> 
     first_payload = load_unique_yaml((first_directory / "manifest.yaml").read_text(encoding="utf-8"))
     assert isinstance(first_payload, dict)
     assert first_payload["resolved_config"]["worker"]["robot_config_path"] == "cartpole"
-    assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == ("phantomx/terrain_continuous.yaml")
+    assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == "cartpole/terrain_flat.yaml"
     assert first_payload["git_identity"] == {
         "commit": "a" * 40,
         "ref": "feature/test",
@@ -89,7 +85,6 @@ def test_capture_git_identity_reads_the_source_checkout_outside_current_director
 
 
 def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> None:
-    """Write resolved Config and Manifest as YAML with complete fields."""
 
     run_directory = tmp_path / "run"
     recorder = RunRecorder(run_directory)
@@ -106,7 +101,7 @@ def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> Non
     assert config_payload["task_id"] == "task"
     assert not (run_directory / "resolved_config.json").exists()
     assert not (run_directory / "manifest.json").exists()
-    print(f"[VERIFY] VC-002: yaml_config_and_manifest=WRITTEN hash={manifest_hash}")
+    print(f"[VERIFY] yaml_config_and_manifest=WRITTEN hash={manifest_hash}")
 
 
 @pytest.mark.parametrize("enclosing_checkout", [False, True], ids=["outside-checkout", "inside-unrelated-checkout"])

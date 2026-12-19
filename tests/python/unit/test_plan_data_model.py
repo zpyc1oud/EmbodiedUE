@@ -1,5 +1,3 @@
-"""Verify observation/action plan data model and JSON codec."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -51,16 +49,12 @@ def _valid_observation_payload() -> dict[str, Any]:
     }
 
 
-def test_ac_py_unit_plan_001_to_json_from_json_round_trip_preserves_op_sequence() -> None:
-    """AC_PY_UNIT_PLAN_001: round-trip is identical, including ops sequence."""
+def test_to_json_from_json_round_trip_preserves_op_sequence() -> None:
 
-    # Arrange
     original = ObservationPlan.from_json(_valid_observation_payload())
 
-    # Act
     restored = ObservationPlan.from_json(original.to_json())
 
-    # Assert
     assert restored == original
     assert [op.op for op in restored.ops] == ["select", "select", "concat"]
     assert [op.output for op in restored.ops] == ["pose", "joint", "policy_vec"]
@@ -70,10 +64,8 @@ def test_ac_py_unit_plan_001_to_json_from_json_round_trip_preserves_op_sequence(
     assert restored.ops[0].params["axes"] == (0, 1, 2)
 
 
-def test_ac_py_unit_plan_002_validate_detects_cycle() -> None:
-    """AC_PY_UNIT_PLAN_002: cyclic op dependencies raise PLAN_CYCLE at construction."""
+def test_validate_detects_cycle() -> None:
 
-    # Arrange / Act / Assert
     with pytest.raises(ConfigError) as exc_info:
         ObservationPlan(
             state_requirements=(),
@@ -88,10 +80,8 @@ def test_ac_py_unit_plan_002_validate_detects_cycle() -> None:
     assert exc_info.value.path == "ops"
 
 
-def test_ac_py_unit_plan_003_validate_detects_non_topological_order() -> None:
-    """AC_PY_UNIT_PLAN_003: forward references raise PLAN_NOT_TOPOLOGICAL."""
+def test_validate_detects_non_topological_order() -> None:
 
-    # Arrange / Act / Assert
     with pytest.raises(ConfigError) as exc_info:
         ObservationPlan(
             state_requirements=(),
@@ -106,10 +96,8 @@ def test_ac_py_unit_plan_003_validate_detects_non_topological_order() -> None:
     assert exc_info.value.path == "ops[0].inputs[0]"
 
 
-def test_ac_py_unit_plan_004_validate_detects_duplicate_unknown_and_group_width() -> None:
-    """AC_PY_UNIT_PLAN_004: duplicate slots, dangling refs, and group width mismatches."""
+def test_validate_detects_duplicate_unknown_and_group_width() -> None:
 
-    # Arrange / Act / Assert — duplicate output
     with pytest.raises(ConfigError) as duplicate:
         ObservationPlan(
             state_requirements=(),
@@ -122,7 +110,6 @@ def test_ac_py_unit_plan_004_validate_detects_duplicate_unknown_and_group_width(
         )
     assert duplicate.value.code == "PLAN_DUPLICATE_SLOT"
 
-    # Arrange / Act / Assert — unknown input slot
     with pytest.raises(ConfigError) as unknown:
         ObservationPlan(
             state_requirements=(),
@@ -132,7 +119,6 @@ def test_ac_py_unit_plan_004_validate_detects_duplicate_unknown_and_group_width(
         )
     assert unknown.value.code == "PLAN_UNKNOWN_SLOT"
 
-    # Arrange / Act / Assert — group width mismatch
     with pytest.raises(ConfigError) as width:
         ObservationPlan(
             state_requirements=("robot.body.base_link.body_pose",),
@@ -143,14 +129,11 @@ def test_ac_py_unit_plan_004_validate_detects_duplicate_unknown_and_group_width(
     assert width.value.code == "PLAN_GROUP_MISMATCH"
 
 
-def test_ac_py_unit_plan_005_plan_version_mismatch_rejects_without_parsing() -> None:
-    """AC_PY_UNIT_PLAN_005: unsupported plan_version raises before accepting ops."""
+def test_plan_version_mismatch_rejects_without_parsing() -> None:
 
-    # Arrange
     payload = _valid_observation_payload()
     payload["plan_version"] = 99
 
-    # Act / Assert
     with pytest.raises(ConfigError) as exc_info:
         ObservationPlan.from_json(payload)
     assert exc_info.value.code == "PLAN_VERSION_MISMATCH"
@@ -158,9 +141,7 @@ def test_ac_py_unit_plan_005_plan_version_mismatch_rejects_without_parsing() -> 
 
 
 def test_action_plan_round_trip_and_validation() -> None:
-    """ActionPlan serializes and rejects unknown command fields at construction."""
 
-    # Arrange
     plan = ActionPlan(
         ops=(
             PlanOp("policy_action", (), "raw", 2, {"width": 2}),
@@ -170,10 +151,8 @@ def test_action_plan_round_trip_and_validation() -> None:
         policy_width=2,
     )
 
-    # Act
     restored = ActionPlan.from_json(plan.to_json())
 
-    # Assert
     assert restored == plan
     with pytest.raises(ConfigError) as exc_info:
         ActionPlan(

@@ -22,7 +22,6 @@
 
 namespace UERLPhysicsResponseTests
 {
-	/** Test-local settings, restored before another Automation case can run. */
 	struct FLockstepSettings
 	{
 		FLockstepSettings()
@@ -61,7 +60,6 @@ namespace UERLPhysicsResponseTests
 		UStaticMeshComponent* Cube = NewObject<UStaticMeshComponent>(Owner);
 		Cube->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 		Cube->SetMobility(EComponentMobility::Movable);
-		// The engine cube is 100 cm wide. Scale each axis by its declared length in metres.
 		Cube->SetWorldScale3D(SizeMeters);
 		Cube->SetWorldLocationAndRotation(FVector(0.0, 0.0, 500.0), FRotator(17.0, 31.0, -13.0));
 		Cube->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -73,12 +71,8 @@ namespace UERLPhysicsResponseTests
 		Cube->SetAngularDamping(0.0f);
 		Cube->SetSimulatePhysics(true);
 		Cube->SetMassOverrideInKg(NAME_None, static_cast<float>(MassKg), true);
-		// An analytic free body must not lose velocity to the engine's sleep
-		// heuristic. Match the production Robot's never-sleep physical policy.
 		if (FBodyInstance* Body = Cube->GetBodyInstance())
 		{
-			// The analytical oracle uses the declared geometric inertia. Engine
-			// inertia conditioning must not silently replace it in joint solves.
 			Body->SetInertiaConditioningEnabled(false);
 			if (FPhysicsActorHandle Handle = Body->GetPhysicsActorHandle())
 			{
@@ -122,7 +116,6 @@ namespace UERLPhysicsResponseTests
 		Joint->SetAngularSwing2Limit(EAngularConstraintMotion::ACM_Locked, 0.0f);
 		Owner->AddInstanceComponent(Joint);
 		Joint->RegisterComponent();
-		// Frame1 is the moving cube; Frame2 is the fixed World anchor at its COM.
 		Joint->SetConstrainedComponents(&Cube, NAME_None, nullptr, NAME_None);
 		Joint->ConstraintInstance.DisableProjection();
 		FUERLActuatorConfig Actuator;

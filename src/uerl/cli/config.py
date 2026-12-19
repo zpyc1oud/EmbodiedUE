@@ -21,7 +21,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args, remaining = parser.parse_known_args(argv)
-    from ..training import build_run_config
+    from ..application.run_config import build_run_config
 
     config = build_run_config(args.task, overrides=parse_overrides(parser, remaining))
     if args.json:

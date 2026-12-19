@@ -40,6 +40,10 @@ namespace UERLPhantomXPhysicsTests
 				FUERLSkeletalMeshRuntimeActuator& A = Result.Actuators.AddDefaulted_GetRef();
 				A.JointName = FName(*FString::Printf(TEXT("%s_%s"), Segment.Key, Leg));
 				A.Stiffness = 25.0;
+				A.TargetMode = TEXT("position");
+				A.Coordinate = TEXT("twist");
+				A.Axis = TEXT("x");
+				A.Unit = TEXT("rad");
 				A.Damping = 0.5;
 				A.EffortLimit = 2.8;
 				A.DefaultPosition = Segment.Value;
@@ -171,9 +175,6 @@ bool FUERLPhantomXPhysicalInventoryTest::RunTest(const FString& Parameters)
 		}
 		else
 		{
-			// Compare the authored geometry/material calculation with the live
-			// solver body. This is a configuration-transfer check, separate from
-			// the analytical force/inertia response fixtures.
 			const double AuthoredMass = Setup->CalculateMass(Mesh);
 			TestTrue(TEXT("authored computed mass reaches the live body"),
 				FMath::IsFinite(AuthoredMass) && AuthoredMass > 0.0
@@ -190,7 +191,6 @@ bool FUERLPhantomXPhysicalInventoryTest::RunTest(const FString& Parameters)
 		const FVector I = Body->GetBodyInertiaTensor() / 10000.0;
 		TestTrue(TEXT("mass and principal inertia are positive and finite"),
 			FMath::IsFinite(Mass) && Mass > 0.0 && !I.ContainsNaN() && I.GetMin() > 0.0);
-		// A realizable rigid-body inertia has principal moments satisfying the triangle inequalities.
 		TestTrue(TEXT("principal inertias satisfy rigid-body triangle inequalities"),
 			I.X <= I.Y + I.Z + 1.0e-8 && I.Y <= I.X + I.Z + 1.0e-8 && I.Z <= I.X + I.Y + 1.0e-8);
 		const FVector ExtentMeters = Body->GetBodyBounds().GetSize() / 100.0;
@@ -204,6 +204,7 @@ bool FUERLPhantomXPhysicalInventoryTest::RunTest(const FString& Parameters)
 			*Setup->BoneName.ToString(), Mass, *I.ToString(), *Body->GetCOMPosition().ToString(),
 			*Body->GetMassSpaceLocal().ToString(), *Body->GetBodyBounds().ToString()));
 	}
+	if (!Tick(*this, *World, 0.005)) { return false; }
 	TSet<FName> Joints;
 	for (FConstraintInstance* C : Mesh->Constraints)
 	{
@@ -246,24 +247,35 @@ bool FUERLPhantomXPhysicalInventoryTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("each constraint refers to physical bodies"), Names.Contains(C->ConstraintBone1) && Names.Contains(C->ConstraintBone2));
 		TestTrue(TEXT("each live joint has a declared actuator"), RobotConfig.Actuators.ContainsByPredicate(
 			[C](const FUERLSkeletalMeshRuntimeActuator& A) { return A.JointName == C->JointName; }));
-		const auto& Drive = C->ProfileInstance.AngularDrive;
-		const auto& AxisDrive = C->GetAngularTwistMotion() != EAngularConstraintMotion::ACM_Locked
-			? Drive.TwistDrive : Drive.SwingDrive;
-		const double ActualKp = AxisDrive.Stiffness * Chaos::ConstraintSettings::AngularDriveStiffnessScale() / 10000.0;
-		const double ActualKd = AxisDrive.Damping * Chaos::ConstraintSettings::AngularDriveDampingScale() / 10000.0;
+		const FPhysicsConstraintHandle& Ref = C->GetPhysicsConstraintRef();
+		const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
+			? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+		const auto* SolverJoint = Proxy ? Proxy->GetHandle() : nullptr;
+		if (!TestNotNull(TEXT("every live PhantomX joint reaches Chaos PT drive handle"), SolverJoint)) { return false; }
+		const Chaos::FPBDJointSettings& JointSettings = SolverJoint->GetSettings();
+		const bool bTwist = C->GetAngularTwistMotion() != EAngularConstraintMotion::ACM_Locked;
+		TestTrue(TEXT("PT drive enable flags match single revolute coordinate"),
+			JointSettings.bAngularTwistPositionDriveEnabled == bTwist
+			&& JointSettings.bAngularSwingPositionDriveEnabled == !bTwist
+			&& JointSettings.bAngularTwistVelocityDriveEnabled == bTwist
+			&& JointSettings.bAngularSwingVelocityDriveEnabled == !bTwist
+			&& !JointSettings.bAngularSLerpPositionDriveEnabled
+			&& !JointSettings.bAngularSLerpVelocityDriveEnabled);
+		const double ActualKp = JointSettings.AngularDriveStiffness.X / 10000.0;
+		const double ActualKd = JointSettings.AngularDriveDamping.X / 10000.0;
+		const double ActualMaxTorque = JointSettings.AngularDriveMaxTorque.X / 10000.0;
 		AddInfo(FString::Printf(TEXT("[PHYSICS_INVENTORY] joint=%s motions_xyz=%d,%d,%d swing1=%d swing2=%d limits_deg=%.6f,%.6f,%.6f"),
 			*C->JointName.ToString(), int32(C->GetLinearXMotion()), int32(C->GetLinearYMotion()), int32(C->GetLinearZMotion()),
 			int32(C->GetAngularSwing1Motion()), int32(C->GetAngularSwing2Motion()), C->GetAngularTwistLimit(),
 			C->GetAngularSwing1Limit(), C->GetAngularSwing2Limit()));
-		TestTrue(TEXT("declared SI stiffness reaches every PhantomX joint drive"), FMath::Abs(ActualKp - 25.0) < 1.0e-4);
-		TestTrue(TEXT("declared SI damping reaches every PhantomX joint drive"), FMath::Abs(ActualKd - 0.5) < 1.0e-5);
-		TestTrue(TEXT("every live drive uses the declared force-mode torque cap"),
-			!Drive.bAccelerationMode && FMath::Abs(AxisDrive.MaxForce / 10000.0 - 2.8) < 1.0e-5);
+		TestTrue(TEXT("declared SI stiffness reaches every PhantomX PT joint drive"), FMath::Abs(ActualKp - 25.0) < 1.0e-4);
+		TestTrue(TEXT("declared SI damping reaches every PhantomX PT joint drive"), FMath::Abs(ActualKd - 0.5) < 1.0e-5);
+		TestTrue(TEXT("every live PT drive uses the declared force-mode torque cap"),
+			JointSettings.AngularDriveForceMode == Chaos::EJointForceMode::Force
+			&& FMath::Abs(ActualMaxTorque - 2.8) < 1.0e-5);
 		AddInfo(FString::Printf(TEXT("[PHYSICS_INVENTORY] joint=%s effective_kp_nm_rad=%.9f effective_kd_nm_s_rad=%.9f cap_nm=%.9f target=%s"),
-			*C->JointName.ToString(), ActualKp, ActualKd, AxisDrive.MaxForce / 10000.0, *Drive.OrientationTarget.ToString()));
-		FVector SolverTarget;
-		FPhysicsInterface::GetDriveAngularVelocity(C->GetPhysicsConstraintRef(), SolverTarget);
-		TestTrue(TEXT("zero requested drive speed reaches the solver"), SolverTarget.Size() < 1.0e-8);
+			*C->JointName.ToString(), ActualKp, ActualKd, ActualMaxTorque, *JointSettings.AngularDrivePositionTarget.ToString()));
+		TestTrue(TEXT("zero requested drive speed reaches the solver"), JointSettings.AngularDriveVelocityTarget.Size() < 1.0e-8);
 		TestFalse(TEXT("Robot physics disables position-only joint projection"), C->IsProjectionEnabled());
 		AddInfo(FString::Printf(TEXT("[PHYSICS_INVENTORY] joint=%s child=%s parent=%s twist_motion=%d twist_limit_deg=%.6f projection=%d mass_conditioning=%d frame1=%s frame2=%s"),
 			*C->JointName.ToString(), *C->ConstraintBone1.ToString(), *C->ConstraintBone2.ToString(),
@@ -335,12 +347,9 @@ bool FUERLPhantomXStateConsistencyTest::RunTest(const FString& Parameters)
 		if (!SaveTrace(*this, FString::Printf(TEXT("phantomx-D%d"), Decimation), Trace)) { return false; }
 		for (int32 J = 0; J < 18; ++J)
 		{
-			// Include a first-order variation budget and an absolute six-second
-			// drift allowance. A persistent stationary q/nonzero qdot cannot pass.
 			const double Tolerance = 0.008 + 0.5 * Dt * Variation[J];
 			const FString Label = FString::Printf(TEXT("%s D%d position change agrees with solver-step velocity integral"),
 				*RobotConfig.Actuators[J].JointName.ToString(), Decimation);
-			// A later opposite error or noisy section cannot erase an earlier failure.
 			TestTrue(*Label, MaximumPrefixExcess[J] <= 0.0);
 			AddInfo(FString::Printf(TEXT("[PHYSICS_ORACLE] joint=%s D=%d delta_q=%.9f integral_qd=%.9f tolerance=%.9f max_prefix_error=%.9f max_prefix_excess=%.9f"),
 				*RobotConfig.Actuators[J].JointName.ToString(), Decimation, DeltaQ[J], IntegratedW[J], Tolerance,
@@ -404,8 +413,6 @@ bool FUERLPhantomXMomentumTest::RunTest(const FString& Parameters)
 		if (!Tick(*this, *World, 0.005)) { return false; }
 		for (int32 Index = 0; Index < Mesh->Bodies.Num(); ++Index)
 		{
-			// One centimetre permits initial joint correction but rejects a stale
-			// placement that moves the suspended three-metre fixture to the origin.
 			TestTrue(TEXT("first solver step preserves each body's initial placement"),
 				(Mesh->Bodies[Index]->GetCOMPosition() - InitialBodyCOMs[Index]).Size() < 1.0);
 		}
@@ -479,9 +486,7 @@ bool FUERLPhantomXNamedRoutingTest::RunTest(const FString& Parameters)
 			const bool Swing2 = C->GetAngularSwing2Motion() != EAngularConstraintMotion::ACM_Locked;
 			if (!TestTrue(TEXT("the physical joint has exactly one angular coordinate"),
 				static_cast<int32>(Twist) + static_cast<int32>(Swing1) + static_cast<int32>(Swing2) == 1)) { return false; }
-			// Literal Chaos axis convention; do not use the production axis resolver.
 			const FVector LocalAxis = Twist ? FVector::XAxisVector : Swing1 ? FVector::ZAxisVector : FVector::YAxisVector;
-			// Read the solver-owned drive after the completed synchronous Tick.
 			const FPhysicsConstraintHandle& Ref = C->GetPhysicsConstraintRef();
 			const auto* Proxy = Ref.IsValid() && Ref.Constraint->IsType(Chaos::EConstraintType::JointConstraintType)
 				? static_cast<Chaos::FJointConstraint*>(Ref.Constraint)->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
@@ -569,8 +574,6 @@ bool FUERLPhantomXSupportBalanceTest::RunTest(const FString& Parameters)
 	double MaximumSupport = 0.0;
 	for (int32 Step = 0; Step < FMath::RoundToInt(2.0 / Dt); ++Step)
 	{
-		// Gravity acts during the step at the pre-step COM. Integrate its
-		// moment about a fixed origin, not a changing support centroid.
 		for (FName Name : BodyNames)
 		{
 			const auto* Body = Mesh->GetBodyInstance(Name);
@@ -608,8 +611,6 @@ bool FUERLPhantomXSupportBalanceTest::RunTest(const FString& Parameters)
 				StepImpulse += J;
 			}
 		});
-		// A D4 observation describes the final solver step, not an average
-		// obtained by dividing that step's impulse by a four-step window.
 		if (Step % 4 == 3)
 		{
 			Runtime.SamplePhysicsContacts(Dt);
@@ -647,7 +648,6 @@ bool FUERLPhantomXSupportBalanceTest::RunTest(const FString& Parameters)
 	const FVector AngularChange = After.Angular - Before.Angular
 		- FVector::CrossProduct(Origin, After.Linear - Before.Linear);
 	const FVector ExternalAngularImpulse = ContactAngularImpulse + GravityAngularImpulse;
-	// 5 mN m absolute plus 3% of gravity moment, fixed before execution.
 	const double MomentBudget = 0.005 + 0.03 * GravityAngularImpulse.Size() / Duration;
 	TestTrue(TEXT("per-point contact and gravity moments explain whole-body angular momentum change"),
 		Matches(AngularChange, ExternalAngularImpulse, MomentBudget * Duration));
@@ -699,8 +699,6 @@ bool FUERLGeometricSupportWithoutForceTest::RunTest(const FString& Parameters)
     FBodyInstance* Base = Mesh ? Mesh->GetBodyInstance(FName(TEXT("base_link"))) : nullptr;
     if (!Mesh || !Base) { AddError(TEXT("missing physical PhantomX base")); return false; }
     for (FBodyInstance* Body : Mesh->Bodies) { if (Body) { Body->SetEnableGravity(false); } }
-    // A query-only surface 1 cm below a hovering body cannot generate a Chaos
-    // solver impulse, so both Contact and ContactForce must remain zero.
     const FVector ResetCOM = Base->GetCOMPosition();
     const double SurfaceZ = Base->GetBodyBounds().Min.Z - 1.0;
     Plane->SetWorldLocation(FVector(0.0, 0.0, SurfaceZ - 10.0));
@@ -710,7 +708,7 @@ bool FUERLGeometricSupportWithoutForceTest::RunTest(const FString& Parameters)
         if (!Tick(*this, *World, 0.005)) { return false; }
         Runtime.SamplePhysicsContacts(0.005);
         TestTrue(TEXT("the first solver steps preserve the explicit gravity-free reset placement"),
-            (Base->GetCOMPosition() - ResetCOM).Size() < 1.0); // 1 cm allows internal settling, not a lost 3 m reset
+            (Base->GetCOMPosition() - ResetCOM).Size() < 1.0);
         const FBox CurrentBounds = Base->GetBodyBounds();
         const FVector ProbeCenter(Base->GetUnrealWorldTransform().GetLocation().X,
             Base->GetUnrealWorldTransform().GetLocation().Y, CurrentBounds.Min.Z);
@@ -748,7 +746,6 @@ bool FUERLPhantomXBodyFeedbackTest::RunTest(const FString& Parameters)
     if (!World) { AddError(TEXT("missing articulated feedback World")); return false; }
     auto RobotConfig = Config(3.0);
     RobotConfig.Observations.Reset();
-    // Exercise nonidentity field order, including articulated children.
     TArray<FName> Names;
     for (int32 J = RobotConfig.Actuators.Num() - 1; J >= 0; --J) { Names.Add(RobotConfig.Actuators[J].JointName); }
     for (FName Name : Names)
@@ -766,8 +763,6 @@ bool FUERLPhantomXBodyFeedbackTest::RunTest(const FString& Parameters)
     const FVector Omega(0.2, 0.3, -0.4);
     const FVector Translation(0.3, -0.2, 0.1);
     const FVector Origin(0.0, 0.0, 3.0);
-    // Test-local offset guarantees that using COM velocity as link-origin
-    // velocity is observable, even if a future asset centers every body.
     Mesh->SetCenterOfMass(FVector(2.0, -1.0, 3.0), Names[0]);
     for (FBodyInstance* Body : Mesh->Bodies)
     {
@@ -806,8 +801,6 @@ bool FUERLPhantomXBodyFeedbackTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("named child pose feedback uses the declared SI link frame"),
                 Matches(Position, Link.GetLocation() / 100.0, 1.0e-5)
                 && Rotation.GetNormalized().AngularDistance(Link.GetRotation().GetNormalized()) < 1.0e-5);
-            // The current body-linear-velocity field is COM velocity. Do not
-            // compare it with the derivative of an offset link-origin pose.
             TestTrue(TEXT("named body velocity feedback preserves COM and angular semantics"),
                 Matches(ReportedV, V, 1.0e-5) && Matches(ReportedW, W, 1.0e-5));
         }

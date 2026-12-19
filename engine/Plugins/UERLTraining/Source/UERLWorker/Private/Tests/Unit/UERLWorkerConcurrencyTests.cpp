@@ -187,7 +187,6 @@ bool FUERLWorkerSubmitAndWaitTimeoutSafetyTest::RunTest(const FString& Parameter
 		bTimedOutOk.Store(Request.bOk);
 		TimeoutErrorCode.Store(Request.ErrorCode);
 
-		// Poison and destroy caller-owned buffers immediately after timeout.
 		FMemory::Memset(CallerActions->GetData(), 0xDD, CallerActions->Num() * sizeof(float));
 		FMemory::Memset(CallerStates->GetData(), 0xDD, CallerStates->Num() * sizeof(float));
 		FMemory::Memset(CallerFaults->GetData(), 0xDD, CallerFaults->Num() * sizeof(uint8));
@@ -216,7 +215,6 @@ bool FUERLWorkerSubmitAndWaitTimeoutSafetyTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("runtime marks request cancelled after timeout"), Runtime.IsRequestCancelled());
 	TestTrue(TEXT("runtime marks bridge disconnected after timeout"), Runtime.IsBridgeDisconnected());
 
-	// Advance GameThread frame after caller buffers are destroyed: must abort cleanly without writing back.
 	TestFalse(TEXT("ApplyActiveCommands aborts cleanly after timeout"), Runtime.ApplyActiveCommands());
 	Runtime.FinishActiveStep();
 	Runtime.CompleteRequestForTest(TakenRequest);
@@ -304,7 +302,7 @@ bool FUERLWorkerAtomicPortFileTest::RunTest(const FString& Parameters)
 
 	Runtime.Deactivate();
 	TestEqual(TEXT("GetBoundPort resets to 0 after Deactivate"), Runtime.GetBoundPort(), 0);
-	IFileManager::Get().DeleteDirectory(*TestDir, /*RequireExists=*/false, /*Tree=*/true);
+	IFileManager::Get().DeleteDirectory(*TestDir, false, true);
 	AddInfo(TEXT("[VERIFY] PR-3: Worker runtime publishes Port=0 bound port atomically via -uerlportfile"));
 	return true;
 }

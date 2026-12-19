@@ -1,5 +1,3 @@
-"""Unit tests for PlanExecutor observation assembly."""
-
 from __future__ import annotations
 
 import pytest
@@ -26,10 +24,8 @@ def _select_concat_plan() -> ObservationPlan:
     )
 
 
-def test_ac_py_unit_ops_002_select_by_field_missing_raises() -> None:
-    """AC_PY_UNIT_OPS_002: select by field name; missing field raises (no zero-fill)."""
+def test_select_by_field_missing_raises() -> None:
 
-    # Arrange
     plan = ObservationPlan(
         state_requirements=(POSE_FIELD,),
         ops=(PlanOp("select", (), "pose", 7, {"field": POSE_FIELD}),),
@@ -39,23 +35,18 @@ def test_ac_py_unit_ops_002_select_by_field_missing_raises() -> None:
     executor = PlanExecutor(plan)
     pose = torch.arange(7, dtype=torch.float32).unsqueeze(0)
 
-    # Act
     out = executor.execute(PlanInputs(raw_state={POSE_FIELD: pose}))
 
-    # Assert — selected by field name
     assert torch.equal(out["policy"], pose)
 
-    # Act / Assert — missing field raises, does not zero-fill
     with pytest.raises(ConfigError) as exc_info:
         executor.execute(PlanInputs(raw_state={}))
     assert exc_info.value.code == "OP_MISSING_FIELD"
     assert POSE_FIELD in str(exc_info.value)
 
 
-def test_ac_py_unit_ops_003_concat_order_with_distinguishable_widths() -> None:
-    """AC_PY_UNIT_OPS_003: concat preserves input order (not only total width)."""
+def test_concat_order_with_distinguishable_widths() -> None:
 
-    # Arrange — three distinguishable widths with unique marker values
     plan = ObservationPlan(
         state_requirements=("a", "b", "c"),
         ops=(
@@ -68,24 +59,19 @@ def test_ac_py_unit_ops_003_concat_order_with_distinguishable_widths() -> None:
         group_widths={"policy": 6},
     )
     executor = PlanExecutor(plan)
-    # Markers: a=[10,11], b=[20,21,22], c=[30] — order errors cannot hide behind sum
     raw = {
         "a": torch.tensor([[10.0, 11.0]]),
         "b": torch.tensor([[20.0, 21.0, 22.0]]),
         "c": torch.tensor([[30.0]]),
     }
 
-    # Act
     out = executor.execute(PlanInputs(raw_state=raw))
 
-    # Assert
     assert torch.equal(out["policy"], torch.tensor([[10.0, 11.0, 20.0, 21.0, 22.0, 30.0]]))
 
 
-def test_ac_py_unit_ops_004_declared_vs_actual_width_mismatch_raises() -> None:
-    """AC_PY_UNIT_OPS_004: declared width vs actual output mismatch raises."""
+def test_declared_vs_actual_width_mismatch_raises() -> None:
 
-    # Arrange / Act / Assert — construct-time: concat derived width != declared
     with pytest.raises(ConfigError) as construct:
         PlanExecutor(
             ObservationPlan(
@@ -93,7 +79,6 @@ def test_ac_py_unit_ops_004_declared_vs_actual_width_mismatch_raises() -> None:
                 ops=(
                     PlanOp("select", (), "s_a", 2, {"field": "a"}),
                     PlanOp("select", (), "s_b", 3, {"field": "b"}),
-                    # declared 4 but inputs sum to 5
                     PlanOp("concat", ("s_a", "s_b"), "out", 4),
                 ),
                 groups={"policy": ("out",)},
@@ -102,7 +87,6 @@ def test_ac_py_unit_ops_004_declared_vs_actual_width_mismatch_raises() -> None:
         )
     assert construct.value.code == "OP_WIDTH"
 
-    # Arrange — construct ok, runtime select field has wrong last dim
     executor = PlanExecutor(
         ObservationPlan(
             state_requirements=(POSE_FIELD,),
@@ -113,23 +97,19 @@ def test_ac_py_unit_ops_004_declared_vs_actual_width_mismatch_raises() -> None:
     )
     wrong = torch.zeros(1, 3)
 
-    # Act / Assert — no silent broadcast
     with pytest.raises(ConfigError) as runtime:
         executor.execute(PlanInputs(raw_state={POSE_FIELD: wrong}))
     assert runtime.value.code == "OP_WIDTH"
 
 
-def test_ac_py_unit_ops_005_batch_dim_single_and_multi_row() -> None:
-    """AC_PY_UNIT_OPS_005: multi-row equals stacked single-row evaluations."""
+def test_batch_dim_single_and_multi_row() -> None:
 
-    # Arrange
     executor = PlanExecutor(_select_concat_plan())
     row0_pose = torch.arange(7, dtype=torch.float32)
     row1_pose = torch.arange(7, dtype=torch.float32) + 10.0
     row0_joint = torch.tensor([0.5])
     row1_joint = torch.tensor([1.5])
 
-    # Act — single-row
     single0 = executor.execute(
         PlanInputs(
             raw_state={
@@ -155,10 +135,8 @@ def test_ac_py_unit_ops_005_batch_dim_single_and_multi_row() -> None:
         )
     )
 
-    # Assert shapes
     assert single0["policy"].shape == (1, 8)
     assert multi["policy"].shape == (2, 8)
-    # Multi-row rows equal single-row evaluations (catches false broadcast greens)
     assert torch.equal(multi["policy"][0], single0["policy"][0])
     assert torch.equal(multi["policy"][1], single1["policy"][0])
     assert torch.equal(multi["debug"][0], single0["debug"][0])
@@ -166,7 +144,6 @@ def test_ac_py_unit_ops_005_batch_dim_single_and_multi_row() -> None:
 
 
 def test_empty_plan_returns_empty_groups() -> None:
-    """Empty plan (zero ops, zero groups) constructs and returns {}."""
 
     executor = PlanExecutor(
         ObservationPlan(
@@ -189,38 +166,29 @@ def _previous_action_plan(width: int = 3) -> ObservationPlan:
 
 
 def test_previous_action_first_frame_after_episode_reset_is_zeros() -> None:
-    """After episode reset, first execute sees previous_action all zeros."""
 
-    # Arrange — env contract: reset supplies a zero vector, not None
     executor = PlanExecutor(_previous_action_plan(3))
     zeros = torch.zeros(1, 3)
 
-    # Act
     out = executor.execute(PlanInputs(raw_state={}, previous_action=zeros))
 
-    # Assert
     assert torch.equal(out["policy"], zeros)
 
 
 def test_previous_action_reset_clears_nonzero_residue() -> None:
-    """Nonzero previous_action then reset zeros — no residue across episodes."""
 
-    # Arrange
     executor = PlanExecutor(_previous_action_plan(3))
     nonzero = torch.tensor([[0.5, -0.25, 1.0]])
     zeros = torch.zeros(1, 3)
 
-    # Act — write nonzero, then "reset" with zeros
     mid = executor.execute(PlanInputs(raw_state={}, previous_action=nonzero))
     after_reset = executor.execute(PlanInputs(raw_state={}, previous_action=zeros))
 
-    # Assert
     assert torch.equal(mid["policy"], nonzero)
     assert torch.equal(after_reset["policy"], zeros)
 
 
 def test_command_channel_width_mismatch_fails_at_compile() -> None:
-    """Command plan width vs channels() mismatch raises at PlanExecutor construction."""
 
     plan = ObservationPlan(
         state_requirements=(),
@@ -236,7 +204,6 @@ def test_command_channel_width_mismatch_fails_at_compile() -> None:
 
 
 def test_command_channel_missing_fails_at_execute() -> None:
-    """Missing command channel raises at execute (not compile); message names channel."""
 
     plan = ObservationPlan(
         state_requirements=(),
@@ -262,7 +229,6 @@ def _control_frame_dt_plan(scale: float = 100.0, width: int = 1) -> ObservationP
 
 
 def test_control_frame_dt_source_is_stateless_and_scaled() -> None:
-    """AC-019/022: source maps each supplied interval independently."""
 
     executor = PlanExecutor(_control_frame_dt_plan())
     first = torch.tensor([[0.005], [0.035]])
@@ -280,7 +246,6 @@ def test_control_frame_dt_source_is_stateless_and_scaled() -> None:
 
 @pytest.mark.parametrize("scale", [0.0, float("nan"), float("inf")])
 def test_control_frame_dt_rejects_invalid_scale_at_compile(scale: float) -> None:
-    """AC-020: scale must be finite and non-zero at Compile."""
 
     with pytest.raises(ConfigError, match=r"control_frame_dt.*scale"):
         PlanExecutor(_control_frame_dt_plan(scale))
@@ -304,7 +269,6 @@ def test_control_frame_dt_missing_scale_rejected_at_compile() -> None:
 def test_control_frame_dt_rejects_missing_or_invalid_runtime_value(
     value: torch.Tensor | None,
 ) -> None:
-    """AC-021: missing, non-finite, and non-positive intervals fail at Execute."""
 
     executor = PlanExecutor(_control_frame_dt_plan())
     with pytest.raises(ConfigError, match="control_frame_dt"):

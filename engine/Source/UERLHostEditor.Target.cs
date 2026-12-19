@@ -1,4 +1,3 @@
-// UERLHost 编辑器与命令行测试 Target。
 using UnrealBuildTool;
 using System.Collections.Generic;
 

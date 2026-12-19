@@ -55,7 +55,6 @@ namespace UERLPolicyParityTestsPrivate
 
 	bool CollectOperatorCasePaths(const FString& CorpusRoot, TArray<FString>& OutPaths, FString& OutError)
 	{
-		// Traverse cases/<category>/*.json — skip structure/artifact (different schema).
 		TArray<FString> CategoryDirs;
 		IFileManager::Get().FindFiles(CategoryDirs, *FPaths::Combine(CorpusRoot, TEXT("*")), false, true);
 		CategoryDirs.Sort();
@@ -609,4 +608,4 @@ bool FUERLPolicyActionPlanParityCorpusTest::RunTest(const FString& Parameters)
 	return bAllOk;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

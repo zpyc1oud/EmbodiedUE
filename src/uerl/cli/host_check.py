@@ -35,9 +35,10 @@ def run_host_check(args: argparse.Namespace) -> int:
         return 1
     report = check_host(profile, robot_ids=tuple(vars(args).get("robots", ())))
     selected = {
+        "ue_root": str(profile.ue_root),
         "ue_executable": str(profile.ue_executable),
         "project": str(profile.project),
-        "profile_path": str(profile.profile_path),
+        "config_path": str(profile.config_path),
         "sources": profile.sources,
     }
     scope = (
@@ -60,8 +61,8 @@ def run_host_check(args: argparse.Namespace) -> int:
         )
     else:
         print(scope)
-        print(f"platform={sys.platform} profile={profile.profile_path}")
-        for field in ("ue_executable", "project"):
+        print(f"platform={sys.platform} config={profile.config_path}")
+        for field in ("ue_root", "ue_executable", "project"):
             print(f"{field}={selected[field]} source={profile.sources[field]}")
         for check in report.checks:
             print(f"[{'PASS' if check.ok else 'FAIL'}] {check.code}: {check.path}: {check.message}")

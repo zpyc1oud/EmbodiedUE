@@ -241,7 +241,6 @@ bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("registered movement details show the assignment prompt"), MovementText.Contains(TEXT("Assign a DefaultBehavior")));
 	TestTrue(TEXT("registered movement details show the nav button"), MovementText.Contains(TEXT("Estimate Nav Props")));
 
-	// Verify live status banner refresh + EditCondition transition on UUERLRobotMovementComponent speed overrides.
 	const TSharedRef<FScopedDeployPhysicsOverride> PhysicsGuard = MakeShared<FScopedDeployPhysicsOverride>();
 	UUERLRobotMovementComponent* ReadyMovement = NewObject<UUERLRobotMovementComponent>();
 	ReadyMovement->DefaultBehavior = Shipped;
@@ -347,7 +346,6 @@ bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("movement details do not label a runtime fault as ready"), MovementText.Contains(TEXT("[READY]")));
 	TestFalse(TEXT("physical details do not label a runtime fault as ready"), PhysicalText.Contains(TEXT("[READY]")));
 
-	// Verify early missing-TargetMesh activation fault surfaces in Details before Start() runs.
 	UUERLPolicyAsset* NoMeshAsset = DuplicateObject(Asset, GetTransientPackage());
 	NoMeshAsset->TargetMesh = nullptr;
 	Physical->PolicyAsset = NoMeshAsset;
@@ -358,7 +356,6 @@ bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("details show [FAULTED] for early activation failure"), EarlyFaultText.Contains(TEXT("[FAULTED]")));
 	TestTrue(TEXT("details expose missing-TargetMesh error"), EarlyFaultText.Contains(TEXT("PolicyAsset has no TargetMesh assigned")));
 
-	// Tear down the preview world cleanly before running a full GC purge while row generators still hold status lambdas.
 	Scene.Reset();
 	CollectGarbage(RF_NoFlags, true);
 	const FString DestroyedMovementText = ReadCustomDetailsText(*MovementRows);

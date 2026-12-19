@@ -1,5 +1,3 @@
-"""Pure validation and ONNX-shape helpers for ``uerl.policy`` artifacts."""
-
 from __future__ import annotations
 
 import math
@@ -41,7 +39,6 @@ def _feature_dim(value_infos: Any, *, path: str) -> int:
             code="ARTIFACT_ONNX_INVALID",
             path=path,
         )
-    # Feature dim is the last axis; leading dims may be dynamic batch.
     feature = dims[-1]
     if feature.dim_value <= 0:
         raise ConfigError(

@@ -1,8 +1,10 @@
 #include "Chaos/UERLChaosSlotRegistry.h"
 
 #include "Chaos/KinematicTargets.h"
+#include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/RigidParticles.h"
 #include "Chaos/UERLGroundQuery.h"
+#include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -13,6 +15,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "ReferenceSkeleton.h"
 #include "UERLGenericRobotAssetLoader.h"
@@ -51,7 +54,7 @@ namespace
 		return true;
 	}
 
-	bool ValidateActuatorOverrides(const FUERLPhysicsModel& Model, FString& OutError)
+	bool ValidateActuatorOverrides(const FUERLCompiledRobotModel& Model, FString& OutError)
 	{
 		const int32 Expected = Model.NumSlots * Model.Actuators.Num();
 		return ValidateNonNegativeFloatArray(Model.ActuatorStiffness, Expected, false, TEXT("ActuatorStiffness"), OutError)
@@ -59,7 +62,7 @@ namespace
 			&& ValidateNonNegativeFloatArray(Model.ActuatorEffortLimit, Expected, false, TEXT("ActuatorEffortLimit"), OutError);
 	}
 
-	bool ValidateMassOverrides(const FUERLPhysicsModel& Model, FString& OutError)
+	bool ValidateMassOverrides(const FUERLCompiledRobotModel& Model, FString& OutError)
 	{
 		const int32 Expected = Model.NumSlots * Model.BodiesPerSlot;
 		if (!ValidateNonNegativeFloatArray(Model.BodyMassScales, Expected, true, TEXT("BodyMassScales"), OutError))
@@ -98,8 +101,19 @@ namespace
 		return Result;
 	}
 
+	const Chaos::FJointConstraintPhysicsProxy* ResolveJointProxyIdentity(const FConstraintInstance& Constraint)
+	{
+		const FPhysicsConstraintHandle& HandleRef = Constraint.ConstraintHandle;
+		if (!HandleRef.IsValid() || !HandleRef.Constraint->IsType(Chaos::EConstraintType::JointConstraintType))
+		{
+			return nullptr;
+		}
+		Chaos::FJointConstraint* JointConstraint = static_cast<Chaos::FJointConstraint*>(HandleRef.Constraint);
+		return JointConstraint->GetProxy<Chaos::FJointConstraintPhysicsProxy>();
+	}
+
 	FUERLCollisionIsolation ResolveSlotCollisionIsolation(
-		const FUERLPhysicsModel& Model,
+		const FUERLCompiledRobotModel& Model,
 		int32 SlotIdx,
 		const FUERLSlotRuntimeBinding& Binding)
 	{
@@ -127,6 +141,12 @@ namespace
 	}
 }
 
+TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> GetUERLChaosJointLifetime(const FConstraintInstance& Constraint)
+{
+	const auto* Proxy = ResolveJointProxyIdentity(Constraint);
+	return Proxy ? Proxy->GetSyncTimestamp() : nullptr;
+}
+
 void FUERLChaosSlotLease::CaptureAndApply(
 	UWorld& World,
 	USkeletalMeshComponent& InComponent,
@@ -137,12 +157,11 @@ void FUERLChaosSlotLease::CaptureAndApply(
 	Component = &InComponent;
 	if (bSaveOriginal && !bActive)
 	{
-		SavedSleepTypes.Reset();
-		SavedIterations.Reset();
-		SavedMasses.Reset();
+		SavedBodies.Reset();
 		SavedPhysMaterialOverride.Reset(InComponent.GetPhysicsMaterialOverride());
 		bHasSavedPhysMaterialOverride = true;
 		bActive = true;
+		TArray<TPair<int32, FPhysicsActorHandle>, TInlineAllocator<16>> GroupHandles;
 		for (const FName BodyName : BodyNames)
 		{
 			FBodyInstance* Body = InComponent.GetBodyInstance(BodyName);
@@ -151,18 +170,39 @@ void FUERLChaosSlotLease::CaptureAndApply(
 			{
 				continue;
 			}
+			FSavedBodyState& Saved = SavedBodies.AddDefaulted_GetRef();
+			Saved.BodyName = BodyName;
+			Saved.BodyLifetime = Handle->GetSyncTimestamp();
 			auto& PhysicsBody = Handle->GetGameThreadAPI();
-			SavedSleepTypes.Emplace(BodyName, static_cast<uint8>(PhysicsBody.SleepType()));
-			SavedMasses.Add({ BodyName, Body->MassScale, Body->COMNudge });
+			Saved.SleepType = static_cast<uint8>(PhysicsBody.SleepType());
+			Saved.MassScale = Body->MassScale;
+			Saved.COMNudge = Body->COMNudge;
 			const Chaos::EObjectStateType State = PhysicsBody.ObjectState();
 			if (State == Chaos::EObjectStateType::Dynamic || State == Chaos::EObjectStateType::Sleeping)
 			{
-				SavedIterations.Add({
-					BodyName,
-					Body->PositionSolverIterationCount,
-					Body->VelocitySolverIterationCount,
-					Body->ProjectionSolverIterationCount,
-					Body->GetPositionSolverIterationCount() >= 0,
+				Saved.bHasIterations = true;
+				Saved.PositionIterations = Body->PositionSolverIterationCount;
+				Saved.VelocityIterations = Body->VelocitySolverIterationCount;
+				Saved.ProjectionIterations = Body->ProjectionSolverIterationCount;
+				Saved.bOverrideIterations = Body->GetPositionSolverIterationCount() >= 0;
+			}
+			GroupHandles.Emplace(SavedBodies.Num() - 1, Handle);
+		}
+		if (!GroupHandles.IsEmpty())
+		{
+			if (FPhysScene* Scene = World.GetPhysicsScene())
+			{
+				FPhysicsCommand::ExecuteRead(Scene, [&]()
+				{
+					for (const TPair<int32, FPhysicsActorHandle>& Entry : GroupHandles)
+					{
+						Chaos::FGeometryParticle* ParticleBase = Entry.Value->GetParticle_LowLevel();
+						if (Chaos::FPBDRigidParticle* Particle = ParticleBase ? ParticleBase->CastToRigidParticle() : nullptr)
+						{
+							SavedBodies[Entry.Key].bHasCollisionGroup = true;
+							SavedBodies[Entry.Key].CollisionGroup = Particle->CollisionGroup();
+						}
+					}
 				});
 			}
 		}
@@ -225,42 +265,58 @@ void FUERLChaosSlotLease::Release()
 	USkeletalMeshComponent* Comp = Component.Get();
 	if (!Comp)
 	{
-		SavedSleepTypes.Reset();
-		SavedIterations.Reset();
-		SavedMasses.Reset();
+		SavedBodies.Reset();
 		SavedPhysMaterialOverride.Reset();
 		bHasSavedPhysMaterialOverride = false;
 		return;
 	}
-	for (const TPair<FName, uint8>& Entry : SavedSleepTypes)
+	TArray<TPair<FPhysicsActorHandle, int32>, TInlineAllocator<16>> RestoreGroups;
+	for (const FSavedBodyState& Saved : SavedBodies)
 	{
-		const FBodyInstance* Body = Comp->GetBodyInstance(Entry.Key);
-		if (FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr)
+		FBodyInstance* Body = Comp->GetBodyInstance(Saved.BodyName);
+		FPhysicsActorHandle Handle = Body ? Body->GetPhysicsActorHandle() : nullptr;
+		if (!Body || !Handle || !Saved.BodyLifetime || Saved.BodyLifetime != Handle->GetSyncTimestamp())
 		{
-			Handle->GetGameThreadAPI().SetSleepType(static_cast<Chaos::ESleepType>(Entry.Value));
+			continue;
 		}
-	}
-	for (const FSavedBodyIterations& Saved : SavedIterations)
-	{
-		if (FBodyInstance* Body = Comp->GetBodyInstance(Saved.BodyName))
+		Handle->GetGameThreadAPI().SetSleepType(static_cast<Chaos::ESleepType>(Saved.SleepType));
+		if (Saved.bHasIterations)
 		{
 			Body->SetPositionSolverIterationCount(Saved.PositionIterations);
 			Body->SetVelocitySolverIterationCount(Saved.VelocityIterations);
 			Body->SetProjectionSolverIterationCount(Saved.ProjectionIterations);
 			Body->SetOverrideIterationCounts(Saved.bOverrideIterations);
 		}
-	}
-	for (const FSavedBodyMass& Saved : SavedMasses)
-	{
-		if (FBodyInstance* Body = Comp->GetBodyInstance(Saved.BodyName))
+		if (!FMath::IsNearlyEqual(Body->MassScale, Saved.MassScale, 1.0e-5f)
+			|| !Body->COMNudge.Equals(Saved.COMNudge, 1.0e-4))
 		{
-			if (!FMath::IsNearlyEqual(Body->MassScale, Saved.MassScale, 1.0e-5f)
-				|| !Body->COMNudge.Equals(Saved.COMNudge, 1.0e-4))
+			Body->MassScale = Saved.MassScale;
+			Body->COMNudge = Saved.COMNudge;
+			Body->UpdateMassProperties();
+		}
+		if (Saved.bHasCollisionGroup)
+		{
+			RestoreGroups.Emplace(Handle, Saved.CollisionGroup);
+		}
+	}
+	if (!RestoreGroups.IsEmpty())
+	{
+		if (FPhysScene* Scene = Comp->GetWorld() ? Comp->GetWorld()->GetPhysicsScene() : nullptr)
+		{
+			FPhysicsCommand::ExecuteWrite(Scene, [&]()
 			{
-				Body->MassScale = Saved.MassScale;
-				Body->COMNudge = Saved.COMNudge;
-				Body->UpdateMassProperties();
-			}
+				for (const TPair<FPhysicsActorHandle, int32>& Entry : RestoreGroups)
+				{
+					Chaos::FGeometryParticle* ParticleBase = Entry.Key->GetParticle_LowLevel();
+					if (Chaos::FPBDRigidParticle* Particle = ParticleBase ? ParticleBase->CastToRigidParticle() : nullptr)
+					{
+						if (Particle->CollisionGroup() != Entry.Value)
+						{
+							Particle->SetCollisionGroup(Entry.Value);
+						}
+					}
+				}
+			});
 		}
 	}
 	if (bHasSavedPhysMaterialOverride
@@ -268,9 +324,7 @@ void FUERLChaosSlotLease::Release()
 	{
 		Comp->SetPhysMaterialOverride(SavedPhysMaterialOverride.Get());
 	}
-	SavedSleepTypes.Reset();
-	SavedIterations.Reset();
-	SavedMasses.Reset();
+	SavedBodies.Reset();
 	SavedPhysMaterialOverride.Reset();
 	bHasSavedPhysMaterialOverride = false;
 }
@@ -282,19 +336,19 @@ FUERLChaosSlotRegistry::~FUERLChaosSlotRegistry()
 
 bool FUERLChaosSlotRegistry::Bind(
 	UWorld& World,
-	const FUERLPhysicsModel& InModel,
+	const FUERLCompiledRobotModel& InModel,
 	TConstArrayView<FUERLSlotRuntimeBinding> Bindings,
 	FString& OutError)
 {
 	Unbind();
 	if (InModel.NumSlots <= 0 || Bindings.Num() != InModel.NumSlots)
 	{
-		OutError = TEXT("Chaos backend BindSlots requires matching positive NumSlots and Bindings");
+		OutError = TEXT("Chaos batch Bind requires matching positive NumSlots and Bindings");
 		return false;
 	}
 	if (InModel.BodiesPerSlot <= 0 || InModel.BodyNames.Num() != InModel.BodiesPerSlot)
 	{
-		OutError = TEXT("Chaos backend BindSlots requires valid BodyNames matching BodiesPerSlot");
+		OutError = TEXT("Chaos batch Bind requires valid BodyNames matching BodiesPerSlot");
 		return false;
 	}
 
@@ -302,6 +356,8 @@ bool FUERLChaosSlotRegistry::Bind(
 	CachedModel.JointChildRefFrame.Init(FTransform::Identity, CachedModel.JointsPerSlot);
 	CachedModel.JointParentRefFrame.Init(FTransform::Identity, CachedModel.JointsPerSlot);
 	SlotCaches.SetNum(InModel.NumSlots);
+	FlatTargetsBuffer.Init(0.0f, InModel.NumSlots * CachedModel.Actuators.Num());
+	FlatTorqueScalesBuffer.Init(1.0f, InModel.NumSlots);
 
 	for (int32 SlotIdx = 0; SlotIdx < InModel.NumSlots; ++SlotIdx)
 	{
@@ -324,6 +380,8 @@ bool FUERLChaosSlotRegistry::Bind(
 		Cache.CollisionIsolation = ResolveSlotCollisionIsolation(CachedModel, SlotIdx, Binding);
 
 		Cache.BodyInstances.SetNumZeroed(CachedModel.BodiesPerSlot);
+		Cache.BoundBodyHandles.SetNumZeroed(CachedModel.BodiesPerSlot);
+		Cache.BoundBodyUniqueIds.Init(INDEX_NONE, CachedModel.BodiesPerSlot);
 		Cache.InitialMassScales.Init(1.0f, CachedModel.BodiesPerSlot);
 		Cache.InitialComNudgesCm.Init(FVector::ZeroVector, CachedModel.BodiesPerSlot);
 		for (int32 BodyIdx = 0; BodyIdx < CachedModel.BodiesPerSlot; ++BodyIdx)
@@ -332,11 +390,17 @@ bool FUERLChaosSlotRegistry::Bind(
 			Cache.BodyInstances[BodyIdx] = Body;
 			if (Body)
 			{
+				if (FPhysicsActorHandle Handle = Body->GetPhysicsActorHandle())
+				{
+					Cache.BoundBodyHandles[BodyIdx] = static_cast<const void*>(Handle);
+					Cache.BoundBodyUniqueIds[BodyIdx] = Handle->GetGameThreadAPI().UniqueIdx().Idx;
+				}
 				Cache.InitialMassScales[BodyIdx] = Body->MassScale;
 				Cache.InitialComNudgesCm[BodyIdx] = Body->COMNudge;
 			}
 		}
 		Cache.Constraints.SetNumZeroed(CachedModel.JointsPerSlot);
+		Cache.BoundJointProxies.SetNumZeroed(CachedModel.JointsPerSlot);
 		for (int32 JointIdx = 0; JointIdx < CachedModel.JointsPerSlot; ++JointIdx)
 		{
 			const int32 ConstraintIdx = Cache.ConstraintIndices.IsValidIndex(JointIdx)
@@ -344,39 +408,112 @@ bool FUERLChaosSlotRegistry::Bind(
 			FConstraintInstance* Constraint = (ConstraintIdx != INDEX_NONE)
 				? Binding.Component->GetConstraintInstanceByIndex(ConstraintIdx)
 				: nullptr;
-			Cache.Constraints[JointIdx] = Constraint;
-			if (SlotIdx == 0 && Constraint)
+			if (!Constraint)
 			{
-				CachedModel.JointChildRefFrame[JointIdx] = Constraint->GetRefFrame(EConstraintFrame::Frame1);
-				CachedModel.JointParentRefFrame[JointIdx] = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+				OutError = FString::Printf(
+					TEXT("Chaos backend BindSlots missing constraint for Slot %d Joint %d (index %d)"),
+					SlotIdx, JointIdx, ConstraintIdx);
+				Unbind();
+				return false;
+			}
+			Cache.Constraints[JointIdx] = Constraint;
+			Cache.BoundJointProxies[JointIdx] = ResolveJointProxyIdentity(*Constraint);
+			const FTransform ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
+			const FTransform ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+			if (SlotIdx == 0)
+			{
+				CachedModel.JointChildRefFrame[JointIdx] = ChildRefFrame;
+				CachedModel.JointParentRefFrame[JointIdx] = ParentRefFrame;
+			}
+			else if (!ChildRefFrame.Equals(CachedModel.JointChildRefFrame[JointIdx], 1.0e-3)
+				|| !ParentRefFrame.Equals(CachedModel.JointParentRefFrame[JointIdx], 1.0e-3))
+			{
+				OutError = FString::Printf(
+					TEXT("Chaos backend BindSlots detected reference frame mismatch on Slot %d Joint %d"),
+					SlotIdx, JointIdx);
+				Unbind();
+				return false;
 			}
 		}
-		Cache.CachedTargets.Init(0.0f, CachedModel.Actuators.Num());
-		Cache.ContactAgeSteps.SetNumZeroed(CachedModel.BodiesPerSlot);
-
-		Cache.Lease.CaptureAndApply(
-			World, *Binding.Component, CachedModel.BodyNames, CachedModel.Iterations, Binding.bClaimedAuthoredActor);
-		ApplySlotCollisionGroup(World, Cache);
 		RefreshPermittedGroundComponents(Cache);
+	}
+
+	for (int32 SlotIdx = 0; SlotIdx < InModel.NumSlots; ++SlotIdx)
+	{
+		const FUERLSlotRuntimeBinding& Binding = Bindings[SlotIdx];
+		SlotCaches[SlotIdx].Lease.CaptureAndApply(
+			World, *Binding.Component, CachedModel.BodyNames, CachedModel.Iterations, Binding.bClaimedAuthoredActor);
 	}
 
 	const bool bHasInitialMassOverrides = !CachedModel.BodyMassScales.IsEmpty()
 		|| !CachedModel.BodyComOffsetsMeters.IsEmpty();
 	if (!ValidateActuatorOverrides(CachedModel, OutError)
 		|| (bHasInitialMassOverrides && !ApplyMassProperties(CachedModel, OutError))
-		|| !SimCallbackHost.Register(World, CachedModel, SlotCaches, OutError))
+		|| !SimCallbackHost.Register(
+			World, CachedModel, SlotCaches, FlatTargetsBuffer, FlatTorqueScalesBuffer, OutError))
 	{
 		Unbind();
 		return false;
 	}
 
+	for (FUERLChaosSlotCache& Cache : SlotCaches)
+	{
+		ApplySlotCollisionGroup(World, Cache);
+	}
 	bBound = true;
+	BoundWorld = &World;
+	DestroyPhysicsDelegateHandle = UActorComponent::GlobalDestroyPhysicsDelegate.AddLambda(
+		[this](UActorComponent* DestroyedComp)
+		{
+			if (!bBound || !DestroyedComp)
+			{
+				return;
+			}
+			TArray<int32, TInlineAllocator<8>> StaleSlots;
+			for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+			{
+				if (SlotCaches[SlotIdx].Component.Get() == DestroyedComp && !SlotCaches[SlotIdx].bBindingInvalidated)
+				{
+					SlotCaches[SlotIdx].bBindingInvalidated = true;
+					StaleSlots.Add(SlotIdx);
+				}
+			}
+			if (!StaleSlots.IsEmpty())
+			{
+				SimCallbackHost.InvalidateSlots(StaleSlots);
+			}
+		});
+	if (FPhysScene* Scene = World.GetPhysicsScene())
+	{
+		PhysScenePreTickHandle = Scene->OnPhysScenePreTick.AddLambda(
+			[this](FPhysScene_Chaos*, float)
+			{
+				InvalidateStaleSlots();
+			});
+	}
 	OutError.Reset();
 	return true;
 }
 
 void FUERLChaosSlotRegistry::Unbind()
 {
+	if (DestroyPhysicsDelegateHandle.IsValid())
+	{
+		UActorComponent::GlobalDestroyPhysicsDelegate.Remove(DestroyPhysicsDelegateHandle);
+		DestroyPhysicsDelegateHandle.Reset();
+	}
+	if (PhysScenePreTickHandle.IsValid())
+	{
+		if (UWorld* World = BoundWorld.Get())
+		{
+			if (FPhysScene* Scene = World->GetPhysicsScene())
+			{
+				Scene->OnPhysScenePreTick.Remove(PhysScenePreTickHandle);
+			}
+		}
+		PhysScenePreTickHandle.Reset();
+	}
+	BoundWorld.Reset();
 	SimCallbackHost.Unregister();
 	for (FUERLChaosSlotCache& Cache : SlotCaches)
 	{
@@ -384,44 +521,176 @@ void FUERLChaosSlotRegistry::Unbind()
 		Cache.FrictionMaterial.Reset();
 	}
 	SlotCaches.Reset();
-	CachedModel = FUERLPhysicsModel();
+	FlatTargetsBuffer.Reset();
+	FlatTorqueScalesBuffer.Reset();
+	CachedModel = FUERLCompiledRobotModel();
 	bBound = false;
+}
+
+bool FUERLChaosSlotRegistry::ValidateSlotBinding(
+	int32 SlotIdx,
+	const TCHAR* Context,
+	FString& OutError) const
+{
+	if (!SlotCaches.IsValidIndex(SlotIdx))
+	{
+		OutError = FString::Printf(TEXT("Chaos backend %s invalid SlotIndex %d"), Context, SlotIdx);
+		return false;
+	}
+	const FUERLChaosSlotCache& Slot = SlotCaches[SlotIdx];
+	USkeletalMeshComponent* Comp = Slot.Component.Get();
+	if (Slot.bBindingInvalidated || !Comp || !Comp->IsPhysicsStateCreated())
+	{
+		OutError = FString::Printf(
+			TEXT("Chaos backend %s Slot %d physics binding is stale or inactive; rebind required"),
+			Context, SlotIdx);
+		return false;
+	}
+	if (Slot.BodyInstances.Num() != CachedModel.BodiesPerSlot
+		|| Slot.BoundBodyHandles.Num() != CachedModel.BodiesPerSlot
+		|| Slot.BoundBodyUniqueIds.Num() != CachedModel.BodiesPerSlot
+		|| Slot.Constraints.Num() != CachedModel.JointsPerSlot
+		|| Slot.BoundJointProxies.Num() != CachedModel.JointsPerSlot)
+	{
+		OutError = FString::Printf(
+			TEXT("Chaos backend %s Slot %d cached binding layout mismatch"), Context, SlotIdx);
+		return false;
+	}
+	for (int32 BodyIdx = 0; BodyIdx < CachedModel.BodiesPerSlot; ++BodyIdx)
+	{
+		FBodyInstance* LiveBody = Comp->GetBodyInstance(CachedModel.BodyNames[BodyIdx]);
+		if (!LiveBody || LiveBody != Slot.BodyInstances[BodyIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d body %d binding is stale (physics state rebuilt or destroyed); rebind required"),
+				Context, SlotIdx, BodyIdx);
+			return false;
+		}
+		FPhysicsActorHandle LiveHandle = LiveBody->GetPhysicsActorHandle();
+		if (!LiveHandle
+			|| static_cast<const void*>(LiveHandle) != Slot.BoundBodyHandles[BodyIdx]
+			|| LiveHandle->GetGameThreadAPI().UniqueIdx().Idx != Slot.BoundBodyUniqueIds[BodyIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d body %d physics handle is stale; rebind required"),
+				Context, SlotIdx, BodyIdx);
+			return false;
+		}
+	}
+	for (int32 JointIdx = 0; JointIdx < CachedModel.JointsPerSlot; ++JointIdx)
+	{
+		const int32 ConstraintIdx = Slot.ConstraintIndices.IsValidIndex(JointIdx)
+			? Slot.ConstraintIndices[JointIdx] : INDEX_NONE;
+		FConstraintInstance* LiveConstraint = (ConstraintIdx != INDEX_NONE)
+			? Comp->GetConstraintInstanceByIndex(ConstraintIdx) : nullptr;
+		if (LiveConstraint != Slot.Constraints[JointIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d joint %d constraint binding is stale; rebind required"),
+				Context, SlotIdx, JointIdx);
+			return false;
+		}
+		if (LiveConstraint && ResolveJointProxyIdentity(*LiveConstraint) != Slot.BoundJointProxies[JointIdx])
+		{
+			OutError = FString::Printf(
+				TEXT("Chaos backend %s Slot %d joint %d proxy binding is stale; rebind required"),
+				Context, SlotIdx, JointIdx);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FUERLChaosSlotRegistry::AreSlotBindingsValid() const
+{
+	if (!bBound)
+	{
+		return false;
+	}
+	FString IgnoredError;
+	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+	{
+		if (SlotCaches[SlotIdx].bBindingInvalidated
+			|| !ValidateSlotBinding(SlotIdx, TEXT("AreSlotBindingsValid"), IgnoredError))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FUERLChaosSlotRegistry::InvalidateStaleSlots()
+{
+	if (!bBound)
+	{
+		return;
+	}
+	TArray<int32, TInlineAllocator<16>> NewlyInvalidated;
+	FString IgnoredError;
+	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+	{
+		if (SlotCaches[SlotIdx].bBindingInvalidated)
+		{
+			continue;
+		}
+		if (!ValidateSlotBinding(SlotIdx, TEXT("PreTick"), IgnoredError))
+		{
+			SlotCaches[SlotIdx].bBindingInvalidated = true;
+			NewlyInvalidated.Add(SlotIdx);
+		}
+	}
+	if (!NewlyInvalidated.IsEmpty())
+	{
+		SimCallbackHost.InvalidateSlots(NewlyInvalidated);
+	}
 }
 
 namespace
 {
-	void ResizeSlotActuatorCaches(TArray<FUERLChaosSlotCache>& SlotCaches, int32 NewActuatorCount)
+	void ResizeFlatTargetBuffer(TArray<float>& Buffer, int32 NumSlots, int32 OldActuatorCount, int32 NewActuatorCount)
 	{
-		for (FUERLChaosSlotCache& Cache : SlotCaches)
+		if (OldActuatorCount == NewActuatorCount)
 		{
-			if (Cache.CachedTargets.Num() != NewActuatorCount)
+			return;
+		}
+		TArray<float> Resized;
+		Resized.SetNumZeroed(FMath::Max(0, NumSlots * NewActuatorCount));
+		const int32 CopyCount = FMath::Min(OldActuatorCount, NewActuatorCount);
+		if (CopyCount > 0)
+		{
+			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 			{
-				Cache.CachedTargets.SetNumZeroed(NewActuatorCount);
-			}
-			if (!Cache.CachedVelocityTargets.IsEmpty() && Cache.CachedVelocityTargets.Num() != NewActuatorCount)
-			{
-				Cache.CachedVelocityTargets.SetNumZeroed(NewActuatorCount);
-			}
-			if (!Cache.CachedFeedforwardEfforts.IsEmpty() && Cache.CachedFeedforwardEfforts.Num() != NewActuatorCount)
-			{
-				Cache.CachedFeedforwardEfforts.SetNumZeroed(NewActuatorCount);
+				FMemory::Memcpy(
+					Resized.GetData() + SlotIdx * NewActuatorCount,
+					Buffer.GetData() + SlotIdx * OldActuatorCount,
+					static_cast<SIZE_T>(CopyCount) * sizeof(float));
 			}
 		}
+		Buffer = MoveTemp(Resized);
 	}
 }
 
 bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 	UWorld& World,
 	EUERLPhysicsModelFlags Flags,
-	const FUERLPhysicsModel& NewModel,
+	const FUERLCompiledRobotModel& NewModel,
 	FString& OutError)
 {
 	if (!bBound)
 	{
-		OutError = TEXT("Chaos backend NotifyModelChanged called before BindSlots");
+		OutError = TEXT("Chaos batch UpdateModel called before Bind");
 		return false;
 	}
-	FUERLPhysicsModel StagedModel = CachedModel;
+	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+	{
+		if (!ValidateSlotBinding(SlotIdx, TEXT("UpdateModel"), OutError))
+		{
+			SlotCaches[SlotIdx].bBindingInvalidated = true;
+			SimCallbackHost.InvalidateSlots({ SlotIdx });
+			return false;
+		}
+	}
+	FUERLCompiledRobotModel StagedModel = CachedModel;
 	bool bCallbackTopologyDirty = false;
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
@@ -453,16 +722,22 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 		StagedModel.SlotCollisionIsolation = NewModel.SlotCollisionIsolation;
 		bCallbackTopologyDirty = true;
 	}
+	TArray<float> StagedTargets = FlatTargetsBuffer;
+	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
+	{
+		ResizeFlatTargetBuffer(StagedTargets, SlotCaches.Num(), CachedModel.Actuators.Num(), StagedModel.Actuators.Num());
+	}
 	if (bCallbackTopologyDirty)
 	{
-		if (!SimCallbackHost.UpdateTopology(World, StagedModel, SlotCaches, OutError))
+		if (!SimCallbackHost.UpdateTopology(
+			World, StagedModel, SlotCaches, StagedTargets, FlatTorqueScalesBuffer, OutError))
 		{
 			return false;
 		}
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Actuators))
 	{
-		ResizeSlotActuatorCaches(SlotCaches, StagedModel.Actuators.Num());
+		FlatTargetsBuffer = MoveTemp(StagedTargets);
 	}
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Mass))
 	{
@@ -527,7 +802,7 @@ void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSl
 	});
 }
 
-bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model, FString& OutError)
+bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLCompiledRobotModel& Model, FString& OutError)
 {
 	if (!ValidateMassOverrides(Model, OutError))
 	{
@@ -573,6 +848,7 @@ bool FUERLChaosSlotRegistry::ApplyMassProperties(const FUERLPhysicsModel& Model,
 void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const
 {
 	Slot.PermittedGroundComponents.Reset();
+	Slot.PermittedContactGroundComponents.Reset();
 	FUERLGroundQueryContext Query;
 	Query.IgnoredActor = Slot.Owner.Get();
 	Query.CollisionProfile = Slot.CollisionProfile;
@@ -584,6 +860,43 @@ void FUERLChaosSlotRegistry::RefreshPermittedGroundComponents(FUERLChaosSlotCach
 	for (UPrimitiveComponent* Comp : Components)
 	{
 		Slot.PermittedGroundComponents.Add(Comp);
+	}
+
+	const bool bUseContactWhitelist =
+		Slot.TerrainQueryPurpose == EUERLTerrainQueryPurpose::ExplicitBinding
+		|| (Slot.CollisionProfile.Scope() == EUERLEnvironmentCollisionScope::SharedWorld
+			&& Slot.TerrainQueryPurpose != EUERLTerrainQueryPurpose::DeploymentWorldStatic);
+	if (bUseContactWhitelist)
+	{
+		const AActor* IgnoredActor = Slot.Owner.Get();
+		const ECollisionChannel RobotChannel =
+			(Slot.CollisionIsolation.Mode == EUERLCollisionIsolationMode::SlotIsolatedChannel)
+				? Slot.CollisionIsolation.Channel
+				: (Slot.Component.IsValid() ? Slot.Component->GetCollisionObjectType() : ECC_PhysicsBody);
+		for (const TWeakObjectPtr<AActor>& WeakActor : Slot.TerrainQueryActors)
+		{
+			AActor* Actor = WeakActor.Get();
+			if (!Actor || Actor == IgnoredActor || !IsValid(Actor))
+			{
+				continue;
+			}
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Component);
+				if (!PrimComp
+					|| !PrimComp->IsRegistered()
+					|| !PrimComp->IsPhysicsCollisionEnabled()
+					|| PrimComp->GetCollisionResponseToChannel(RobotChannel) != ECR_Block)
+				{
+					continue;
+				}
+				FBodyInstance* BI = PrimComp->GetBodyInstance();
+				if (BI && BI->GetPhysicsActorHandle() != nullptr)
+				{
+					Slot.PermittedContactGroundComponents.AddUnique(PrimComp);
+				}
+			}
+		}
 	}
 }
 
@@ -679,8 +992,10 @@ bool InitializeUERLChaosRobotBodies(
 	{
 		FBodyInstance* Body = BodyInstances[BodyIndex];
 		FUERLGenericRobotCanonicalBody& Canonical = OutCanonicalBodies.AddDefaulted_GetRef();
-		Canonical.SlotTransform = Body->GetUnrealWorldTransform().GetRelativeTransform(CanonicalFrame);
-		Canonical.SlotLinearVelocity = InvGroundRot.RotateVector(Body->GetUnrealWorldVelocity());
+		const FTransform BodyWorld = Body->GetUnrealWorldTransform();
+		Canonical.SlotTransform = BodyWorld.GetRelativeTransform(CanonicalFrame);
+		Canonical.SlotLinearVelocity = InvGroundRot.RotateVector(
+			Body->GetUnrealWorldVelocityAtPoint(BodyWorld.GetLocation()));
 		Canonical.SlotAngularVelocity = InvGroundRot.RotateVector(Body->GetUnrealWorldAngularVelocityInRadians());
 	}
 	return true;
@@ -689,6 +1004,31 @@ bool InitializeUERLChaosRobotBodies(
 void FinalizeUERLChaosHeadlessBodyBlend(USkeletalMeshComponent& Component)
 {
 	Component.SetAllBodiesPhysicsBlendWeight(0.0f);
+}
+
+FUERLChaosAngularDriveGains ComputeUERLChaosAngularDriveGains(
+	double StiffnessSI,
+	double DampingSI,
+	double EffortLimitSI,
+	float TorqueScale)
+{
+	const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
+	const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
+	checkf(FMath::IsFinite(StiffnessScale) && StiffnessScale > 0.0
+		&& FMath::IsFinite(DampingScale) && DampingScale > 0.0,
+		TEXT("generic Robot SI angular drive gains require positive finite Chaos gain scales"));
+	FUERLChaosAngularDriveGains Gains;
+	Gains.StiffnessScale = StiffnessScale;
+	Gains.DampingScale = DampingScale;
+	if (TorqueScale <= 0.0f)
+	{
+		return Gains;
+	}
+	const double Scale = (TorqueScale == 1.0f) ? 1.0 : static_cast<double>(TorqueScale);
+	Gains.StiffnessGT = static_cast<float>((StiffnessSI * Scale) * 10000.0 / StiffnessScale);
+	Gains.DampingGT = static_cast<float>((DampingSI * Scale) * 10000.0 / DampingScale);
+	Gains.MaxTorqueGT = static_cast<float>((EffortLimitSI * Scale) * 10000.0);
+	return Gains;
 }
 
 bool IsGenericRobotDriveActuator(const FUERLActuatorConfig& Actuator)
@@ -701,8 +1041,6 @@ void ConfigureGenericRobotRevoluteAngularDrive(
 	const FUERLActuatorConfig& Actuator,
 	float TorqueScale)
 {
-	// TwistAndSwing drives only the unlocked swing axis, so one swing flag
-	// serves both swing1 (Z) and swing2 (Y) coordinates.
 	const bool bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
 	Constraint.SetAngularDriveMode(EAngularDriveMode::TwistAndSwing);
 	if (TorqueScale <= 0.0f)
@@ -715,40 +1053,8 @@ void ConfigureGenericRobotRevoluteAngularDrive(
 	}
 	Constraint.SetOrientationDriveTwistAndSwing(bTwist, !bTwist);
 	Constraint.SetAngularVelocityDriveTwistAndSwing(bTwist, !bTwist);
-	// UE scales angular drive gains when it builds the Chaos constraint.
-	// Actuator gains are physical SI gains, so compensate at this boundary.
-	// Keep the global engine settings and the torque cap unchanged.
-	const double StiffnessScale = Chaos::ConstraintSettings::AngularDriveStiffnessScale();
-	const double DampingScale = Chaos::ConstraintSettings::AngularDriveDampingScale();
-	checkf(FMath::IsFinite(StiffnessScale) && StiffnessScale > 0.0
-		&& FMath::IsFinite(DampingScale) && DampingScale > 0.0,
-		TEXT("generic Robot SI angular drive gains require positive finite Chaos gain scales"));
-	const double Scale = (TorqueScale == 1.0f) ? 1.0 : static_cast<double>(TorqueScale);
-	Constraint.SetAngularDriveParams(
-		static_cast<float>((Actuator.Stiffness * Scale) * 10000.0 / StiffnessScale),
-		static_cast<float>((Actuator.Damping * Scale) * 10000.0 / DampingScale),
-		static_cast<float>((Actuator.EffortLimit * Scale) * 10000.0));
+	const FUERLChaosAngularDriveGains Gains = ComputeUERLChaosAngularDriveGains(
+		Actuator.Stiffness, Actuator.Damping, Actuator.EffortLimit, TorqueScale);
+	Constraint.SetAngularDriveParams(Gains.StiffnessGT, Gains.DampingGT, Gains.MaxTorqueGT);
 	Constraint.SetAngularDriveAccelerationMode(false);
-}
-
-void ConfigureGenericRobotRevoluteAngularDrives(
-	USkeletalMeshComponent& Component,
-	const TArray<int32>& ConstraintIndices,
-	TConstArrayView<FUERLActuatorConfig> Actuators,
-	float TorqueScale)
-{
-	for (const FUERLActuatorConfig& Actuator : Actuators)
-	{
-		if (!IsGenericRobotDriveActuator(Actuator))
-		{
-			continue;
-		}
-		checkf(
-			ConstraintIndices.IsValidIndex(Actuator.JointIndex),
-			TEXT("generic Robot revolute drive has invalid joint index %d"), Actuator.JointIndex);
-		FConstraintInstance* Constraint = Component.GetConstraintInstanceByIndex(
-			ConstraintIndices[Actuator.JointIndex]);
-		checkf(Constraint, TEXT("generic Robot revolute drive has no runtime constraint"));
-		ConfigureGenericRobotRevoluteAngularDrive(*Constraint, Actuator, TorqueScale);
-	}
 }

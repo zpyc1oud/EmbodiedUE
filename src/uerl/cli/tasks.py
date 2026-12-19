@@ -16,8 +16,6 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _robot_asset_name(asset_path: str) -> str:
-    """Return the UE asset name that identifies one robot to a reader."""
-
     return asset_path.rsplit("/", 1)[-1].split(".", 1)[0]
 
 

@@ -220,8 +220,6 @@ bool FUERLEnvironmentPool::ApplyEvent(FUERLEventBatch& Event, FString& OutError)
 	{
 	case EUERLEventKind::GroundFriction:
 	{
-		// SharedWorld Slots share one ground component, so the per-Slot value
-		// lives on each Slot's Robot bodies and the ground only passes it through.
 		TArray<UPrimitiveComponent*> Grounds;
 		for (int32 Row = 0; Row < Event.SlotIds.Num(); ++Row)
 		{
@@ -449,9 +447,6 @@ bool FUERLEnvironmentPool::ApplyResetSlots(
 		return false;
 	}
 	if (HostInputs.IsActive() && !HostInputs.Reset(SlotIds, OutError)) { return false; }
-	// A reset is a single lifecycle transaction.  Keep episode indices and the
-	// cached ground frame unchanged when either provider rejects the batch; only
-	// commit them after both Environment and Robot have accepted the same rows.
 	if (bAdvanceEpisode)
 	{
 		for (int32 SlotId : SlotIds)
@@ -490,6 +485,10 @@ bool FUERLEnvironmentPool::CollectState(
 			Environment->CollectState(SlotIds, SourceWriter);
 			if (!Robot->TryCollectState(SlotIds, SourceWriter, OutError)) { return false; }
 		}
+		else if (Robot && !Robot->RefreshPhysicsState(SlotIds, OutError))
+		{
+			return false;
+		}
 		for (int32 SlotId : SlotIds)
 		{
 			TArray<float> Values;
@@ -497,7 +496,7 @@ bool FUERLEnvironmentPool::CollectState(
 			if (!HostInputs.Publish(SlotId, Clock.Frame, Clock.SolverTime, Source, Values, OutError))
 			{
 				Writer.FillRows({SlotId}, std::numeric_limits<float>::quiet_NaN());
-				continue; // Safety converts only this row into a recoverable Slot fault.
+				continue;
 			}
 			int32 Offset = 0;
 			for (const auto& Field : OutputFields)

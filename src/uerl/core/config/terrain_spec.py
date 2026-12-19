@@ -1,4 +1,4 @@
-"""Declarative terrain profile configspec used by PhantomX terrain YAML loaders."""
+"""Declarative terrain profiles for the Worker environment."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class TerrainHeightfieldParamsCfg:
 
 @configspec
 class TerrainBoxesRandomGridParamsCfg:
-    """Boxes random-grid params used by discrete PhantomX terrain YAML."""
+    """Parameters for box tiers with an explicit random-grid generator."""
 
     grid_width: float = spec_field(default=MISSING, gt=0.0, finite=True)
     grid_height_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
@@ -73,24 +73,16 @@ class TerrainCfg:
     cell_size: tuple[float, float] = spec_field(default=MISSING, item_gt=0.0)
     border_width: float = spec_field(default=MISSING, ge=0.0, finite=True)
     tiers: tuple[TerrainTierCfg, ...] = spec_field(default=MISSING)
-    # Default true keeps PhantomX walkable. CartPole sets false so the plane is
-    # QueryOnly — the skeletal-mesh prismatic joint is the rail, and physics
-    # collision on the plane freezes the cart (same reason the old track used
-    # QueryOnly).
     physics_collision: bool = True
 
 
 def parse_terrain_config(document: Mapping[str, object], *, path: str = "") -> dict[str, Any]:
-    """Parse a terrain mapping through configspec and return a JSON-ready dict."""
-
     cfg = from_mapping(TerrainCfg, dict(document), path=path)
     _validate_terrain_invariants(cfg, root_path=path)
     return to_dict(cfg)
 
 
 def _validate_terrain_invariants(cfg: TerrainCfg, *, root_path: str) -> None:
-    """Enforce cross-field terrain rules that configspec cannot express alone."""
-
     def _path(suffix: str) -> str:
         return f"{root_path}.{suffix}" if root_path else suffix
 

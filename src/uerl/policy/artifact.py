@@ -92,9 +92,9 @@ from .schema import (
 )
 
 ARTIFACT_MAGIC: Final[bytes] = b"UERLPOL\x00"
-ARTIFACT_FORMAT_VERSION: Final[int] = 1
+ARTIFACT_FORMAT_VERSION: Final[int] = 2
 
-_HEADER = struct.Struct("<8sII")  # magic, format_ver, json_length
+_HEADER = struct.Struct("<8sII")
 _ONNX_LEN = struct.Struct("<Q")
 
 _JSON_KEYS: Final[frozenset[str]] = frozenset(
@@ -103,6 +103,7 @@ _JSON_KEYS: Final[frozenset[str]] = frozenset(
         "robot_id",
         "observation_plan",
         "action_plan",
+        "action_columns",
         "robot_runtime",
         "control_interface",
         "timing",
@@ -110,6 +111,82 @@ _JSON_KEYS: Final[frozenset[str]] = frozenset(
         "input_contract",
     }
 )
+
+
+def _action_columns(plan: ActionPlan, runtime: RobotRuntime) -> list[dict[str, Any]]:
+    """Bind every flattened target to its joint, named output and raw policy column."""
+    producers = {op.output: op for op in plan.ops}
+    count = sum(producers[name].width for name in plan.command_fields)
+    if count != len(runtime.actuators):
+        raise ConfigError(
+            f"action plan produces {count} columns for {len(runtime.actuators)} actuators",
+            code="ARTIFACT_ACTION_WIDTH_MISMATCH",
+            path="robot_runtime.actuators",
+        )
+
+    def source(field: str, column: int) -> int:
+        op = producers[field]
+        while 0 <= column < op.width:
+            if op.op == "policy_action" and op.width == plan.policy_width:
+                return column
+            if op.op == "concat":
+                for name in op.inputs:
+                    part = producers[name]
+                    if column < part.width:
+                        op = part
+                        break
+                    column -= part.width
+                else:
+                    break
+                continue
+            if len(op.inputs) != 1:
+                break
+            if op.op == "slice":
+                start = op.params.get("start")
+                if type(start) is not int or start < 0 or op.params.get("width") != op.width:
+                    break
+                column += start
+            elif op.op not in {"clip", "offset", "scale"}:
+                break
+            op = producers[op.inputs[0]]
+        raise ConfigError(
+            f"cannot trace action slice for {field!r} to a policy column",
+            code="ARTIFACT_ACTION_WIDTH_MISMATCH",
+            path="action_plan.ops",
+        )
+
+    columns: list[dict[str, Any]] = []
+    for field in plan.command_fields:
+        for offset in range(producers[field].width):
+            joint = runtime.actuators[len(columns)].joint
+            columns.append({"joint": joint, "field": field, "source": source(field, offset)})
+    return columns
+
+
+def _check_action_columns(value: object, plan: ActionPlan, runtime: RobotRuntime) -> None:
+    expected = _action_columns(plan, runtime)
+    if not isinstance(value, list) or len(value) != len(expected):
+        raise ConfigError(
+            "action_columns must bind each robot_runtime actuator",
+            code="ARTIFACT_MISSING_FIELD",
+            path="action_columns",
+        )
+    for index, (row, binding) in enumerate(zip(value, expected, strict=True)):
+        key = f"action_columns[{index}]"
+        column = _require_mapping(row, path=key)
+        _reject_unknown_keys(column, frozenset(binding), path=key)
+        for field, origin in (
+            ("joint", f"robot_runtime.actuators[{index}].joint"),
+            ("field", "action_plan.command_fields"),
+            ("source", "action_plan.ops.slice.start"),
+        ):
+            actual = column.get(field)
+            if type(actual) is not type(binding[field]) or actual != binding[field]:
+                raise ConfigError(
+                    f"{key}.{field} disagrees with {origin}",
+                    code="ARTIFACT_ACTION_COLUMN_MISMATCH",
+                    path=origin,
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,8 +252,6 @@ class PolicyArtifact:
         object.__setattr__(self, "input_requirements", parse_input_contract(input_contract(self.input_requirements)))
 
     def write(self, path: Path) -> None:
-        """Atomically write the binary artifact to ``path``."""
-
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = self._json_payload()
@@ -208,15 +283,11 @@ class PolicyArtifact:
 
     @classmethod
     def read(cls, path: Path) -> PolicyArtifact:
-        """Load an artifact from disk; reject corrupt containers and fake ONNX."""
-
         data = Path(path).read_bytes()
         return cls.from_bytes(data)
 
     @classmethod
     def from_bytes(cls, data: bytes) -> PolicyArtifact:
-        """Parse artifact bytes; do not return an instance on container failure."""
-
         if len(data) < _HEADER.size:
             raise ConfigError(
                 "artifact header is truncated",
@@ -325,6 +396,7 @@ class PolicyArtifact:
         )
         action_plan = ActionPlan.from_json(_require_mapping(mapping["action_plan"], path="action_plan"))
         robot_runtime = RobotRuntime.from_json(_require_mapping(mapping["robot_runtime"], path="robot_runtime"))
+        _check_action_columns(mapping.get("action_columns"), action_plan, robot_runtime)
         control_interface = ControlInterface.from_json(
             _require_mapping(mapping["control_interface"], path="control_interface"),
             path="control_interface",
@@ -349,8 +421,6 @@ class PolicyArtifact:
         )
 
     def validate(self) -> None:
-        """Check plan widths against ONNX input/output dims and command ops against control_interface."""
-
         model = _parse_onnx_model(self.onnx)
         input_width = _feature_dim(model.graph.input, path="onnx.input")
         output_width = _feature_dim(model.graph.output, path="onnx.output")
@@ -375,6 +445,7 @@ class PolicyArtifact:
                 code="ARTIFACT_OBS_WIDTH_MISMATCH",
                 path="observation_plan.group_widths.policy",
             )
+        _action_columns(self.action_plan, self.robot_runtime)
         if output_width != self.action_plan.policy_width:
             raise ConfigError(
                 f"ONNX output dim {output_width} != action_plan.policy_width {self.action_plan.policy_width}",
@@ -414,6 +485,7 @@ class PolicyArtifact:
             "robot_id": self.robot_id,
             "observation_plan": self.observation_plan.to_json(),
             "action_plan": self.action_plan.to_json(),
+            "action_columns": _action_columns(self.action_plan, self.robot_runtime),
             "robot_runtime": to_jsonable(self.robot_runtime.to_json()),
             "control_interface": to_jsonable(self.control_interface.to_json()),
             "timing": self.timing.to_json(),

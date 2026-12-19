@@ -17,6 +17,8 @@ from typing import Any, Protocol, runtime_checkable
 import numpy as np
 
 from uerl.core.config.models import ResolvedRunConfig
+from uerl.core.config.robot import ActuatorConfig, ActuatorSpec
+from uerl.core.config.robot_config import JOINT_AXES, actuator_unit
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.task import DirectTask
 from uerl.core.inputs import ResolvedInput
@@ -31,9 +33,8 @@ from uerl.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
-from uerl.training.export_contract import ExportContract
+from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract
 
-# Default ONNX filename written by RSL-RL ``export_policy_to_onnx``.
 _DEFAULT_ONNX_FILENAME = "policy.onnx"
 _PARITY_PROBE_SEED = 20260912
 _PARITY_PROBE_COUNT = 2
@@ -42,8 +43,6 @@ _DEFAULT_PARITY_RTOL = 1.0e-4
 
 
 def robot_runtime_from_config(config: ResolvedRunConfig) -> RobotRuntime:
-    """Derive the deployment actuator segment from resolved Robot semantics."""
-
     semantics = config.worker.robot_semantics
     if semantics is None:
         raise ConfigError(
@@ -51,23 +50,30 @@ def robot_runtime_from_config(config: ResolvedRunConfig) -> RobotRuntime:
             code="MISSING_ROBOT_SEMANTICS",
             path="worker.robot_semantics",
         )
+    return robot_runtime_from_actuators(semantics.actuators)
+
+
+def robot_runtime_from_actuators(actuators: tuple[ActuatorConfig | ActuatorSpec, ...]) -> RobotRuntime:
     return RobotRuntime(
         actuators=tuple(
             RobotRuntimeActuator(
+                index=index,
                 joint=actuator.joint,
+                target_mode=actuator.target_mode,
+                coordinate=actuator.coordinate,
+                axis=JOINT_AXES[actuator.coordinate],
+                unit=actuator_unit(actuator.coordinate, actuator.target_mode),
                 stiffness=actuator.stiffness,
                 damping=actuator.damping,
                 effort_limit=actuator.effort_limit,
                 default_position=actuator.default_pos,
             )
-            for actuator in semantics.actuators
+            for index, actuator in enumerate(actuators)
         )
     )
 
 
 class _OnnxExporter(Protocol):
-    """Minimal surface required from RSL-RL ``OnPolicyRunner`` (or a test double)."""
-
     def export_policy_to_onnx(
         self,
         path: str,
@@ -78,21 +84,15 @@ class _OnnxExporter(Protocol):
 
 @runtime_checkable
 class _InferencePolicyProvider(Protocol):
-    """Optional runner surface exposing the PyTorch inference policy for ORT parity checks."""
-
     def get_inference_policy(self, device: str | None = None) -> Any: ...
 
 
 def _deterministic_probes(obs_width: int) -> tuple[np.ndarray, ...]:
-    """Generate deterministic non-zero float32 probe observations without mutating global RNG."""
-
     rng = np.random.default_rng(_PARITY_PROBE_SEED)
     return tuple(rng.standard_normal((1, obs_width)).astype(np.float32) for _ in range(_PARITY_PROBE_COUNT))
 
 
 def _validate_single_io_graph(session: Any) -> tuple[str, str]:
-    """Reject multi-input or multi-output (e.g. recurrent) ONNX graphs and return IO names."""
-
     inputs = session.get_inputs()
     if len(inputs) != 1:
         names = [entry.name for entry in inputs]
@@ -115,8 +115,6 @@ def _validate_single_io_graph(session: Any) -> tuple[str, str]:
 
 
 def _policy_device(policy: object) -> Any:
-    """Return the torch.device of a Module policy without moving its parameters."""
-
     import torch
 
     if isinstance(policy, torch.nn.Module):
@@ -134,8 +132,6 @@ def _compare_pytorch_parity(
     atol: float,
     rtol: float,
 ) -> None:
-    """Verify ONNX Runtime outputs match the runner's deterministic PyTorch inference policy."""
-
     import torch
     from tensordict import TensorDict
 
@@ -165,8 +161,6 @@ def _verify_exported_onnx(
     atol: float = _DEFAULT_PARITY_ATOL,
     rtol: float = _DEFAULT_PARITY_RTOL,
 ) -> None:
-    """Run ONNX Runtime IO checks, forward-pass validation, and PyTorch numerical parity."""
-
     import onnxruntime as ort
 
     session = ort.InferenceSession(onnx_bytes, providers=["CPUExecutionProvider"])
@@ -186,11 +180,28 @@ def _verify_exported_onnx(
         _compare_pytorch_parity(runner=runner, probes=probes, ort_outputs=ort_outputs, atol=atol, rtol=rtol)
 
 
+def _require_runtime(bound: RobotRuntime, candidate: RobotRuntime) -> None:
+    if candidate == bound:
+        return
+    mismatch = "robot_runtime.actuators"
+    for i, (expected, actual) in enumerate(zip(bound.actuators, candidate.actuators, strict=False)):
+        if expected != actual:
+            values = actual.to_json()
+            field = next(key for key, value in expected.to_json().items() if value != values[key])
+            mismatch += f"[{i}].{field}"
+            break
+    raise ConfigError(
+        f"robot runtime differs from the training export binding at {mismatch}",
+        code="EXPORT_CONTRACT_MISMATCH",
+        path=mismatch,
+    )
+
+
 def export_policy(
     *,
     task: DirectTask,
     runner: _OnnxExporter,
-    output: Path,
+    output: Path | None,
     metadata: ArtifactMetadata,
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
@@ -199,27 +210,6 @@ def export_policy(
     input_requirements: tuple[ResolvedInput, ...] = (),
     control_interface: ControlInterface | None = None,
 ) -> PolicyArtifact:
-    """Bind plans from a DirectTask with RSL-RL ONNX bytes into a .uerlpol artifact.
-
-    Key invariant: ``observation_plan`` / ``action_plan`` are taken as the
-    **objects** held by ``task`` — not rebuilt from config. That object identity
-    is the root of train/deploy consistency.
-
-    Flow:
-      1. ``runner.export_policy_to_onnx(tmp_dir)`` → ``policy.onnx`` (caller loads the checkpoint)
-      2. read ONNX bytes and verify ONNX Runtime IO + PyTorch numerical parity
-      3. write ``PolicyArtifact`` to ``output``
-      4. clean up the temporary directory (success and failure)
-
-    ArtifactMetadata has no timestamp fields — determinism is the default when
-    the caller passes fixed ``metadata`` (same checkpoint → identical artifact
-    bytes). No ``include_timestamps`` flag is needed.
-
-    Export path: RSL-RL ``export_policy_to_onnx`` (ONNX). TorchScript fallback is
-    not used; if ONNX export fails in-environment, document the failure and switch
-    the artifact segment — never hand-roll weight serialization.
-    """
-
     capabilities = task.capabilities
     print(f"[CAPABILITY] {capabilities.format()}")
     capabilities.require("export")
@@ -232,6 +222,9 @@ def export_policy(
     observation_plan = task.observation_plan
     action_plan = task.action_plan
     resolved_control_interface = task.control_interface if control_interface is None else control_interface
+    if task.robot_spec is None:
+        raise ConfigError("missing robot binding", code="EXPORT_CONTRACT_MISMATCH", path="task.robot_spec")
+    _require_runtime(robot_runtime_from_actuators(task.robot_spec.actuators), robot_runtime)
 
     return _export_policy_artifact(
         observation_plan=observation_plan,
@@ -253,7 +246,7 @@ def _export_policy_artifact(
     observation_plan: ObservationPlan,
     action_plan: ActionPlan,
     runner: _OnnxExporter,
-    output: Path,
+    output: Path | None,
     metadata: ArtifactMetadata,
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
@@ -262,13 +255,6 @@ def _export_policy_artifact(
     control_interface: ControlInterface,
     input_requirements: tuple[ResolvedInput, ...] = (),
 ) -> PolicyArtifact:
-    """Package already-approved plans and runner output into an artifact.
-
-    The public export service checks Task capability before calling this helper.
-    Keeping packaging separate also lets focused tests exercise the artifact
-    format without pretending a test plan is a mathematically supported Task.
-    """
-
     with tempfile.TemporaryDirectory(prefix="uerl-export-") as temporary_dir:
         temporary_root = Path(temporary_dir)
         runner.export_policy_to_onnx(str(temporary_root), filename=_DEFAULT_ONNX_FILENAME)
@@ -277,8 +263,6 @@ def _export_policy_artifact(
             raise FileNotFoundError(
                 f"RSL-RL export_policy_to_onnx did not write {_DEFAULT_ONNX_FILENAME!r} under {temporary_root}"
             )
-        # RSL-RL may emit external weight files; the artifact stores one self-contained
-        # ONNX byte string, so inline any external tensors before packaging.
         import onnx
         from onnx.external_data_helper import convert_model_from_external_data
 
@@ -312,36 +296,9 @@ def _export_policy_artifact(
             action_width=action_plan.policy_width,
             runner=runner,
         )
-        artifact.write(Path(output))
+        if output is not None:
+            artifact.write(Path(output))
         return artifact
-
-
-class _OfflineDirectEnvStub:
-    """Minimal DirectEnv surface required by ``UERLOnPolicyRunner.load`` during offline export."""
-
-    def curriculum_state_dict(self) -> dict[str, object]:
-        return {}
-
-    def load_curriculum_state_dict(self, state: object) -> None:
-        del state
-
-    def load_random_state_dict(self, state: object) -> None:
-        del state
-
-
-def _build_offline_export_vec_env(contract: ExportContract, config: ResolvedRunConfig) -> Any:
-    """Build a minimal ``VecEnv`` via the confined ``rsl_rl`` adapter package."""
-
-    from uerl.training.rsl_rl.offline_vecenv import build_offline_export_vec_env
-    from uerl.training.runner import ENVIRONMENT_DEVICE
-
-    return build_offline_export_vec_env(
-        direct_env_stub=_OfflineDirectEnvStub(),
-        config=config,
-        num_actions=contract.num_actions,
-        observation_group_widths=contract.observation_group_widths,
-        device=ENVIRONMENT_DEVICE,
-    )
 
 
 def export_policy_offline(
@@ -354,24 +311,22 @@ def export_policy_offline(
     robot_runtime: RobotRuntime,
     timing: ArtifactTiming,
 ) -> PolicyArtifact:
-    """Export one checkpoint to ``.uerlpol`` using a persisted ``ExportContract`` without starting UE."""
+    from .rsl_rl.offline_vecenv import load_actor_for_export
 
-    from uerl.training.rsl_rl import UERLOnPolicyRunner
-    from uerl.training.runner import build_rsl_rl_train_config, resolve_runner_device
-
-    vec_env = _build_offline_export_vec_env(contract, config)
-    runner_device = resolve_runner_device(config.runner.device)
-    runner = UERLOnPolicyRunner(
-        vec_env,
-        build_rsl_rl_train_config(config),
-        log_dir=None,
-        device=runner_device,
-    )
-    runner.load(
-        str(checkpoint),
-        map_location=runner_device,
-        restore_curriculum=False,
-    )
+    _require_runtime(contract.robot_runtime, robot_runtime)
+    _require_runtime(contract.robot_runtime, robot_runtime_from_config(config))
+    if (
+        config.task_id != contract.task_id
+        or config.worker.robot_id != contract.robot_id
+        or timing != contract.timing
+        or timing != ArtifactTiming(config.worker.physics_dt, *config.worker.decimation)
+    ):
+        raise ConfigError(
+            "task, robot runtime or timing differs from the training export binding",
+            code="EXPORT_CONTRACT_MISMATCH",
+            path=EXPORT_CONTRACT_FILENAME,
+        )
+    runner = load_actor_for_export(contract, config, checkpoint)
     return _export_policy_artifact(
         observation_plan=contract.observation_plan,
         action_plan=contract.action_plan,

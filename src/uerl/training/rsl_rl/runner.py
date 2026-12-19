@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
@@ -10,8 +11,11 @@ from rsl_rl.runners import OnPolicyRunner
 
 from ...core.config import ResolvedRunConfig
 from ...core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+from ..export_contract import EXPORT_BINDING_KEY
 from .time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE, TimeAwarePPO
 from .vecenv import UERLVecEnvWrapper
+
+_LOG = logging.getLogger(__name__)
 
 _CURRICULUM_CHECKPOINT_KEY = "uerl_curriculum"
 _DIRECT_ENV_RANDOM_STATE_KEY = "uerl_direct_env_random"
@@ -30,14 +34,10 @@ class _RandomStateRestorer(Protocol):
 
 
 def _defines_method(obj: object, name: str) -> bool:
-    """Check class MRO so bare unittest.mock.Mock instances do not synthesize hooks."""
-
     return any(name in cls.__dict__ for cls in type(obj).__mro__)
 
 
 def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str, float]:
-    """Compute element-weighted per-key means across rollout steps without GPU torch.cat."""
-
     sums: dict[str, float] = {}
     counts: dict[str, int] = {}
     for ep_info in ep_extras:
@@ -56,14 +56,18 @@ def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str
 
 
 class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPolicyRunner is untyped
-    """Extend the pinned runner only with curriculum checkpoint ownership."""
+    """Own curriculum checkpoints and finish local training logs."""
 
     env: UERLVecEnvWrapper
     training_options: Mapping[str, object] | None = None
     resolved_config: ResolvedRunConfig | None = None
+    export_binding_sha256: str | None = None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        if self.logger.log_dir is not None:
+            algorithm = type(self.alg)
+            print(f"[ALGORITHM] actual={algorithm.__module__}:{algorithm.__qualname__}")
         orig_log: Callable[..., None] = self.logger.log
 
         def _fast_log(*log_args: Any, **log_kwargs: Any) -> None:
@@ -79,10 +83,31 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
 
         self.logger.log = _fast_log
 
-    def save(self, path: str, infos: dict[str, object] | None = None) -> None:
-        """Save policy state and the environment's named curriculum terms."""
+    def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+        try:
+            super().learn(num_learning_iterations, init_at_random_ep_len=init_at_random_ep_len)
+        except BaseException as train_error:
+            try:
+                self._close_tensorboard()
+            except BaseException as close_error:
+                message = f"TensorBoard close also failed: {close_error!r}"
+                train_error.add_note(message)
+                _LOG.warning(message)
+            raise
+        else:
+            self._close_tensorboard()
 
+    def _close_tensorboard(self) -> None:
+        writer = self.logger.writer
+        if writer is not None and self.logger.logger_type == "tensorboard":
+            writer.close()
+
+    def save(self, path: str, infos: dict[str, object] | None = None) -> None:
         checkpoint_infos = dict(infos) if infos is not None else {}
+        if self.export_binding_sha256 is None:
+            checkpoint_infos.pop(EXPORT_BINDING_KEY, None)
+        else:
+            checkpoint_infos[EXPORT_BINDING_KEY] = self.export_binding_sha256
         if self.resolved_config is not None:
             checkpoint_infos[CHECKPOINT_CONFIG_KEY] = resolved_config_to_yaml(self.resolved_config)
         if self.training_options is not None:
@@ -109,12 +134,6 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
         restore_curriculum: bool = True,
         skip_curriculum_terms: Collection[str] = (),
     ) -> dict[str, object]:
-        """Load policy state and optionally restore named curriculum terms.
-
-        ``skip_curriculum_terms`` names checkpoint terms that this Run
-        deliberately does not register; every other term must still match.
-        """
-
         infos = super().load(path, load_cfg=load_cfg, strict=strict, map_location=map_location)
         if restore_curriculum and isinstance(infos, Mapping) and _CURRICULUM_CHECKPOINT_KEY in infos:
             state = infos[_CURRICULUM_CHECKPOINT_KEY]
@@ -136,8 +155,6 @@ class UERLOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPoli
         return dict(infos) if isinstance(infos, Mapping) else {}
 
     def freeze_observation_normalization(self) -> None:
-        """Keep loaded actor and critic statistics fixed during warm-start training."""
-
         self.alg.actor.obs_normalization = False
         self.alg.critic.obs_normalization = False
 

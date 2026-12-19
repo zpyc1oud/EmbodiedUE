@@ -1,5 +1,3 @@
-"""Measure tracking and survival independently through the evaluator interface."""
-
 from pathlib import Path
 
 import pytest
@@ -72,7 +70,6 @@ def test_tracking_errors_use_physical_time_and_all_distinct_rows() -> None:
     _observe(evaluator, dt=0.005, errors=[0.0, 0.4], yaw_errors=[0.0, 0.8], done=[False, False], contact=[False, False])
     _observe(evaluator, dt=0.035, errors=[0.2, 0.2], yaw_errors=[0.4, 0.4], done=[True, False], contact=[False, False])
     result = evaluator.finish(_summary(2, 1))
-    # 5 ms contributes 1/8 of measured time. Squared row means are .08 and .04.
     assert result.mean_speed_error == pytest.approx(0.2)
     assert result.linear_velocity_rmse == pytest.approx(0.045**0.5)
     assert result.yaw_rate_rmse == pytest.approx(0.18**0.5)
@@ -109,7 +106,6 @@ def test_sparse_termination_keeps_slot_identity_and_counts_repeated_episodes() -
         done=[False, True, True],
         contact=[False, False, True],
     )
-    # Slot 1 completes a second timeout. Slot 0 remains a partial episode.
     _observe(
         evaluator,
         dt=0.03,

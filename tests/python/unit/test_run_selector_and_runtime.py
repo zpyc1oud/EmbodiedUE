@@ -1,5 +1,3 @@
-"""Verify Run checkpoint selection and derived deployment actuator metadata."""
-
 from __future__ import annotations
 
 from pathlib import Path

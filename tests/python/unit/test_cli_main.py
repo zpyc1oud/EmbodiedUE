@@ -1,5 +1,3 @@
-"""Consolidated CLI unit tests: dispatcher, check, discovery, runs, flags, and user-input failures."""
-
 from __future__ import annotations
 
 import json
@@ -10,7 +8,6 @@ from typing import Any
 import pytest
 
 from uerl import training
-from uerl.application.run_config import RunConfig
 from uerl.cli import check, runs
 from uerl.cli import config as config_cli
 from uerl.cli import export as export_cli
@@ -20,10 +17,6 @@ from uerl.cli import tasks as tasks_cli
 from uerl.cli import train as train_cli
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.training import build_run_config
-
-# ---------------------------------------------------------------------------
-# Unified CLI dispatcher
-# ---------------------------------------------------------------------------
 
 
 def test_unified_tasks_command_forwards_arguments(capsys: pytest.CaptureFixture[str]) -> None:
@@ -36,65 +29,17 @@ def test_unified_tasks_command_forwards_arguments(capsys: pytest.CaptureFixture[
 @pytest.mark.parametrize("argv", [[], ["--help"]])
 def test_unified_command_help_outputs_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(argv) == 0
-    assert "uerl" in capsys.readouterr().out
+    help_text = capsys.readouterr().out
+    assert "uerl" in help_text
+    assert "\n  new " not in help_text
 
 
-def test_unified_new_command_forwards_arguments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert (
-        cli.main(
-            [
-                "new",
-                "robot",
-                "arm2",
-                "--asset",
-                "/Game/Robots/Arm2/SK_Arm2",
-                "--output-dir",
-                str(tmp_path),
-            ]
-        )
-        == 0
-    )
-    assert (tmp_path / "src" / "uerl" / "assets" / "robots" / "arm2.py").exists()
-    capsys.readouterr()
-
-
-def test_unified_new_command_generates_external_cartpole_package(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert (
-        cli.main(
-            [
-                "new",
-                "external-cartpole",
-                "balance-demo",
-                "--output-dir",
-                str(tmp_path / "balance-demo"),
-            ]
-        )
-        == 0
-    )
-
-    assert (tmp_path / "balance-demo" / "pyproject.toml").exists()
-    assert "generated external-cartpole" in capsys.readouterr().out
-
-
-def test_external_cartpole_help_matches_the_documented_command(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("command", ["unknown", "new"])
+def test_unified_command_rejects_unknown_subcommand(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
-        cli.main(["new", "external-cartpole", "--help"])
-
-    assert exc.value.code == 0
-    assert "usage: uerl new external-cartpole" in capsys.readouterr().out
-
-
-def test_unified_command_rejects_unknown_subcommand() -> None:
-    with pytest.raises(SystemExit):
-        cli.main(["unknown"])
-
-
-# ---------------------------------------------------------------------------
-# Task preflight check
-# ---------------------------------------------------------------------------
+        cli.main([command])
+    assert exc.value.code == 2
+    assert f"unknown command '{command}'" in capsys.readouterr().err
 
 
 def test_task_check_json_resolves_registry_config_and_runtime(capsys: pytest.CaptureFixture[str]) -> None:
@@ -128,23 +73,24 @@ def test_task_check_unknown_id_returns_candidates(capsys: pytest.CaptureFixture[
     assert "uerl tasks" in output
 
 
-# ---------------------------------------------------------------------------
-# Task & config discovery
-# ---------------------------------------------------------------------------
-
-
 def test_tasks_json_lists_stable_filtered_rows(capsys: pytest.CaptureFixture[str]) -> None:
     assert tasks_cli.main(["--filter", "phantomx", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert {row["task_id"] for row in rows} == {
-        "UERL-PhantomX-Walk-v0",
-        "UERL-PhantomX-ContinuousTerrain-v0",
-        "UERL-PhantomX-DiscreteTerrain-v0",
-    }
-    assert all("phantomx" in row["task_id"].casefold() for row in rows)
-    assert [row["task_id"] for row in rows] == sorted(row["task_id"] for row in rows)
+    assert [row["task_id"] for row in rows] == ["UERL-PhantomX-Walk-v0"]
     assert {"task_id", "robot_id", "environment_id", "slot_count", "map_path"} <= set(rows[0])
+
+
+@pytest.mark.parametrize("variant", ["ContinuousTerrain", "DiscreteTerrain", "Pursuit"])
+def test_removed_phantomx_tasks_do_not_redirect_to_walk(
+    variant: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(training, "run_training", lambda *a, **kw: pytest.fail("unexpected launch"))
+    task_id = f"UERL-PhantomX-{variant}-v0"
+    assert cli.main(["train", "--task", task_id, "--session.mode", "attach"]) == 1
+    output = capsys.readouterr().out
+    assert "unknown Task" in output and task_id in output
+    assert "UERL-PhantomX-Walk-v0" in output
 
 
 def test_tasks_table_identifies_the_robot_by_asset(capsys: pytest.CaptureFixture[str]) -> None:
@@ -162,11 +108,6 @@ def test_config_json_uses_the_typed_resolver(capsys: pytest.CaptureFixture[str])
     assert config["task_id"] == CARTPOLE_TASK_ID
     assert config["runner"]["max_iterations"] == 3
     assert len(config["normalized_hash"]) == 64
-
-
-# ---------------------------------------------------------------------------
-# Runs listing
-# ---------------------------------------------------------------------------
 
 
 def _write_run(root: Path, task_id: str, name: str, checkpoint: str) -> None:
@@ -195,11 +136,6 @@ def test_runs_lists_newest_first_with_the_resumable_checkpoint(
     rows = json.loads(capsys.readouterr().out)
     assert [row["checkpoint"] for row in rows] == ["model_final.pt", "rsl_rl/model_50.pt"]
     assert all(row["task_id"] == task_id for row in rows)
-
-
-# ---------------------------------------------------------------------------
-# Common CLI flags
-# ---------------------------------------------------------------------------
 
 
 def test_train_common_flags_override_task_defaults(
@@ -264,11 +200,6 @@ def test_common_flag_rejects_the_same_dotted_path() -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# Actionable user-input failures
-# ---------------------------------------------------------------------------
-
-
 def test_unknown_task_reports_candidates_before_launching_ue(capsys: pytest.CaptureFixture[str]) -> None:
     assert train_cli.main(["--task", "UERL-PhantomX-Wlak-v0"]) == 1
 
@@ -295,27 +226,17 @@ def test_missing_run_directory_reports_the_resolved_path(
     assert "[FAIL] Run directory not found" in capsys.readouterr().out
 
 
-def test_export_missing_robot_runtime_reports_yaml_input(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_export_missing_robot_runtime_reports_yaml_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import torch
+
+    from uerl.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+
+    config = build_run_config(CARTPOLE_TASK_ID, overrides={"session.mode": "attach", "worker.slot_count": "1"})
+    snapshot = resolved_config_to_yaml(config)
     checkpoint = tmp_path / "model_final.pt"
-    checkpoint.write_bytes(b"checkpoint placeholder")
-    config = build_run_config(
-        CARTPOLE_TASK_ID,
-        overrides={"session.mode": "attach", "worker.slot_count": "1"},
-    )
-
-    class RunConfigSource:
-        def resolve(self, overrides: dict[str, str]) -> RunConfig:
-            del overrides
-            return RunConfig(config, config.normalized_hash, False, "test Run config")
-
-    source = RunConfigSource()
+    torch.save({"infos": {CHECKPOINT_CONFIG_KEY: snapshot}}, checkpoint)
+    (tmp_path / "resolved_config.yaml").write_text(snapshot, encoding="utf-8")
     (tmp_path / "export_contract.yaml").write_text("schema_version: 2\n", encoding="utf-8")
-    monkeypatch.setattr(export_cli, "find_run_directory_for_checkpoint", lambda _: tmp_path)
-    monkeypatch.setattr(export_cli, "load_run_config_source", lambda *args, **kwargs: source)
 
     with pytest.raises(SystemExit) as error:
         export_cli.main(

@@ -9,8 +9,6 @@ from uerl.errors import ConfigError
 
 
 def compose_obs_terms(*fragments: Mapping[str, ObsTermCfg]) -> dict[str, ObsTermCfg]:
-    """Merge observation term fragments while rejecting duplicate term names."""
-
     merged: dict[str, ObsTermCfg] = {}
     for fragment in fragments:
         for name, term in fragment.items():
@@ -30,8 +28,6 @@ def body_pose(
     pose_name: str = "pose",
     quat_name: str = "quat",
 ) -> dict[str, ObsTermCfg]:
-    """Select ``body_pose`` and slice its ``(x, y, z, w)`` quaternion."""
-
     return {
         pose_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body}.body_pose"}),
         quat_name: ObsTermCfg(op="slice", inputs=(pose_name,), params={"start": 3, "width": 4}),
@@ -46,8 +42,6 @@ def base_lin_vel_b(
     quat_term: str = "quat",
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
-    """Select world linear velocity and rotate it into the body frame."""
-
     return {
         raw_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body}.body_linear_velocity"}),
         name: ObsTermCfg(op="rotate_inverse", inputs=(quat_term, raw_name), noise=noise),
@@ -62,8 +56,6 @@ def base_ang_vel_b(
     quat_term: str = "quat",
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
-    """Select world angular velocity and rotate it into the body frame."""
-
     return {
         raw_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body}.body_angular_velocity"}),
         name: ObsTermCfg(op="rotate_inverse", inputs=(quat_term, raw_name), noise=noise),
@@ -77,8 +69,6 @@ def projected_gravity_b(
     gravity: tuple[float, float, float] = (0.0, 0.0, -1.0),
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
-    """Project the world gravity vector into the body frame."""
-
     return {
         name: ObsTermCfg(
             op="projected_gravity",
@@ -98,8 +88,6 @@ def joint_pos_rel(
     slot_prefix: str = "jp_",
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
-    """Select per-joint positions, concatenate, and subtract default positions."""
-
     terms: dict[str, ObsTermCfg] = {}
     slots: list[str] = []
     for joint in joints:
@@ -123,8 +111,6 @@ def joint_vel(
     slot_prefix: str = "jv_",
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
-    """Select per-joint velocities and concatenate them."""
-
     terms: dict[str, ObsTermCfg] = {}
     slots: list[str] = []
     for joint in joints:
@@ -141,16 +127,12 @@ def generated_commands(
     *,
     name: str = "velocity_cmd",
 ) -> dict[str, ObsTermCfg]:
-    """Read a named command channel from ``CommandManager``."""
-
     return {
         name: ObsTermCfg(op="command", params={"channel": channel, "width": int(width)}),
     }
 
 
 def last_action(*, width: int, name: str = "prev_action") -> dict[str, ObsTermCfg]:
-    """Read the previous step action vector."""
-
     return {
         name: ObsTermCfg(op="previous_action", params={"width": int(width)}),
     }
@@ -162,8 +144,6 @@ def body_contacts(
     name: str = "contacts",
     slot_prefix: str = "contact_",
 ) -> dict[str, ObsTermCfg]:
-    """Select per-body binary contact flags and concatenate them."""
-
     terms: dict[str, ObsTermCfg] = {}
     slots: list[str] = []
     for body in bodies:

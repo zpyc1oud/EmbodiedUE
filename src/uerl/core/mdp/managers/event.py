@@ -20,8 +20,6 @@ _VALID_MODES: frozenset[str] = frozenset({"startup", "reset", "interval"})
 
 
 class _PreparedEventTerm:
-    """One assembled event term with resolved params."""
-
     __slots__ = ("name", "func", "mode", "interval_range_s", "params")
 
     def __init__(
@@ -154,39 +152,27 @@ class EventManager(ManagerBase):
         return _PreparedEventTerm(name, func, typed_mode, interval, params)
 
     def bind_bridge(self, bridge: EventSessionBridge) -> None:
-        """Attach the Session-mediated sink used by ``apply``."""
-
         self._bridge = bridge
 
     @property
     def active_terms(self) -> dict[str, list[str]]:
-        """Return active event term names grouped by mode (aligned with Isaac Lab)."""
-
         return {mode: [term.name for term in terms] for mode, terms in self._by_mode.items() if terms}
 
     @property
     def term_modes(self) -> dict[str, str]:
-        """Return each term name and the mode that runs it."""
-
         return {term.name: term.mode for term in self._terms}
 
     @property
     def available_modes(self) -> frozenset[str]:
-        """Return modes that have at least one registered term."""
-
         return frozenset(mode for mode, terms in self._by_mode.items() if terms)
 
     @property
     def next_interval_s(self) -> torch.Tensor:
-        """Return the per-Slot countdown until any interval term fires (seconds)."""
-
         if not self._interval_countdowns:
             return torch.zeros(self._batch_size, dtype=torch.float32, device=self._device)
         return torch.stack(tuple(self._interval_countdowns.values())).amin(dim=0)
 
     def get_term_cfg(self, term_name: str) -> EventTermCfg:
-        """Return the configuration of ``term_name``."""
-
         cfg = self._term_cfgs.get(term_name)
         if cfg is None:
             raise ConfigError(
@@ -197,8 +183,6 @@ class EventManager(ManagerBase):
         return cfg
 
     def set_term_cfg(self, term_name: str, cfg: EventTermCfg) -> None:
-        """Replace the configuration of ``term_name`` and refresh its prepared runtime state."""
-
         if term_name not in self._term_cfgs:
             raise ConfigError(
                 f"unknown event term {term_name!r}",
@@ -224,8 +208,6 @@ class EventManager(ManagerBase):
             self._interval_countdowns.pop(term_name, None)
 
     def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
-        """Restart interval timers for Slots entering a new episode (all Slots when ``mask`` is None)."""
-
         effective_mask = (
             torch.ones(self._batch_size, dtype=torch.bool, device=self._device)
             if mask is None
@@ -241,13 +223,6 @@ class EventManager(ManagerBase):
         mask: torch.Tensor | None = None,
         dt: float | None = None,
     ) -> torch.Tensor | None:
-        """Run every term registered for ``mode``.
-
-        For ``interval``, ``dt`` advances per-Slot countdowns; only due Slots
-        receive the term mask, then their next interval is resampled. Returns
-        the due mask for interval mode, otherwise ``None``.
-        """
-
         if mode not in _VALID_MODES:
             raise ConfigError(
                 f"unknown event mode {mode!r}",
@@ -307,7 +282,6 @@ class EventManager(ManagerBase):
         selected = torch.nonzero(mask.to(dtype=torch.bool).reshape(-1), as_tuple=False).flatten()
         if not selected.numel():
             return
-        # Sample on CPU with the seed-derived generator, then copy to device.
         unit = torch.rand((int(selected.numel()),), generator=self._generator)
         samples = low + (high - low) * unit
         self._interval_countdowns[term.name][selected] = samples.to(device=self._device, dtype=torch.float32)

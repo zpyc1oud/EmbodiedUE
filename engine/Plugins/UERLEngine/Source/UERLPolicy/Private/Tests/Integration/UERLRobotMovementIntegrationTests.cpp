@@ -10,9 +10,12 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "NNEModelData.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
+#include "UERLInputProvider.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyRuntimeHost.h"
 #include "UERLRobotMovementComponent.h"
@@ -169,7 +172,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	}
 	Ground->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 
-	// Spawn AUERLRobotPawn 18 cm above floor Z=-25 (at Z=-7.0).
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
@@ -190,7 +192,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("RobotMesh is Pawn RootComponent"),
 		Pawn->GetRootComponent(), static_cast<USceneComponent*>(Pawn->RobotMesh.Get()));
 
-	// Zero-code setup: assign TargetMesh & DefaultBehavior, leave bAutoActivate=true, ZERO command calls!
 	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
 	Pawn->RobotMovement->DefaultBehavior = Asset;
 	Pawn->RobotMovement->GroundTraceChannel = UEngineTypes::ConvertToTraceType(ECC_Camera);
@@ -201,7 +202,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	Pawn->RobotMovement->GetSimpleCollisionCylinder(RadiusBefore, HalfHeightBefore);
 	TestTrue(TEXT("nav cylinder positive"), RadiusBefore >= 10.0f && HalfHeightBefore >= 10.0f);
 
-	// Activate (simulates BeginPlay auto-activation with zero command setup).
 	Pawn->RobotMovement->Activate(false);
 	TestTrue(TEXT("RobotMovement activates with zero commands on the configured ground trace channel"),
 		Pawn->RobotMovement->IsActive());
@@ -222,7 +222,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 		FString::Printf(TEXT("Upright RefSkeleton bodies clear floor Z=-25 at 18 cm clearance (MinBodyBoundsZ=%.2f)"), MinBodyBoundsZ),
 		MinBodyBoundsZ > -25.0);
 
-	// Attach C++ internal trace hook to capture closed-loop frames without public trace recorder.
 	int32 TracedFrames = 0;
 	TArray<float> LastTracedVelCmd;
 	Pawn->RobotMovement->GetPolicyController().SetTraceStepCallback(
@@ -238,7 +237,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 			}
 		});
 
-	// Neutral standing: 20 frames (0.2s) with zero input -> stays upright & finite; feet & cylinder stay stable.
 	for (int32 Frame = 0; Frame < 20; ++Frame)
 	{
 		TickWorld(World, 0.010f);
@@ -276,7 +274,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("CameraAnchor keeps zero pitch and roll"),
 		FMath::IsNearlyZero(AnchorRot.Pitch, 1e-2f) && FMath::IsNearlyZero(AnchorRot.Roll, 1e-2f));
 
-	// Standard APawn::AddMovementInput (+X) -> traced forward command becomes positive.
 	Pawn->RobotMovement->CommandSmoothingRate = 0.0f;
 	for (int32 Frame = 0; Frame < 6; ++Frame)
 	{
@@ -286,7 +283,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("AddMovementInput drives positive forward policy command"),
 		LastTracedVelCmd.Num() == 3 && LastTracedVelCmd[0] > 0.2f);
 
-	// AIController possession + RequestPathMove / RequestDirectMove bridge.
 	AAIController* AI = World->SpawnActor<AAIController>(AAIController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
 	if (!TestNotNull(TEXT("AAIController spawned"), AI))
 	{
@@ -309,21 +305,19 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("StopActiveMovement clears command to zero"),
 		LastTracedVelCmd.Num() == 3 && FMath::IsNearlyZero(LastTracedVelCmd[0], 1e-4f));
 
-	// Verify Ragdoll / Recover / SwitchBehavior / ResetPose / WorldTimeDilation / Pause.
 	Pawn->RobotMovement->EnterRagdoll(0.0f);
 	TestEqual(TEXT("EnterRagdoll sets state to Ragdoll"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Ragdoll);
 	Pawn->RobotMovement->RecoverFromRagdoll(0.0f);
 	TestEqual(TEXT("RecoverFromRagdoll restores Active state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 
 	UUERLPolicyAsset* AssetB = LoadPhantomXPolicyAsset(*this);
-	TestTrue(TEXT("SwitchBehavior crossfades cleanly"), Pawn->RobotMovement->SwitchBehavior(AssetB, 0.02f));
+	TestTrue(TEXT("SwitchBehavior swaps cleanly"), Pawn->RobotMovement->SwitchBehavior(AssetB));
 	for (int32 Frame = 0; Frame < 6; ++Frame)
 	{
 		TickWorld(World, 0.010f);
 	}
 	TestEqual(TEXT("SwitchBehavior promotes new active asset"), Pawn->RobotMovement->GetActiveBehavior(), AssetB);
 
-	// Teleport away and verify ResetPose snaps Pawn's own Actor transform back onto the floor at current XY!
 	Pawn->SetActorLocation(FVector(150.0, 80.0, 20.0), false, nullptr, ETeleportType::TeleportPhysics);
 	TestTrue(TEXT("ResetPose succeeds on root-owned Pawn"), Pawn->RobotMovement->ResetPose());
 	const FVector ResetLoc = Pawn->GetActorLocation();
@@ -361,7 +355,6 @@ bool FUERLRobotPawnZeroCodeAndNavTest::RunTest(const FString& Parameters)
 	Pawn->RobotMovement->Deactivate();
 	TestEqual(TEXT("Deactivate returns state to Idle"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Idle);
 
-	// Verify early mesh mismatch activation fault updates state and LastError cleanly.
 	Pawn->RobotMesh->SetSkeletalMesh(nullptr);
 	AddExpectedError(TEXT("instead of policy TargetMesh"), EAutomationExpectedErrorFlags::Contains, 1);
 	Pawn->RobotMovement->Activate(false);
@@ -436,7 +429,6 @@ bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("fall detection without ragdoll enters Fallen state"),
 		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Fallen);
 
-	// Enable bRagdollOnFall and reset pose upright before tilting again.
 	Pawn->RobotMovement->bRagdollOnFall = true;
 	TestTrue(TEXT("ResetPose clears previous fall state"), Pawn->RobotMovement->ResetPose());
 	Pawn->SetActorRotation(FRotator::ZeroRotator, ETeleportType::TeleportPhysics);
@@ -457,7 +449,6 @@ bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
 		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Ragdoll);
 	Pawn->RobotMovement->Deactivate();
 
-	// Verify runtime host callbacks (OnFootContactChanged, OnOverrun, OnFallen) on a fresh Pawn.
 	AUERLRobotPawn* HostPawn = World->SpawnActor<AUERLRobotPawn>(
 		AUERLRobotPawn::StaticClass(), FVector(300.0, 0.0, -7.0), FRotator::ZeroRotator, SpawnParams);
 	if (!TestNotNull(TEXT("callback host pawn spawned"), HostPawn))
@@ -512,6 +503,175 @@ bool FUERLRobotMovementEventsAndFallTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchInContactTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchDuringContact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchInContactTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLRobotMovementTestsPrivate;
+	FSyncPhysicsGuard PhysicsGuard;
+	UUERLPolicyAsset* Asset = LoadPhantomXPolicyAsset(*this);
+	UUERLPolicyAsset* Next = LoadPhantomXPolicyAsset(*this);
+	if (!Asset || !Next)
+	{
+		return false;
+	}
+
+	FPreviewScene Scene(FPreviewScene::ConstructionValues()
+		.SetCreateDefaultLighting(false).SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));
+	UWorld* World = Scene.GetWorld();
+	if (!World || !SpawnGroundBox(*World))
+	{
+		return false;
+	}
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("spawned robot"), Pawn))
+	{
+		return false;
+	}
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+
+	FUERLPolicyRuntimeHost Host;
+	FUERLPolicyRuntimeSettings Settings;
+	Settings.bEnableContactEvents = true;
+	FUERLPolicyRuntimeCallbacks Callbacks;
+	constexpr float TickSeconds = 0.010f;
+	int32 Events = 0;
+	float FirstNewObservationSeconds = 0.0f;
+	FString Error;
+	Callbacks.OnPreControlStep = [&](float ObservationSeconds)
+	{
+		if (Events > 0 && FirstNewObservationSeconds == 0.0f)
+		{
+			FirstNewObservationSeconds = ObservationSeconds;
+		}
+	};
+	Callbacks.OnFootContactChanged = [&](FName Bone, bool, float)
+	{
+		if (++Events == 1)
+		{
+			FUERLPolicyRuntimeSettings NextSettings = Settings;
+			NextSettings.MonitoredBones = { Bone };
+			TestTrue(TEXT("switch during contact succeeds"),
+				Host.SwitchBehavior(*World, *Pawn, *Next, NextSettings, Error));
+		}
+	};
+	if (!TestTrue(TEXT("started contact host"),
+		Host.Start(*World, *Pawn, *Pawn->RobotMesh, *Asset, Settings, Callbacks, Error)))
+	{
+		return false;
+	}
+	Host.Tick(*World, *Pawn, TickSeconds, true, Settings);
+	for (int32 Frame = 0; Frame < 12 && !Events; ++Frame)
+	{
+		TickWorld(World, TickSeconds);
+		Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	}
+	TestEqual(TEXT("old contact dispatch stops when behavior switches"), Events, 1);
+	TestEqual(TEXT("new asset active"), Host.GetActiveAsset(), Next);
+	for (int32 Frame = 0; Frame < 5; ++Frame)
+	{
+		TickWorld(World, TickSeconds);
+		Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	}
+	TestTrue(TEXT("new behavior still receives contacts"), Events > 1);
+	TestTrue(TEXT("first new observation excludes the old step"),
+		FMath::IsNearlyEqual(FirstNewObservationSeconds, TickSeconds, 1.e-4f));
+	Host.Stop();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchInOverrunTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchDuringOverrun",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchInOverrunTest::RunTest(const FString& Parameters)
+{
+	using namespace UERLRobotMovementTestsPrivate;
+	FSyncPhysicsGuard PhysicsGuard;
+	UUERLPolicyAsset* Asset = LoadPhantomXPolicyAsset(*this);
+	UUERLPolicyAsset* Next = LoadPhantomXPolicyAsset(*this);
+	if (!Asset || !Next)
+	{
+		return false;
+	}
+
+	FPreviewScene Scene(FPreviewScene::ConstructionValues()
+		.SetCreateDefaultLighting(false).SetCreatePhysicsScene(true).ShouldSimulatePhysics(true));
+	UWorld* World = Scene.GetWorld();
+	if (!World || !SpawnGroundBox(*World))
+	{
+		return false;
+	}
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, -7.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("spawned robot"), Pawn))
+	{
+		return false;
+	}
+	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
+
+	FUERLPolicyRuntimeHost Host;
+	FUERLPolicyRuntimeSettings Settings;
+	FUERLPolicyRuntimeCallbacks Callbacks;
+	constexpr float TickSeconds = 0.010f;
+	constexpr float OverrunSeconds = 0.050f;
+	int32 Overruns = 0;
+	TArray<double> CompletedObservations;
+	FString Error;
+	Callbacks.OnOverrun = [&](float, float, float)
+	{
+		++Overruns;
+		UUERLPolicyAsset& Replacement = Host.GetActiveAsset() == Asset ? *Next : *Asset;
+		TestTrue(TEXT("overrun handler switches to a compatible policy"),
+			Host.SwitchBehavior(*World, *Pawn, Replacement, Settings, Error));
+	};
+	if (!TestTrue(TEXT("started overrun host"),
+		Host.Start(*World, *Pawn, *Pawn->RobotMesh, *Asset, Settings, Callbacks, Error)))
+	{
+		return false;
+	}
+	Host.GetController().SetTraceStepCallback([&](const FUERLPolicyStepTrace& Trace)
+	{
+		if (!Trace.bBootstrap)
+		{
+			CompletedObservations.Add(Trace.ObservationDtSeconds);
+		}
+	});
+	Host.Tick(*World, *Pawn, TickSeconds, true, Settings);
+
+	TickWorld(World, TickSeconds);
+	Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	TestEqual(TEXT("control completes before the overrun"), CompletedObservations.Num(), 1);
+	CompletedObservations.Reset();
+
+	TickWorld(World, OverrunSeconds);
+	Host.Tick(*World, *Pawn, OverrunSeconds, false, Settings);
+	TestEqual(TEXT("one overrun switches behavior"), Overruns, 1);
+	TestEqual(TEXT("replacement active after overrun"), Host.GetActiveAsset(), Next);
+	TestTrue(TEXT("neither behavior consumes the interrupted observation"), CompletedObservations.IsEmpty());
+
+	for (int32 Frame = 0; Frame < 3; ++Frame)
+	{
+		TickWorld(World, TickSeconds);
+		Host.Tick(*World, *Pawn, TickSeconds, false, Settings);
+	}
+	TestEqual(TEXT("overrun is not repeated on normal ticks"), Overruns, 1);
+	TestEqual(TEXT("replacement completes all three normal steps"), CompletedObservations.Num(), 3);
+	for (double Seconds : CompletedObservations)
+	{
+		TestTrue(TEXT("replacement observes only the new solver window"),
+			FMath::IsNearlyEqual(Seconds, static_cast<double>(TickSeconds), 1.e-4));
+	}
+	TestEqual(TEXT("replacement remains active"), Host.GetActiveAsset(), Next);
+	Host.Stop();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUERLRobotMovementAsyncAndStrictGateTest,
 	"UERL.Integration.Policy.RobotMovement.AsyncPhysicsAndStrictGate",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -530,14 +690,16 @@ bool FUERLRobotMovementAsyncAndStrictGateTest::RunTest(const FString& Parameters
 	const bool OldAsync = Settings->bTickPhysicsAsync;
 	const float OldAsyncDt = Settings->AsyncFixedTimeStepSize;
 	const bool OldSubstepping = Settings->bSubstepping;
+	const float OldMaxPhysicsDt = Settings->MaxPhysicsDeltaTime;
 	ON_SCOPE_EXIT
 	{
 		Settings->bTickPhysicsAsync = OldAsync;
 		Settings->AsyncFixedTimeStepSize = OldAsyncDt;
 		Settings->bSubstepping = OldSubstepping;
+		Settings->MaxPhysicsDeltaTime = OldMaxPhysicsDt;
 	};
 	Settings->bTickPhysicsAsync = true;
-	Settings->AsyncFixedTimeStepSize = 1.0f / 30.0f;
+	Settings->AsyncFixedTimeStepSize = 0.005f;
 	Settings->bSubstepping = false;
 
 	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
@@ -552,27 +714,39 @@ bool FUERLRobotMovementAsyncAndStrictGateTest::RunTest(const FString& Parameters
 	Pawn->RobotMesh->SetSkeletalMesh(Asset->TargetMesh);
 	Pawn->RobotMovement->DefaultBehavior = Asset;
 
-	// Non-strict mode starts and ticks cleanly under default UE 5.8 Async 1/30s physics.
+	Pawn->RobotMovement->bStrictPhysicsTimingCheck = false;
+	AddExpectedError(TEXT("deployment physics gate failed"), EAutomationExpectedErrorFlags::Contains, 1);
+	Pawn->RobotMovement->Activate(false);
+	TestFalse(TEXT("non-strict Async physics rejects activation"), Pawn->RobotMovement->IsActive());
+	TestEqual(TEXT("non-strict Async sets Faulted state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	TestTrue(TEXT("non-strict Async failure names Unsupported and bTickPhysicsAsync"),
+		Pawn->RobotMovement->GetLastError().Contains(TEXT("Unsupported"))
+			&& Pawn->RobotMovement->GetLastError().Contains(TEXT("bTickPhysicsAsync")));
+	Pawn->RobotMovement->Deactivate();
+
+	Settings->bTickPhysicsAsync = false;
+	Settings->bSubstepping = false;
+	Settings->MaxPhysicsDeltaTime = 1.0f / 30.0f;
+
 	Pawn->RobotMovement->bStrictPhysicsTimingCheck = false;
 	Pawn->RobotMovement->Activate(false);
-	TestTrue(TEXT("non-strict Async 1/30s activates cleanly"), Pawn->RobotMovement->IsActive());
+	TestTrue(TEXT("non-strict Sync 1/30s activates cleanly"), Pawn->RobotMovement->IsActive());
 	for (int32 Frame = 0; Frame < 6; ++Frame)
 	{
 		TickWorld(World, 0.016f);
 	}
-	TestEqual(TEXT("non-strict Async 1/30s stays Active"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+	TestEqual(TEXT("non-strict Sync 1/30s stays Active"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
 	Pawn->RobotMovement->Deactivate();
 
-	// Strict mode rejects 1/30s InstabilityRisk cleanly with Faulted state.
 	Pawn->RobotMovement->bStrictPhysicsTimingCheck = true;
 	AddExpectedError(TEXT("deployment physics gate failed"), EAutomationExpectedErrorFlags::Contains, 1);
 	Pawn->RobotMovement->Activate(false);
-	TestFalse(TEXT("strict Async 1/30s rejects activation"), Pawn->RobotMovement->IsActive());
+	TestFalse(TEXT("strict Sync 1/30s rejects activation"), Pawn->RobotMovement->IsActive());
 	TestEqual(TEXT("strict failure sets Faulted state"), Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
 	TestTrue(TEXT("strict failure names InstabilityRisk"),
 		Pawn->RobotMovement->GetLastError().Contains(TEXT("InstabilityRisk")));
 
-	AddInfo(TEXT("[VERIFY] UUERLRobotMovementComponent Option A non-strict Async 1/30s vs strict InstabilityRisk gate verified"));
+	AddInfo(TEXT("[VERIFY] UUERLRobotMovementComponent rejects Async physics as Unsupported and preserves strict Sync InstabilityRisk gate"));
 	return true;
 }
 
@@ -631,5 +805,180 @@ bool FUERLGameplayDebuggerCategoryTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchBehaviorFaultPropagationTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchBehaviorRejectionVsRollbackShutdownFault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchBehaviorFaultPropagationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLRobotMovementTestsPrivate;
+	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
+	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
+
+	const FString InputArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.uerlpol")));
+	const FString NoCmdArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"), TEXT("cartpole_no_commands.uerlpol")));
+	TArray<uint8> InputBytes;
+	TArray<uint8> NoCmdBytes;
+	if (!TestTrue(TEXT("Loaded controller_inputs.uerlpol"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath))
+		|| !TestTrue(TEXT("Loaded cartpole_no_commands.uerlpol"), FFileHelper::LoadFileToArray(NoCmdBytes, *NoCmdArtifactPath)))
+	{
+		return false;
+	}
+	USkeletalMesh* CartPoleMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
+	if (!TestNotNull(TEXT("CartPole mesh loaded"), CartPoleMesh)) { return false; }
+
+	UUERLPolicyAsset* ActiveAsset = NewObject<UUERLPolicyAsset>(GetTransientPackage());
+	UUERLPolicyAsset* BadOnnxAsset = NewObject<UUERLPolicyAsset>(GetTransientPackage());
+	FString AssetErr;
+	if (!TestTrue(TEXT("Import ActiveAsset"), ActiveAsset->SetImportedBytes(InputBytes, AssetErr))
+		|| !TestTrue(TEXT("Import BadOnnxAsset"), BadOnnxAsset->SetImportedBytes(NoCmdBytes, AssetErr)))
+	{
+		AddError(AssetErr);
+		return false;
+	}
+	ActiveAsset->TargetMesh = CartPoleMesh;
+	BadOnnxAsset->TargetMesh = CartPoleMesh;
+	BadOnnxAsset->CookedModelData = NewObject<UNNEModelData>(GetTransientPackage());
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+	SpawnGroundBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
+
+	AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+		AUERLRobotPawn::StaticClass(), FVector(0.0, 0.0, 0.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn)) { return false; }
+	Pawn->RobotMesh->SetSkeletalMesh(CartPoleMesh);
+	Pawn->RobotMovement->InputMode = EUERLRobotInputMode::Manual;
+	Pawn->RobotMovement->DefaultBehavior = ActiveAsset;
+	Pawn->RobotMovement->Activate(false);
+	if (!TestTrue(TEXT("RobotMovement activates with input-backed policy"), Pawn->RobotMovement->IsActive()))
+	{
+		return false;
+	}
+	TickWorld(World, 0.010f);
+	TickWorld(World, 0.010f);
+
+	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("rollback also failed; controller shut down"), EAutomationExpectedErrorFlags::Contains, 0);
+	TestFalse(TEXT("Pawn SwitchBehavior rejects bad candidate"),
+		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset));
+	TestEqual(TEXT("Normal Pawn SwitchBehavior rejection keeps state Active"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+	TestEqual(TEXT("Normal Pawn SwitchBehavior rejection keeps ActiveBehavior"),
+		Pawn->RobotMovement->GetActiveBehavior(), ActiveAsset);
+	TestTrue(TEXT("Normal Pawn SwitchBehavior rejection keeps component active"),
+		Pawn->RobotMovement->IsActive());
+	TickWorld(World, 0.010f);
+	TickWorld(World, 0.010f);
+	TestEqual(TEXT("Old policy continues ticking cleanly on Pawn after normal rejection"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+
+	FString ResolveErr;
+	TSharedPtr<IUERLInputFactory> SavedFactory = FUERLInputRegistry::Get().Resolve(TEXT("uerl.ray_ground"), 1, ResolveErr);
+	if (!TestTrue(TEXT("Resolved uerl.ray_ground v1"), SavedFactory.IsValid()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (SavedFactory.IsValid())
+		{
+			FString RestoreErr;
+			FUERLInputRegistry::Get().RegisterFactory(SavedFactory.ToSharedRef(), RestoreErr);
+		}
+	};
+	FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
+
+	TestFalse(TEXT("Pawn SwitchBehavior fails when rollback also fails"),
+		Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset));
+	TestEqual(TEXT("Rollback-shutdown failure moves Pawn RobotMovement to Faulted"),
+		Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	TestFalse(TEXT("Rollback-shutdown failure deactivates Pawn RobotMovement"),
+		Pawn->RobotMovement->IsActive());
+	TestFalse(TEXT("Rollback-shutdown failure populates Pawn LastError"),
+		Pawn->RobotMovement->GetLastError().IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLRobotMovementSwitchAfterForcedReinitTest,
+	"UERL.Integration.Policy.RobotMovement.SwitchBehaviorAfterForcedReinitFaultsImmediately",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLRobotMovementSwitchAfterForcedReinitTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLRobotMovementTestsPrivate;
+	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
+	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
+
+	UUERLPolicyAsset* ValidAssetA = LoadPhantomXPolicyAsset(*this);
+	UUERLPolicyAsset* ValidAssetB = LoadPhantomXPolicyAsset(*this);
+	if (!ValidAssetA || !ValidAssetB)
+	{
+		return false;
+	}
+	UUERLPolicyAsset* BadOnnxAsset = DuplicateObject(ValidAssetB, GetTransientPackage());
+	BadOnnxAsset->CookedModelData = NewObject<UNNEModelData>(GetTransientPackage());
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+	SpawnGroundBox(*World, FVector(0.0, 0.0, -50.0), FVector(20.0, 20.0, 0.5));
+
+	AddExpectedError(TEXT("Cannot create"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("Fault:"), EAutomationExpectedErrorFlags::Contains, 0);
+
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AUERLRobotPawn* Pawn = World->SpawnActor<AUERLRobotPawn>(
+			AUERLRobotPawn::StaticClass(),
+			FVector::ZeroVector,
+			FRotator::ZeroRotator,
+			SpawnParams);
+		if (!TestNotNull(TEXT("AUERLRobotPawn spawned"), Pawn)) { return false; }
+		Pawn->RobotMesh->SetSkeletalMesh(ValidAssetA->TargetMesh);
+		Pawn->RobotMovement->InputMode = EUERLRobotInputMode::Manual;
+		Pawn->RobotMovement->DefaultBehavior = ValidAssetA;
+		Pawn->RobotMovement->Activate(false);
+		if (!TestTrue(TEXT("RobotMovement activates"), Pawn->RobotMovement->IsActive())) { return false; }
+		TickWorld(World, 0.010f);
+		TickWorld(World, 0.010f);
+
+		TestFalse(TEXT("Normal bad candidate keeps Pawn Active"),
+			Pawn->RobotMovement->SwitchBehavior(BadOnnxAsset));
+		TestEqual(TEXT("Normal bad candidate keeps EUERLRobotState::Active"),
+			Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Active);
+
+		Pawn->RobotMesh->SetPhysicsAsset(Pawn->RobotMesh->GetPhysicsAsset(), true);
+		TestFalse(TEXT("Pawn SwitchBehavior with valid candidate after forced reinit returns false"),
+			Pawn->RobotMovement->SwitchBehavior(ValidAssetB));
+		TestEqual(TEXT("Forced reinit switch moves Pawn RobotMovement immediately to Faulted"),
+			Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+		TestFalse(TEXT("Forced reinit switch deactivates Pawn RobotMovement"),
+			Pawn->RobotMovement->IsActive());
+		TestFalse(TEXT("Forced reinit switch populates Pawn LastError"),
+			Pawn->RobotMovement->GetLastError().IsEmpty());
+		TickWorld(World, 0.010f);
+		TestEqual(TEXT("Subsequent tick keeps Pawn Faulted"),
+			Pawn->RobotMovement->GetRobotState(), EUERLRobotState::Faulted);
+	}
+	return true;
+}
 
 #endif

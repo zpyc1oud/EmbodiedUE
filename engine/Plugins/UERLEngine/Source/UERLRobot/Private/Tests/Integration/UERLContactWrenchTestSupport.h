@@ -30,9 +30,6 @@ namespace UERLPhysicsResponseTests
         return &Collisions;
     }
 
-    // Independent completed-step contact oracle. Call at the synchronous
-    // post-scatter boundary with split impulse disabled and no solver overflow.
-    // The fixture rejects CCD contributions that have no manifold-point result.
     inline bool AccumulateContactWrench(FAutomationTestBase& Test,
         const Chaos::FPBDCollisionConstraint& Constraint, Chaos::Private::FCollisionConstraintAllocator& Allocator,
         const Chaos::FGeometryParticleHandle* Body, double Dt, const FVector& OriginMeters,
@@ -63,15 +60,11 @@ namespace UERLPhysicsResponseTests
                 Chaos::FVec3(Point.ShapeContactPoints[0]));
             const auto Position1 = Constraint.GetShapeWorldTransform(1).TransformPositionNoScale(
                 Chaos::FVec3(Point.ShapeContactPoints[1]));
-            // UE 5.8 PBDCollisionContainerSolver:96-102 uses this application
-            // point, not the midpoint returned by the closest-point helper.
             const FVector C0(Position0.X, Position0.Y, Position0.Z);
             const FVector C1(Position1.X, Position1.Y, Position1.Z);
             const FVector ApplicationMeters = (InvM0 * C0 + InvM1 * C1) / ((InvM0 + InvM1) * 100.0);
             const FVector VelocityImpulse(Result.NetImpulse.X, Result.NetImpulse.Y, Result.NetImpulse.Z);
             const FVector PositionImpulse(Result.NetPushOut.X, Result.NetPushOut.Y, Result.NetPushOut.Z);
-            // NetPushOut is position impulse, not displacement. The sum equals
-            // the reported momentum impulse only without split impulse.
             const FVector ImpulseNs = (VelocityImpulse + PositionImpulse / Dt) / 100.0;
             if (ImpulseNs.ContainsNaN() || ApplicationMeters.ContainsNaN())
             {

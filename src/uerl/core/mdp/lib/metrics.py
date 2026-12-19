@@ -17,20 +17,14 @@ def body_pose(state: Mapping[str, torch.Tensor], entity: RobotEntityCfg) -> torc
 
 
 def body_lin_vel_b(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Body-frame linear velocity (Nx3) from world velocity + pose quaternion."""
-
     return _cache.body_lin_vel_b(ctx, entity)
 
 
 def body_ang_vel_b(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
-    """Body-frame angular velocity (Nx3)."""
-
     return _cache.body_ang_vel_b(ctx, entity)
 
 
 def upright_from_pose(pose: torch.Tensor) -> torch.Tensor:
-    """Cosine of tilt from world-up using pose quaternion xyzw."""
-
     return 1.0 - 2.0 * (pose[:, 3].square() + pose[:, 4].square())
 
 
@@ -43,8 +37,6 @@ def body_scalar_field(
     entity: RobotEntityCfg,
     semantic: str,
 ) -> torch.Tensor:
-    """First column of a body field (e.g. ground_clearance, contact_force)."""
-
     return _cache.concat_fields(state, entity.body_field_names, semantic)[:, 0]
 
 

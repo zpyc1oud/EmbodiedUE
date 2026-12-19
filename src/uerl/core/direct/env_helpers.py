@@ -22,8 +22,6 @@ def compact_context(
     episode_elapsed_s: torch.Tensor,
     valid_ids: torch.Tensor,
 ) -> StepContext:
-    """Select only valid rows before calling Task mathematics."""
-
     return StepContext(
         raw_state=select_mapping(previous_state.values, valid_ids),
         previous_policy_actions=previous_policy_actions.index_select(0, valid_ids),
@@ -44,8 +42,6 @@ def planar_command(
     num_envs: int,
     device: torch.device,
 ) -> torch.Tensor:
-    """Return the published body-frame planar command, or zeros when none is published."""
-
     if command_velocity is None:
         return torch.zeros((num_envs, 2), device=device, dtype=torch.float32)
     if command_velocity.ndim != 2 or command_velocity.shape[0] != num_envs or command_velocity.shape[1] < 2:
@@ -58,8 +54,6 @@ def merge_metadata_rows(
     replacement: torch.Tensor,
     mask: torch.Tensor,
 ) -> torch.Tensor:
-    """Merge Worker unsigned metadata without relying on unavailable where kernels."""
-
     if current.dtype in (torch.uint16, torch.uint64):
         cur_np = current.detach().cpu().numpy()
         rep_np = replacement.detach().cpu().numpy()
@@ -71,26 +65,18 @@ def merge_metadata_rows(
 
 
 def select_mapping(values: Mapping[str, torch.Tensor], indexes: torch.Tensor) -> dict[str, torch.Tensor]:
-    """Select the same Slot rows from each named Tensor."""
-
     return {name: value[indexes] for name, value in values.items()}
 
 
 def clone_mapping(values: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Copy a named batch before sparse reset merge or terminal capture."""
-
     return {name: value.clone() for name, value in values.items()}
 
 
 def clone_observations(values: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Copy Task observation groups so terminal data cannot alias live state."""
-
     return {name: value.clone() for name, value in values.items()}
 
 
 def trace_tensor_row(value: torch.Tensor, slot_index: int) -> list[bool | float | int]:
-    """Copy one batch row into YAML-safe scalars only when tracing is enabled."""
-
     return cast(list[bool | float | int], value[slot_index].detach().cpu().reshape(-1).tolist())
 
 
@@ -98,14 +84,10 @@ def trace_tensor_mapping(
     values: Mapping[str, torch.Tensor],
     slot_index: int,
 ) -> dict[str, list[bool | float | int]]:
-    """Copy named tensor fields for one traced Slot."""
-
     return {name: trace_tensor_row(value, slot_index) for name, value in values.items()}
 
 
 def trace_row_value(value: object, slot_index: int) -> object:
-    """Select one Slot from termination details and convert tensors to YAML values."""
-
     if isinstance(value, torch.Tensor):
         if value.ndim == 0:
             return value.item()
@@ -123,8 +105,6 @@ def expand_mapping(
     num_envs: int,
     device: torch.device,
 ) -> dict[str, Any]:
-    """Scatter per-valid-row metrics or reasons back to the full Slot batch."""
-
     expanded: dict[str, Any] = {}
     for name, value in values.items():
         if not isinstance(value, torch.Tensor) or value.ndim == 0:

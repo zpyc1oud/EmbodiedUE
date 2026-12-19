@@ -82,7 +82,6 @@ class InputSpec:
             raise _error(f"inputs.{self.name}.missing_data", "only required-data fault behavior is supported")
 
     def to_mapping(self) -> dict[str, object]:
-        """Produce mutable YAML-ready data without exposing the frozen configuration."""
         return {
             "name": self.name,
             "provider_id": self.provider_id,
@@ -96,7 +95,6 @@ class InputSpec:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> InputSpec:
-        """Parse one declaration and reject misspelled settings."""
         if not isinstance(value, Mapping):
             raise _error("input", "expected a mapping")
         allowed = {

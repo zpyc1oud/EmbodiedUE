@@ -1,5 +1,3 @@
-"""Verify cross-language JCS mixed-case vector and SocketBridgeSession state transitions."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -7,7 +5,6 @@ from uuid import UUID
 
 import pytest
 
-from scripts import generate_state_chart
 from uerl.core.codec import (
     EVENT,
     HEADER_SIZE,
@@ -88,8 +85,6 @@ _LAYOUTS = {
 
 
 class _ScriptedTransport:
-    """In-memory Transport that replies to valid U4 requests or injects a fault on demand."""
-
     def __init__(self) -> None:
         self.closed = False
         self.inject_timeout = False
@@ -229,23 +224,18 @@ def _trigger_transition(session: SocketBridgeSession, transport: _ScriptedTransp
 
 
 def test_mixed_case_canonical_json_matches_cpp_golden() -> None:
-    """Mixed-case object keys must sort by UTF-16 code units matching C++ UERLJson."""
 
     payload = {"b": 1, "Z": 2, "a": 3}
     assert canonical_json(payload) == b'{"Z":2,"a":3,"b":1}'
     assert sha256_json(payload) == MIXED_CASE_GOLDEN_SHA256
 
 
-def test_state_chart_imports_authoritative_table_from_session() -> None:
-    """generate_state_chart must reuse session.py's single authoritative transition table."""
-
-    assert generate_state_chart.SESSION_TRANSITIONS is SESSION_TRANSITIONS
-    assert generate_state_chart.TERMINAL_STATES is TERMINAL_STATES
+def test_only_failed_and_closed_are_terminal_states() -> None:
+    assert TERMINAL_STATES == {BridgeState.FAILED, BridgeState.CLOSED}
 
 
 @pytest.mark.parametrize("transition", SESSION_TRANSITIONS, ids=lambda tr: f"{tr.source.value}__{tr.event}")
 def test_exported_transition_matches_socket_bridge_session_runtime(transition: StateTransition) -> None:
-    """Every exported transition in SESSION_TRANSITIONS must match SocketBridgeSession runtime behavior."""
 
     session, transport = _session_in_state(transition.source)
     assert session.state is transition.source
@@ -260,7 +250,6 @@ def test_exported_transition_matches_socket_bridge_session_runtime(transition: S
 
 
 def test_acknowledge_ready_reports_prior_state_and_closed_is_strictly_absorbing() -> None:
-    """Invalid Ready reports the prior state, and CLOSED never transitions to FAILED."""
 
     session, transport = _session_in_state(BridgeState.READY)
     with pytest.raises(SessionError, match="Ready is not valid in state ready"):

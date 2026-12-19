@@ -1,5 +1,3 @@
-"""Exercise the explicit external Task registration boundary."""
-
 from importlib.metadata import EntryPoint, EntryPoints
 
 import pytest
@@ -8,6 +6,7 @@ from uerl.tasks.registry import create_default_registry
 
 
 def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    builtins = create_default_registry(external_tasks=()).list()
     points = EntryPoints(
         [
             EntryPoint(
@@ -19,8 +18,7 @@ def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> 
         ]
     )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
-    assert len(create_default_registry(external_tasks=()).list()) == 4
-    # Loading the real factory proves discovery reaches existing duplicate validation.
+    assert create_default_registry(external_tasks=()).list() == builtins
     from uerl.errors import RegistryError
 
     with pytest.raises(RegistryError, match=r"cartpole.*already registered") as error:
@@ -73,6 +71,7 @@ def test_cli_reports_duplicate_without_recursive_suggestions(
 ) -> None:
     from uerl.cli.main import main
 
+    builtins = create_default_registry(external_tasks=()).list()
     point = EntryPoint(
         name="duplicate", value="uerl.tasks.cartpole.registration:create_cartpole_registration", group="uerl.tasks"
     )
@@ -80,4 +79,4 @@ def test_cli_reports_duplicate_without_recursive_suggestions(
     monkeypatch.setenv("UERL_TASK_PLUGINS", " duplicate ")
     assert main(["tasks"]) == 1
     assert "already registered" in capsys.readouterr().out
-    assert len(create_default_registry(external_tasks=()).list()) == 4
+    assert create_default_registry(external_tasks=()).list() == builtins

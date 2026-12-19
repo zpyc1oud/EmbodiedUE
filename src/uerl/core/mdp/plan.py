@@ -74,8 +74,6 @@ class ObservationPlan:
         self.validate()
 
     def validate(self) -> None:
-        """Reject cyclic, non-topological, or otherwise inconsistent structure."""
-
         _validate_ops(
             self.ops,
             available_sources=set(self.state_requirements),
@@ -115,8 +113,6 @@ class ObservationPlan:
                 )
 
     def to_json(self) -> dict[str, Any]:
-        """Serialize to the versioned plan JSON object."""
-
         return {
             "plan_version": self.plan_version,
             "state_requirements": list(self.state_requirements),
@@ -127,8 +123,6 @@ class ObservationPlan:
 
     @classmethod
     def from_json(cls, payload: Mapping[str, Any]) -> ObservationPlan:
-        """Parse and validate an observation plan from JSON-like data."""
-
         mapping = _require_mapping(payload, path="")
         _reject_unknown_keys(mapping, _OBS_KEYS, path="")
         version = _require_plan_version(mapping)
@@ -180,8 +174,6 @@ class ActionPlan:
         self.validate()
 
     def validate(self) -> None:
-        """Reject cyclic, non-topological, or otherwise inconsistent structure."""
-
         if type(self.policy_width) is not int or isinstance(self.policy_width, bool) or self.policy_width <= 0:
             raise ConfigError(
                 f"policy_width must be a positive int, got {self.policy_width!r}",
@@ -199,8 +191,6 @@ class ActionPlan:
                 )
 
     def to_json(self) -> dict[str, Any]:
-        """Serialize to the versioned action-plan JSON object."""
-
         return {
             "plan_version": self.plan_version,
             "ops": [_op_to_json(op) for op in self.ops],
@@ -210,8 +200,6 @@ class ActionPlan:
 
     @classmethod
     def from_json(cls, payload: Mapping[str, Any]) -> ActionPlan:
-        """Parse and validate an action plan from JSON-like data."""
-
         mapping = _require_mapping(payload, path="")
         _reject_unknown_keys(mapping, _ACTION_KEYS, path="")
         version = _require_plan_version(mapping)
@@ -389,8 +377,6 @@ def _validate_ops(
 
 
 def _has_cycle(dependents: Sequence[Sequence[int]]) -> bool:
-    """Return True when the directed adjacency list contains a cycle."""
-
     white, gray, black = 0, 1, 2
     color = [white] * len(dependents)
 

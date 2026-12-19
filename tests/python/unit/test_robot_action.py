@@ -1,5 +1,3 @@
-"""Verify indexed RobotSpec action resolution and column metadata."""
-
 from __future__ import annotations
 
 import pytest

@@ -1,5 +1,3 @@
-"""Paired input contract, policy container and saved Run behavior."""
-
 import json
 import struct
 from dataclasses import replace
@@ -40,7 +38,7 @@ def test_literal_paired_contract_preserves_scalar_and_ray_meaning(tmp_path: Path
     artifact = replace(_make_artifact(), input_requirements=requirements)
     artifact.write(tmp_path / "input.uerlpol")
     restored = PolicyArtifact.read(tmp_path / "input.uerlpol")
-    assert restored.format_version == 1
+    assert restored.format_version == 2
     assert restored.input_requirements == requirements
     assert restored.onnx == artifact.onnx
 
@@ -55,22 +53,20 @@ def test_persisted_contract_rejects_incomplete_or_changed_schema(case: dict[str,
 
 def test_container_rejects_unknown_version_and_missing_input_contract(tmp_path: Path) -> None:
     artifact = _make_artifact()
-    artifact.write(tmp_path / "v1.uerlpol")
+    artifact.write(tmp_path / "v2.uerlpol")
     assert "input_contract" in artifact._json_payload()
-    assert PolicyArtifact.read(tmp_path / "v1.uerlpol").input_requirements == ()
-    # Non-v1 container versions are rejected outright.
-    wrong_version = bytearray((tmp_path / "v1.uerlpol").read_bytes())
-    struct.pack_into("<I", wrong_version, 8, 2)
+    assert PolicyArtifact.read(tmp_path / "v2.uerlpol").input_requirements == ()
+    wrong_version = bytearray((tmp_path / "v2.uerlpol").read_bytes())
+    struct.pack_into("<I", wrong_version, 8, 1)
     with pytest.raises(ConfigError) as exc_info:
         PolicyArtifact.from_bytes(bytes(wrong_version))
     assert exc_info.value.code == "ARTIFACT_VERSION_MISMATCH"
-    # Removing input_contract from the JSON payload is also rejected.
-    raw = (tmp_path / "v1.uerlpol").read_bytes()
+    raw = (tmp_path / "v2.uerlpol").read_bytes()
     json_len = struct.unpack_from("<I", raw, 12)[0]
     payload = json.loads(raw[16 : 16 + json_len].decode("utf-8"))
     payload.pop("input_contract")
     missing_json = json.dumps(payload).encode("utf-8")
-    missing_contract = struct.pack("<8sII", b"UERLPOL\x00", 1, len(missing_json)) + missing_json + raw[16 + json_len :]
+    missing_contract = struct.pack("<8sII", b"UERLPOL\x00", 2, len(missing_json)) + missing_json + raw[16 + json_len :]
     with pytest.raises(ConfigError, match="input_contract"):
         PolicyArtifact.from_bytes(missing_contract)
 

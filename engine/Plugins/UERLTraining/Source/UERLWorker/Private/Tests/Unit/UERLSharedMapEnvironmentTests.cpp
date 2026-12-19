@@ -153,7 +153,6 @@ bool FUERLSharedMapMultiActorTerrainQueryTest::RunTest(const FString& Parameters
 	UBoxComponent* FloorGround = CreateWorldStaticGround(World, FVector(500.0, 500.0, 50.0));
 	AActor* FloorActor = FloorGround ? FloorGround->GetOwner() : nullptr;
 
-	// Second separate WorldStatic actor (e.g., an adjacent ramp or rubble slab away from Slot spawn XY).
 	UBoxComponent* RampGround = CreateWorldStaticGround(World, FVector(150.0, 150.0, 25.0));
 	AActor* RampActor = RampGround ? RampGround->GetOwner() : nullptr;
 	if (RampActor)

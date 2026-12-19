@@ -1,5 +1,3 @@
-"""Verify curriculum state rides inside every RSL-RL checkpoint."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -57,7 +55,6 @@ def test_runner_saves_and_restores_curriculum_state(monkeypatch: pytest.MonkeyPa
 def test_fixed_terrain_level_resume_restores_command_stage_without_terrain_term(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fixed-level Run registers no terrain term, yet resumes the command stage."""
 
     def command_term() -> PhantomXCommandCurriculum:
         return PhantomXCommandCurriculum(
@@ -96,7 +93,6 @@ def test_fixed_terrain_level_resume_restores_command_stage_without_terrain_term(
 
 
 def test_runner_freezes_loaded_observation_normalization() -> None:
-    """Disable updates while preserving each model's loaded normalizer object."""
 
     runner = object.__new__(UERLOnPolicyRunner)
     actor = SimpleNamespace(obs_normalization=True)

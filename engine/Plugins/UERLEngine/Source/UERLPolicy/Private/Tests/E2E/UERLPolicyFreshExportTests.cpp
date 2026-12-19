@@ -19,7 +19,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUERLFreshExportGameTest,
 	"UERL.E2E.Policy.FreshExport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FUERLFreshExportGameTest::RunTest(const FString&)
 {
-	// The owning Python E2E must supply its newly trained/exported CartPole policy.
 	FString SmokeArtifact;
 	if (!TestTrue(TEXT("fresh artifact argument is required"),
 		FParse::Value(FCommandLine::Get(), TEXT("uerlinputartifact="), SmokeArtifact))) { return false; }

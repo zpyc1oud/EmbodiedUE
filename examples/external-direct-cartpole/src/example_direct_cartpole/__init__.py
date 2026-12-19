@@ -82,7 +82,7 @@ class DirectCartPoleTask(DirectTask):
         pole_fell = state[_POLE_POSITION].reshape(-1).abs() > self.params.pole_angle_limit
         terminated = cart_out | pole_fell
         timed_out = (
-            context.episode_steps >= self.params.max_episode_steps - 1
+            context.episode_steps >= self.params.max_episode_steps
             if self.params.max_episode_steps > 0
             else torch.zeros_like(terminated)
         )

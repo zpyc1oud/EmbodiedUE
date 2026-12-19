@@ -1,5 +1,3 @@
-"""Exercise the real CPU RSL checkpoint loader without a UE Session."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -20,8 +18,6 @@ from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY, UERLOnPolicyRunner
 
 
 class _CPUEnv:
-    """Supply observations and existing Python state owners, with no Worker."""
-
     num_envs = 2
     num_actions = 1
 
@@ -74,7 +70,7 @@ def test_real_rsl_checkpoint_restores_models_statistics_optimizer_iteration_and_
     source.alg.critic.update_normalization(obs)
     loss = source.alg.actor(obs).sum() + source.alg.critic(obs).sum()
     loss.backward()
-    source.alg.optimizer.step()  # Materialize Adam moments rather than testing empty state.
+    source.alg.optimizer.step()
     source.current_learning_iteration = 17
     source.training_options = TrainingOptions(terrain_level=2, freeze_observation_normalization=True).to_dict()
     curriculum = source_env.curriculum_state_dict()

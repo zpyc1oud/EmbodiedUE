@@ -34,18 +34,28 @@
   "robot_runtime": {
     "actuators": [
       {
-        "joint": "joint_0",
-        "stiffness": 25.0,
         "damping": 0.5,
-        "effort_limit": 10.0,
-        "default_position": 0.0
+        "default_position": 0,
+        "effort_limit": 10,
+        "joint": "joint_0",
+        "stiffness": 25,
+        "index": 0,
+        "target_mode": "position",
+        "coordinate": "twist",
+        "axis": "x",
+        "unit": "rad"
       },
       {
-        "joint": "joint_1",
-        "stiffness": 25.0,
         "damping": 0.5,
-        "effort_limit": 10.0,
-        "default_position": 0.0
+        "default_position": 0,
+        "effort_limit": 10,
+        "joint": "joint_1",
+        "stiffness": 25,
+        "index": 1,
+        "target_mode": "position",
+        "coordinate": "twist",
+        "axis": "x",
+        "unit": "rad"
       }
     ]
   },

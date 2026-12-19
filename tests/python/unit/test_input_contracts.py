@@ -1,5 +1,3 @@
-"""Check provider contracts with independent, externally defined factories."""
-
 from dataclasses import replace
 
 import pytest
@@ -200,12 +198,18 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         RewTermCfg,
         TerminationCfg,
     )
-    from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
-    from uerl.training.export_contract import ExportContract, export_contract_from_yaml, export_contract_to_yaml
+    from uerl.policy.artifact import ArtifactTiming, ControlChannelSpec, ControlInterface, LocomotionMapping
+    from uerl.training.export import robot_runtime_from_actuators
+    from uerl.training.export_contract import (
+        ActorRecipe,
+        ExportContract,
+        export_contract_from_yaml,
+        export_contract_to_yaml,
+    )
 
     ray = RayGroundFactory().validate(
         InputSpec(
-            "boss_terrain_scan",
+            "terrain_scan",
             "uerl.ray_ground",
             1,
             attachment="root",
@@ -276,7 +280,7 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
                 "policy": ObsGroupCfg(
                     terms={
                         "jpos": ObsTermCfg(op="select", params={"field": "robot.joint.hip.joint_position"}),
-                        "scan": ObsTermCfg(op="select", params={"field": "input.boss_terrain_scan.height"}),
+                        "scan": ObsTermCfg(op="select", params={"field": "input.terrain_scan.height"}),
                     },
                     members=("jpos", "scan"),
                 )
@@ -309,13 +313,13 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         cfg,
         robot_spec=spec,
         observation_shapes=shapes,
-        extra_field_widths={"input.boss_terrain_scan.height": 3},
+        extra_field_widths={"input.terrain_scan.height": 3},
     )
-    assert "input.boss_terrain_scan.height" in task.observation_plan.state_requirements
+    assert "input.terrain_scan.height" in task.observation_plan.state_requirements
     obs = task.build_observations(
         {
             "robot.joint.hip.joint_position": torch.tensor([[0.25]]),
-            "input.boss_terrain_scan.height": torch.tensor([[0.1, 0.2, 0.3]]),
+            "input.terrain_scan.height": torch.tensor([[0.1, 0.2, 0.3]]),
         },
         torch.tensor([True]),
         torch.zeros((1, 1)),
@@ -325,6 +329,7 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
 
     contract = ExportContract(
         task_id="test-ray-task",
+        actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("policy",)),
         robot_id="test.robot",
         observation_plan=task.observation_plan,
         action_plan=task.action_plan,
@@ -332,8 +337,10 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         observation_group_widths={"policy": 4},
         num_actions=1,
         control_interface=task.control_interface,
+        robot_runtime=robot_runtime_from_actuators(spec.actuators),
+        timing=ArtifactTiming(1 / 60, 1, 1),
     )
     restored = export_contract_from_yaml(export_contract_to_yaml(contract))
     assert restored.observation_plan.state_requirements == task.observation_plan.state_requirements
     assert len(restored.input_requirements) == 1
-    assert restored.input_requirements[0].fields[0].name == "input.boss_terrain_scan.height"
+    assert restored.input_requirements[0].fields[0].name == "input.terrain_scan.height"

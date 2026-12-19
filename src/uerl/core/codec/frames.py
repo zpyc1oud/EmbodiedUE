@@ -64,13 +64,6 @@ class FrameHeader:
     layout_id: int = 0
 
     def pack(self) -> bytes:
-        """Pack this typed header into its wire representation.
-
-        Returns:
-            Exactly 48 big-endian header bytes. Field validity is checked when
-            the peer or ``unpack`` validates the resulting envelope.
-        """
-
         return HEADER.pack(
             MAGIC,
             self.major,
@@ -85,19 +78,6 @@ class FrameHeader:
 
     @classmethod
     def unpack(cls, data: bytes) -> FrameHeader:
-        """Decode and boundary-check one received 48-byte header.
-
-        Args:
-            data: Exactly one received 48-byte frame header.
-
-        Returns:
-            A typed header after magic, flags, message, and payload-limit checks.
-
-        Raises:
-            BridgeProtocolError: If the size, magic, direction/error flags, or
-                payload length violates the frozen frame contract.
-        """
-
         if len(data) != HEADER_SIZE:
             raise BridgeProtocolError("header must be exactly 48 bytes", code="HEADER_SIZE")
         magic, major, minor, message, flags, length, sequence, session, layout_id = HEADER.unpack(data)

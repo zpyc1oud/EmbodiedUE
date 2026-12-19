@@ -2,7 +2,9 @@
 
 from typing import TYPE_CHECKING, Any
 
-from .configuration import DEFAULT_TRAINING_MAP, WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
+from ..application.run_config import build_run_config
+from ..core.config.options import parse_config_options
+from ..host.launch import DEFAULT_TRAINING_MAP, WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides
 from .export import export_policy, export_policy_offline, robot_runtime_from_config
 from .runs import (
     RunSummary,
@@ -36,32 +38,16 @@ __all__ = [
 
 
 if TYPE_CHECKING:
-    from .runner import (
-        TrainingResult as TrainingResult,
-    )
-    from .runner import (
-        build_rsl_rl_train_config as build_rsl_rl_train_config,
-    )
-    from .runner import (
-        parse_config_options as parse_config_options,
-    )
-    from .runner import (
-        run_evaluation as run_evaluation,
-    )
-    from .runner import (
-        run_training as run_training,
-    )
+    from .rsl_rl.config import build_rsl_rl_train_config
+    from .runner import TrainingResult, run_evaluation, run_training
 
 
 def __getattr__(name: str) -> Any:
-    """Load the learning runtime only for callers that request its entry points."""
-    if name in {
-        "TrainingResult",
-        "build_rsl_rl_train_config",
-        "parse_config_options",
-        "run_evaluation",
-        "run_training",
-    }:
+    if name == "build_rsl_rl_train_config":
+        from .rsl_rl.config import build_rsl_rl_train_config
+
+        return build_rsl_rl_train_config
+    if name in {"TrainingResult", "run_evaluation", "run_training"}:
         from . import runner
 
         value = getattr(runner, name)

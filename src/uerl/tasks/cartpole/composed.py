@@ -23,12 +23,6 @@ from uerl.tasks.cartpole.config import CartPoleTaskConfig
 
 
 def build_cartpole_composed_cfg(params: CartPoleTaskConfig, robot_spec: RobotSpec) -> DirectTaskCfg:
-    """Expand CartPole YAML/task parameters into manager declarations.
-
-    Reward scales are applied once per control transition. They do not depend on
-    the number of physics frames used to complete that transition.
-    """
-
     if len(robot_spec.actuators) != 1:
         raise ConfigError(
             "Cart-Pole requires exactly one Robot actuator",
@@ -92,11 +86,10 @@ def build_cartpole_composed_cfg(params: CartPoleTaskConfig, robot_spec: RobotSpe
         ),
     }
     if params.max_episode_steps > 0:
-        # Old CartPole timed out at ``episode_steps >= max_episode_steps - 1``.
         termination_terms["time_out"] = DoneTermCfg(
             func=mdp.terminations.time_out,
             time_out=True,
-            params={"max_steps": params.max_episode_steps - 1},
+            params={"max_steps": params.max_episode_steps},
         )
 
     return DirectTaskCfg(

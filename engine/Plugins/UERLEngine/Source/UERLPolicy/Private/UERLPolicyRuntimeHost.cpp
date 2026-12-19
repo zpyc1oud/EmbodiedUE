@@ -38,7 +38,6 @@ namespace
 			ValuesSI[Index] = Spec.DefaultValues[Index];
 		}
 
-		// Override with user-edited UE-unit asset defaults for non-locomotion channels.
 		if (const FUERLPolicyChannelDefault* CustomDefault = Asset.CustomChannelDefaults.FindByPredicate(
 			[&Spec](const FUERLPolicyChannelDefault& Entry) { return Entry.Name == Spec.Name; }))
 		{
@@ -216,7 +215,6 @@ bool FUERLPolicyRuntimeHost::Start(
 	Config.GroundTraceChannel = Settings.GroundTraceChannel;
 	Config.bPreserveAuthoredCollisionProfile = true;
 
-	// Measure standing clearance only for floating-base robots; fixed-base assemblies stay mounted in place.
 	MeasuredStandingClearanceCm = 0.0;
 	MeasuredInitialRootHeightMeters = 0.0;
 	MeasuredGroundOrigin = Config.GroundOrigin;
@@ -256,7 +254,6 @@ bool FUERLPolicyRuntimeHost::Start(
 	}
 
 	ActiveAsset = &PolicyAsset;
-	PendingSwitchAsset.Reset();
 	CachedTiming = Controller.ActiveTiming();
 	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
 	LatchedCommandsSI.Reset();
@@ -303,7 +300,6 @@ void FUERLPolicyRuntimeHost::Stop()
 	LatestTelemetry.State = RuntimeState;
 	StepAccumulator.SetBaseline(INDEX_NONE, 0.0);
 	ActiveAsset.Reset();
-	PendingSwitchAsset.Reset();
 	ActiveControlInterface.Reset();
 	ChannelSIUnits.Reset();
 	LatchedCommandsSI.Reset();
@@ -350,7 +346,6 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	UWorld& World,
 	AActor& Owner,
 	UUERLPolicyAsset& NewAsset,
-	float BlendDurationSeconds,
 	const FUERLPolicyRuntimeSettings& Settings,
 	FString& OutError)
 {
@@ -358,12 +353,6 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	if (!bRunning || bFaulted || !Controller.IsInitialized())
 	{
 		OutError = TEXT("SwitchBehavior requires an active policy");
-		LastError = OutError;
-		return false;
-	}
-	if (Controller.IsCrossfading())
-	{
-		OutError = TEXT("SwitchBehavior is already crossfading");
 		LastError = OutError;
 		return false;
 	}
@@ -399,18 +388,6 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 		UE_LOG(LogUERLPolicy, Warning, TEXT("[UERLPolicyRuntimeHost] SwitchBehavior %s"), *Gate.ToString());
 	}
 
-	// Ensure any newly introduced channels have their asset/declared defaults latched before swapping.
-	for (const FUERLControlChannelSpec& Spec : NewParsed.ControlInterface().Channels)
-	{
-		ChannelSIUnits.Add(Spec.Name, Spec.Units);
-		const TArray<float>* Existing = LatchedCommandsSI.Find(Spec.Name);
-		if (!Existing || Existing->Num() != Spec.Width)
-		{
-			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
-			CommandTimeouts.TouchChannel(Spec.Name);
-		}
-	}
-
 	FUERLPolicyControllerConfig NewConfig;
 	NewConfig.AssetPath = NewAsset.TargetMesh->GetPathName();
 	NewConfig.GroundOrigin = bHasMeasuredGroundOrigin ? MeasuredGroundOrigin : Owner.GetActorLocation();
@@ -422,38 +399,46 @@ bool FUERLPolicyRuntimeHost::SwitchBehavior(
 	NewConfig.GroundTraceChannel = Settings.GroundTraceChannel;
 	NewConfig.bPreserveAuthoredCollisionProfile = true;
 
-	bool bCompletedImmediately = false;
-	if (!Controller.BeginHotSwap(
+	if (!Controller.HotSwap(
 		World,
 		NewAsset.ArtifactBytes,
 		NewConfig,
-		BlendDurationSeconds,
-		bCompletedImmediately,
 		OutError,
 		NewAsset.CookedModelData.Get()))
 	{
-		LastError = OutError;
+		if (!Controller.IsInitialized())
+		{
+			Fault(OutError);
+		}
+		else
+		{
+			LastError = OutError;
+		}
 		return false;
 	}
 
-	if (bCompletedImmediately)
+	ChannelSIUnits.Reset();
+	for (const FUERLControlChannelSpec& Spec : NewParsed.ControlInterface().Channels)
 	{
-		ActiveAsset = &NewAsset;
-		PendingSwitchAsset.Reset();
-		CachedTiming = Controller.ActiveTiming();
-		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
-		RebuildStateFieldCaches(Settings);
-		RefreshRuntimeState();
-		if (Callbacks.OnBehaviorSwitched)
+		ChannelSIUnits.Add(Spec.Name, Spec.Units);
+		const TArray<float>* Existing = LatchedCommandsSI.Find(Spec.Name);
+		if (!Existing || Existing->Num() != Spec.Width)
 		{
-			Callbacks.OnBehaviorSwitched(&NewAsset);
+			LatchedCommandsSI.Add(Spec.Name, ResolveChannelDefaultValuesSI(NewAsset, Spec));
+			CommandTimeouts.TouchChannel(Spec.Name);
 		}
 	}
-	else
+
+	++LifecycleGeneration;
+	ActiveAsset = &NewAsset;
+	CachedTiming = Controller.ActiveTiming();
+	ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
+	SyncLatchedChannelsToControlInterface(ActiveControlInterface);
+	RebuildStateFieldCaches(Settings);
+	RefreshRuntimeState();
+	if (Callbacks.OnBehaviorSwitched)
 	{
-		PendingSwitchAsset = &NewAsset;
-		RefreshRuntimeState();
+		Callbacks.OnBehaviorSwitched(&NewAsset);
 	}
 	return true;
 }
@@ -544,7 +529,7 @@ bool FUERLPolicyRuntimeHost::SetChannelValuesSI(
 	}
 	if (Controller.IsInitialized())
 	{
-		const TArray<FUERLPolicyCommandChannel> Required = Controller.EffectiveRequiredCommands();
+		const TArray<FUERLPolicyCommandChannel>& Required = Controller.RequiredCommands();
 		const FUERLPolicyCommandChannel* Found = Required.FindByPredicate(
 			[ChannelName](const FUERLPolicyCommandChannel& Entry) { return Entry.Name == ChannelName; });
 		if (!Found)
@@ -680,6 +665,7 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
+	StepAccumulator.ResetAccumulators();
 	const double ObservationSeconds = StepDecision.ObservationSeconds;
 	if (StepDecision.bOverrun)
 	{
@@ -743,22 +729,6 @@ void FUERLPolicyRuntimeHost::Tick(
 		return;
 	}
 
-	const bool bHotSwapFinished = Controller.ConsumeHotSwapCompleted();
-	UUERLPolicyAsset* CompletedNewAsset = nullptr;
-	if (bHotSwapFinished)
-	{
-		CompletedNewAsset = PendingSwitchAsset.Get();
-		if (CompletedNewAsset)
-		{
-			ActiveAsset = CompletedNewAsset;
-		}
-		PendingSwitchAsset.Reset();
-		CachedTiming = Controller.ActiveTiming();
-		ActiveControlInterface = Controller.ActiveArtifact().ControlInterface();
-		SyncLatchedChannelsToControlInterface(ActiveControlInterface);
-		RebuildStateFieldCaches(Settings);
-	}
-
 	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
 	{
 		const TArray<float>& RawState = Controller.LastRawState();
@@ -794,14 +764,6 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 
 	const bool bCompletedBootstrap = bBootstrapPending;
-	if (bHotSwapFinished && CompletedNewAsset && Callbacks.OnBehaviorSwitched)
-	{
-		Callbacks.OnBehaviorSwitched(CompletedNewAsset);
-		if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
-		{
-			return;
-		}
-	}
 
 	bBootstrapPending = false;
 	if (Callbacks.OnBootstrapTickEnableChanged)
@@ -839,7 +801,6 @@ void FUERLPolicyRuntimeHost::Tick(
 	}
 
 	RefreshRuntimeState();
-	StepAccumulator.ResetAccumulators();
 }
 
 void FUERLPolicyRuntimeHost::Fault(const FString& Error)

@@ -74,35 +74,25 @@ class TerminationManager(ManagerBase):
 
     @property
     def active_terms(self) -> list[str]:
-        """Return ordered active termination term names."""
-
         return list(self._term_names)
 
     @property
     def dones(self) -> torch.Tensor:
-        """Return the net termination signal (``terminated | time_outs``) from the latest ``compute``."""
-
         return self.terminated | self.time_outs
 
     @property
     def terminated(self) -> torch.Tensor:
-        """Return the failure/terminal signal from the latest ``compute``."""
-
         if self._terminated_buf is None:
             raise RuntimeError("TerminationManager.terminated accessed before compute()")
         return self._terminated_buf
 
     @property
     def time_outs(self) -> torch.Tensor:
-        """Return the timeout/truncation signal from the latest ``compute``."""
-
         if self._truncated_buf is None:
             raise RuntimeError("TerminationManager.time_outs accessed before compute()")
         return self._truncated_buf
 
     def get_term(self, name: str) -> torch.Tensor:
-        """Return the latest boolean activation tensor for termination term ``name``."""
-
         if name not in self._term_cfgs:
             raise ConfigError(
                 f"unknown termination term {name!r}",
@@ -115,8 +105,6 @@ class TerminationManager(ManagerBase):
         return value
 
     def get_term_cfg(self, term_name: str) -> DoneTermCfg:
-        """Return the configuration of ``term_name``."""
-
         cfg = self._term_cfgs.get(term_name)
         if cfg is None:
             raise ConfigError(
@@ -127,8 +115,6 @@ class TerminationManager(ManagerBase):
         return cfg
 
     def set_term_cfg(self, term_name: str, cfg: DoneTermCfg) -> None:
-        """Replace the configuration of ``term_name`` and rebuild its evaluator."""
-
         if term_name not in self._term_cfgs:
             raise ConfigError(
                 f"unknown termination term {term_name!r}",
@@ -140,8 +126,6 @@ class TerminationManager(ManagerBase):
         self._sync_tuples()
 
     def set_term_param(self, term_name: str, param_name: str, value: Any) -> None:
-        """Update a named termination term's parameter in place."""
-
         params = self._params_by_name.get(term_name)
         if params is None:
             raise ConfigError(
@@ -155,8 +139,6 @@ class TerminationManager(ManagerBase):
         self._term_cfgs[term_name] = replace(self._term_cfgs[term_name], params=updated_params)
 
     def compute(self, ctx: StepContext) -> TerminationResult:
-        """Retain combiner semantics: failures vs timeouts and per-term reasons."""
-
         result = combine_termination_terms(self._terms, ctx)
         if (
             self._terminated_buf is not None
@@ -192,8 +174,6 @@ class TerminationManager(ManagerBase):
         return extras
 
     def reset(self, mask: torch.Tensor | None = None) -> dict[str, Any]:
-        """Clear cached termination flags and reset stateful termination terms."""
-
         if mask is None:
             for buf in (self._terminated_buf, self._truncated_buf, *self._term_dones.values()):
                 if buf is not None:

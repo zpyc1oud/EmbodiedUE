@@ -13,36 +13,33 @@ class USkeletalMeshComponent;
 class UWorld;
 struct FBodyInstance;
 struct FConstraintInstance;
+struct FProxyTimestampBase;
 struct FUERLGenericRobotCanonicalBody;
 
-/** RAII lease capturing original physics settings of a claimed authored Actor. */
 struct FUERLChaosSlotLease
 {
-	struct FSavedBodyIterations
+	struct FSavedBodyState
 	{
 		FName BodyName = NAME_None;
+		TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> BodyLifetime;
+		uint8 SleepType = 0;
+		bool bHasIterations = false;
 		uint8 PositionIterations = 0;
 		uint8 VelocityIterations = 0;
 		uint8 ProjectionIterations = 0;
 		bool bOverrideIterations = false;
+		float MassScale = 1.0f;
+		FVector COMNudge = FVector::ZeroVector;
+		bool bHasCollisionGroup = false;
+		int32 CollisionGroup = 0;
 	};
 
 	bool bActive = false;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
-	struct FSavedBodyMass
-	{
-		FName BodyName = NAME_None;
-		float MassScale = 1.0f;
-		FVector COMNudge = FVector::ZeroVector;
-	};
-
-	TArray<TPair<FName, uint8>> SavedSleepTypes;
-	TArray<FSavedBodyIterations> SavedIterations;
-	TArray<FSavedBodyMass> SavedMasses;
+	TArray<FSavedBodyState> SavedBodies;
 	TStrongObjectPtr<UPhysicalMaterial> SavedPhysMaterialOverride;
 	bool bHasSavedPhysMaterialOverride = false;
 
-	/** First-time bind: capture original settings when bSaveOriginal is true, then apply floor. */
 	void CaptureAndApply(
 		UWorld& World,
 		USkeletalMeshComponent& InComponent,
@@ -50,7 +47,6 @@ struct FUERLChaosSlotLease
 		const FUERLSolverIterationSpec& Iterations,
 		bool bSaveOriginal);
 
-	/** Hot-update solver iteration floor without disturbing captured original lease state. */
 	void ApplyIterations(
 		UWorld& World,
 		USkeletalMeshComponent& InComponent,
@@ -60,39 +56,31 @@ struct FUERLChaosSlotLease
 	void Release();
 };
 
-/** Cached per-slot handles and mutable runtime state owned inside Private/Chaos/. */
 struct FUERLChaosSlotCache
 {
 	TWeakObjectPtr<AActor> Owner;
 	TWeakObjectPtr<USkeletalMeshComponent> Component;
 	TArray<FBodyInstance*> BodyInstances;
+	TArray<const void*> BoundBodyHandles;
+	TArray<int32> BoundBodyUniqueIds;
 	TArray<float> InitialMassScales;
 	TArray<FVector> InitialComNudgesCm;
 	TArray<FConstraintInstance*> Constraints;
+	TArray<const void*> BoundJointProxies;
 	TArray<int32> ConstraintIndices;
-	TArray<float> CachedTargets;
-	TArray<float> CachedVelocityTargets;
-	TArray<float> CachedFeedforwardEfforts;
-	TArray<FVector> CachedBodyForcesN;
-	TArray<FVector> CachedBodyTorquesNm;
-	TArray<int32> ContactAgeSteps;
-	int32 LastContactFrame = INDEX_NONE;
 	FUERLSlotFrame Frame;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedGroundComponents;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> PermittedContactGroundComponents;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	FUERLSlotCollisionProfile CollisionProfile;
 	FUERLCollisionIsolation CollisionIsolation;
-	float TorqueScale = 1.0f;
 	TStrongObjectPtr<UPhysicalMaterial> FrictionMaterial;
 	FUERLChaosSlotLease Lease;
+	bool bBindingInvalidated = false;
 };
 
-/**
- * Own flattened slot caches, RAII authored-actor leases, collision group setup,
- * singleton solver callback, and model hot-update sync for FUERLChaosPhysicsBackend.
- */
 class FUERLChaosSlotRegistry final
 {
 public:
@@ -100,7 +88,7 @@ public:
 
 	bool Bind(
 		UWorld& World,
-		const FUERLPhysicsModel& InModel,
+		const FUERLCompiledRobotModel& InModel,
 		TConstArrayView<FUERLSlotRuntimeBinding> Bindings,
 		FString& OutError);
 	void Unbind();
@@ -108,31 +96,42 @@ public:
 	bool ApplyModelUpdate(
 		UWorld& World,
 		EUERLPhysicsModelFlags Flags,
-		const FUERLPhysicsModel& NewModel,
+		const FUERLCompiledRobotModel& NewModel,
 		FString& OutError);
 
+	bool ValidateSlotBinding(int32 SlotIdx, const TCHAR* Context, FString& OutError) const;
+	bool AreSlotBindingsValid() const;
+	void InvalidateStaleSlots();
+
 	bool IsBound() const { return bBound; }
-	const FUERLPhysicsModel& Model() const { return CachedModel; }
+	const FUERLCompiledRobotModel& Model() const { return CachedModel; }
 	TArray<FUERLChaosSlotCache>& Slots() { return SlotCaches; }
 	const TArray<FUERLChaosSlotCache>& Slots() const { return SlotCaches; }
+	TArray<float>& FlatTargets() { return FlatTargetsBuffer; }
+	const TArray<float>& FlatTargets() const { return FlatTargetsBuffer; }
+	TArray<float>& FlatTorqueScales() { return FlatTorqueScalesBuffer; }
+	const TArray<float>& FlatTorqueScales() const { return FlatTorqueScalesBuffer; }
 	FUERLChaosSimCallbackHost& SimCallback() { return SimCallbackHost; }
 	const FUERLChaosSimCallbackHost& SimCallback() const { return SimCallbackHost; }
 
 private:
 	void ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const;
-	bool ApplyMassProperties(const FUERLPhysicsModel& Model, FString& OutError);
+	bool ApplyMassProperties(const FUERLCompiledRobotModel& Model, FString& OutError);
 	void RefreshPermittedGroundComponents(FUERLChaosSlotCache& Slot) const;
 
 	bool bBound = false;
-	FUERLPhysicsModel CachedModel;
+	TWeakObjectPtr<UWorld> BoundWorld;
+	FDelegateHandle DestroyPhysicsDelegateHandle;
+	FDelegateHandle PhysScenePreTickHandle;
+	FUERLCompiledRobotModel CachedModel;
 	TArray<FUERLChaosSlotCache> SlotCaches;
+	TArray<float> FlatTargetsBuffer;
+	TArray<float> FlatTorqueScalesBuffer;
 	FUERLChaosSimCallbackHost SimCallbackHost;
 };
 
-/**
- * Domain-level spawn helpers confined to Private/Chaos/ so AssetLoader never
- * touches FBodyInstance or SetAllBodies* directly.
- */
+TSharedPtr<const FProxyTimestampBase, ESPMode::ThreadSafe> GetUERLChaosJointLifetime(const FConstraintInstance& Constraint);
+
 bool ReadUERLChaosRootNotifyRigidBodyCollision(const USkeletalMeshComponent* Component);
 
 bool InitializeUERLChaosRobotBodies(

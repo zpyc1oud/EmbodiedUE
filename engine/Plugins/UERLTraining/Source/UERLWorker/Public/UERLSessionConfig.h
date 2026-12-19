@@ -55,7 +55,12 @@ struct FUERLWorkerLaunchConfig
 	EUERLSessionOwnership Ownership = EUERLSessionOwnership::Process;
 	/** Optional path where the bound TCP port is published atomically after listen(). */
 	FString PortFilePath;
+	/** Automatically restart the attached listener after a session closes. */
+	bool bAutoReattach = false;
 
 	/** Validate the process/session configuration before activation. */
-	bool IsValid() const { return Bridge.IsValid(); }
+	bool IsValid() const
+	{
+		return Bridge.IsValid() && (!bAutoReattach || Ownership == EUERLSessionOwnership::Attached);
+	}
 };

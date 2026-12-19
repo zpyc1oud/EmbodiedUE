@@ -6,8 +6,6 @@ public class UERLPolicy : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		// Plan types and FUERLFieldDescriptor live in UERLInterface (landed tickets
-		// 02 / 13). Do not depend on UERLWorker or UERLTransport.
 		PublicDependencyModuleNames.AddRange(new[]
 		{
 			"Core",
@@ -20,15 +18,13 @@ public class UERLPolicy : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
 			"Json",
-			// NNE interface only; NNERuntimeORT is declared in UERLEngine.uplugin
-			// so GetRuntime("NNERuntimeORTCpu") resolves at runtime without a link dep.
 			"NNE",
 		});
 
 		if (Target.bBuildEditor || Target.bBuildDeveloperTools)
 		{
-			// AIController / PathFollowingComponent are only used by Private/Tests/.
 			PrivateDependencyModuleNames.Add("AIModule");
+			PrivateDependencyModuleNames.Add("UERLProvider");
 		}
 
 		SetupGameplayDebuggerSupport(Target);

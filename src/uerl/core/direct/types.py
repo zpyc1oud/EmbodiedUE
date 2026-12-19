@@ -11,16 +11,12 @@ import torch
 
 
 def _readonly_mapping(values: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
-    """Prevent replacement of named fields after a batch crosses the seam."""
-
     if isinstance(values, MappingProxyType):
         return values
     return MappingProxyType(dict(values))
 
 
 def _freeze_schema_value(value: Any) -> Any:
-    """Freeze JSON-like schema metadata without validating trusted Task values."""
-
     if isinstance(value, Mapping):
         return MappingProxyType({str(key): _freeze_schema_value(item) for key, item in value.items()})
     if isinstance(value, (list, tuple)):
@@ -29,8 +25,6 @@ def _freeze_schema_value(value: Any) -> Any:
 
 
 def _thaw_schema_value(value: Any) -> Any:
-    """Convert frozen schema metadata back to JSON-compatible containers."""
-
     if isinstance(value, Mapping):
         return {str(key): _thaw_schema_value(item) for key, item in value.items()}
     if isinstance(value, tuple):
@@ -54,19 +48,6 @@ class PhysicalCommandBatch:
         object.__setattr__(self, "values", _readonly_mapping(self.values))
 
     def __getitem__(self, name: str) -> torch.Tensor:
-        """Return one named command field.
-
-        Args:
-            name: A command field name declared by the Task action schema.
-
-        Returns:
-            The tensor stored under ``name``; this is the original tensor view,
-            not a defensive clone.
-
-        Raises:
-            KeyError: If the name is not present in the negotiated command map.
-        """
-
         return self.values[name]
 
 
@@ -92,18 +73,6 @@ class StateBatch:
         object.__setattr__(self, "values", _readonly_mapping(self.values))
 
     def __getitem__(self, name: str) -> torch.Tensor:
-        """Return one named state field.
-
-        Args:
-            name: A state field name declared by the Task schema.
-
-        Returns:
-            The tensor stored under ``name`` without cloning it.
-
-        Raises:
-            KeyError: If the requested field is absent.
-        """
-
         return self.values[name]
 
 
@@ -219,14 +188,6 @@ class SessionSchema:
         object.__setattr__(self, "action_schema", tuple(_freeze_schema_value(item) for item in self.action_schema))
 
     def as_request(self) -> dict[str, list[dict[str, Any]]]:
-        """Return the JSON-compatible schema request owned by the Task.
-
-        Returns:
-            A fresh mutable JSON-compatible copy containing the two ordered
-            descriptor arrays. Mutating the returned value does not change this
-            frozen schema object.
-        """
-
         state_requirements = [_thaw_schema_value(item) for item in self.state_requirements]
         action_schema = [_thaw_schema_value(item) for item in self.action_schema]
         return {
@@ -238,13 +199,9 @@ class SessionSchema:
 class TrainingDebugSink(Protocol):
     """Consume observations without changing the environment or random state."""
 
-    def captures(self, step: int) -> bool:
-        """Return whether this zero-based control step is inside the capture window."""
-        ...
+    def captures(self, step: int) -> bool: ...
 
-    def record(self, stage: str, step: int, values: Mapping[str, object]) -> None:
-        """Synchronously copy and persist this event before its tensors can change."""
-        ...
+    def record(self, stage: str, step: int, values: Mapping[str, object]) -> None: ...
 
 
 __all__ = [

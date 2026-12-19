@@ -1,5 +1,3 @@
-"""Check saved-run CLI configuration at the Session boundary without launching UE."""
-
 from __future__ import annotations
 
 import json

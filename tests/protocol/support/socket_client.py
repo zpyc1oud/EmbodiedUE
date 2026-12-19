@@ -1,5 +1,3 @@
-"""Provide a test-only client for the production U4 SocketBridge wire protocol."""
-
 from __future__ import annotations
 
 import math
@@ -14,16 +12,10 @@ from tests.protocol.support import protocol
 
 
 class SocketBridgeError(RuntimeError):
-    """Raise when the test client receives an unexpected Bridge response."""
+    pass
 
 
 class SocketBridgeClient:
-    """Drive the production U4 SocketBridge from black-box integration tests.
-
-    The client is intentionally test-only and mirrors the frozen wire protocol;
-    it is not a product Session implementation.
-    """
-
     def __init__(
         self,
         host: str,
@@ -36,14 +28,6 @@ class SocketBridgeClient:
         action_schema: list[dict[str, Any]] | None = None,
         state_schema: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Configure a test client for one Worker endpoint.
-
-        Args:
-            host: SocketBridge host.
-            port: SocketBridge port.
-            num_slots: Negotiated Worker Slot count.
-            seed: Worker Run seed used by the scripted Config.
-        """
 
         self.host = host
         self.port = port
@@ -70,18 +54,6 @@ class SocketBridgeClient:
         self._actions = np.zeros((num_slots, action_width), dtype=np.float32)
 
     def connect(self, timeout_s: float = 10.0) -> dict[str, Any]:
-        """Connect, complete Hello, and return the negotiated capabilities.
-
-        Args:
-            timeout_s: Total connection retry deadline.
-
-        Returns:
-            The selected protocol and capability DTO.
-
-        Raises:
-            ConnectionError: If no socket connects before the deadline.
-            SocketBridgeError: If Hello selects an unexpected protocol.
-        """
 
         deadline = time.monotonic() + timeout_s
         last_error: Exception | None = None
@@ -116,19 +88,6 @@ class SocketBridgeClient:
         return response
 
     def initialize(self, *, acknowledge_ready: bool = True) -> np.ndarray:
-        """Initialize the Worker, optionally acknowledge Ready, and return State.
-
-        Args:
-            acknowledge_ready: Whether to send the test Manifest hash and enter
-                Ready after InitialState decoding.
-
-        Returns:
-            Row-major initial state values for all Slots.
-
-        Raises:
-            SocketBridgeError: If negotiation, layout, fault, or Ready checks
-                fail.
-        """
 
         request = {
             "task_id": self.task_id,
@@ -167,15 +126,6 @@ class SocketBridgeClient:
         return state
 
     def write_action(self, actions: np.ndarray) -> None:
-        """Store one finite Action batch with the negotiated shape.
-
-        Args:
-            actions: Finite float32 array with exactly ``(num_slots, 1)`` shape
-                for the Cart-Pole test schema.
-
-        Raises:
-            ValueError: If shape or finiteness does not match.
-        """
 
         value = np.asarray(actions, dtype=np.float32)
         if value.shape != self._actions.shape or not np.isfinite(value).all():
@@ -183,11 +133,6 @@ class SocketBridgeClient:
         self._actions[:] = value
 
     def step(self, step_decimation: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """Send the stored Action batch and return State plus Slot faults.
-
-        Returns:
-            Row-major StepResult values and one uint16 fault code per Slot.
-        """
 
         request_layout = self.layouts["step_action"]
         result_layout = self.layouts["step_result"]
@@ -203,14 +148,6 @@ class SocketBridgeClient:
         return state, faults
 
     def reset(self, slots: list[int]) -> np.ndarray:
-        """Reset selected Slots and return their post-reset State rows.
-
-        Args:
-            slots: Slot IDs to reset; IDs must be in the negotiated range.
-
-        Returns:
-            A copied row-major state array containing only the selected rows.
-        """
 
         request_layout = self.layouts["reset_request"]
         result_layout = self.layouts["reset_result"]
@@ -221,15 +158,6 @@ class SocketBridgeClient:
         return state[slots].copy()
 
     def shutdown(self) -> dict[str, Any]:
-        """Send the test shutdown request and close the socket.
-
-        Returns:
-            The Worker shutdown acknowledgement, or an empty mapping if no
-            socket is currently open.
-
-        Side effects:
-            Close and clear the socket even when the request fails.
-        """
 
         if self.sock is None:
             return {}
@@ -250,23 +178,6 @@ class SocketBridgeClient:
         session: UUID | None = None,
         version: tuple[int, int] = protocol.PROTOCOL,
     ) -> dict[str, Any]:
-        """Send one intentionally invalid request and return its stable Error DTO.
-
-        Args:
-            message: Protocol message kind to send.
-            payload: JSON object or raw bytes intentionally violating a contract.
-            layout_id: Layout identity encoded in the invalid header.
-            sequence: Optional explicit sequence; defaults to the next sequence.
-            session: Optional explicit session UUID; defaults to this client.
-            version: Protocol version encoded in the header.
-
-        Returns:
-            The decoded Error DTO returned by the Worker.
-
-        Raises:
-            ConnectionError: If the client is not connected.
-            SocketBridgeError: If the Worker does not return an Error frame.
-        """
         if self.sock is None:
             raise ConnectionError("SocketBridge client is not connected")
         body = protocol.canonical_json(payload) if isinstance(payload, dict) else payload
@@ -287,17 +198,6 @@ class SocketBridgeClient:
         return protocol.strict_loads(response)
 
     def request_header_error(self, message: int, *, payload_length: int, layout_id: int = 0) -> dict[str, Any]:
-        """Send only an invalid Header and require rejection before Payload.
-
-        Args:
-            message: Protocol message kind in the malformed header.
-            payload_length: Declared length intentionally used to test header
-                validation without sending a body.
-            layout_id: Layout identity encoded in the malformed header.
-
-        Returns:
-            The decoded stable Error DTO.
-        """
         if self.sock is None:
             raise ConnectionError("SocketBridge client is not connected")
         request = protocol.FrameHeader(

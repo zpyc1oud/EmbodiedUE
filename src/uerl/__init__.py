@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from .core.config import ResolvedRunConfig, RobotConfig, SessionConfig, load_robot_config
     from .core.direct import DirectTask, DirectTaskCfg, ManagerBasedTask, UERLDirectEnv
     from .errors import ConfigError, ProtocolError, RegistryError, SessionError, UERLError
+    from .host import init_host_profile as init
     from .runtime.session import UERLSession, UEWorkerSession
 
 _EXPORT_MODULES = {
@@ -24,6 +25,7 @@ _EXPORT_MODULES = {
     "UERLError": ".errors",
     "UERLSession": ".runtime.session",
     "UEWorkerSession": ".runtime.session",
+    "init": ".host",
     "load_robot_config": ".core.config",
 }
 
@@ -42,16 +44,17 @@ __all__ = [
     "UERLError",
     "UERLSession",
     "UEWorkerSession",
+    "init",
     "load_robot_config",
 ]
 
 
 def __getattr__(name: str) -> Any:
-    """Load a public type only when it is requested and cache its exact object."""
     module = _EXPORT_MODULES.get(name)
     if module is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(import_module(module, __name__), name)
+    attr_name = "init_host_profile" if name == "init" else name
+    value = getattr(import_module(module, __name__), attr_name)
     globals()[name] = value
     return value
 

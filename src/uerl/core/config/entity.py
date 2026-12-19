@@ -19,14 +19,6 @@ def match_names(
     preserve_order: bool,
     path: str,
 ) -> tuple[int, ...]:
-    """Match ``patterns`` against ``names``.
-
-    - A single regex string: hits in topology order.
-    - A name/regex list with ``preserve_order=True``: hits per pattern in list order.
-    - A name/regex list with ``preserve_order=False``: union of hits in topology order.
-    - Any pattern with zero hits raises ``ConfigError`` listing available names.
-    """
-
     if patterns is None:
         return ()
     available = ", ".join(names) if names else "<none>"
@@ -161,8 +153,6 @@ class RobotEntityCfg:
         return self._joint_effort_limits
 
     def resolve(self, spec: RobotSpec) -> None:
-        """Bind name/regex selectors to topology indices and plan field names."""
-
         joint_names = tuple(joint.name for joint in spec.topology.joints)
         body_names = tuple(spec.body_names)
         joint_ids = match_names(

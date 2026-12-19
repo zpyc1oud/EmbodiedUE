@@ -23,8 +23,6 @@ _KEY_E = 0x45
 
 
 def register_play_controller(name: str, factory: ControllerFactory) -> None:
-    """Register a named play controller beside the built-in publishers."""
-
     if not name or name in {"task", "player", "fixed"}:
         raise ConfigError(
             f"play controller name {name!r} is reserved",
@@ -51,8 +49,6 @@ def create_play_controller(
     *,
     fixed_velocity: Sequence[float] | None = None,
 ) -> CommandSource | None:
-    """Return a replacement command source, or None to keep the task's own."""
-
     if name == "task":
         return None
     if name == "player":
@@ -111,8 +107,6 @@ def velocity_from_held_keys(
     speed_mps: float,
     max_yaw_rate: float,
 ) -> torch.Tensor:
-    """Map player keys onto the forward-and-yaw commands used in training."""
-
     normalized = {key.upper() for key in held}
     moving = "W" in normalized and "S" not in normalized
     left = "A" in normalized or "Q" in normalized
@@ -129,8 +123,6 @@ def velocity_from_held_keys(
 
 
 def poll_held_keys() -> set[str]:
-    """Read the OS keyboard so the UE viewport can keep focus."""
-
     if sys.platform != "win32":
         return set()
     import ctypes
@@ -161,8 +153,6 @@ class PlayerVelocityController:
         self._velocity = torch.zeros((batch_size, 3), dtype=torch.float32)
 
     def set_held(self, held: set[str] | None) -> None:
-        """Install a key set for tests. ``None`` polls the OS on each update."""
-
         self._held = held
 
     def channels(self) -> Mapping[str, int]:
@@ -182,8 +172,6 @@ class PlayerVelocityController:
         return {"velocity": self._velocity}
 
     def gate_actions(self, actions: torch.Tensor) -> torch.Tensor:
-        """Use default joint targets while no walking command is held."""
-
         idle = self._velocity.eq(0).all(dim=1).to(device=actions.device)
         return actions.masked_fill(idle.unsqueeze(1), 0.0)
 

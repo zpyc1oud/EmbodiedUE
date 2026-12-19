@@ -28,8 +28,6 @@ def compile_observation_plan(
     observation_shapes: ObservationShapeTable,
     extra_field_widths: Mapping[str, int] | None = None,
 ) -> ObservationPlan:
-    """Expand ``ObservationCfg`` into a plan using only the closed operator set."""
-
     if not cfg.groups:
         raise ConfigError(
             "ObservationCfg.groups must not be empty",
@@ -406,8 +404,6 @@ def _apply_scale_clip(
     *,
     path: str,
 ) -> tuple[PlanOp, ...]:
-    """Apply scale → clip, ending with output slot ``name``."""
-
     needs_scale = _needs_scale(cfg.scale)
     needs_clip = cfg.clip is not None
     current = core
@@ -463,8 +459,6 @@ def _apply_scale_clip(
         return tuple(ops)
 
     if current != name:
-        # No convenience ops: promote the core/concat slot to the term name.
-        # Prefer rewriting the last op's output when it is uniquely ours.
         last = ops[-1]
         if last.output == current and all(op.output != name for op in ops):
             ops[-1] = PlanOp(last.op, last.inputs, name, last.width, dict(last.params))

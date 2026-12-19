@@ -1,5 +1,3 @@
-"""Build and use a separately installed provider without checkout imports."""
-
 from __future__ import annotations
 
 import os

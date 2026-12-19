@@ -34,7 +34,6 @@ bool FUERLPolicyCoreBlendRampTest::RunTest(const FString& Parameters)
 	Ramp.SyncExternalProperty(0.25f, 0.0f, 2.0f);
 	TestTrue(TEXT("External property change snaps ramp"), FMath::IsNearlyEqual(Ramp.Value(), 0.25f, 1e-5f));
 
-	// Non-write-back caller: external property stays at target across frames during a blend.
 	FUERLScalarBlendRamp NonWriteBackRamp;
 	const float ExternalTarget = 1.0f;
 	NonWriteBackRamp.BeginBlendIn(ExternalTarget, 0.4f);
@@ -49,8 +48,6 @@ bool FUERLPolicyCoreBlendRampTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Non-write-back frame 2 completes to 1.0"), FMath::IsNearlyEqual(NonWriteBackRamp.Value(), 1.0f, 1e-5f));
 	TestFalse(TEXT("Non-write-back frame 2 finishes blending"), NonWriteBackRamp.IsBlending());
 
-	// Write-back caller (mirrors UERLRobotMovementComponent / UERLPhysicalControlComponent):
-	// caller writes CurrentValue back to the external property each frame.
 	FUERLScalarBlendRamp WriteBackRamp;
 	float ComponentProperty = 1.0f;
 	WriteBackRamp.BeginBlendIn(ComponentProperty, 0.4f);
@@ -64,7 +61,6 @@ bool FUERLPolicyCoreBlendRampTest::RunTest(const FString& Parameters)
 	WriteBackRamp.Advance(0.2f);
 	TestTrue(TEXT("Write-back frame 2 completes to 1.0"), FMath::IsNearlyEqual(WriteBackRamp.Value(), 1.0f, 1e-5f));
 
-	// Mid-ramp external edit by user still snaps cleanly.
 	FUERLScalarBlendRamp OverrideRamp;
 	OverrideRamp.BeginBlendIn(1.0f, 0.4f);
 	OverrideRamp.Advance(0.1f);
@@ -115,19 +111,16 @@ bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
 	FUERLControlStepAccumulator Acc;
 	Acc.SetBaseline(10, 0.10);
 
-	// Bootstrap always steps at MinimumWindow without overrun.
 	const FUERLControlStepAccumulator::FStepDecision Boot = Acc.EvaluateStep(true, 0.02, 0.04);
 	TestTrue(TEXT("Bootstrap forces step"), Boot.bShouldStep);
 	TestEqual(TEXT("Bootstrap uses MinimumWindow"), Boot.ObservationSeconds, 0.02);
 	TestFalse(TEXT("Bootstrap does not flag overrun"), Boot.bOverrun);
 
-	// Stale frame ignored.
 	TestEqual(
 		TEXT("Stale frame is ignored"),
 		static_cast<uint8>(Acc.AdvanceSolverClock(10, 0.10, 0.005)),
 		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive));
 
-	// Accumulate 10ms -> below 20ms min window.
 	Acc.AddGameDelta(0.01);
 	TestEqual(
 		TEXT("Valid 10ms advance"),
@@ -135,7 +128,6 @@ bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
 		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced));
 	TestFalse(TEXT("10ms does not reach 20ms window"), Acc.EvaluateStep(false, 0.02, 0.04).bShouldStep);
 
-	// Accumulate another 10ms -> 20ms total -> steps without overrun.
 	Acc.AddGameDelta(0.01);
 	Acc.AdvanceSolverClock(14, 0.12, 0.005);
 	const FUERLControlStepAccumulator::FStepDecision Ready = Acc.EvaluateStep(false, 0.02, 0.04);
@@ -143,11 +135,51 @@ bool FUERLPolicyCoreStepAccumulatorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ObservationDt is ~20ms"), FMath::IsNearlyEqual(Ready.ObservationSeconds, 0.02, 1e-6));
 	TestFalse(TEXT("20ms is not overrun"), Ready.bOverrun);
 
-	// Overrun past 40ms clamps observation and flags overrun.
 	Acc.AdvanceSolverClock(20, 0.15, 0.005);
 	const FUERLControlStepAccumulator::FStepDecision Overrun = Acc.EvaluateStep(false, 0.02, 0.04);
 	TestTrue(TEXT("50ms triggers overrun"), Overrun.bOverrun);
 	TestTrue(TEXT("ObservationDt clamps to MaximumWindow"), FMath::IsNearlyEqual(Overrun.ObservationSeconds, 0.04, 1e-6));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyCoreStepAccumulatorBaselineGuardTest,
+	"UERL.Unit.Policy.Core.StepAccumulatorBaselineNotPoisonedOnInvalidAdvance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FUERLPolicyCoreStepAccumulatorBaselineGuardTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FUERLControlStepAccumulator Acc;
+	Acc.SetBaseline(10, 0.100);
+	TestEqual(
+		TEXT("Regressing solver time is ignored"),
+		static_cast<uint8>(Acc.AdvanceSolverClock(11, 0.090, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::IgnoredStaleOrNonPositive));
+	TestEqual(
+		TEXT("Subsequent valid advance succeeds"),
+		static_cast<uint8>(Acc.AdvanceSolverClock(12, 0.110, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced));
+	const FUERLControlStepAccumulator::FStepDecision AfterRegress = Acc.EvaluateStep(false, 0.020, 0.040);
+	TestTrue(
+		TEXT("Accumulated physics dt stays 0.010s relative to last valid baseline (not poisoned 0.020s)"),
+		FMath::IsNearlyEqual(AfterRegress.PhysicsSeconds, 0.010, 1e-6));
+	TestFalse(TEXT("0.010s does not prematurely trigger 0.020s step window"), AfterRegress.bShouldStep);
+
+	FUERLControlStepAccumulator AccDt;
+	AccDt.SetBaseline(20, 0.200);
+	TestEqual(
+		TEXT("Non-positive last_dt reports InvalidLastDt"),
+		static_cast<uint8>(AccDt.AdvanceSolverClock(21, 0.205, 0.0)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::InvalidLastDt));
+	TestEqual(
+		TEXT("Subsequent valid advance after InvalidLastDt succeeds"),
+		static_cast<uint8>(AccDt.AdvanceSolverClock(22, 0.210, 0.005)),
+		static_cast<uint8>(FUERLControlStepAccumulator::EClockAdvanceStatus::Advanced));
+	const FUERLControlStepAccumulator::FStepDecision AfterBadDt = AccDt.EvaluateStep(false, 0.020, 0.040);
+	TestTrue(
+		TEXT("Accumulated physics dt after InvalidLastDt stays 0.010s from valid baseline 0.200s"),
+		FMath::IsNearlyEqual(AfterBadDt.PhysicsSeconds, 0.010, 1e-6));
 	return true;
 }
 
@@ -179,11 +211,11 @@ bool FUERLPolicyCoreUnitAndFallTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLPolicyCoreTargetsAndCrossfadeTest,
-	"UERL.Unit.Policy.Core.TargetsAndCrossfade",
+	FUERLPolicyCoreTargetsTest,
+	"UERL.Unit.Policy.Core.Targets",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
+bool FUERLPolicyCoreTargetsTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	FString Error;
@@ -193,18 +225,6 @@ bool FUERLPolicyCoreTargetsAndCrossfadeTest::RunTest(const FString& Parameters)
 	const TArray<float> BadVals = { 0.0f, std::numeric_limits<float>::quiet_NaN() };
 	TestFalse(TEXT("NaN fails finite validation"), ValidateUERLFiniteValues(BadVals, TEXT("targets"), Error));
 	TestTrue(TEXT("Error identifies index 1"), Error.Contains(TEXT("targets[1]")));
-
-	TestTrue(TEXT("Zero duration crossfade alpha is 1.0"), FMath::IsNearlyEqual(ComputeUERLCrossfadeAlpha(0.0f, 0.0f), 1.0f, 1e-5f));
-	TestTrue(TEXT("Halfway crossfade alpha is 0.5"), FMath::IsNearlyEqual(ComputeUERLCrossfadeAlpha(0.25f, 0.5f), 0.5f, 1e-4f));
-
-	const TArray<float> Active = { 0.0f, 10.0f };
-	const TArray<float> Pending = { 20.0f, 4.0f };
-	const TArray<int32> Remap = { 1, 0 };
-	TArray<float> Blended;
-	BlendUERLActuatorTargets(Active, Pending, Remap, 0.5f, Blended);
-	TestEqual(TEXT("Blended count matches Active"), Blended.Num(), 2);
-	TestTrue(TEXT("Remapped target 0 blends 0 -> 4"), FMath::IsNearlyEqual(Blended[0], 2.0f, 1e-5f));
-	TestTrue(TEXT("Remapped target 1 blends 10 -> 20"), FMath::IsNearlyEqual(Blended[1], 15.0f, 1e-5f));
 
 	const TArray<float> Baseline = { 1.0f, 2.0f };
 	TArray<float> Targets = { 5.0f, 6.0f };
@@ -400,20 +420,17 @@ bool FUERLPolicyCoreEndToEndStepTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Negative check 1: missing command channel fails loudly.
 	FUERLPolicyCommands EmptyCommands;
 	FString MissingCmdErr;
 	TestFalse(TEXT("Missing command channel rejected"), Core.Step(FirstRawFlat, EmptyCommands, 0.02, 0.0, MissingCmdErr));
 	TestTrue(TEXT("Missing command error mentions missing"), MissingCmdErr.Contains(TEXT("missing")));
 
-	// Negative check 2: non-finite raw_state fails loudly.
 	TArray<float> NaNRaw = FirstRawFlat;
 	NaNRaw[0] = std::numeric_limits<float>::quiet_NaN();
 	FString NaNErr;
 	TestFalse(TEXT("NaN raw_state rejected"), Core.Step(NaNRaw, EmptyCommands, 0.02, 0.0, NaNErr));
 	TestTrue(TEXT("NaN error mentions raw_state"), NaNErr.Contains(TEXT("raw_state")));
 
-	// Multi-step end-to-end parity directly through FUERLPolicyCore::Step.
 	for (int32 StepIndex = 0; StepIndex < StepsValues->Num(); ++StepIndex)
 	{
 		const TSharedPtr<FJsonObject> Step = (*StepsValues)[StepIndex]->AsObject();
@@ -474,7 +491,6 @@ bool FUERLPolicyCoreEndToEndStepTest::RunTest(const FString& Parameters)
 		AssertFloatCloseAtolRtol(*this, FString::Printf(TEXT("Core step %d targets"), StepIndex), Core.Targets, ExpectedTargets, static_cast<float>(Tolerance));
 	}
 
-	// Negative check 3: non-finite observation (injected via command channel) is rejected before Network.Evaluate.
 	if (Core.RequiredCommandChannels.Num() > 0)
 	{
 		FUERLPolicyCommands NaNCommands;

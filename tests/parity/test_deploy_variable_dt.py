@@ -1,5 +1,3 @@
-"""Sequential deploy parity for the variable control-frame contract."""
-
 from __future__ import annotations
 
 import json
@@ -27,15 +25,14 @@ def _load() -> tuple[dict[str, object], PolicyArtifact]:
     return payload, PolicyArtifact.read(artifact_path)
 
 
-def test_ac_parity_deploy_variable_dt_corpus_is_present() -> None:
+def test_corpus_is_present() -> None:
     assert _CASE_ROOT.is_dir()
     assert _CASE.is_file()
     payload = json.loads(_CASE.read_text(encoding="utf-8"))
     assert len(payload.get("steps", [])) >= 5
 
 
-def test_ac_parity_deploy_variable_dt_005_006_007_python_reference() -> None:
-    """Observation/action parity covers off-grid dt, history overrides, and reset."""
+def test_python_reference() -> None:
 
     payload, artifact = _load()
     tolerance = float(cast(float, payload["tolerance"]))
@@ -80,8 +77,7 @@ def test_ac_parity_deploy_variable_dt_005_006_007_python_reference() -> None:
 
 
 @pytest.mark.parametrize("dt", [0.0173, 0.035])
-def test_ac_parity_deploy_variable_dt_007_does_not_quantize_dt(dt: float) -> None:
-    """The exported plan preserves an off-grid interval as a scaled scalar."""
+def test_does_not_quantize_dt(dt: float) -> None:
 
     _payload, artifact = _load()
     runner = ReferencePolicyRunner(artifact)
@@ -99,14 +95,11 @@ def test_variable_dt_generator_preserves_reviewed_historical_probe(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regeneration must retain the frozen 116-wide fixture, not the current Task width."""
     from tests.parity.cases.deploy_variable_dt import generate_fixture
 
     monkeypatch.setattr(generate_fixture, "OUT", tmp_path)
     monkeypatch.setattr(generate_fixture, "ARTIFACT_PATH", tmp_path / "probe.uerlpol")
     monkeypatch.setattr(generate_fixture, "CASE_PATH", tmp_path / "probe.json")
-    # The fixture stores a repository-relative artifact path. Keep output isolated
-    # while making that path relative to this test's temporary root.
     monkeypatch.setattr(generate_fixture, "ROOT", tmp_path)
     with torch.random.fork_rng(devices=[]):
         generate_fixture.main()

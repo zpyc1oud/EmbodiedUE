@@ -1,5 +1,3 @@
-"""Unit tests for DirectEnvLedger, env_transition helpers, and converged task config parsing."""
-
 from __future__ import annotations
 
 import pytest
@@ -14,7 +12,6 @@ from uerl.tasks.cartpole.config import CartPoleRewardCfg, CartPoleTaskConfig
 
 
 def test_direct_env_ledger_tracks_steps_resets_and_terrain_levels() -> None:
-    """DirectEnvLedger advances counters, resets masked rows, and updates terrain levels."""
 
     ledger = DirectEnvLedger(
         num_envs=3,
@@ -52,7 +49,6 @@ def test_direct_env_ledger_tracks_steps_resets_and_terrain_levels() -> None:
 
 
 def test_direct_env_ledger_random_state_roundtrip() -> None:
-    """Decimation RNG checkpoint state restores cleanly and rejects malformed payloads."""
 
     ledger = DirectEnvLedger(
         num_envs=2,
@@ -69,16 +65,15 @@ def test_direct_env_ledger_random_state_roundtrip() -> None:
 
 
 def test_validate_step_actions_and_move_state_batch() -> None:
-    """Action validation rejects bad shapes/NaN, and move_state_batch honors clone_local."""
 
     device = torch.device("cpu")
-    valid = validate_step_actions(torch.zeros((2, 3)), num_envs=2, device=device)
+    valid = validate_step_actions(torch.zeros((2, 3)), num_envs=2, num_actions=3, device=device)
     assert valid.shape == (2, 3)
 
     with pytest.raises(ValueError, match="num_envs"):
-        validate_step_actions(torch.zeros((3, 1)), num_envs=2, device=device)
+        validate_step_actions(torch.zeros((3, 1)), num_envs=2, num_actions=1, device=device)
     with pytest.raises(ValueError, match="finite"):
-        validate_step_actions(torch.tensor([[float("nan")], [0.0]]), num_envs=2, device=device)
+        validate_step_actions(torch.tensor([[float("nan")], [0.0]]), num_envs=2, num_actions=1, device=device)
 
     values = {"x": torch.tensor([1.0, 2.0])}
     batch = StateBatch(
@@ -94,7 +89,6 @@ def test_validate_step_actions_and_move_state_batch() -> None:
 
 
 def test_parse_task_with_reward_section_blocks_flattened_yaml_keys() -> None:
-    """Converged configspec parser rejects runtime-flattened reward keys smuggled into YAML."""
 
     payload = {
         "max_episode_steps": 300,

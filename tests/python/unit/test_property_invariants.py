@@ -1,5 +1,3 @@
-"""Seeded property-based and fuzz invariants for artifacts, DirectEnv isolation, and NaN guards."""
-
 from __future__ import annotations
 
 import math
@@ -47,7 +45,6 @@ from uerl.policy.artifact import (
 
 
 def _make_tiny_onnx(input_width: int, output_width: int) -> bytes:
-    """Build a valid minimal MatMul+Add ONNX graph for arbitrary widths."""
 
     hidden = max(input_width, output_width)
     w1 = np.eye(input_width, hidden, dtype=np.float32)
@@ -78,7 +75,6 @@ def _make_tiny_onnx(input_width: int, output_width: int) -> bytes:
 
 @pytest.mark.parametrize("seed", list(range(15)))
 def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path, seed: int) -> None:
-    """Randomized valid artifacts across [1, 7] decimation round-trip bitwise cleanly."""
 
     rng = random.Random(10_000 + seed)
     obs_width = rng.randint(1, 16)
@@ -124,6 +120,11 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
         robot_runtime=RobotRuntime(
             actuators=tuple(
                 RobotRuntimeActuator(
+                    index=idx,
+                    coordinate="twist",
+                    axis="x",
+                    unit="rad",
+                    target_mode="position",
                     joint=f"joint_{idx}",
                     stiffness=float(rng.randint(10, 120)),
                     damping=round(rng.uniform(0.1, 5.0), 3),
@@ -155,7 +156,6 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
 
 @pytest.mark.parametrize("seed", list(range(25)))
 def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, seed: int) -> None:
-    """Arbitrary truncated or bit-flipped .uerlpol payloads raise ConfigError cleanly."""
 
     rng = random.Random(20_000 + seed)
     baseline = PolicyArtifact(
@@ -188,8 +188,30 @@ def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, 
         ),
         robot_runtime=RobotRuntime(
             actuators=(
-                RobotRuntimeActuator(joint="j0", stiffness=20.0, damping=0.5, effort_limit=10.0, default_position=0.0),
-                RobotRuntimeActuator(joint="j1", stiffness=20.0, damping=0.5, effort_limit=10.0, default_position=0.0),
+                RobotRuntimeActuator(
+                    index=0,
+                    coordinate="twist",
+                    axis="x",
+                    unit="rad",
+                    target_mode="position",
+                    joint="j0",
+                    stiffness=20.0,
+                    damping=0.5,
+                    effort_limit=10.0,
+                    default_position=0.0,
+                ),
+                RobotRuntimeActuator(
+                    index=1,
+                    coordinate="twist",
+                    axis="x",
+                    unit="rad",
+                    target_mode="position",
+                    joint="j1",
+                    stiffness=20.0,
+                    damping=0.5,
+                    effort_limit=10.0,
+                    default_position=0.0,
+                ),
             )
         ),
         control_interface=ControlInterface(kind="custom", channels=()),
@@ -222,8 +244,6 @@ def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, 
 
 
 class _IsolationTask(DirectTask):
-    """Minimal multi-slot task that tracks slot-wise state and previous actions."""
-
     def __init__(self, *, terminate_slots: set[int], max_episode_steps: int = 10) -> None:
         super().__init__(DirectTaskConfig(max_episode_steps=max_episode_steps))
         self._terminate_slots = terminate_slots
@@ -302,8 +322,6 @@ class _IsolationTask(DirectTask):
 
 
 class _IsolationSession:
-    """In-memory deterministic session whose slots evolve strictly independently."""
-
     def __init__(self, num_envs: int, reset_marker: float = -42.0) -> None:
         self.num_slots = num_envs
         self.descriptor: Mapping[str, Any] = {}
@@ -391,7 +409,6 @@ def _make_isolation_env(num_envs: int, terminate_slots: set[int]) -> UERLDirectE
 
 @pytest.mark.parametrize("seed", list(range(15)))
 def test_property_multislot_partial_reset_has_zero_cross_slot_leakage(seed: int) -> None:
-    """Partial resets across arbitrary slot subsets must never perturb surviving slots."""
 
     rng = random.Random(30_000 + seed)
     num_envs = 8
@@ -427,7 +444,6 @@ def test_property_multislot_partial_reset_has_zero_cross_slot_leakage(seed: int)
 
 @pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
 def test_direct_env_step_rejects_non_finite_actions_loudly(bad_value: float) -> None:
-    """Non-finite policy actions must raise ValueError before mutating episode state."""
 
     env = _make_isolation_env(num_envs=4, terminate_slots=set())
     try:
@@ -441,7 +457,6 @@ def test_direct_env_step_rejects_non_finite_actions_loudly(bad_value: float) -> 
 
 
 def test_direct_env_step_rejects_mismatched_action_batch_size() -> None:
-    """Mismatched first dimension must raise ValueError before stepping the session."""
 
     env = _make_isolation_env(num_envs=4, terminate_slots=set())
     try:

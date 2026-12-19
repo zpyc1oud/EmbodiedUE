@@ -80,15 +80,13 @@ bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Paramete
 	}
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	// 1. Before running behavior check: Binding is Valid, Behavior Verification is Not Verified.
 	const FString InitialDetails = ReadCustomDetailsText(PropertyEditor, Asset);
 	TestTrue(TEXT("policy Details shows valid TargetMesh binding before behavior check"),
 		InitialDetails.Contains(TEXT("Binding: Valid")));
 	TestTrue(TEXT("policy Details separates Behavior Verification as Not Verified initially"),
 		InitialDetails.Contains(TEXT("Behavior Verification: Not Verified")));
 
-	// 2. Run synchronous Stand / Forward / Turn / Stop behavior verification.
-	const FUERLBehaviorVerificationReport Report1 = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+	const FUERLBehaviorVerificationReport Report1 = Subsystem->RunBehaviorVerification(Asset, true);
 	TestEqual(TEXT("behavior verification passes all phases"), Report1.Status, EUERLBehaviorVerificationStatus::Passed);
 	TestEqual(TEXT("planar policy runs 4 standard verification phases"), Report1.Phases.Num(), 4);
 	for (const FUERLBehaviorPhaseResult& Phase : Report1.Phases)
@@ -98,7 +96,6 @@ bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("verified policy Details shows Verified (Pass)"),
 		ReadCustomDetailsText(PropertyEditor, Asset).Contains(TEXT("Behavior Verification: Verified (Pass)")));
 
-	// 3. Mutating ArtifactBytes must mark previous verification Stale immediately.
 	const FUERLBehaviorVerificationReport* Latest = nullptr;
 	const FUERLBehaviorVerificationReport* Previous = nullptr;
 	const TArray<uint8> OriginalBytes = Asset->ArtifactBytes;
@@ -110,7 +107,6 @@ bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Paramete
 		ReadCustomDetailsText(PropertyEditor, Asset).Contains(TEXT("Behavior Verification: Stale")));
 	Asset->ArtifactBytes = OriginalBytes;
 
-	// 4. Mutating PhysicsAsset body mass on a transient copy also invalidates fingerprint to Stale.
 	USkeletalMesh* DupMesh = Asset->TargetMesh ? DuplicateObject(Asset->TargetMesh.Get(), GetTransientPackage()) : nullptr;
 	UPhysicsAsset* DupPhys = (DupMesh && DupMesh->GetPhysicsAsset())
 		? DuplicateObject(DupMesh->GetPhysicsAsset(), GetTransientPackage())
@@ -126,7 +122,6 @@ bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Paramete
 		Asset->TargetMesh = Shipped->TargetMesh;
 	}
 
-	// 5. Updating UPhysicsSettings marks verification Stale, then re-running computes delta vs prev.
 	if (UPhysicsSettings* Settings = GetMutableDefault<UPhysicsSettings>())
 	{
 		Settings->MaxSubstepDeltaTime = 0.004f;
@@ -136,7 +131,7 @@ bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Paramete
 		Subsystem->GetVerificationStatus(*Asset, Latest, Previous),
 		EUERLBehaviorVerificationStatus::Stale);
 
-	const FUERLBehaviorVerificationReport Report2 = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+	const FUERLBehaviorVerificationReport Report2 = Subsystem->RunBehaviorVerification(Asset, true);
 	TestEqual(TEXT("second behavior verification run passes"), Report2.Status, EUERLBehaviorVerificationStatus::Passed);
 	TestEqual(TEXT("status is Passed after re-run"),
 		Subsystem->GetVerificationStatus(*Asset, Latest, Previous),
@@ -146,7 +141,6 @@ bool FUERLBehaviorVerificationAndComparisonTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("comparison summary includes delta vs prev metrics"),
 		ComparisonSummary.Contains(TEXT("delta vs prev:")));
 
-	// 6. Verify ACharacter and AUERLRobotPawn coexist in the same UWorld and standard locomotion input drives movement & stop cleanly.
 	TUniquePtr<FPreviewScene> CoexistScene = MakeUnique<FPreviewScene>(
 		FPreviewScene::ConstructionValues()
 			.SetCreateDefaultLighting(false)

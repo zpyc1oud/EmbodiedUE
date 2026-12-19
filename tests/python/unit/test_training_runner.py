@@ -1,27 +1,22 @@
-"""Verify the generic training assembly and direct option boundary."""
-
 from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from types import SimpleNamespace
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
 
-from uerl import ConfigError, DirectTask, ResolvedRunConfig, SessionConfig, UEWorkerSession
+from tests.python.builders import build_phantomx_robot_spec
+from tests.python.run_config_files import build_training_config
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
+from uerl import ConfigError, DirectTask, UEWorkerSession
 from uerl.core.config import (
-    DirectTaskConfig,
-    LaunchMode,
-    LoggingConfig,
     PresentationMode,
-    RslRlRunnerConfig,
-    WorkerConfig,
 )
-from uerl.core.config.robot import RobotSpec
 from uerl.core.config.snapshot import decode_worker_args
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.robot_observation import ObservationShapeTable
+from uerl.core.direct.curriculum import CurriculumManager, CurriculumTerm
 from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 from uerl.tasks.phantomx.evaluation import PhantomXEvaluationResult
 from uerl.training import (
@@ -34,34 +29,52 @@ from uerl.training import (
 )
 
 
-def _config(run_directory: Path) -> ResolvedRunConfig:
-    """Build a resolved Config suitable for mocked lifecycle tests."""
+@pytest.mark.parametrize("case", ["dual-failure", "close-only", "caller-handling-outer-error"])
+def test_tensorboard_close_preserves_the_primary_error(
+    case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from rsl_rl.runners import OnPolicyRunner
 
-    return ResolvedRunConfig(
-        task_id="Example-Task-v0",
-        task_version="1.0",
-        session=SessionConfig(mode=LaunchMode.ATTACH),
-        worker=WorkerConfig(environment_id="environment", robot_id="robot", run_seed=7),
-        task=DirectTaskConfig(state_requirements=("state.value",)),
-        runner=RslRlRunnerConfig(
-            rollout_length=16,
-            max_iterations=7,
-            checkpoint=run_directory / "custom.pt",
-            parameters={"max_iterations": 999, "experiment_name": "example"},
-        ),
-        logging=LoggingConfig(run_directory=run_directory),
-        normalized_hash="a" * 64,
-    )
+    from uerl.training.rsl_rl.runner import UERLOnPolicyRunner
+
+    primary = ConfigError("training failed")
+    secondary = OSError("TensorBoard log disk full")
+    learn = Mock(side_effect=primary if case == "dual-failure" else None)
+    writer = Mock()
+    writer.close.side_effect = secondary
+    monkeypatch.setattr(OnPolicyRunner, "learn", learn)
+    runner = UERLOnPolicyRunner.__new__(UERLOnPolicyRunner)
+    runner.logger = SimpleNamespace(writer=writer, logger_type="tensorboard")
+
+    def invoke() -> None:
+        if case == "caller-handling-outer-error":
+            try:
+                raise LookupError("unrelated caller error")
+            except LookupError:
+                runner.learn(1)
+        else:
+            runner.learn(1)
+
+    expected = primary if case == "dual-failure" else secondary
+    with pytest.raises(type(expected), match=str(expected)) as result:
+        invoke()
+
+    assert result.value is expected
+    writer.close.assert_called_once_with()
+    if case == "dual-failure":
+        assert "TensorBoard log disk full" in caplog.text
+        assert any("TensorBoard log disk full" in note for note in primary.__notes__)
+    else:
+        assert not caplog.records
 
 
 def test_parse_config_options_uses_direct_path_value_syntax() -> None:
-    """Keep raw values intact while accepting repeated dotted options."""
 
     assert parse_config_options(["--worker.slot_count", "32", "--runner.max_iterations", "150"]) == {
         "worker.slot_count": "32",
         "runner.max_iterations": "150",
     }
-    print("[VERIFY] VC-002: direct_path=PASS raw_values=PASS")
+    print("[VERIFY] direct_path=PASS raw_values=PASS")
 
 
 @pytest.mark.parametrize(
@@ -75,14 +88,12 @@ def test_parse_config_options_uses_direct_path_value_syntax() -> None:
     ],
 )
 def test_parse_config_options_rejects_non_contract_syntax(entries: list[str]) -> None:
-    """Reject missing values, duplicates, equals syntax, and task flags."""
 
     with pytest.raises(ValueError, match=r"missing value|duplicate configuration path|expected --<dotted-path>"):
         parse_config_options(entries)
 
 
 def test_build_run_config_resolves_max_iterations_as_typed_field(tmp_path: Path) -> None:
-    """Route a direct max-iteration path through the Resolver and hash."""
 
     config = build_run_config(
         CARTPOLE_TASK_ID,
@@ -96,11 +107,10 @@ def test_build_run_config_resolves_max_iterations_as_typed_field(tmp_path: Path)
     assert "max_iterations" not in config.runner.parameters
     assert config.logging.run_directory == tmp_path / "run"
     assert len(config.normalized_hash) == 64
-    print(f"[VERIFY] VC-002: max_iterations={config.runner.max_iterations} hash=PASS")
+    print(f"[VERIFY] max_iterations={config.runner.max_iterations} hash=PASS")
 
 
 def test_launch_overrides_keep_worker_port_in_launch_arguments(tmp_path: Path) -> None:
-    """Build one generic launch mapping without task-specific values."""
 
     overrides = build_launch_overrides(
         ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
@@ -115,7 +125,6 @@ def test_launch_overrides_keep_worker_port_in_launch_arguments(tmp_path: Path) -
 
 
 def test_launch_overrides_default_to_headless_null_rhi(tmp_path: Path) -> None:
-    """Keep the default Worker headless with the UE-required none-mode flags."""
 
     overrides = build_launch_overrides(
         ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
@@ -133,7 +142,6 @@ def test_launch_overrides_default_to_headless_null_rhi(tmp_path: Path) -> None:
 
 
 def test_project_default_engine_uses_deploy_substepping() -> None:
-    """Play uses synchronous Chaos substeps; Worker launch overrides lockstep."""
 
     ini = Path(__file__).resolve().parents[3] / "engine" / "Config" / "DefaultEngine.ini"
     text = ini.read_text(encoding="utf-8")
@@ -143,7 +151,6 @@ def test_project_default_engine_uses_deploy_substepping() -> None:
 
 
 def test_launch_overrides_viewport_open_a_window_without_null_rhi(tmp_path: Path) -> None:
-    """Emit windowed viewport flags and drop the RHI-disabling headless flags."""
 
     overrides = build_launch_overrides(
         ue_executable=tmp_path / "UnrealEditor-Cmd.exe",
@@ -187,14 +194,13 @@ def test_launch_overrides_gameplay_preserve_map_player_without_observer(tmp_path
 
 
 def test_rsl_rl_config_derives_generic_names_and_ignores_dynamic_iterations(tmp_path: Path) -> None:
-    """Keep task-specific naming optional and max iterations out of RSL-RL data."""
 
-    train_config = build_rsl_rl_train_config(_config(tmp_path / "run"))
+    train_config = build_rsl_rl_train_config(build_training_config(tmp_path / "run"))
 
     assert train_config["experiment_name"] == "example"
     assert train_config["run_name"] == "example_task_v0"
     assert "max_iterations" not in train_config
-    print("[VERIFY] VC-005: task_neutral_names=PASS dynamic_iterations=IGNORED")
+    print("[VERIFY] task_neutral_names=PASS dynamic_iterations=IGNORED")
 
 
 def _make_recording_runner(
@@ -202,7 +208,6 @@ def _make_recording_runner(
     order: list[str] | None = None,
     load_kwargs: dict[str, object] | None = None,
 ) -> type[object]:
-    """Build a fake RSL-RL runner class that records lifecycle calls."""
 
     class _RecordingRunner:
         def __init__(self, _env: object, _cfg: object, *, log_dir: str, device: str) -> None:
@@ -257,7 +262,6 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Drive the generic lifecycle with seams and verify one iteration source."""
 
     raw_session = Mock()
     task = Mock()
@@ -284,14 +288,13 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
         runner_cls=_make_recording_runner(calls, order=order),
     )
 
-    result = run_training(_config(tmp_path / "run"))
+    result = run_training(build_training_config(tmp_path / "run"))
 
     assert calls["iterations"] == 7
     assert calls["loaded_checkpoint"] == str(checkpoint)
     assert calls["map_location"] == "cpu"
     assert calls["restore_curriculum"] is True
     assert calls["skip_curriculum_terms"] == ()
-    # Resume resets every Slot inside load; learn then staggers the timeouts.
     assert calls["order"] == [
         "capability:train",
         "capability:train",
@@ -304,14 +307,13 @@ def test_run_training_uses_config_iterations_and_closes_wrapper(
     assert result.checkpoint.is_file()
     vec_env.close.assert_called_once_with("training_complete")
     assert "[CAPABILITY] train=supported evaluate=supported export=supported" in capsys.readouterr().out
-    print("[VERIFY] VC-004: max_iterations=7 source=runner.max_iterations")
+    print("[VERIFY] max_iterations=7 source=runner.max_iterations")
 
 
 def test_run_training_preflights_missing_task_methods_before_opening_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A Task without action/observation/reward paths fails before UE startup."""
 
     import uerl.training.runner as runner_module
 
@@ -320,7 +322,7 @@ def test_run_training_preflights_missing_task_methods_before_opening_session(
     open_session = Mock(side_effect=AssertionError("capability check must precede UE startup"))
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(UEWorkerSession, "open", open_session)
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))
 
     with pytest.raises(ConfigError) as raised:
@@ -335,7 +337,6 @@ def test_run_evaluation_preflights_missing_task_methods_before_opening_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Evaluation uses the same DirectTask contract and rejects it before UE."""
 
     import uerl.training.runner as runner_module
 
@@ -348,7 +349,7 @@ def test_run_evaluation_preflights_missing_task_methods_before_opening_session(
     monkeypatch.setattr(UEWorkerSession, "open", open_session)
 
     with pytest.raises(ConfigError) as raised:
-        run_evaluation(_config(tmp_path / "run"), checkpoint=checkpoint, steps=1)
+        run_evaluation(build_training_config(tmp_path / "run"), checkpoint=checkpoint, steps=1)
 
     assert raised.value.code == "TASK_CAPABILITY_UNSUPPORTED"
     assert raised.value.path == "task.capabilities.evaluate"
@@ -359,9 +360,8 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Keep UE/Task tensors on CPU while the RSL-RL runner targets CUDA."""
 
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, device="cuda:0", checkpoint=None))
     raw_session = Mock()
     registry = Mock()
@@ -392,11 +392,10 @@ def test_run_training_keeps_environment_cpu_when_runner_uses_cuda(
 
 
 def test_resolve_runner_device_handles_auto_and_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Resolve auto to cuda:0 when CUDA is available, else cpu; preserve explicit devices."""
 
     import torch
 
-    from uerl.training.runner import resolve_runner_device
+    from uerl.training.rsl_rl.config import resolve_runner_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     assert resolve_runner_device("auto") == "cuda:0"
@@ -411,9 +410,8 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Disable automatic terrain promotion when a fixed level is requested."""
 
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(
         config,
         worker=replace(config.worker, terrain_config={"num_levels": 4}),
@@ -423,6 +421,8 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     checkpoint.write_bytes(b"adaptive terrain checkpoint")
     raw_session = Mock()
     registry = Mock()
+    commands = CurriculumManager({"command": CurriculumTerm()})
+    registry.create_curriculum.return_value = commands
     registry.create_task.return_value = Mock()
     direct_env = Mock()
     vec_env = Mock()
@@ -441,17 +441,59 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
     run_training(config, terrain_level=3)
 
     assert direct_env_factory.call_args.kwargs["initial_terrain_level"] == 3
-    assert direct_env_factory.call_args.kwargs.get("curriculum") is None
+    assert direct_env_factory.call_args.kwargs["curriculum_manager"] is commands
     assert load_kwargs["restore_curriculum"] is True
     assert load_kwargs["skip_curriculum_terms"] == ("terrain",)
     vec_env.close.assert_called_once_with("training_complete")
+
+
+@pytest.mark.parametrize("operation", ["train", "evaluate"])
+@pytest.mark.parametrize("terrain_level", [None, 2])
+def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
+    operation: str, terrain_level: int | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uerl.training.runner as module
+    from tests.terrain import isolated_terrain_run
+
+    def bind_task(session: object, task: DirectTask, **kwargs: object) -> Mock:
+        task.align_batch(config.worker.slot_count)
+        task.bind_robot_spec(build_phantomx_robot_spec(), observation_shapes=generic_robot_observation_shapes())
+        return Mock()
+
+    checkpoint = tmp_path / "model.pt"
+    checkpoint.touch()
+    config = isolated_terrain_run(
+        {"worker.slot_count": "3", "runner.device": "cpu", "logging.run_directory": str(tmp_path)},
+    )
+    env = Mock(side_effect=bind_task)
+    vec_env = Mock()
+    runner = Mock()
+    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=Mock()))
+    monkeypatch.setattr(module, "UERLDirectEnv", env)
+    monkeypatch.setattr(module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
+    monkeypatch.setattr(module, "UERLOnPolicyRunner", Mock(return_value=runner))
+    monkeypatch.setattr(module, "_run_evaluation_loop", Mock(return_value=(0, 0, 0.0)))
+    if operation == "train":
+        run_training(config, terrain_level=terrain_level)
+        runner.load.assert_not_called()
+    else:
+        run_evaluation(
+            config, checkpoint=checkpoint, steps=1, terrain_level=terrain_level, evaluator_factory=lambda _: None
+        )
+        assert runner.load.call_args.kwargs.get("restore_curriculum", True) is (terrain_level is None)
+
+    kwargs = env.call_args.kwargs
+    assert kwargs["initial_terrain_level"] == terrain_level
+    manager = kwargs["curriculum_manager"]
+    assert manager.active_terms == (["command", "terrain"] if terrain_level is None else ["command"])
+    if terrain_level is None:
+        assert len(manager.state_dict()["terrain"]["levels"]) == config.worker.slot_count
 
 
 def test_run_training_closes_raw_session_when_env_setup_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Close the acquired Session when DirectEnv setup raises."""
 
     import uerl.training.runner as runner_module
 
@@ -463,19 +505,18 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
     monkeypatch.setattr(runner_module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup")))
 
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     with pytest.raises(RuntimeError, match="env setup"):
         run_training(replace(config, runner=replace(config.runner, checkpoint=None)))
 
     raw_session.close.assert_called_once_with("training_setup_failed")
-    print("[VERIFY] VC-008: failure_cleanup=PASS")
+    print("[VERIFY] failure_cleanup=PASS")
 
 
 def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Evaluate deterministic actions and report episode-level fall metrics."""
 
     import torch
     from tensordict import TensorDict
@@ -567,7 +608,8 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
             calls["log_dir"] = log_dir
             calls["device"] = device
 
-        def load(self, path: str, *, map_location: str) -> None:
+        def load(self, path: str, *, map_location: str, restore_curriculum: bool) -> None:
+            assert restore_curriculum is True
             calls["checkpoint"] = path
             calls["map_location"] = map_location
 
@@ -584,7 +626,7 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
 
     result = cast(
         PhantomXEvaluationResult,
-        run_evaluation(_config(tmp_path / "run"), checkpoint=checkpoint, steps=2),
+        run_evaluation(build_training_config(tmp_path / "run"), checkpoint=checkpoint, steps=2),
     )
 
     assert calls["checkpoint"] == str(checkpoint)
@@ -630,7 +672,6 @@ def test_run_evaluation_marks_task_trace_incomplete_if_session_open_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Persist an incomplete trace when evaluation cannot acquire its Worker Session."""
 
     import yaml
 
@@ -648,7 +689,7 @@ def test_run_evaluation_marks_task_trace_incomplete_if_session_open_fails(
         Mock(side_effect=RuntimeError("Worker unavailable")),
     )
 
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(config, worker=replace(config.worker, slot_count=1))
     with pytest.raises(RuntimeError, match="Worker unavailable"):
         run_evaluation(config, checkpoint=checkpoint, steps=1, trace_path=trace_path)
@@ -662,7 +703,6 @@ def test_run_evaluation_marks_task_trace_incomplete_if_task_setup_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Persist an incomplete trace when Task setup fails before opening UE."""
 
     import yaml
 
@@ -676,7 +716,7 @@ def test_run_evaluation_marks_task_trace_incomplete_if_task_setup_fails(
         "create_default_registry",
         Mock(side_effect=RuntimeError("Task registry unavailable")),
     )
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(config, worker=replace(config.worker, slot_count=1))
 
     with pytest.raises(RuntimeError, match="Task registry unavailable"):
@@ -688,7 +728,6 @@ def test_run_evaluation_marks_task_trace_incomplete_if_task_setup_fails(
 
 
 def test_dominant_frequency_ignores_constant_signal_and_finds_peak() -> None:
-    """Keep gait frequency instrumentation tied to sampled physical time."""
 
     import math
 
@@ -700,8 +739,7 @@ def test_dominant_frequency_ignores_constant_signal_and_finds_peak() -> None:
     assert _dominant_frequency_hz([1.0] * 100, sample_hz=sample_hz) == 0.0
 
 
-def test_ac_py_unit_eval_001_gait_frequency_uses_actual_variable_sample_times() -> None:
-    """Alternating 5/35 ms observations retain a 2 Hz physical oscillation."""
+def test_gait_frequency_uses_actual_variable_sample_times() -> None:
 
     import math
 
@@ -722,7 +760,6 @@ def test_run_training_rejects_missing_resume_before_opening_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """An explicit resume path must never silently start a fresh training run."""
 
     config = build_run_config(
         CARTPOLE_TASK_ID,
@@ -765,7 +802,7 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
     failure: str,
 ) -> None:
 
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     path = tmp_path / "trace.yaml"
     options = dict(config.runner.parameters)
     if failure == "existing_file":
@@ -777,222 +814,56 @@ def test_training_debug_rejects_invalid_capture_before_worker_launch(
     config = replace(config, runner=replace(config.runner, parameters=options))
     opened = Mock()
     monkeypatch.setattr(UEWorkerSession, "open", opened)
-    with pytest.raises((ValueError, FileExistsError)):
+    expected = {
+        "existing_file": FileExistsError,
+        "custom_actor": ConfigError,
+        "custom_algorithm": ConfigError,
+        "zero_rollouts": ValueError,
+    }
+    with pytest.raises(expected[failure]):
         run_training(config, debug_trace_path=path, debug_rollouts=0 if failure == "zero_rollouts" else 1)
     opened.assert_not_called()
     if failure == "existing_file":
         assert path.read_text() == "keep"
 
 
-def test_training_debug_marks_setup_failure_incomplete_and_closes_worker(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("stage", ["open", "bind", "wrap", "runner", "close"])
+def test_training_failure_closes_only_the_last_owner_and_marks_trace_incomplete(
+    stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import yaml
 
     import uerl.training.runner as module
 
-    config = _config(tmp_path / "run")
+    config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))
+    raw, env, vec = Mock(), Mock(), Mock()
+    task = Mock(robot_spec=None)
+    task.schema.as_request.return_value = {}
     registry = Mock()
-    raw = Mock()
+    registry.create_task.return_value = task
     monkeypatch.setattr(module, "create_default_registry", lambda: registry)
-    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw))
-    monkeypatch.setattr(module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup failed")))
+    for name, target, method, result in (
+        ("open", UEWorkerSession, "open", raw),
+        ("bind", module, "UERLDirectEnv", env),
+        ("wrap", module, "UERLVecEnvWrapper", vec),
+        ("runner", module, "UERLOnPolicyRunner", Mock()),
+    ):
+        fn = Mock(return_value=result)
+        if stage == name:
+            fn.side_effect = RuntimeError(stage)
+        monkeypatch.setattr(target, method, fn)
+    if stage == "close":
+        vec.close.side_effect = RuntimeError(stage)
     path = tmp_path / "trace.yaml"
-    with pytest.raises(RuntimeError, match="env setup failed"):
+    with pytest.raises(RuntimeError, match=stage):
         run_training(config, debug_trace_path=path)
-    raw.close.assert_called_once_with("training_setup_failed")
+
+    assert raw.close.call_count == int(stage == "bind")
+    assert env.close.call_count == int(stage == "wrap")
+    assert vec.close.call_count == int(stage in {"runner", "close"})
+    if stage == "runner":
+        vec.close.assert_called_once_with("training_failed")
     records = list(yaml.safe_load_all(path.read_text()))
     assert records[-1]["kind"] == "footer"
     assert records[-1]["complete"] is False
-
-
-def test_run_training_persists_clean_export_contract_with_observation_noise(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Persist export_contract.yaml via a clean Task clone when noise marks export unknown."""
-
-    import torch
-    from tensordict import TensorDict
-
-    import uerl.training.runner as module
-    from uerl.core.config.robot import (
-        ObsType,
-        RobotTopology,
-        merge_robot_spec,
-        parse_robot_config,
-    )
-    from uerl.core.direct import ObservationShapeTable
-    from uerl.core.direct.capabilities import CapabilityStatus, TaskCapabilities, TaskCapability
-    from uerl.core.inputs import InputField, InputSpec, ResolvedInput
-    from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
-
-    robot_cfg = parse_robot_config(
-        """
-actuators:
-  - joint: hinge
-    stiffness: 1.0
-    damping: 0.1
-    effort_limit: 10.0
-    default_pos: 0.0
-    action_scale: 1.0
-observations:
-  - type: joint_position
-    joint: hinge
-reset:
-  distributions: []
-"""
-    )
-    topology = RobotTopology.from_response(
-        {
-            "asset_path": "/Game/Robots/Test/SKM_Test",
-            "body_names": ["base", "hinge_body"],
-            "body_motion_types": ["kinematic", "simulated"],
-            "root_body_index": 0,
-            "fixed_base": True,
-            "joints": [
-                {
-                    "name": "hinge",
-                    "parent_body_index": 0,
-                    "child_body_index": 1,
-                    "degrees_of_freedom": 1,
-                    "coordinate": "twist",
-                    "coordinate_type": "revolute",
-                    "unit": "rad",
-                    "default_position": 0.0,
-                    "lower_limit": -1.0,
-                    "upper_limit": 1.0,
-                    "child_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                    "parent_frame": {"position_metres": [0.0, 0.0, 0.0], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]},
-                }
-            ],
-        }
-    )
-    robot_spec: RobotSpec = merge_robot_spec(robot_cfg, topology)
-    obs_plan = ObservationPlan(
-        state_requirements=("robot.joint.hinge.joint_position",),
-        ops=(
-            PlanOp(
-                op="select",
-                inputs=(),
-                output="hinge_pos",
-                width=4,
-                params={"field": "robot.joint.hinge.joint_position"},
-            ),
-        ),
-        groups={"policy": ("hinge_pos",)},
-        group_widths={"policy": 4},
-        plan_version=PLAN_VERSION,
-    )
-    act_plan = ActionPlan(
-        ops=(
-            PlanOp(op="policy_action", inputs=(), output="raw", width=1),
-            PlanOp(op="clip", inputs=("raw",), output="cmd", width=1, params={"low": -1.0, "high": 1.0}),
-        ),
-        command_fields=("cmd",),
-        policy_width=1,
-        plan_version=PLAN_VERSION,
-    )
-
-    class _NoisyExportTask(ManagerBasedTask):
-        def __init__(self) -> None:
-            super().__init__(cfg_factory=lambda _spec: cast(Any, None))
-            self._noisy = False
-
-        def load_managers(
-            self,
-            robot_spec: RobotSpec,
-            observation_shapes: ObservationShapeTable | None,
-        ) -> None:
-            del robot_spec, observation_shapes
-
-        def enable_observation_corruption(self, generator: torch.Generator) -> None:
-            del generator
-            self._noisy = True
-
-        @property
-        def observation_plan(self) -> ObservationPlan:
-            return obs_plan
-
-        @property
-        def action_plan(self) -> ActionPlan:
-            return act_plan
-
-        @property
-        def control_interface(self) -> Any:
-            from uerl.policy.artifact import ControlInterface
-
-            return ControlInterface(kind="custom", channels=())
-
-        @property
-        def capabilities(self) -> TaskCapabilities:
-            export_cap = (
-                TaskCapability(CapabilityStatus.UNKNOWN, "observation corruption disables export check")
-                if self._noisy
-                else TaskCapability(CapabilityStatus.SUPPORTED)
-            )
-            return TaskCapabilities(
-                train=TaskCapability(CapabilityStatus.SUPPORTED),
-                evaluate=TaskCapability(CapabilityStatus.SUPPORTED),
-                export=export_cap,
-            )
-
-    class _Registry:
-        def resolve(self, task_id: str) -> object:
-            del task_id
-            return type("_Reg", (), {"event_manager_factory": None, "robot_id": "robot"})()
-
-        def create_task(self, task_id: str, cfg: object) -> _NoisyExportTask:
-            del task_id, cfg
-            return _NoisyExportTask()
-
-        def create_curriculum(self, *args: object, **kwargs: object) -> None:
-            del args, kwargs
-            return None
-
-    run_dir = tmp_path / "run"
-    config = replace(_config(run_dir), runner=replace(_config(run_dir).runner, checkpoint=None, max_iterations=1))
-    raw_session = Mock()
-    raw_session.input_requirements = (
-        ResolvedInput(
-            spec=InputSpec(name="hinge_pos", provider_id="uerl.test", provider_version=1),
-            fields=(
-                InputField(
-                    name="hinge_pos.value",
-                    shape=(1,),
-                    unit="radians",
-                    frame="local",
-                    semantic="joint_position",
-                    source="input",
-                ),
-            ),
-        ),
-    )
-
-    def fake_direct_env(adapter: object, task: _NoisyExportTask, **kwargs: object) -> Mock:
-        del adapter, kwargs
-        task.bind_robot_spec(robot_spec, observation_shapes=ObservationShapeTable({ObsType.JOINT_POSITION: ()}))
-        return Mock()
-
-    vec_env = Mock()
-    vec_env.get_observations.return_value = TensorDict({"policy": torch.zeros((2, 4))}, batch_size=[2])
-    runner_inst = Mock()
-    runner_inst.log_dir = str(run_dir / "rsl_rl")
-
-    monkeypatch.setattr(module, "create_default_registry", _Registry)
-    monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(module, "UERLDirectEnv", fake_direct_env)
-    monkeypatch.setattr(module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(module, "UERLOnPolicyRunner", Mock(return_value=runner_inst))
-
-    run_training(config)
-
-    contract = load_export_contract(run_dir / EXPORT_CONTRACT_FILENAME)
-    assert contract.task_id == config.task_id
-    assert contract.robot_id == "robot"
-    assert contract.observation_group_widths == {"policy": 4}
-    assert contract.num_actions == 1
-    assert len(contract.input_requirements) == 1

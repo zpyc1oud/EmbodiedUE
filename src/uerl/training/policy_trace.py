@@ -41,8 +41,6 @@ class TaskPolicyTraceRecorder:
         self._finished = False
 
     def record_step(self, step: Mapping[str, object]) -> None:
-        """Store a decision input and its separate pre-reset transition result."""
-
         if self._finished:
             raise RuntimeError("cannot record a step after the trace is finished")
         record = _as_dict(_yaml_value(step), "step")
@@ -57,8 +55,6 @@ class TaskPolicyTraceRecorder:
         self.records.append(record)
 
     def set_policy_fingerprint(self, onnx_sha1: str) -> None:
-        """Attach the exported ONNX identity before the first policy step."""
-
         if self._finished or self.records:
             raise RuntimeError("policy fingerprint must be set before recording steps")
         if not _ONNX_SHA1_PATTERN.fullmatch(onnx_sha1):
@@ -66,8 +62,6 @@ class TaskPolicyTraceRecorder:
         self.source["policy_onnx_sha1"] = onnx_sha1
 
     def set_deployment_state_fields(self, fields: Sequence[str]) -> None:
-        """Record the exact state fields selected by the bound deployment plan."""
-
         if self._finished or self.records:
             raise RuntimeError("deployment state fields must be set before recording steps")
         normalized = tuple(fields)
@@ -78,8 +72,6 @@ class TaskPolicyTraceRecorder:
         self.deployment_state_fields = normalized
 
     def finish(self, *, complete: bool) -> Path:
-        """Persist the trace and say whether the requested evaluation finished."""
-
         if self._finished:
             return self.path
         field_layout = _task_field_layout(

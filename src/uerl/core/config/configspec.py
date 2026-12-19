@@ -34,8 +34,6 @@ _CONFIGSPEC_HINTS: dict[type[Any], dict[str, Any]] = {}
 
 
 class _Missing:
-    """Sentinel for required fields that must be supplied by the payload."""
-
     def __repr__(self) -> str:
         return "MISSING"
 
@@ -48,8 +46,6 @@ MISSING: Any = _Missing()
 
 @dataclass(frozen=True, slots=True)
 class _FieldConstraints:
-    """Numeric, structural, and parsing constraints attached via ``spec_field`` metadata."""
-
     gt: float | None = None
     ge: float | None = None
     lt: float | None = None
@@ -77,27 +73,6 @@ def spec_field(
     ordered: bool = False,
     require_all: bool = False,
 ) -> Any:
-    """Declare a config field with optional numeric or parsing constraint metadata.
-
-    Args:
-        default: Field default, or ``MISSING`` when the field is required.
-        default_factory: Optional zero-arg factory used instead of ``default``.
-        gt: Exclusive lower bound.
-        ge: Inclusive lower bound.
-        lt: Exclusive upper bound.
-        le: Inclusive upper bound.
-        finite: When true, reject NaN and infinities.
-        integral: When true, require a non-bool ``int``.
-        min_length: Minimum length for ``str`` or sequence values.
-        item_gt: Exclusive lower bound applied to each sequence element.
-        ordered: When true, require a two-number sequence with lower <= upper.
-        require_all: When true, nested ``@configspec`` mappings parsed for this
-            field must supply every public field explicitly even when defaults exist.
-
-    Returns:
-        A ``dataclasses.field`` carrying constraint metadata.
-    """
-
     constraints = _FieldConstraints(
         gt=gt,
         ge=ge,
@@ -120,15 +95,6 @@ def spec_field(
 
 @dataclass_transform(frozen_default=True, field_specifiers=(spec_field, field))
 def configspec(cls: type[T]) -> type[T]:
-    """Turn a class into a frozen slots dataclass with mapping helpers.
-
-    Differences from a plain dataclass:
-      - ``MISSING`` fields omitted from a payload raise ``ConfigError``
-      - ``from_mapping`` rejects unknown keys and records dotted ``path``
-      - nested ``@configspec`` fields recurse automatically
-      - ``to_dict`` yields a JSON-like tree consumable by ``canonical``
-    """
-
     decorated = dataclass(frozen=True, slots=True)(cls)
 
     def _from_mapping(
@@ -169,24 +135,6 @@ def from_mapping(
     path: str = "",
     require_all: bool = False,
 ) -> T:
-    """Strictly construct a ``@configspec`` instance from a mapping.
-
-    Args:
-        spec: Decorated configuration class.
-        payload: User-provided mapping (typically YAML-loaded).
-        path: Dotted path prefix for nested error reporting.
-        require_all: When true, require every public field in ``spec`` (and its
-            nested ``@configspec`` fields) to be present in ``payload``, even if
-            the dataclass declares defaults.
-
-    Returns:
-        A fully validated frozen configuration instance.
-
-    Raises:
-        ConfigError: When the payload is not a mapping, contains unknown keys,
-            omits required fields, or fails type/constraint checks.
-    """
-
     if not _is_configspec_type(spec):
         raise TypeError(f"{spec!r} is not a @configspec class")
     mapping = _require_mapping(payload, path)
@@ -250,13 +198,6 @@ def from_mapping(
 
 
 def to_dict(instance: Any) -> dict[str, Any]:
-    """Export a ``@configspec`` instance as a JSON-like mapping.
-
-    Nested configspecs become dicts and tuples become lists so the result is
-    consumable by ``uerl.core.config.canonical``. Derived fields whose names
-    start with ``_`` are omitted so ``from_mapping`` can round-trip the payload.
-    """
-
     if not _is_configspec_instance(instance):
         raise TypeError(f"{type(instance)!r} is not a @configspec instance")
     return {
@@ -267,13 +208,6 @@ def to_dict(instance: Any) -> dict[str, Any]:
 
 
 def replace(instance: T, **overrides: Any) -> T:
-    """Return a new instance with selected fields replaced.
-
-    The original instance is left unchanged. Unknown override names raise
-    ``ConfigError(code=CONFIG_UNKNOWN_KEY)``. Override values are validated
-    with the same rules as ``from_mapping``.
-    """
-
     if not _is_configspec_instance(instance):
         raise TypeError(f"{type(instance)!r} is not a @configspec instance")
     field_by_name = {item.name: item for item in _spec_fields(instance)}

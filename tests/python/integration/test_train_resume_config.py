@@ -1,5 +1,3 @@
-"""Exercise both training configuration builds up to the real Session seam."""
-
 from __future__ import annotations
 
 from dataclasses import replace

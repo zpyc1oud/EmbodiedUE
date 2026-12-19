@@ -2,12 +2,6 @@
 
 Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`UERLEngine` runtime via `NNERuntimeORT` with zero Python dependency; `src/uerl` + `UERLTraining` Python/`rsl-rl` backend).
 
-## Machine-readable entry points (read first)
-
-- Capability index (CLI, operators, plugins, commandlets, gates): `docs/feature-map.yaml`
-- Protocol lifecycle state chart: `docs/session-state-chart.md`
-- Roadmap: [GitHub Issue #51](https://github.com/zpyc1oud/EmbodiedUE/issues/51)
-
 ## Irreducible engineering judgment
 
 - **Product split**: Keep `UERLEngine` non-intrusive for UE 5.8 game developers (standard `APawn`, `AIController`, `NavMesh`, Enhanced Input, UE-native units on game-facing APIs) and keep training ergonomics Isaac-Lab-style in pure Python. Training and deployment couple only through `.uerlpol`.
@@ -19,7 +13,7 @@ Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`
 
 ## Deterministic verification gates
 
-All architectural boundaries (11 rules: plugin split, Build.cs closure, robot hardcode ban, plugin asset refs, Python package direction, stale-surface ban, operator parity, Chaos confinement, escape-hatch ratchet, C++ header hygiene, Blueprint `Category=`) are enforced mechanically by `scripts/check_arch_boundaries.py --strict`.
+All architectural boundaries (11 rules: plugin split, Build.cs closure, robot hardcode ban, plugin asset refs, Python package direction, stale-surface ban, operator parity, Chaos confinement, escape-hatch ratchet, C++ header hygiene, Blueprint `Category=`) are enforced mechanically by `python scripts/dev.py check boundaries`.
 
 1. **Select minimal impacted tests from `git diff`**:
    ```powershell
@@ -36,15 +30,7 @@ All architectural boundaries (11 rules: plugin split, Build.cs closure, robot ha
    uv run python scripts/dev.py evidence render --summary .scratch/test-runs/<run-id>/summary.yaml --strict
    ```
 
-## Domain skills (load only when matching)
-
-- `embodied-operator-admission`: adding/changing plan operators (independent expected values + mandatory negative self-check).
-- `embodied-ue-validation`: Windows/UE 5.8 C++, Chaos, and 16 GB RAM-sharded E2E validation.
-- `embodied-pr-evidence`: rendering PR validation Markdown from `summary.yaml` before Ready/merge.
-
 ## Guide routing
 
 - Setup & overview: `README.md`
-- Architecture & operators: `docs/architecture.md` · `docs/ue58-native-architecture.md`
-- Training & deployment: `docs/training.md` · `docs/deployment.md` · `docs/extending.md`
-- Contribution & troubleshooting: `CONTRIBUTING.md` · `docs/troubleshooting.md`
+- Testing & contribution: `tests/README.md` · `CONTRIBUTING.md`

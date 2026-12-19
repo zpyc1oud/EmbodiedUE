@@ -540,8 +540,6 @@ bool ExecuteChaosTerrainQuery(
 
 	TArray<FHitResult> ScratchHits;
 
-	// Single hoisted physics read lock for all prepared-shape slots, deduplicating
-	// shared terrain targets across slots that reference the same live ground primitives.
 	if (!PreparedSpans.IsEmpty())
 	{
 		FPhysicsCommand::ExecuteRead(Scene, [&]()
@@ -601,7 +599,6 @@ bool ExecuteChaosTerrainQuery(
 		});
 	}
 
-	// Deployment / WorldStatic fallback traces outside the read lock.
 	for (const FSlotRaySpan& Span : WorldTraceSpans)
 	{
 		const FUERLChaosSlotCache& Slot = Slots[Span.SlotIdx];

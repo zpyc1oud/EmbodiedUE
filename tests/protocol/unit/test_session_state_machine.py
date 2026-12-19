@@ -1,19 +1,13 @@
-"""Verify SocketBridgeSession lifecycle transitions, state invariants, and absorbing failures."""
-
 from __future__ import annotations
 
 from collections import deque
 
 import pytest
 
-from scripts.generate_state_chart import (
-    SESSION_TRANSITIONS,
-    TERMINAL_STATES,
-)
 from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
 from uerl.core.codec.json import canonical_json
 from uerl.core.codec.protocol_types import BridgeState
-from uerl.core.codec.session import SocketBridgeSession
+from uerl.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, SocketBridgeSession
 from uerl.core.codec.transport import Transport
 from uerl.errors import BridgeProtocolError, SessionError
 
@@ -23,8 +17,6 @@ def _state(session: SocketBridgeSession) -> BridgeState:
 
 
 class _FaultyTransport:
-    """Minimal in-memory Transport that records close() calls and injects OSError."""
-
     def __init__(self, *, fail_on_send: bool = False, fail_on_recv: bool = False) -> None:
         self.closed = False
         self._fail_on_send = fail_on_send
@@ -46,8 +38,6 @@ class _FaultyTransport:
 
 
 class _HelloResponderTransport:
-    """In-memory Transport that answers Hello with a configured protocol version."""
-
     def __init__(self, *, response_major: int = 2, response_minor: int = 0) -> None:
         self.closed = False
         self._major = response_major
@@ -87,7 +77,6 @@ class _HelloResponderTransport:
 
 
 def test_session_state_space_model_invariants() -> None:
-    """BFS over all reachable (BridgeState, transport_open) states checks TLA+-style safety invariants."""
 
     for tr in SESSION_TRANSITIONS:
         assert tr.source not in TERMINAL_STATES, f"Terminal state {tr.source} must not transition via {tr.event}"
@@ -117,7 +106,6 @@ def test_session_state_space_model_invariants() -> None:
 
 
 def test_real_session_fault_transitions_to_absorbing_failed_and_closes_transport() -> None:
-    """A transport fault during connect must transition to FAILED, close transport, and reject reuse."""
 
     transport = _FaultyTransport(fail_on_send=True)
 
@@ -150,7 +138,6 @@ def test_real_session_close_from_disconnected_is_absorbing() -> None:
 
 
 def test_real_session_connect_close_and_protocol_rejection_invariants() -> None:
-    """Real SocketBridgeSession transitions DISCONNECTED->CONNECTED->CLOSED and rejects bad versions."""
 
     good_transport = _HelloResponderTransport(response_major=2, response_minor=0)
     session = SocketBridgeSession(
@@ -167,7 +154,6 @@ def test_real_session_connect_close_and_protocol_rejection_invariants() -> None:
     assert _state(session) == BridgeState.CLOSED
     assert good_transport.closed is True
 
-    # Calling initialize() before describe() must fail with STATE_VIOLATION and absorb into FAILED.
     out_of_order_transport = _HelloResponderTransport(response_major=2, response_minor=0)
     out_of_order_session = SocketBridgeSession(
         "127.0.0.1",

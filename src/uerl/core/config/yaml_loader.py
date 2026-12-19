@@ -43,6 +43,4 @@ StrictYamlLoader.add_constructor(
 
 
 def load_unique_yaml(text: str) -> object:
-    """Load YAML while rejecting duplicate mapping keys."""
-
     return yaml.load(text, Loader=StrictYamlLoader)

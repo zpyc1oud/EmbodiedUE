@@ -1,5 +1,3 @@
-"""Check benchmark accounting and ownership without claiming runtime throughput."""
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -9,7 +7,7 @@ import pytest
 import torch
 import yaml
 
-from scripts import benchmark_runtime
+from scripts.reports import benchmark_runtime
 from uerl import UERLDirectEnv, UEWorkerSession
 
 

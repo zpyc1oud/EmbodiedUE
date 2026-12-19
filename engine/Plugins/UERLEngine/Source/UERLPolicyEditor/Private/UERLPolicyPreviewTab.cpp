@@ -261,7 +261,7 @@ void SUERLPolicyPreviewTab::Construct(const FArguments& InArgs)
 			.SetCreateDefaultLighting(true)
 			.SetCreatePhysicsScene(true)
 			.ShouldSimulatePhysics(true));
-	PreviewScene->SetFloorVisibility(false, /*bDirect=*/true);
+	PreviewScene->SetFloorVisibility(false, true);
 	if (UStaticMeshComponent* DefaultFloor = const_cast<UStaticMeshComponent*>(PreviewScene->GetFloorMeshComponent()))
 	{
 		DefaultFloor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -486,7 +486,7 @@ FReply SUERLPolicyPreviewTab::HandleRecordVerificationClicked()
 	}
 	else
 	{
-		Report = Subsystem->RunBehaviorVerification(Asset, /*bRecordHistory=*/true);
+		Report = Subsystem->RunBehaviorVerification(Asset, true);
 	}
 	const FUERLBehaviorVerificationReport* Latest = nullptr;
 	const FUERLBehaviorVerificationReport* Previous = nullptr;
