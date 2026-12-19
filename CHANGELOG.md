@@ -1,9 +1,15 @@
 # Changelog
 
-All notable changes to EmbodiedUE are documented in this file.
-The project is pre-`1.0` (`0.1.0` development line); interfaces and artifact formats may change without backward compatibility until `v0.1.0` is tagged.
+All notable changes to KineGen are documented in this file.
+KineGen follows semantic versioning; `0.x` minor releases may contain breaking changes.
 
 ## Unreleased (0.1.0)
+
+### Single-file ONNX policies (breaking)
+
+- Replace the `.uerlpol` container with a standard `.onnx` file. The deployment contract (observation and action layouts, joint bindings, units, timing) lives in `metadata_props`; no sidecar file. Re-export earlier runs with `uerl export`.
+- Migrate the shipped PhantomX policies, QuickStart asset, and all test fixtures to `.onnx`, and remove the package-specific code paths. Resolves #222.
+- The Editor importer rejects missing, duplicate, malformed, or mismatched metadata without replacing an existing valid policy asset.
 
 ### Actuator and root-state contract (breaking)
 
@@ -15,12 +21,12 @@ The project is pre-`1.0` (`0.1.0` development line); interfaces and artifact for
 - Make `UERLEngine` content self-contained under `/UERLEngine/Samples/PhantomX/` (`SK_PhantomX`, `SK_PhantomX_Skeleton`, `PA_PhantomX`, `DA_PhantomX_FlatWalk`), `/UERLEngine/Blueprints/BP_UERLPolicyRobot`, and `/UERLEngine/Maps/L_UERLQuickStart` with zero `/Game/` references, enforced by `PLUGIN_GAME_REF` in `scripts/check_arch_boundaries.py`.
 - Upgrade `scripts/package_plugin.py` with `--zip` packaging and `PLUGIN_GAME_REF` preflight, add `uerl deploy --init-cpp-target`, and refine `UERLPolicyEditorChecks` for UE 5.8 installed-engine packaging readiness and one-click `DefaultEngine.ini` physics repair.
 - Remove `final` on `UUERLPolicyComponent`, eliminate per-tick `LoadArtifact()` parsing, and add Tier 1–3 Blueprint customization (`SetCommandScalar`/`Vector2D`/`Vector`/`SetPlanarVelocityCommand`, `ActionWeight` target-space blending, `TorqueScale` `[0, 2]` with `0` free-ragdoll & `1` parity bypass, single-runtime live-pose `HotSwapPolicy` crossfade, zero-alloc `GetTelemetrySummary`, `OnPolicyStarted`/`Stopped`/`HotSwapped`/`OnRobotFallen`/`OnFootContactChanged`, and `EvaluateFallCondition`/`PostProcessActionTargets` hooks).
-- Add `UERLPolicyEditor` UX: topology-validated `.uerlpol` drag-import auto-matching (`UUERLPolicyArtifactFactory`), `FUERLPolicyComponentDetails` & `FUERLPolicyArtifactAssetDetails`, non-intrusive Viewport preflight overlay, and compile-time Blueprint channel/width validation (`FUERLPolicyBlueprintValidator`).
+- Add `UERLPolicyEditor` UX: topology-validated `.onnx` drag-import auto-matching (`UUERLPolicyArtifactFactory`), `FUERLPolicyComponentDetails` & `FUERLPolicyArtifactAssetDetails`, non-intrusive Viewport preflight overlay, and compile-time Blueprint channel/width validation (`FUERLPolicyBlueprintValidator`).
 
 ### Engineering & Repository Hygiene
 - Add mechanical architecture boundary checks (`scripts/check_arch_boundaries.py`), PR validation evidence generation (`scripts/generate_pr_evidence.py`), and fast `pre-commit` / `pre-push` hook separation.
 - Decouple `pyproject.toml` from personal CUDA 12.8 host pins via mutually exclusive `cpu` and `cu128` extras.
-- Standardize policy artifacts on a single clean `.uerlpol` container (`format_version = 2`) and remove pre-1.0 legacy Format 1/2 compatibility, online export fallback (`--online`), legacy checkpoint recovery shims, and obsolete helper/experimental scripts.
+- Standardize policy artifacts on a single `.onnx` file and remove pre-1.0 legacy Format 1/2 compatibility, online export fallback (`--online`), legacy checkpoint recovery shims, and obsolete helper/experimental scripts.
 - Remove the unused Egypt pursuit task and remove CartPole hardcoding from `uerl check host`.
 - Replace brittle test-file and `AC_*` hardcoding in test runners with pytest markers (`heavy_memory`) and semantic UE Automation prefixes; rename internal phase test codes (`p1`/`p2`/`U4`/`U5`) to semantic names.
 

@@ -10,7 +10,7 @@ from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_phantomx_walk_export_produces_valid_uerlpol(tmp_path: Path) -> None:
+def test_phantomx_walk_export_produces_valid_onnx(tmp_path: Path) -> None:
 
     run_directory = tmp_path / "walk-export-train"
     train = run_owned_command(
@@ -43,7 +43,7 @@ def test_phantomx_walk_export_produces_valid_uerlpol(tmp_path: Path) -> None:
     checkpoint = run_directory / "model_final.pt"
     assert checkpoint.is_file()
 
-    artifact_path = tmp_path / "phantomx_walk_composed.uerlpol"
+    artifact_path = tmp_path / "phantomx_walk_composed.onnx"
     export = run_owned_command(
         [
             sys.executable,

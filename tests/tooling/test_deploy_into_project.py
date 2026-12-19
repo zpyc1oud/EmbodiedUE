@@ -315,7 +315,7 @@ def test_preflight_reports_invalid_artifact_and_physics_failure(tmp_path: Path) 
         ini_path.read_text(encoding="utf-8").replace("MaxSubsteps=7", "MaxSubsteps=1"),
         encoding="utf-8",
     )
-    artifact = tmp_path / "invalid.uerlpol"
+    artifact = tmp_path / "invalid.onnx"
     artifact.write_bytes(b"not an artifact")
 
     advisories = {
@@ -409,9 +409,9 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
     ini = game / "Config/DefaultEngine.ini"
     installer.upsert_physics_ini(ini)
     ini.write_text(ini.read_text().replace("MaxSubstepDeltaTime=0.005", f"MaxSubstepDeltaTime={host_dt}"))
-    fixture = REPO_ROOT / "tests/parity/cases/artifact/tiny_mlp.uerlpol"
+    fixture = REPO_ROOT / "tests/parity/cases/artifact/tiny_mlp.onnx"
     policy = replace(PolicyArtifact.read(fixture), timing=ArtifactTiming(physics_dt, 1, decimation))
-    artifact = tmp_path / "policy.uerlpol"
+    artifact = tmp_path / "policy.onnx"
     policy.write(artifact)
     before = ini.read_bytes()
 

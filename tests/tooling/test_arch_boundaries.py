@@ -340,7 +340,7 @@ def test_cpp_test_layout_parity_enforces_tier_folder_alignment(tmp_path: Path) -
 
 
 def test_cpp_test_layout_parity_handles_ancestor_tests_dir_and_stray_files(tmp_path: Path) -> None:
-    repo = tmp_path / "Tests" / "EmbodiedUE"
+    repo = tmp_path / "Tests" / "KineGen"
     private_root = repo / "engine/Plugins/UERLEngine/Source/UERLRobot/Private"
     (private_root / "Tests/Unit").mkdir(parents=True)
     (private_root / "Tests/Unit/GoodCustomTests.cpp").write_text(

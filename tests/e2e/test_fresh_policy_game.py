@@ -14,7 +14,7 @@ GAME_CASE = "UERL.E2E.Policy.FreshExport"
 
 def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: Path) -> None:
     run = tmp_path / "run"
-    artifact = tmp_path / "fresh.uerlpol"
+    artifact = tmp_path / "fresh.onnx"
     fields = [f"robot.joint.{joint}.joint_{kind}" for joint in ("pole", "cart") for kind in ("position", "velocity")]
     inputs = json.dumps(
         [

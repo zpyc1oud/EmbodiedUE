@@ -288,7 +288,7 @@ Keep measured contact impulse, mean support, and the published final-step force 
 For D4, the final-step force is that step's impulse divided by physics dt.
 An interval momentum balance needs the sum of all solver-step impulses.
 Do not infer contact torque from a force magnitude or assume equal loading on all six feet.
-Use [Issue #67](https://github.com/zpyc1oud/EmbodiedUE/issues/67) for the remaining acceptance scope and reviewed evidence.
+Use [Issue #67](https://github.com/zpyc1oud/KineGen/issues/67) for the remaining acceptance scope and reviewed evidence.
 
 The free-body cases vary mass and physics step duration.
 They use rotated bodies and a multi-axis input to expose frame errors.
@@ -430,7 +430,7 @@ owned-descendant timeout cleanup. Test-support sockets and packaging commands ha
 <a id="write-tests-write-tests"></a>
 ## Write tests
 
-Use this guide when you add behavior or repair a defect in EmbodiedUE.
+Use this guide when you add behavior or repair a defect in KineGen.
 The [test guide](README.md#test-suites) gives the suite layout and execution commands.
 The [contribution workflow](../CONTRIBUTING.md#contribution-workflow) gives the review and merge requirements.
 
@@ -977,12 +977,12 @@ through 64-Slot Describe, Commit, physical Step, sparse Reset and shutdown.
 Declared rays are compared with independent body-height telemetry before and
 after Step and Reset. The PhantomX physical-response E2E checks distinct root
 heights, falling motion, sparse height reset, and continued motion on the other Slot.
-`UERL.Integration.Policy.DeclaredInputs` loads the paired `.uerlpol` artifact,
+`UERL.Integration.Policy.DeclaredInputs` loads the paired `.onnx` artifact,
 checks a literal 0.25 metre ground clearance and matching ONNX output, resets
 the controller and verifies explicit component ground binding.
 `e2e/test_fresh_policy_game.py` trains one CPU iteration, exports the saved Run,
 and supplies its artifact to `UERL.E2E.Policy.FreshExport` through
-`-uerlinputartifact=<fresh-export.uerlpol>`. That native case requires the argument.
+`-uerlinputartifact=<fresh-export.onnx>`. That native case requires the argument.
 This one-iteration path establishes pipeline behavior,
 not learning quality. External plugin installation still needs its own UE result.
 

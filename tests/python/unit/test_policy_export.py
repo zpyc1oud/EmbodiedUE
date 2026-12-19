@@ -213,7 +213,7 @@ def test_export_rejects_unbound_runtime_before_onnx(tmp_path: Path) -> None:
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "invalid.uerlpol",
+            output=tmp_path / "invalid.onnx",
             metadata=_metadata(),
             robot_runtime=replace(runtime, actuators=(replace(runtime.actuators[0], joint="other"),)),
             timing=_timing(),
@@ -233,7 +233,7 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
     act_width = action_plan.policy_width
     onnx_bytes = _make_onnx(obs_width, act_width)
     runner = _FakeOnnxRunner(onnx_bytes)
-    output = tmp_path / "policy.uerlpol"
+    output = tmp_path / "policy.onnx"
 
     written = export_policy(
         task=task,
@@ -278,7 +278,7 @@ def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
     observation_plan = task.observation_plan
     action_plan = task.action_plan
     runner = _FakeOnnxRunner(_make_onnx(observation_plan.group_widths["policy"], action_plan.policy_width))
-    output = tmp_path / "policy.uerlpol"
+    output = tmp_path / "policy.onnx"
 
     artifact = export_policy(
         task=task,
@@ -318,8 +318,8 @@ def test_same_checkpoint_yields_identical_artifact_bytes(
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     metadata = _metadata()
-    first_out = tmp_path / "a.uerlpol"
-    second_out = tmp_path / "b.uerlpol"
+    first_out = tmp_path / "a.onnx"
+    second_out = tmp_path / "b.onnx"
 
     _export_policy_artifact(
         observation_plan=observation_plan,
@@ -355,7 +355,7 @@ def test_onnx_segment_matches_runner_file_bytes(tmp_path: Path) -> None:
     runner = _FakeOnnxRunner(onnx_bytes)
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
-    output = tmp_path / "policy.uerlpol"
+    output = tmp_path / "policy.onnx"
 
     artifact = _export_policy_artifact(
         observation_plan=observation_plan,
@@ -399,8 +399,8 @@ def test_temp_files_cleaned_on_success_and_failure(
     observation_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     onnx_bytes = _make_onnx(4, 2)
-    success_out = tmp_path / "ok.uerlpol"
-    fail_out = tmp_path / "fail.uerlpol"
+    success_out = tmp_path / "ok.onnx"
+    fail_out = tmp_path / "fail.onnx"
 
     _export_policy_artifact(
         observation_plan=observation_plan,
@@ -444,7 +444,7 @@ def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path:
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "unsupported.uerlpol",
+            output=tmp_path / "unsupported.onnx",
             metadata=_metadata(),
             robot_runtime=_robot_runtime(actuator_count=1),
             timing=_timing(),
@@ -456,7 +456,7 @@ def test_export_capability_rejects_python_only_task_before_onnx_export(tmp_path:
     assert raised.value.path == "task.capabilities.export"
     assert "Manager-generated" in str(raised.value)
     assert runner.export_calls == 0
-    assert not (tmp_path / "unsupported.uerlpol").exists()
+    assert not (tmp_path / "unsupported.onnx").exists()
 
 
 def test_export_capability_rejects_unknown_before_onnx_export(
@@ -473,7 +473,7 @@ def test_export_capability_rejects_unknown_before_onnx_export(
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "unknown.uerlpol",
+            output=tmp_path / "unknown.onnx",
             metadata=_metadata(),
             robot_runtime=_robot_runtime(actuator_count=1),
             timing=_timing(),
@@ -486,7 +486,7 @@ def test_export_capability_rejects_unknown_before_onnx_export(
     assert "after binding" in str(raised.value)
     assert "export=unknown" in capsys.readouterr().out
     assert runner.export_calls == 0
-    assert not (tmp_path / "unknown.uerlpol").exists()
+    assert not (tmp_path / "unknown.onnx").exists()
 
 
 def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) -> None:
@@ -651,7 +651,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
         torch.save({name: payload[name] for name in keep_keys}, checkpoint)
 
-    output = tmp_path / "offline.uerlpol"
+    output = tmp_path / "offline.onnx"
     export_cfg = build_run_config(
         "UERL-CartPole-Direct",
         overrides={
@@ -828,7 +828,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
         export_policy(
             task=task,
             runner=runner,
-            output=tmp_path / "missing_ci.uerlpol",
+            output=tmp_path / "missing_ci.onnx",
             metadata=_metadata(),
             robot_runtime=robot_runtime_from_actuators(spec.actuators),
             timing=_timing(),
@@ -843,7 +843,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
     artifact = export_policy(
         task=task,
         runner=runner,
-        output=tmp_path / "explicit_ci.uerlpol",
+        output=tmp_path / "explicit_ci.onnx",
         metadata=_metadata(),
         robot_runtime=robot_runtime_from_actuators(spec.actuators),
         timing=_timing(),
@@ -852,7 +852,7 @@ def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Pat
         control_interface=explicit_ci,
     )
     assert artifact.control_interface == explicit_ci
-    assert PolicyArtifact.read(tmp_path / "explicit_ci.uerlpol").control_interface == explicit_ci
+    assert PolicyArtifact.read(tmp_path / "explicit_ci.onnx").control_interface == explicit_ci
 
 
 def _build_recurrent_onnx_bytes(*, multi_input: bool, obs_width: int = 4, act_width: int = 2) -> bytes:
@@ -919,7 +919,7 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
             del device
             return self._ref_model
 
-    good_out = tmp_path / "parity_ok.uerlpol"
+    good_out = tmp_path / "parity_ok.onnx"
     artifact = _export_policy_artifact(
         observation_plan=_observation_plan(4),
         action_plan=_action_plan(2),
@@ -943,7 +943,7 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
         def forward(self, values: torch.Tensor) -> torch.Tensor:
             return cast(torch.Tensor, self.base(values)) + 0.125
 
-    bad_out = tmp_path / "parity_fail.uerlpol"
+    bad_out = tmp_path / "parity_fail.onnx"
     with pytest.raises(ConfigError) as raised:
         _export_policy_artifact(
             observation_plan=_observation_plan(4),
@@ -964,7 +964,7 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
 
 def test_export_policy_rejects_multi_input_and_multi_output_recurrent_models(tmp_path: Path) -> None:
 
-    multi_in_out = tmp_path / "recurrent_multi_in.uerlpol"
+    multi_in_out = tmp_path / "recurrent_multi_in.onnx"
     with pytest.raises(ConfigError) as in_err:
         _export_policy_artifact(
             observation_plan=_observation_plan(4),
@@ -982,7 +982,7 @@ def test_export_policy_rejects_multi_input_and_multi_output_recurrent_models(tmp
     assert in_err.value.path == "onnx.input"
     assert not multi_in_out.exists()
 
-    multi_out_path = tmp_path / "recurrent_multi_out.uerlpol"
+    multi_out_path = tmp_path / "recurrent_multi_out.onnx"
     with pytest.raises(ConfigError) as out_err:
         _export_policy_artifact(
             observation_plan=_observation_plan(4),

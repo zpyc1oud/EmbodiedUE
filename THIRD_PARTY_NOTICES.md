@@ -1,6 +1,6 @@
 # Third-party notices
 
-Original EmbodiedUE project code, documentation, and configuration use [Apache-2.0](LICENSE).
+Original KineGen project code, documentation, and configuration use [Apache-2.0](LICENSE).
 Third-party dependencies and Unreal Engine retain their respective licenses.
 
 ## Python dependencies

@@ -20,9 +20,9 @@ from uerl.policy.reference import ReferencePolicyRunner
 
 ROOT = Path(__file__).resolve().parents[4]
 OLD_CASE = ROOT / "tests" / "parity" / "cases" / "deploy" / "phantomx" / "multistep_walk.json"
-OLD_ARTIFACT = ROOT / "engine" / "Content" / "UERLHost" / "Policies" / "PhantomXContinuousSmooth.uerlpol"
+OLD_ARTIFACT = ROOT / "engine" / "Content" / "UERLHost" / "Policies" / "PhantomXContinuousSmooth.onnx"
 OUT = Path(__file__).resolve().parent
-ARTIFACT_PATH = OUT / "phantomx_variable_dt.uerlpol"
+ARTIFACT_PATH = OUT / "phantomx_variable_dt.onnx"
 CASE_PATH = OUT / "phantomx_variable_dt.json"
 
 

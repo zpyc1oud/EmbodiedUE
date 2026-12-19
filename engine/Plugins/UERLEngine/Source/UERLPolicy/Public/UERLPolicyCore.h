@@ -56,7 +56,7 @@ struct UERLPOLICY_API FUERLPolicyCore
 	TArray<float> Targets;
 	TArray<float> PreviousAction;
 
-	/** Load a .uerlpol artifact directly from memory without touching UE worlds or actors. */
+	/** Load an ONNX policy directly from memory without touching UE worlds or actors. */
 	bool LoadArtifactFromBytes(TConstArrayView<uint8> ArtifactBytes, FString& OutError);
 
 	/** Compile network, observation plan, and action plan against AvailableStateFields and ActuatorCount. */

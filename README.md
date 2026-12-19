@@ -1,11 +1,11 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-banner.png" alt="RigDrive: Physics is the game" width="820">
+  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="820">
 </p>
 
 <p>
-  <strong>Train a physical robot in Unreal Engine 5.8 Chaos, export one <code>.uerlpol</code> file, and run it natively in your game with zero Python.</strong>
+  <strong>Train a physical robot in Unreal Engine 5.8 Chaos, export one <code>.onnx</code> file, and run it natively in your game with zero Python.</strong>
 </p>
 
 <p>
@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-111318?style=flat-square&logo=unrealengine&logoColor=c8ff00&labelColor=0b0d10" alt="Unreal Engine 5.8 Chaos">
   <img src="https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-111318?style=flat-square&logo=python&logoColor=c8ff00&labelColor=0b0d10" alt="Python 3.11 and rsl-rl">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-111318?style=flat-square&labelColor=0b0d10" alt="Windows x64">
-  <a href="https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml"><img src="https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg" alt="Static checks"></a>
+  <a href="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml"><img src="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml/badge.svg" alt="Static checks"></a>
 </p>
 
 <p>
@@ -28,7 +28,7 @@
 <br>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="RigDrive PhantomX teaser showing six legs and eighteen joints" width="820">
+  <img src="docs/assets/teaser.webp" alt="KineGen PhantomX teaser showing six legs and eighteen joints" width="820">
 </p>
 
 <p><em>Six legs. Eighteen joints. Every step solved live in Chaos.</em></p>
@@ -37,14 +37,22 @@
 
 <br>
 
-Baked walk cycles break as soon as a character gets shoved, turns hard, or steps across uneven ground. RigDrive trains reinforcement learning policies inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs.
+Baked walk cycles break as soon as a character gets shoved, turns hard, or steps across uneven ground. KineGen trains reinforcement learning policies inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs.
 
-| 1. Train in Chaos | 2. Export `.uerlpol` | 3. Run in Win64 |
+| 1. Train in Chaos | 2. Export `.onnx` | 3. Run in Win64 |
 | --- | --- | --- |
-| Author tasks in Python 3.11 and train with `rsl-rl` against a headless UE 5.8 Chaos worker. | Pack the ONNX weights, observation and action specs, and timing into one offline `.uerlpol` bundle. | Import `.uerlpol` in Unreal Editor and run inference via `UERLEngine` and `NNERuntimeORT` with no Python. |
+| Author tasks in Python 3.11 and train with `rsl-rl` against a headless UE 5.8 Chaos worker. | Pack the ONNX weights, observation and action specs, and timing into one offline `.onnx` bundle. | Import `.onnx` in Unreal Editor and run inference via `UERLEngine` and `NNERuntimeORT` with no Python. |
 
-> [!NOTE]
-> This README tracks the `refactor/embodiedue` branch on Windows x64 with Unreal Engine 5.8 and synchronous Chaos. Export `.uerlpol` files with the same checkout you use to build the plugin.
+## Features
+
+- **One solver, train and ship.** Policies train against the same UE 5.8 Chaos physics your game runs, with fixed physics steps and per-step variable decimation.
+- **One file to deploy.** `uerl export` writes a standard `.onnx` file. Observation and action layouts, joint bindings, units, and timing travel in its `metadata_props`; there is no sidecar file.
+- **Zero Python at runtime.** `UERLEngine` runs inference through `NNERuntimeORT` inside a packaged Win64 game, using standard `APawn`, `AIController`, NavMesh, and Enhanced Input.
+- **Isaac-Lab-style training in pure Python.** Define tasks in Python 3.11, train with `rsl-rl`, and register custom robots and tasks from external packages.
+- **Strict import.** The Editor importer rejects missing, duplicate, or mismatched deployment metadata and never overwrites a valid policy asset with a bad one.
+
+**Requirements:** Windows x64, Unreal Engine 5.8 with synchronous Chaos. Export `.onnx` files with the same checkout you use to build the plugin.
+
 
 <a id="getting-started"></a>
 <a id="install-and-build"></a>
@@ -112,21 +120,21 @@ Run `uv run uerl tasks` to list all registered tasks, or `uv run uerl config --t
 
 <a id="export-a-policy"></a>
 
-## Step 4. Export a `.uerlpol` bundle
+## Step 4. Export a `.onnx` bundle
 
-Pack the trained checkpoint, observation and action specs, and timing contract offline into one `.uerlpol` file:
+Pack the trained checkpoint, observation and action specs, and timing contract offline into one `.onnx` file:
 
 ```powershell
-uv run uerl export --run $run --output "$run/phantomx.uerlpol"
+uv run uerl export --run $run --output "$run/phantomx.onnx"
 ```
 
 <a id="from-training-to-gameplay"></a>
 
 ## Step 5. Run the policy in a Win64 game
 
-Verify your exported `.uerlpol` in QuickStart first, then package for Win64:
+Verify your exported `.onnx` in QuickStart first, then package for Win64:
 
-1. Drag `phantomx.uerlpol` into the **Content Browser** and set **Target Mesh** to the robot's skeletal mesh.
+1. Drag `phantomx.onnx` into the **Content Browser** and set **Target Mesh** to the robot's skeletal mesh.
 2. In `L_UERLQuickStart`, select the robot, assign the imported **Policy Asset** on its **Physical Control** component, and save both the asset and the map.
 3. In **Project Settings > Engine > Physics**, turn off **Tick Physics Async**, turn on **Substepping**, and set **Max Substep Delta Time** to `0.005` seconds or lower for PhantomX.
 4. Run `UERL.CheckProject` in the Editor console to confirm the project physics settings.
@@ -139,7 +147,7 @@ Point `$project` to the target `.uproject` path and run these commands from this
 
 ```powershell
 uv run uerl deploy --project $project --demo phantomx
-uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.uerlpol' --check
+uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.onnx' --check
 ```
 
 If the target project is Blueprint-only and lacks prebuilt game binaries for `UERLEngine`, add a C++ Game Target before packaging.

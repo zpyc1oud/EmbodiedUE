@@ -1,4 +1,4 @@
-"""Core timing, robot-runtime, and provenance schema models for ``.uerlpol`` artifacts."""
+"""Core timing, robot-runtime, and provenance schema models for ``.onnx`` artifacts."""
 
 from __future__ import annotations
 

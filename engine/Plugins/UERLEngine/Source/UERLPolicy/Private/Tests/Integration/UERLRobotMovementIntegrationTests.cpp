@@ -108,7 +108,7 @@ namespace UERLRobotMovementTestsPrivate
 
 	inline UUERLPolicyAsset* LoadPhantomXPolicyAsset(FAutomationTestBase& Test)
 	{
-		const FString ArtifactPath = FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol");
+		const FString ArtifactPath = FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.onnx");
 		TArray<uint8> Bytes;
 		if (!FFileHelper::LoadFileToArray(Bytes, *ArtifactPath))
 		{
@@ -819,13 +819,13 @@ bool FUERLRobotMovementSwitchBehaviorFaultPropagationTest::RunTest(const FString
 	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
 
 	const FString InputArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.uerlpol")));
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.onnx")));
 	const FString NoCmdArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"), TEXT("cartpole_no_commands.uerlpol")));
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"), TEXT("cartpole_no_commands.onnx")));
 	TArray<uint8> InputBytes;
 	TArray<uint8> NoCmdBytes;
-	if (!TestTrue(TEXT("Loaded controller_inputs.uerlpol"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath))
-		|| !TestTrue(TEXT("Loaded cartpole_no_commands.uerlpol"), FFileHelper::LoadFileToArray(NoCmdBytes, *NoCmdArtifactPath)))
+	if (!TestTrue(TEXT("Loaded controller_inputs.onnx"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath))
+		|| !TestTrue(TEXT("Loaded cartpole_no_commands.onnx"), FFileHelper::LoadFileToArray(NoCmdBytes, *NoCmdArtifactPath)))
 	{
 		return false;
 	}

@@ -1,4 +1,4 @@
-"""Static architectural boundary gate for EmbodiedUE.
+"""Static architectural boundary gate for KineGen.
 
 Checks run locally (pre-commit) and in CI without Unreal Engine:
   - UE_PLUGIN_SPLIT: UERLEngine vs UERLTraining plugin module & plugin boundaries.
@@ -569,8 +569,7 @@ def _check_stale_surface_ban(repo_root: Path) -> list[BoundaryViolation]:
                         rel,
                         line_no,
                         f"Retired pre-v0.1 surface token '{match.group(0)}' found.",
-                        "Use current v0.1 interfaces (.uerlpol, uerl deploy, uerl diagnose) "
-                        "and remove legacy references.",
+                        "Use current v0.1 interfaces (.onnx, uerl deploy, uerl diagnose) and remove legacy references.",
                     )
                 )
     return violations
@@ -933,7 +932,7 @@ def _check_ue_blueprint_abi_hygiene(repo_root: Path) -> list[BoundaryViolation]:
                         rel,
                         line_no,
                         f"Blueprint/Editor-exposed {macro_kind} is missing 'Category=...'.",
-                        f'Add Category="EmbodiedUE|..." inside {macro_kind}(...) for Blueprint discoverability.',
+                        f'Add Category="KineGen|..." inside {macro_kind}(...) for Blueprint discoverability.',
                     )
                 )
     return violations

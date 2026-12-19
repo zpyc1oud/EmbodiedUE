@@ -1,4 +1,4 @@
-"""Export a trained RSL-RL checkpoint offline into a .uerlpol policy artifact."""
+"""Export a trained RSL-RL checkpoint offline into an .onnx policy artifact."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from uerl.errors import ConfigError
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Export one RSL-RL checkpoint offline to a .uerlpol artifact using the Run's recorded export_contract.yaml."
+            "Export one RSL-RL checkpoint offline to an .onnx artifact using the Run's recorded export_contract.yaml."
         ),
     )
     parser.add_argument(
@@ -36,7 +36,7 @@ def _parser() -> argparse.ArgumentParser:
             "and saved Run config for Task identity and trained settings. 'latest' requires --task."
         ),
     )
-    parser.add_argument("--output", type=Path, help="Destination .uerlpol path.")
+    parser.add_argument("--output", type=Path, help="Destination .onnx path.")
     parser.add_argument(
         "--robot-runtime",
         type=Path,
@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[RUN] config={config_source} run_hash={resolved.run_hash}")
     if args.output is None:
         assert run_directory is not None
-        output = run_directory / "exported" / f"{config.task_id}.uerlpol"
+        output = run_directory / "exported" / f"{config.task_id}.onnx"
     else:
         output = args.output
 

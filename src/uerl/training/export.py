@@ -1,4 +1,4 @@
-"""Bind RSL-RL ONNX export output with a DirectTask into a .uerlpol artifact.
+"""Bind RSL-RL ONNX export output with a DirectTask into an .onnx artifact.
 
 Uses ``OnPolicyRunner.export_policy_to_onnx`` directly. Does not traverse weights,
 describe topology, or apply observation normalization (normalization is already

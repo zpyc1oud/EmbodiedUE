@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ue-rl-engine"
 version = "0.1.0"
-description = "Early-stage tools to train robot policies in Unreal Engine Chaos and deploy them in games."
+description = "KineGen tools to train robot policies in Unreal Engine Chaos and deploy them in games."
 license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 readme = "README.md"

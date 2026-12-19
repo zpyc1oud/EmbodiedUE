@@ -120,14 +120,14 @@ def test_parent_paths_are_not_repo_files(path: str) -> None:
             ["tests/parity", "tests/python/unit/test_input_persistence.py", "tests/python/integration/test_session.py"],
         ),
         (
-            "tests/parity/cases/artifact/tiny_mlp.uerlpol",
+            "tests/parity/cases/artifact/tiny_mlp.onnx",
             ["tests/parity", "tests/python/unit/test_policy_artifact.py", "tests/tooling/test_deploy_into_project.py"],
         ),
         (
             "tests/parity/cases/phantomx_variants/walk_flat.expected.json",
             ["tests/parity", "tests/python/unit/test_phantomx_walk.py"],
         ),
-        ("tests/parity/cases/controller/cartpole_controller.uerlpol", ["tests/python/unit/test_input_persistence.py"]),
+        ("tests/parity/cases/controller/cartpole_controller.onnx", ["tests/python/unit/test_input_persistence.py"]),
         ("tests/e2e/support/__init__.py", ["tests/python/unit/test_physical_oracles.py", "tests/tooling"]),
         ("tests/parity/helpers.py", ["tests/parity/test_deploy_parity.py"]),
         ("tests/protocol/support/socket_client.py", ["tests/protocol/integration/test_socket_bridge_client.py"]),

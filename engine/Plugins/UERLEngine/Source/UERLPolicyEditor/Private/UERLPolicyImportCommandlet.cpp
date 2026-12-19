@@ -102,7 +102,7 @@ namespace
 			LogUERLPolicyImportCommandlet,
 			Display,
 			TEXT("Usage: UnrealEditor.exe <Project.uproject> -run=UERLPolicyImport "
-			"-artifact=<file.uerlpol> -asset=/Game/UERLEngine/Policies/Policy "
+			"-artifact=<file.onnx> -asset=/Game/UERLEngine/Policies/Policy "
 			"-robotmesh=/Game/Robots/MyRobot/SK_MyRobot [-replaceexisting]"));
 		UE_LOG(
 			LogUERLPolicyImportCommandlet,
@@ -115,7 +115,7 @@ namespace
 UUERLPolicyImportCommandlet::UUERLPolicyImportCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	HelpDescription = TEXT("Import one UERL .uerlpol artifact, bind its RobotMesh, validate it, and save a UE asset.");
+	HelpDescription = TEXT("Import one UERL .onnx artifact, bind its RobotMesh, validate it, and save a UE asset.");
 	HelpUsage = TEXT("-artifact=<file> -asset=/Game/Package/Asset -robotmesh=/Game/Robots/Mesh [-replaceexisting]");
 	IsClient = false;
 	IsServer = false;

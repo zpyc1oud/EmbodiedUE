@@ -1,4 +1,4 @@
-"""Read-only filesystem checks for the Windows/UE 5.8 EmbodiedUE training host."""
+"""Read-only filesystem checks for the Windows/UE 5.8 KineGen training host."""
 
 from __future__ import annotations
 

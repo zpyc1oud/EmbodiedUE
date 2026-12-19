@@ -1,4 +1,4 @@
-"""Persist and reload compiled task export contracts for offline .uerlpol export."""
+"""Persist and reload compiled task export contracts for offline .onnx export."""
 
 from __future__ import annotations
 

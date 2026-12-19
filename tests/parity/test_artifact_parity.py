@@ -14,13 +14,13 @@ _CASES_DIR = Path(__file__).resolve().parent / "cases" / "artifact"
 
 def _artifact_cases() -> list[Path]:
 
-    return sorted(_CASES_DIR.glob("*.uerlpol"))
+    return sorted(_CASES_DIR.glob("*.onnx"))
 
 
 def test_artifact_parity_corpus_is_present() -> None:
 
     assert _CASES_DIR.is_dir(), f"missing artifact corpus directory: {_CASES_DIR}"
-    assert _artifact_cases(), f"no *.uerlpol cases under {_CASES_DIR}"
+    assert _artifact_cases(), f"no *.onnx cases under {_CASES_DIR}"
 
 
 @pytest.mark.parametrize("artifact_path", _artifact_cases(), ids=lambda path: path.stem)
@@ -73,7 +73,7 @@ def test_legacy_policynet_generator_preserves_source_timing(
     monkeypatch.setattr(generate_fixtures, "_OUT", tmp_path)
     with torch.random.fork_rng(devices=[]):
         generate_fixtures.generate_phantomx_fixture()
-    artifact = PolicyArtifact.read(tmp_path / "phantomx_115.uerlpol")
+    artifact = PolicyArtifact.read(tmp_path / "phantomx_115.onnx")
     assert artifact.timing.to_json() == {
         "physics_dt": 0.005,
         "decimation_min": 1,

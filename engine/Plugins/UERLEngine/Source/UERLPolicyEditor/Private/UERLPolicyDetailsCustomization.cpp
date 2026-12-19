@@ -471,14 +471,14 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
 					[
 						SNew(SButton)
-						.Text(NSLOCTEXT("UERL", "ReimportPolicyBtn", "Reimport .uerlpol"))
+						.Text(NSLOCTEXT("UERL", "ReimportPolicyBtn", "Reimport .onnx"))
 						.OnClicked_Lambda([WeakAsset, WeakUtilities]()
 						{
 							if (UUERLPolicyAsset* Asset = WeakAsset.Get())
 							{
 								const bool bOk = FReimportManager::Instance()->Reimport(Asset, false, true);
 								NotifyDetailsAction(
-									bOk ? TEXT("Reimported .uerlpol policy asset.") : TEXT("Failed to reimport .uerlpol policy asset."),
+									bOk ? TEXT("Reimported .onnx policy asset.") : TEXT("Failed to reimport .onnx policy asset."),
 									bOk ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 								RequestDetailsRefresh(WeakUtilities);
 							}

@@ -1,4 +1,5 @@
 #include "UERLPolicyArtifact.h"
+#include "UERLPolicyArtifactFixture.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -7,9 +8,6 @@
 
 namespace
 {
-	constexpr int32 GUERLPolicyArtifactMagicSize = 8;
-	constexpr ANSICHAR GUERLPolicyArtifactMagic[GUERLPolicyArtifactMagicSize] = {
-		'U', 'E', 'R', 'L', 'P', 'O', 'L', '\0'};
 	constexpr uint32 GUERLPolicyArtifactFormatVersion = 2;
 	const TCHAR* GUERLControlCoordinateFrame = TEXT("ue_left_handed_z_up");
 
@@ -556,51 +554,179 @@ namespace
 		return true;
 	}
 
-	class FArtifactReader
+	bool ValidateJsonKeys(const FString& Json, FString& OutError)
+	{
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+		TArray<TOptional<TSet<FString>>> Containers;
+		EJsonNotation Token;
+		while (Reader->ReadNext(Token))
+		{
+			if (Token == EJsonNotation::Error)
+			{
+				return ArtifactFail(OutError, TEXT("invalid policy metadata JSON"));
+			}
+			if (Token == EJsonNotation::ObjectEnd || Token == EJsonNotation::ArrayEnd)
+			{
+				Containers.Pop(EAllowShrinking::No);
+				continue;
+			}
+			if (!Containers.IsEmpty() && Containers.Last().IsSet())
+			{
+				bool bDuplicate = false;
+				Containers.Last().GetValue().Add(Reader->GetIdentifier(), &bDuplicate);
+				if (bDuplicate)
+				{
+					return ArtifactFail(OutError, TEXT("duplicate policy metadata JSON key"));
+				}
+			}
+			if (Token == EJsonNotation::ObjectStart)
+			{
+				Containers.AddDefaulted_GetRef().Emplace();
+			}
+			else if (Token == EJsonNotation::ArrayStart)
+			{
+				Containers.AddDefaulted();
+			}
+		}
+		return true;
+	}
+
+	class FOnnxFields
 	{
 	public:
-		explicit FArtifactReader(TConstArrayView<uint8> InBytes)
-			: Bytes(InBytes)
-		{
-		}
+		explicit FOnnxFields(TConstArrayView<uint8> InBytes) : Bytes(InBytes) {}
 
-		template <typename T>
-		bool Read(T& Out)
+		bool AtEnd() const { return Pos == Bytes.Num(); }
+		int32 Position() const { return Pos; }
+
+		bool Read(uint32& Field, uint32& Wire, TConstArrayView<uint8>& Data)
 		{
-			if (Offset > static_cast<SIZE_T>(Bytes.Num())
-				|| sizeof(T) > static_cast<SIZE_T>(Bytes.Num()) - Offset)
+			uint64 Tag;
+			if (!Varint(Tag) || Tag < 8 || Tag > MAX_uint32)
 			{
 				return false;
 			}
-			FMemory::Memcpy(&Out, Bytes.GetData() + Offset, sizeof(T));
-			Offset += sizeof(T);
+			Field = static_cast<uint32>(Tag >> 3);
+			Wire = static_cast<uint32>(Tag & 7);
+			uint64 Size;
+			switch (Wire)
+			{
+			case 0: return Varint(Size);
+			case 1: Size = 8; break;
+			case 2: if (!Varint(Size)) { return false; } break;
+			case 5: Size = 4; break;
+			default: return false;
+			}
+			if (Size > static_cast<uint64>(Bytes.Num() - Pos))
+			{
+				return false;
+			}
+			Data = Bytes.Slice(Pos, static_cast<int32>(Size));
+			Pos += static_cast<int32>(Size);
 			return true;
 		}
-
-		bool ReadBytes(uint64 Count, TArray<uint8>& Out)
-		{
-			if (Count > static_cast<uint64>(TNumericLimits<int32>::Max()))
-			{
-				return false;
-			}
-			const int32 ByteCount = static_cast<int32>(Count);
-			if (Offset > static_cast<SIZE_T>(Bytes.Num())
-				|| static_cast<SIZE_T>(ByteCount) > static_cast<SIZE_T>(Bytes.Num()) - Offset)
-			{
-				return false;
-			}
-			Out.SetNumUninitialized(ByteCount);
-			FMemory::Memcpy(Out.GetData(), Bytes.GetData() + Offset, ByteCount);
-			Offset += ByteCount;
-			return true;
-		}
-
-		bool AtEnd() const { return Offset == static_cast<SIZE_T>(Bytes.Num()); }
 
 	private:
+		bool Varint(uint64& Value)
+		{
+			Value = 0;
+			for (int32 Shift = 0; Shift < 64 && !AtEnd(); Shift += 7)
+			{
+				const uint8 Byte = Bytes[Pos++];
+				if (Shift == 63 && Byte > 1)
+				{
+					return false;
+				}
+				Value |= static_cast<uint64>(Byte & 127) << Shift;
+				if (!(Byte & 128))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
 		TConstArrayView<uint8> Bytes;
-		SIZE_T Offset = 0;
+		int32 Pos = 0;
 	};
+
+	struct FOnnxContract
+	{
+		FString Json;
+		int32 Start = 0;
+		int32 End = 0;
+	};
+
+	bool ReadOnnxContract(TConstArrayView<uint8> Bytes, FOnnxContract& Contract, FString& OutError)
+	{
+		FOnnxFields Model(Bytes);
+		bool bGraph = false;
+		while (!Model.AtEnd())
+		{
+			const int32 Start = Model.Position();
+			uint32 Field, Wire;
+			TConstArrayView<uint8> Data;
+			if (!Model.Read(Field, Wire, Data))
+			{
+				return ArtifactFail(OutError, TEXT("invalid ONNX model encoding"));
+			}
+			if (Field == 7)
+			{
+				if (Wire != 2 || bGraph || Data.IsEmpty())
+				{
+					return ArtifactFail(OutError, TEXT("invalid ONNX graph"));
+				}
+				bGraph = true;
+			}
+			if (Field != 14)
+			{
+				continue;
+			}
+			if (Wire != 2)
+			{
+				return ArtifactFail(OutError, TEXT("invalid ONNX metadata_props"));
+			}
+			FOnnxFields Entry(Data);
+			TConstArrayView<uint8> Parts[2];
+			bool Seen[2] = {};
+			while (!Entry.AtEnd())
+			{
+				TConstArrayView<uint8> Part;
+				if (!Entry.Read(Field, Wire, Part) || Field > 2 || Wire != 2 || Seen[Field - 1])
+				{
+					return ArtifactFail(OutError, TEXT("invalid ONNX metadata entry"));
+				}
+				Seen[Field - 1] = true;
+				Parts[Field - 1] = Part;
+			}
+			constexpr ANSICHAR Key[] = "kinegen.policy";
+			if (Parts[0].Num() != static_cast<int32>(sizeof(Key) - 1) || FMemory::Memcmp(Parts[0].GetData(), Key, sizeof(Key) - 1))
+			{
+				continue;
+			}
+			if (Contract.End)
+			{
+				return ArtifactFail(OutError, TEXT("duplicate kinegen.policy metadata"));
+			}
+			if (Parts[1].IsEmpty() || Parts[1].Contains(0))
+			{
+				return ArtifactFail(OutError, TEXT("invalid kinegen.policy metadata"));
+			}
+			const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(Parts[1].GetData()), Parts[1].Num());
+			Contract.Json = FString(Decoded.Length(), Decoded.Get());
+			const FTCHARToUTF8 Encoded(*Contract.Json);
+			if (Encoded.Length() != Parts[1].Num() || FMemory::Memcmp(Encoded.Get(), Parts[1].GetData(), Parts[1].Num()))
+			{
+				return ArtifactFail(OutError, TEXT("invalid UTF-8 in kinegen.policy metadata"));
+			}
+			Contract.Start = Start;
+			Contract.End = Model.Position();
+		}
+		if (!bGraph || !Contract.End)
+		{
+			return ArtifactFail(OutError, TEXT("missing ONNX graph or kinegen.policy metadata"));
+		}
+		return true;
+	}
 }
 
 const FUERLControlChannelSpec* FUERLControlInterface::FindChannel(FName Name) const
@@ -653,69 +779,28 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	Reset();
 	OutError.Reset();
 
-	FArtifactReader Reader(Bytes);
-	ANSICHAR Magic[GUERLPolicyArtifactMagicSize] = {};
-	for (int32 Index = 0; Index < GUERLPolicyArtifactMagicSize; ++Index)
+	FOnnxContract Metadata;
+	if (!ReadOnnxContract(Bytes, Metadata, OutError) || !ValidateJsonKeys(Metadata.Json, OutError))
 	{
-		if (!Reader.Read(Magic[Index]))
-		{
-			return ArtifactFail(OutError, TEXT("artifact header is truncated"));
-		}
+		return false;
 	}
-	if (FMemory::Memcmp(Magic, GUERLPolicyArtifactMagic, GUERLPolicyArtifactMagicSize) != 0)
-	{
-		return ArtifactFail(OutError, TEXT("artifact magic does not match UERLPOL"));
-	}
-
-	uint32 FormatVersion = 0;
-	uint32 JsonLength = 0;
-	if (!Reader.Read(FormatVersion) || !Reader.Read(JsonLength))
-	{
-		return ArtifactFail(OutError, TEXT("artifact header is truncated"));
-	}
-	if (FormatVersion != GUERLPolicyArtifactFormatVersion)
-	{
-		return ArtifactFail(
-			OutError,
-			FString::Printf(
-				TEXT("unsupported format_version %u; expected %u"),
-				FormatVersion,
-				GUERLPolicyArtifactFormatVersion));
-	}
-
-	TArray<uint8> JsonBytes;
-	if (!Reader.ReadBytes(JsonLength, JsonBytes))
-	{
-		return ArtifactFail(OutError, TEXT("JSON segment is truncated"));
-	}
-
-	uint64 OnnxLength = 0;
-	if (!Reader.Read(OnnxLength))
-	{
-		return ArtifactFail(OutError, TEXT("onnx_length field is truncated"));
-	}
-	TArray<uint8> OnnxBytes;
-	if (!Reader.ReadBytes(OnnxLength, OnnxBytes))
-	{
-		return ArtifactFail(OutError, TEXT("onnx_length exceeds remaining bytes"));
-	}
-	if (!Reader.AtEnd())
-	{
-		return ArtifactFail(OutError, TEXT("artifact contains trailing data after ONNX segment"));
-	}
-
-	TArray<char> JsonNullTerminated;
-	JsonNullTerminated.Append(reinterpret_cast<const char*>(JsonBytes.GetData()), JsonBytes.Num());
-	JsonNullTerminated.Add('\0');
-	const FString JsonText = UTF8_TO_TCHAR(JsonNullTerminated.GetData());
 	TSharedPtr<FJsonObject> Root;
-	const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonText);
+	const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Metadata.Json);
 	if (!FJsonSerializer::Deserialize(JsonReader, Root) || !Root.IsValid())
 	{
 		return ArtifactFail(OutError, TEXT("JSON segment is truncated or invalid"));
 	}
 
+	double FormatVersion = 0;
+	if (!Root->HasTypedField<EJson::Number>(TEXT("format_version"))
+		|| !Root->TryGetNumberField(TEXT("format_version"), FormatVersion)
+		|| FormatVersion != GUERLPolicyArtifactFormatVersion)
+	{
+		return ArtifactFail(OutError, TEXT("missing or unsupported format_version"));
+	}
+
 	static constexpr const TCHAR* RootKeys[] = {
+		TEXT("format_version"),
 		TEXT("task_id"),
 		TEXT("robot_id"),
 		TEXT("observation_plan"),
@@ -920,7 +1005,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		}
 	}
 
-	Version = FormatVersion;
+	Version = GUERLPolicyArtifactFormatVersion;
 	Task = FName(*TaskText);
 	Robot = FName(*RobotText);
 	Observation = MoveTemp(ParsedObservation);
@@ -928,8 +1013,63 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	Runtime = MoveTemp(ParsedRuntime);
 	Control = MoveTemp(ParsedControlInterface);
 	ArtifactTiming = ParsedTiming;
-	Onnx = MoveTemp(OnnxBytes);
+	Onnx.Append(Bytes.GetData(), Bytes.Num());
 	bLoaded = true;
 	OutError.Reset();
 	return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+namespace UERLPolicyArtifactTestsPrivate
+{
+	bool ReadArtifactJson(const TArray<uint8>& Bytes, TSharedPtr<FJsonObject>& OutObject, FString& OutError)
+	{
+		FOnnxContract Contract;
+		if (!ReadOnnxContract(Bytes, Contract, OutError))
+		{
+			return false;
+		}
+		return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Contract.Json), OutObject);
+	}
+
+	static void AppendStringField(TArray<uint8>& Bytes, uint8 Tag, const uint8* Data, int32 Length)
+	{
+		Bytes.Add(Tag);
+		for (int32 Size = Length; ; Size >>= 7)
+		{
+			Bytes.Add(static_cast<uint8>((Size & 127) | (Size > 127 ? 128 : 0)));
+			if (Size <= 127)
+			{
+				break;
+			}
+		}
+		Bytes.Append(Data, Length);
+	}
+
+	bool RewriteArtifactJson(
+		const TArray<uint8>& Original,
+		const TSharedRef<FJsonObject>& Root,
+		TArray<uint8>& OutBytes,
+		FString& OutError)
+	{
+		FOnnxContract Contract;
+		FString Json;
+		if (!ReadOnnxContract(Original, Contract, OutError)
+			|| !FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Json)))
+		{
+			return false;
+		}
+		const FTCHARToUTF8 Value(*Json);
+		constexpr ANSICHAR Key[] = "kinegen.policy";
+		TArray<uint8> Entry;
+		AppendStringField(Entry, 10, reinterpret_cast<const uint8*>(Key), sizeof(Key) - 1);
+		AppendStringField(Entry, 18, reinterpret_cast<const uint8*>(Value.Get()), Value.Length());
+		TArray<uint8> Result;
+		Result.Append(Original.GetData(), Contract.Start);
+		AppendStringField(Result, 114, Entry.GetData(), Entry.Num());
+		Result.Append(Original.GetData() + Contract.End, Original.Num() - Contract.End);
+		OutBytes = MoveTemp(Result);
+		return true;
+	}
+}
+#endif

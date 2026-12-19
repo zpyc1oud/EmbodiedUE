@@ -29,7 +29,7 @@ def test_render_pr_evidence_markdown_distinguishes_passed_failed_blocked() -> No
         },
         "host": {
             "ue_executable": "C:/UE/UnrealEditor-Cmd.exe",
-            "project": "E:/EmbodiedUE/engine/UERLHost.uproject",
+            "project": "E:/KineGen/engine/UERLHost.uproject",
         },
         "stages": [
             {

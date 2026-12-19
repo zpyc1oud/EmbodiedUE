@@ -635,7 +635,7 @@ def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
     from uerl.policy.artifact import PolicyArtifact
 
     checkpoint = export_checkpoint
-    output = tmp_path / "bound.uerlpol"
+    output = tmp_path / "bound.onnx"
     sidecar = tmp_path / "export_contract.yaml"
     original = sidecar.read_text(encoding="utf-8")
     args = ["--checkpoint", str(checkpoint), "--device", "cpu", "--output", str(output)]
@@ -709,7 +709,7 @@ def test_slim_checkpoint_checks_actor_before_construction(
         "infos": {EXPORT_BINDING_KEY: full["infos"][EXPORT_BINDING_KEY]},
     }
     torch.save(slim, export_checkpoint)
-    output = tmp_path / "bound.uerlpol"
+    output = tmp_path / "bound.onnx"
     args = ["--device", "cpu", "--output", str(output)]
     assert cli.main(["--run", str(tmp_path), *args]) == 0
     before = output.read_bytes()

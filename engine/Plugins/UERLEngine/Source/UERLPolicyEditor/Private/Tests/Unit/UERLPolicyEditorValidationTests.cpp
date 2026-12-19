@@ -356,8 +356,8 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 {
 	using namespace UERLPolicyEditorTest;
 	FString PhantomPath;
-	if (!TestTrue(TEXT("resolve phantomx_variable_dt.uerlpol"),
-		ResolveParityArtifact(TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.uerlpol"), PhantomPath)))
+	if (!TestTrue(TEXT("resolve phantomx_variable_dt.onnx"),
+		ResolveParityArtifact(TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.onnx"), PhantomPath)))
 	{
 		return false;
 	}
@@ -500,10 +500,10 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 						}
 					}
 				}
-				if (const TSharedPtr<FJsonObject> GroupWidths = ObsPlan->GetObjectField(TEXT("group_widths")))
-				{
-					GroupWidths->SetNumberField(TEXT("policy"), 115);
-				}
+				const TSharedPtr<FJsonObject> Groups = ObsPlan->GetObjectField(TEXT("groups"));
+				TArray<TSharedPtr<FJsonValue>> Members = Groups->GetArrayField(TEXT("policy"));
+				Members.Add(MakeShared<FJsonValueString>(TEXT("contact_tibia_rf")));
+				Groups->SetArrayField(TEXT("policy"), Members);
 			},
 			NonHolonomicBytes));
 	UUERLPolicyAsset* NonHolonomicAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
@@ -541,8 +541,8 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 	}
 
 	FString CartPoleNoCmdPath;
-	if (!TestTrue(TEXT("resolve cartpole_no_commands.uerlpol"),
-		ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.uerlpol"), CartPoleNoCmdPath)))
+	if (!TestTrue(TEXT("resolve cartpole_no_commands.onnx"),
+		ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.onnx"), CartPoleNoCmdPath)))
 	{
 		return false;
 	}
@@ -569,7 +569,7 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 		CustomEmptyAsset->Overview.bUsesFootContact);
 
 	FString CartPoleCmdPath;
-	if (!TestTrue(TEXT("resolve cartpole_controller.uerlpol"),
+	if (!TestTrue(TEXT("resolve cartpole_controller.onnx"),
 		ResolveEditorArtifact(CartPoleCmdPath)))
 	{
 		return false;

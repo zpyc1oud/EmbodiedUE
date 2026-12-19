@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import struct
+import json
 from pathlib import Path
 
 import onnx
@@ -10,7 +10,6 @@ from tests.python.builders import build_sample_observation_plan, build_sample_po
 from uerl.core.mdp.plan import PLAN_VERSION, ObservationPlan, PlanOp
 from uerl.errors import ConfigError
 from uerl.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
     CONTROL_COORDINATE_FRAME,
     SUPPORTED_CONTROL_UNITS,
     ArtifactTiming,
@@ -22,14 +21,14 @@ from uerl.policy.artifact import (
 )
 
 _PARITY_DIR = Path(__file__).resolve().parents[2] / "parity" / "cases" / "artifact"
-_CORPUS_PATH = _PARITY_DIR / "tiny_mlp.uerlpol"
+_CORPUS_PATH = _PARITY_DIR / "tiny_mlp.onnx"
 
 
 def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
 
     original = build_sample_policy_artifact()
-    path = tmp_path / "policy.uerlpol"
-    second = tmp_path / "policy_rewritten.uerlpol"
+    path = tmp_path / "policy.onnx"
+    second = tmp_path / "policy_rewritten.onnx"
 
     original.write(path)
     restored = PolicyArtifact.read(path)
@@ -63,56 +62,29 @@ def test_validate_detects_width_mismatches() -> None:
     assert act_info.value.code == "ARTIFACT_ACTION_WIDTH_MISMATCH"
 
 
-def test_corrupt_containers_do_not_produce_instances(tmp_path: Path) -> None:
-
-    good = build_sample_policy_artifact()
-    good_path = tmp_path / "good.uerlpol"
-    good.write(good_path)
-    good_bytes = good_path.read_bytes()
-
-    cases: list[tuple[str, bytes, str]] = []
-
-    bad_magic = bytearray(good_bytes)
-    bad_magic[0:8] = b"BADMAGIC"
-    cases.append(("bad_magic", bytes(bad_magic), "ARTIFACT_BAD_MAGIC"))
-
-    bad_version = bytearray(good_bytes)
-    struct.pack_into("<I", bad_version, 8, ARTIFACT_FORMAT_VERSION + 1)
-    cases.append(("bad_version", bytes(bad_version), "ARTIFACT_VERSION_MISMATCH"))
-
-    json_length = struct.unpack_from("<I", good_bytes, 12)[0]
-    onnx_len_offset = 16 + json_length
-    oob = bytearray(good_bytes)
-    struct.pack_into("<Q", oob, onnx_len_offset, len(good_bytes) + 1000)
-    cases.append(("onnx_oob", bytes(oob), "ARTIFACT_ONNX_LENGTH_OOB"))
-
-    truncated = good_bytes[: 16 + max(1, json_length // 2)]
-    cases.append(("json_truncated", truncated, "ARTIFACT_JSON_TRUNCATED"))
-
-    for label, payload, code in cases:
-        path = tmp_path / f"{label}.uerlpol"
-        path.write_bytes(payload)
-        with pytest.raises(ConfigError) as exc_info:
-            PolicyArtifact.read(path)
-        assert exc_info.value.code == code, label
-
-
-def test_rejects_non_onnx_bytes(tmp_path: Path) -> None:
-
+def test_policy_requires_unique_valid_metadata(tmp_path: Path) -> None:
     artifact = build_sample_policy_artifact()
-    path = tmp_path / "fake_onnx.uerlpol"
+    path = tmp_path / "policy.onnx"
     artifact.write(path)
-    data = bytearray(path.read_bytes())
-    json_length = struct.unpack_from("<I", data, 12)[0]
-    onnx_len_offset = 16 + json_length
-    onnx_start = onnx_len_offset + 8
-    fake = b"not-a-real-onnx-model" + b"\x00" * 32
-    struct.pack_into("<Q", data, onnx_len_offset, len(fake))
-    data = data[:onnx_start] + fake
-    path.write_bytes(bytes(data))
+    model = onnx.load(path)
+    onnx.checker.check_model(model)
+    assert model.metadata_props[0].key == "kinegen.policy"
+    with pytest.raises(ConfigError):
+        PolicyArtifact.from_bytes(artifact.onnx)
+    model.metadata_props.add(key="kinegen.policy", value="{}")
+    with pytest.raises(ConfigError):
+        PolicyArtifact.from_bytes(model.SerializeToString())
+    del model.metadata_props[-1]
+    for bad in ["{", '{"format_version":1,"format_version":1}']:
+        model.metadata_props[0].value = bad
+        with pytest.raises(ConfigError) as error:
+            PolicyArtifact.from_bytes(model.SerializeToString())
+        assert error.value.code == "ARTIFACT_METADATA_INVALID"
 
+
+def test_rejects_non_onnx_bytes() -> None:
     with pytest.raises(ConfigError) as exc_info:
-        PolicyArtifact.read(path)
+        PolicyArtifact.from_bytes(b"not-a-real-onnx-model")
     assert exc_info.value.code == "ARTIFACT_ONNX_INVALID"
 
 
@@ -128,6 +100,7 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
     assert "std" not in payload
     assert "epsilon" not in payload
     assert set(payload) == {
+        "format_version",
         "task_id",
         "robot_id",
         "observation_plan",
@@ -192,17 +165,9 @@ def test_artifact_timing_rejects_non_finite_or_bad_endpoints(values: tuple[float
 
 def _rewrite_json_payload(artifact: PolicyArtifact, payload: dict[str, object]) -> bytes:
 
-    import struct
-
-    from uerl.core.config.canonical import canonical_json
-
-    json_bytes = canonical_json(payload).encode("utf-8")
-    return (
-        struct.pack("<8sII", b"UERLPOL\x00", ARTIFACT_FORMAT_VERSION, len(json_bytes))
-        + json_bytes
-        + struct.pack("<Q", len(artifact.onnx))
-        + artifact.onnx
-    )
+    model = onnx.load_model_from_string(artifact.onnx)
+    model.metadata_props.add(key="kinegen.policy", value=json.dumps(payload))
+    return bytes(model.SerializeToString())
 
 
 def _observation_plan_with_command(channel: str, cmd_width: int, total_width: int = 4) -> ObservationPlan:
@@ -291,7 +256,7 @@ def test_artifact_control_interface_round_trips_planar_and_custom(tmp_path: Path
         original = build_sample_policy_artifact(
             obs_width=4, act_width=2, control_interface=ci, observation_plan=obs_plan
         )
-        path = tmp_path / f"{label}.uerlpol"
+        path = tmp_path / f"{label}.onnx"
         original.write(path)
         restored = PolicyArtifact.read(path)
         restored.validate()
@@ -511,7 +476,7 @@ def test_actuator_binding_rejects_column_swap_and_duplicate_joint() -> None:
 
 @pytest.mark.parametrize("swap", ["joint", "command_fields", "slice"])
 def test_flatwalk_rejects_misrouted_actions(swap: str) -> None:
-    sample = "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.uerlpol"
+    sample = "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx"
     artifact = PolicyArtifact.read(Path(__file__).resolve().parents[3] / sample)
     artifact.validate()
     payload = artifact._json_payload()

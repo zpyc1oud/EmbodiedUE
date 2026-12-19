@@ -244,7 +244,7 @@ def test_export_missing_robot_runtime_reports_yaml_input(tmp_path: Path, capsys:
                 "--checkpoint",
                 str(checkpoint),
                 "--output",
-                str(tmp_path / "policy.uerlpol"),
+                str(tmp_path / "policy.onnx"),
                 "--robot-runtime",
                 str(tmp_path / "missing-runtime.yaml"),
             ]

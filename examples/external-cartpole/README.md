@@ -8,9 +8,9 @@ It uses the existing CartPole Task, Robot declaration, actions, observations, an
 
 1. Copy this complete directory to your development location.
 2. Use Python 3.11 and `uv`.
-3. Activate an environment with the matching EmbodiedUE package and runtime dependencies.
+3. Activate an environment with the matching KineGen package and runtime dependencies.
 
-Use the framework [installation instructions](https://github.com/zpyc1oud/EmbodiedUE/blob/main/README.md#install-and-build) to prepare that environment.
+Use the framework [installation instructions](https://github.com/zpyc1oud/KineGen/blob/main/README.md#install-and-build) to prepare that environment.
 The framework must support external Task registration through `uerl.tasks` entry points.
 
 From the copied directory, run these PowerShell commands:

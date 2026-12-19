@@ -1,54 +1,15 @@
-"""Policy artifact container: observation/action plans + RSL-RL ONNX bytes.
-
-The container binds *our* plans to an RSL-RL-exported ONNX model. It does not
-describe network topology, activations, weights, or observation normalization —
-those live inside the ONNX graph.
-
-Stable ``ConfigError.code`` values:
-
-+----------------------------------+----------------------------------------------+
-| code                             | meaning                                      |
-+==================================+==============================================+
-| ``ARTIFACT_BAD_MAGIC``           | leading 8 bytes are not ``UERLPOL\x00``      |
-| ``ARTIFACT_VERSION_MISMATCH``    | ``format_version`` missing or unsupported    |
-| ``ARTIFACT_JSON_TRUNCATED``      | JSON segment shorter than ``json_length``    |
-| ``ARTIFACT_ONNX_LENGTH_OOB``     | ``onnx_length`` exceeds remaining bytes      |
-| ``ARTIFACT_TRAILING_DATA``       | bytes remain after the ONNX segment          |
-| ``ARTIFACT_NOT_MAPPING``         | JSON root or nested object is not a mapping  |
-| ``ARTIFACT_MISSING_FIELD``       | required JSON field absent                   |
-| ``ARTIFACT_UNKNOWN_KEY``         | unexpected JSON key                          |
-| ``ARTIFACT_TYPE_MISMATCH``       | JSON value has the wrong type                |
-| ``ARTIFACT_ONNX_INVALID``        | ONNX segment is not a parseable model        |
-| ``ARTIFACT_OBS_WIDTH_MISMATCH``  | policy group width != ONNX input feature dim |
-| ``ARTIFACT_ACTION_WIDTH_MISMATCH``| ONNX output dim != action_plan.policy_width|
-| ``ARTIFACT_METADATA_INVALID``    | metadata run_hash / git_identity invalid     |
-| ``ARTIFACT_TIMING_INVALID``      | timing fields are missing or invalid         |
-| ``ARTIFACT_CONTROL_INTERFACE_INVALID`` | control_interface segment invalid      |
-+----------------------------------+----------------------------------------------+
-
-Binary layout (little-endian):
-
-=======  ============================================
-offset   content
-=======  ============================================
-0        magic ``UERLPOL\x00`` (8 bytes)
-8        format_ver ``uint32``
-12       json_length ``uint32``
-16       json_bytes (UTF-8)
-…        onnx_length ``uint64``
-…        onnx_bytes
-=======  ============================================
-"""
+"""Single-file ONNX policies with a versioned deployment contract."""
 
 from __future__ import annotations
 
 import json
 import os
-import struct
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
+
+from onnx import ModelProto
 
 from uerl.core.config.canonical import canonical_json, to_jsonable
 from uerl.core.inputs import ResolvedInput
@@ -91,14 +52,20 @@ from .schema import (
     RobotRuntimeActuator as RobotRuntimeActuator,
 )
 
-ARTIFACT_MAGIC: Final[bytes] = b"UERLPOL\x00"
+POLICY_METADATA_KEY: Final = "kinegen.policy"
 ARTIFACT_FORMAT_VERSION: Final[int] = 2
 
-_HEADER = struct.Struct("<8sII")
-_ONNX_LEN = struct.Struct("<Q")
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate deployment field")
+    return fields
+
 
 _JSON_KEYS: Final[frozenset[str]] = frozenset(
     {
+        "format_version",
         "task_id",
         "robot_id",
         "observation_plan",
@@ -254,13 +221,12 @@ class PolicyArtifact:
     def write(self, path: Path) -> None:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload = self._json_payload()
-        json_bytes = canonical_json(payload).encode("utf-8")
-        body = bytearray()
-        body.extend(_HEADER.pack(ARTIFACT_MAGIC, self.format_version, len(json_bytes)))
-        body.extend(json_bytes)
-        body.extend(_ONNX_LEN.pack(len(self.onnx)))
-        body.extend(self.onnx)
+        model = _parse_onnx_model(self.onnx)
+        self._validate_bindings(model)
+        if any(entry.key == POLICY_METADATA_KEY for entry in model.metadata_props):
+            raise ConfigError("policy metadata already present", code="ARTIFACT_METADATA_INVALID", path="onnx")
+        model.metadata_props.add(key=POLICY_METADATA_KEY, value=canonical_json(self._json_payload()))
+        body = model.SerializeToString()
 
         temporary: Path | None = None
         try:
@@ -288,64 +254,20 @@ class PolicyArtifact:
 
     @classmethod
     def from_bytes(cls, data: bytes) -> PolicyArtifact:
-        if len(data) < _HEADER.size:
+        model = _parse_onnx_model(data)
+        indices = [i for i, entry in enumerate(model.metadata_props) if entry.key == POLICY_METADATA_KEY]
+        if len(indices) != 1:
             raise ConfigError(
-                "artifact header is truncated",
-                code="ARTIFACT_JSON_TRUNCATED",
-                path="header",
+                "expected one policy metadata entry", code="ARTIFACT_METADATA_INVALID", path=POLICY_METADATA_KEY
             )
-        magic, format_version, json_length = _HEADER.unpack_from(data, 0)
-        if magic != ARTIFACT_MAGIC:
-            raise ConfigError(
-                f"artifact magic {magic!r} does not match {ARTIFACT_MAGIC!r}",
-                code="ARTIFACT_BAD_MAGIC",
-                path="magic",
-            )
-        if format_version != ARTIFACT_FORMAT_VERSION:
-            raise ConfigError(
-                f"unsupported format_version {format_version}; expected {ARTIFACT_FORMAT_VERSION}",
-                code="ARTIFACT_VERSION_MISMATCH",
-                path="format_version",
-            )
-        json_start = _HEADER.size
-        json_end = json_start + json_length
-        if json_length < 0 or json_end > len(data):
-            raise ConfigError(
-                "JSON segment is truncated",
-                code="ARTIFACT_JSON_TRUNCATED",
-                path="json",
-            )
-        if json_end + _ONNX_LEN.size > len(data):
-            raise ConfigError(
-                "onnx_length field is truncated",
-                code="ARTIFACT_ONNX_LENGTH_OOB",
-                path="onnx_length",
-            )
-        (onnx_length,) = _ONNX_LEN.unpack_from(data, json_end)
-        onnx_start = json_end + _ONNX_LEN.size
-        onnx_end = onnx_start + onnx_length
-        if onnx_length < 0 or onnx_end > len(data):
-            raise ConfigError(
-                "onnx_length exceeds remaining bytes",
-                code="ARTIFACT_ONNX_LENGTH_OOB",
-                path="onnx",
-            )
-        if onnx_end != len(data):
-            raise ConfigError(
-                "artifact contains trailing data after ONNX segment",
-                code="ARTIFACT_TRAILING_DATA",
-                path="onnx",
-            )
-
+        index = indices[0]
         try:
-            raw_json = data[json_start:json_end].decode("utf-8")
-            payload = json.loads(raw_json)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            payload = json.loads(model.metadata_props[index].value, object_pairs_hook=_unique_fields)
+        except (ValueError, RecursionError) as exc:
             raise ConfigError(
-                f"JSON segment is truncated or invalid: {exc}",
-                code="ARTIFACT_JSON_TRUNCATED",
-                path="json",
+                "invalid deployment JSON", code="ARTIFACT_METADATA_INVALID", path=POLICY_METADATA_KEY
             ) from exc
+        del model.metadata_props[index]
 
         mapping = _require_mapping(payload, path="")
         _reject_unknown_keys(mapping, _JSON_KEYS, path="")
@@ -403,10 +325,10 @@ class PolicyArtifact:
         )
         timing = ArtifactTiming.from_json(_require_mapping(mapping["timing"], path="timing"))
         metadata = ArtifactMetadata.from_json(_require_mapping(mapping["metadata"], path="metadata"))
-        onnx_bytes = data[onnx_start:onnx_end]
-        _parse_onnx_model(onnx_bytes)
-
-        return cls(
+        format_version = mapping.get("format_version")
+        if type(format_version) is not int:
+            raise ConfigError("invalid format version", code="ARTIFACT_VERSION_MISMATCH", path="format_version")
+        artifact = cls(
             format_version=format_version,
             task_id=task_id,
             robot_id=robot_id,
@@ -414,14 +336,19 @@ class PolicyArtifact:
             action_plan=action_plan,
             robot_runtime=robot_runtime,
             control_interface=control_interface,
-            onnx=onnx_bytes,
+            onnx=model.SerializeToString(),
             metadata=metadata,
             timing=timing,
             input_requirements=requirements,
         )
 
+        artifact._validate_bindings(model)
+        return artifact
+
     def validate(self) -> None:
-        model = _parse_onnx_model(self.onnx)
+        self._validate_bindings(_parse_onnx_model(self.onnx))
+
+    def _validate_bindings(self, model: ModelProto) -> None:
         input_width = _feature_dim(model.graph.input, path="onnx.input")
         output_width = _feature_dim(model.graph.output, path="onnx.output")
 
@@ -481,6 +408,7 @@ class PolicyArtifact:
 
     def _json_payload(self) -> dict[str, Any]:
         return {
+            "format_version": self.format_version,
             "task_id": self.task_id,
             "robot_id": self.robot_id,
             "observation_plan": self.observation_plan.to_json(),

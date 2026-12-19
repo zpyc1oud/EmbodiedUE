@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible problem in EmbodiedUE.
+about: Report a reproducible problem in KineGen.
 title: ""
 labels: ""
 assignees: ""

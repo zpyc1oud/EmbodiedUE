@@ -19,7 +19,7 @@ Third-party rights remain separate; see [third-party notices](THIRD_PARTY_NOTICE
 <a id="contributing-propose-a-focused-change"></a>
 ### Propose a focused change
 
-- Open or reuse a focused [GitHub Issue](https://github.com/zpyc1oud/EmbodiedUE/issues) before implementation.
+- Open or reuse a focused [GitHub Issue](https://github.com/zpyc1oud/KineGen/issues) before implementation.
 - Keep one coherent outcome per PR; link an RFC for public-contract or architecture changes.
 - Keep `UERLEngine` robot-agnostic and decoupled from `UERLTraining` (enforced by `python scripts/dev.py check boundaries`).
 - New plan operators must include independent expected values, cross-language parity coverage, and Python/C++ registry alignment.
@@ -92,7 +92,7 @@ Windows/UE native builds and Chaos checks remain maintainer/host gates.
 <a id="batch-validation-validate-a-feature-batch"></a>
 ## Validate a feature batch
 
-Use one persistent Windows validation worktree (e.g., `E:/EmbodiedUE-validation`) and an `integration/<batch>` branch when sharing expensive UE builds across multiple reviewed PRs:
+Use one persistent Windows validation worktree (e.g., `E:/KineGen-validation`) and an `integration/<batch>` branch when sharing expensive UE builds across multiple reviewed PRs:
 
 1. Merge reviewed PRs (passing static & Python gates) into `integration/<batch>` in dependency order.
 2. Freeze the candidate commit, build `UERLHostEditor` once, and run:

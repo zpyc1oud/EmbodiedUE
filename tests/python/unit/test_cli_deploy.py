@@ -12,7 +12,7 @@ from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
 def _artifact_tree(root: Path) -> tuple[Path, Path]:
     run_directory = root / "runs" / PHANTOMX_TASK_ID / "20260923-150000-walk"
-    artifact = run_directory / "exported" / f"{PHANTOMX_TASK_ID}.uerlpol"
+    artifact = run_directory / "exported" / f"{PHANTOMX_TASK_ID}.onnx"
     artifact.parent.mkdir(parents=True)
     artifact.write_bytes(b"artifact")
     (run_directory / "command.txt").write_text("train\n", encoding="utf-8")
@@ -32,7 +32,7 @@ def test_deploy_check_prints_the_import_command_without_installing(
     config_file.write_text('ue_root = "UE_5.8"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, artifact = _artifact_tree(tmp_path)
-    fixture = Path(__file__).resolve().parents[2] / "parity/cases/artifact/tiny_mlp.uerlpol"
+    fixture = Path(__file__).resolve().parents[2] / "parity/cases/artifact/tiny_mlp.onnx"
     artifact.write_bytes(fixture.read_bytes())
     seen: dict[str, object] = {}
 
@@ -103,7 +103,7 @@ def test_deploy_apply_physics_dry_run_and_apply(
 
 
 @pytest.mark.parametrize("mode", [["--check"], ["--apply-physics", "--dry-run"], ["--apply-physics"]])
-@pytest.mark.parametrize("failure", ["legacy", "corrupt", "unreadable", "missing"])
+@pytest.mark.parametrize("failure", ["unannotated", "corrupt", "unreadable", "missing"])
 def test_deploy_rejects_explicit_invalid_physics_policy_before_planning(
     failure: str, mode: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -114,8 +114,10 @@ def test_deploy_rejects_explicit_invalid_physics_policy_before_planning(
     ini.parent.mkdir()
     ini.write_bytes(b"[/Script/Engine.PhysicsSettings]\nbTickPhysicsAsync=True\n")
     before = ini.read_bytes()
-    if failure == "legacy":
-        artifact.write_bytes(b"UERLPOL\x00\x01\x00\x00\x00\x00\x00\x00\x00")
+    if failure == "unannotated":
+        from tests.python.builders import build_tiny_mlp_onnx
+
+        artifact.write_bytes(build_tiny_mlp_onnx(4, 2))
     elif failure == "unreadable":
 
         def denied(_path: Path) -> PolicyArtifact:
@@ -123,7 +125,7 @@ def test_deploy_rejects_explicit_invalid_physics_policy_before_planning(
 
         monkeypatch.setattr(PolicyArtifact, "read", denied)
     elif failure == "missing":
-        artifact = artifact.with_name("missing.uerlpol")
+        artifact = artifact.with_name("missing.onnx")
 
     assert deploy.main(["--project", str(project), "--artifact", str(artifact), *mode]) == 1
     captured = capsys.readouterr()
@@ -247,7 +249,7 @@ def test_deploy_init_cpp_target_dry_run_and_apply(
 @pytest.mark.parametrize(
     "flags",
     [
-        ["--project", "Game.uproject", "--check", "--artifact", "policy.uerlpol", "--import"],
+        ["--project", "Game.uproject", "--check", "--artifact", "policy.onnx", "--import"],
         ["--project", "Game.uproject", "--check", "--init-cpp-target"],
         ["--project", "Game.uproject", "--check", "--apply-physics"],
         ["--project", "Game.uproject", "--dry-run"],

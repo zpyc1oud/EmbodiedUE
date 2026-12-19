@@ -295,7 +295,7 @@ def test_e2e_session_launch_uses_selected_host(
     ("module", "case"),
     [
         ("test_phantomx_worker", "test_generic_phantomx_training_retains_position_targets"),
-        ("test_phantomx_walk_export", "test_phantomx_walk_export_produces_valid_uerlpol"),
+        ("test_phantomx_walk_export", "test_phantomx_walk_export_produces_valid_onnx"),
     ],
 )
 def test_e2e_training_child_uses_selected_host(

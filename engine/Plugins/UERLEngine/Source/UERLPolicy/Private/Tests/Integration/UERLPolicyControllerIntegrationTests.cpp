@@ -11,7 +11,7 @@
 #include "Misc/Paths.h"
 #include "UERLPolicyController.h"
 #include "../UERLPolicyControllerTestSupport.h"
-#include "../UERLPolicyArtifactFixture.h"
+#include "UERLPolicyArtifactFixture.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
@@ -39,7 +39,7 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	Mesh->SetCollisionObjectType(ECC_WorldStatic);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	FUERLPolicyControllerConfig Config;
-	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"));
+	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.onnx"));
 	Config.AssetPath = TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole");
 	Config.bClaimAuthoredActor = false;
 	Config.TerrainQueryActors.Add(Ground);
@@ -283,7 +283,7 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
 
 	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.onnx"));
 	TestTrue(TEXT("PhantomX deploy artifact exists"), FPaths::FileExists(ArtifactPath));
 	if (!FPaths::FileExists(ArtifactPath))
 	{
@@ -369,7 +369,7 @@ bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Pa
 	using namespace UERLPolicyControllerTestsPrivate;
 
 	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.onnx"));
 	TArray<uint8> ValidBytes;
 	if (!TestTrue(TEXT("Loaded PhantomX artifact bytes"), FFileHelper::LoadFileToArray(ValidBytes, *ArtifactPath)))
 	{

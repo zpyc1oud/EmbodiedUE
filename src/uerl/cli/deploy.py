@@ -63,7 +63,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--artifact",
-        help="A .uerlpol file, a Run directory, or 'latest'. 'latest' requires --task.",
+        help="A .onnx file, a Run directory, or 'latest'. 'latest' requires --task.",
     )
     parser.add_argument("--task", help="Task ID used to resolve 'latest' and the default RobotMesh.")
     parser.add_argument("--asset", help="UE package for the imported policy. Defaults from --task.")
@@ -109,16 +109,16 @@ def _resolve_artifact(reference: str, task_id: str | None) -> tuple[Path, Path |
 def _artifact_in_run(run_directory: Path, task_id: str | None) -> Path:
     exported = run_directory / "exported"
     if task_id:
-        preferred = exported / f"{task_id}.uerlpol"
+        preferred = exported / f"{task_id}.onnx"
         if preferred.is_file():
             return preferred
-    files = sorted(exported.glob("*.uerlpol")) if exported.is_dir() else []
+    files = sorted(exported.glob("*.onnx")) if exported.is_dir() else []
     if len(files) == 1:
         return files[0]
     if len(files) > 1:
         names = ", ".join(path.name for path in files)
         raise FileNotFoundError(f"multiple artifacts in {exported}: {names}; pass --task or the file")
-    raise FileNotFoundError(f"no .uerlpol under {exported}")
+    raise FileNotFoundError(f"no .onnx under {exported}")
 
 
 def _package_path(asset_path: str) -> str:

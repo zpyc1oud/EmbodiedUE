@@ -5,7 +5,7 @@ and a native UE plugin. It demonstrates registration and field publication, not 
 physical sensor or a trained policy.
 
 Install the Python package from this directory after installing the matching
-EmbodiedUE development package:
+KineGen development package:
 
 ```powershell
 python -m pip install .

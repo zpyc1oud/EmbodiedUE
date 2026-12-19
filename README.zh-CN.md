@@ -1,11 +1,11 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-banner.png" alt="RigDrive：物理即玩法" width="820">
+  <img src="docs/assets/logo-banner.png" alt="KineGen：物理即玩法" width="820">
 </p>
 
 <p>
-  <strong>在 Unreal Engine 5.8 Chaos 中训练物理机器人，导出一份 <code>.uerlpol</code> 文件，零 Python 依赖原生运行在你的游戏里。</strong>
+  <strong>在 Unreal Engine 5.8 Chaos 中训练物理机器人，导出一份 <code>.onnx</code> 文件，零 Python 依赖原生运行在你的游戏里。</strong>
 </p>
 
 <p>
@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-111318?style=flat-square&logo=unrealengine&logoColor=c8ff00&labelColor=0b0d10" alt="Unreal Engine 5.8 Chaos">
   <img src="https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-111318?style=flat-square&logo=python&logoColor=c8ff00&labelColor=0b0d10" alt="Python 3.11 与 rsl-rl">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-111318?style=flat-square&labelColor=0b0d10" alt="Windows x64">
-  <a href="https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml"><img src="https://github.com/zpyc1oud/EmbodiedUE/actions/workflows/static-checks.yml/badge.svg" alt="静态检查"></a>
+  <a href="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml"><img src="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml/badge.svg" alt="静态检查"></a>
 </p>
 
 <p>
@@ -28,7 +28,7 @@
 <br>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="RigDrive PhantomX 宣传片，展示六条腿与十八个关节" width="820">
+  <img src="docs/assets/teaser.webp" alt="KineGen PhantomX 宣传片，展示六条腿与十八个关节" width="820">
 </p>
 
 <p><em>六条腿，十八个关节，每一步都在 Chaos 中实时求解。</em></p>
@@ -37,14 +37,22 @@
 
 <br>
 
-一旦角色被撞击、急转或踩在不平地面上，预烘焙的行走动画就会失真。RigDrive 直接在 Unreal Engine 5.8 Chaos 中训练强化学习策略，训练所用的物理求解器就是游戏上线运行的求解器。
+一旦角色被撞击、急转或踩在不平地面上，预烘焙的行走动画就会失真。KineGen 直接在 Unreal Engine 5.8 Chaos 中训练强化学习策略，训练所用的物理求解器就是游戏上线运行的求解器。
 
-| 1. 在 Chaos 中训练 | 2. 导出 `.uerlpol` | 3. 在 Win64 游戏中运行 |
+| 1. 在 Chaos 中训练 | 2. 导出 `.onnx` | 3. 在 Win64 游戏中运行 |
 | --- | --- | --- |
-| 用 Python 3.11 定义任务，通过 `rsl-rl` 连接无头 UE 5.8 Chaos Worker 训练。 | 离线将 ONNX 权重、观测与动作定义以及时序参数打包成单份 `.uerlpol` 文件。 | 在 Unreal 编辑器导入 `.uerlpol`，由 `UERLEngine` 经 `NNERuntimeORT` 原生推理，不依赖 Python。 |
+| 用 Python 3.11 定义任务，通过 `rsl-rl` 连接无头 UE 5.8 Chaos Worker 训练。 | 离线将 ONNX 权重、观测与动作定义以及时序参数打包成单份 `.onnx` 文件。 | 在 Unreal 编辑器导入 `.onnx`，由 `UERLEngine` 经 `NNERuntimeORT` 原生推理，不依赖 Python。 |
 
-> [!NOTE]
-> 本 README 对应 `refactor/embodiedue` 分支，目标环境为 Windows x64、Unreal Engine 5.8 与同步 Chaos。请使用编译插件的同一份代码导出 `.uerlpol` 文件。
+## 特性
+
+- **训练与上线共用同一个求解器。** 策略直接在游戏所用的 UE 5.8 Chaos 物理中训练，采用固定物理步长与逐步可变 decimation。
+- **单文件部署。** `uerl export` 导出标准 `.onnx` 文件，观测与动作布局、关节绑定、单位和时序写在 `metadata_props` 中，没有旁路文件。
+- **运行时零 Python。** `UERLEngine` 通过 `NNERuntimeORT` 在打包后的 Win64 游戏内推理，使用标准 `APawn`、`AIController`、NavMesh 与 Enhanced Input。
+- **Isaac-Lab 风格的纯 Python 训练。** 用 Python 3.11 定义任务，以 `rsl-rl` 训练，并可从外部包注册自定义机器人与任务。
+- **严格导入。** 编辑器导入器会拒绝缺失、重复或不匹配的部署元数据，且不会用错误文件覆盖已有的有效策略资产。
+
+**环境要求：** Windows x64、Unreal Engine 5.8 与同步 Chaos。请使用编译插件的同一份代码导出 `.onnx` 文件。
+
 
 <a id="getting-started"></a>
 <a id="install-and-build"></a>
@@ -112,21 +120,21 @@ uv run uerl play --run $run --record "$run/walk.mp4"
 
 <a id="export-a-policy"></a>
 
-## 第四步：导出 `.uerlpol` 策略包
+## 第四步：导出 `.onnx` 策略包
 
-将训练结果、观测与动作定义以及时序参数离线打包成一份 `.uerlpol` 文件：
+将训练结果、观测与动作定义以及时序参数离线打包成一份 `.onnx` 文件：
 
 ```powershell
-uv run uerl export --run $run --output "$run/phantomx.uerlpol"
+uv run uerl export --run $run --output "$run/phantomx.onnx"
 ```
 
 <a id="from-training-to-gameplay"></a>
 
 ## 第五步：部署到 Win64 游戏
 
-先在 QuickStart 中验证导出的 `.uerlpol`，再打包 Win64：
+先在 QuickStart 中验证导出的 `.onnx`，再打包 Win64：
 
-1. 将 `phantomx.uerlpol` 拖入 **内容浏览器**，将 **Target Mesh** 设为机器人对应的骨骼网格。
+1. 将 `phantomx.onnx` 拖入 **内容浏览器**，将 **Target Mesh** 设为机器人对应的骨骼网格。
 2. 在 `L_UERLQuickStart` 中选中机器人，将其 **Physical Control** 组件上的 **Policy Asset** 替换为刚导入的策略资产，并保存资产和地图。
 3. 在 **Project Settings > Engine > Physics** 中关闭 **Tick Physics Async**，开启 **Substepping**，并将 **Max Substep Delta Time** 设为不大于 `0.005` 秒（PhantomX 物理步长）。
 4. 在编辑器控制台运行 `UERL.CheckProject` 检查工程物理配置。
@@ -139,7 +147,7 @@ uv run uerl export --run $run --output "$run/phantomx.uerlpol"
 
 ```powershell
 uv run uerl deploy --project $project --demo phantomx
-uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.uerlpol' --check
+uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.onnx' --check
 ```
 
 如果目标工程是纯蓝图工程且缺少 `UERLEngine` 的预编译游戏二进制文件，请先添加 C++ Game Target 再打包。

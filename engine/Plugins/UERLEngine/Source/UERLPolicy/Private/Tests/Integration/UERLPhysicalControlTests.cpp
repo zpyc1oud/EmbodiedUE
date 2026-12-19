@@ -114,8 +114,8 @@ bool FUERLPhysicalControlCartPoleTest::RunTest(const FString& Parameters)
 	using namespace UERLPhysicalControlTestsPrivate;
 	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
 
-	UUERLPolicyAsset* CmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_controller.uerlpol"));
-	UUERLPolicyAsset* NoCmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.uerlpol"));
+	UUERLPolicyAsset* CmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_controller.onnx"));
+	UUERLPolicyAsset* NoCmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.onnx"));
 	if (!CmdAsset || !NoCmdAsset)
 	{
 		return false;
@@ -336,9 +336,9 @@ bool FUERLPhysicalControlSwitchBehaviorFaultPropagationTest::RunTest(const FStri
 	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
 
 	const FString InputArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.uerlpol")));
+		FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("inputs"), TEXT("controller_inputs.onnx")));
 	TArray<uint8> InputBytes;
-	if (!TestTrue(TEXT("Loaded controller_inputs.uerlpol"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath)))
+	if (!TestTrue(TEXT("Loaded controller_inputs.onnx"), FFileHelper::LoadFileToArray(InputBytes, *InputArtifactPath)))
 	{
 		return false;
 	}
@@ -350,7 +350,7 @@ bool FUERLPhysicalControlSwitchBehaviorFaultPropagationTest::RunTest(const FStri
 		return false;
 	}
 	ActiveAsset->TargetMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole"));
-	UUERLPolicyAsset* BadOnnxAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.uerlpol"));
+	UUERLPolicyAsset* BadOnnxAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.onnx"));
 	if (!ActiveAsset->TargetMesh || !BadOnnxAsset)
 	{
 		return false;
@@ -507,8 +507,8 @@ bool FUERLPhysicalControlSwitchAfterForcedReinitTest::RunTest(const FString& Par
 	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
 	FSyncPhysicsGuard PhysicsGuard(0.005f, 10);
 
-	UUERLPolicyAsset* CmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_controller.uerlpol"));
-	UUERLPolicyAsset* NoCmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.uerlpol"));
+	UUERLPolicyAsset* CmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_controller.onnx"));
+	UUERLPolicyAsset* NoCmdAsset = LoadCartPoleAsset(*this, TEXT("cartpole_no_commands.onnx"));
 	if (!CmdAsset || !NoCmdAsset)
 	{
 		return false;

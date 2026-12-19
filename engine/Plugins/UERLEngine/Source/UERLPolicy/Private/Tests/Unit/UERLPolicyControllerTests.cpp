@@ -28,7 +28,7 @@ bool FUERLPolicyControllerInternalTraceHookTest::RunTest(const FString& Paramete
 	using namespace UERLPolicyControllerTestsPrivate;
 
 	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.onnx"));
 	if (!TestTrue(TEXT("PhantomX deploy artifact exists"), FPaths::FileExists(ArtifactPath)))
 	{
 		return false;

@@ -8,7 +8,7 @@ from uerl.policy.artifact import PolicyArtifact
 
 
 def generate(directory: Path) -> None:
-    source = PolicyArtifact.read(directory.parent / "controller/cartpole_controller.uerlpol")
+    source = PolicyArtifact.read(directory.parent / "controller/cartpole_controller.onnx")
     contract = json.loads((directory / "contract.json").read_text(encoding="utf-8"))
     observation = ObservationPlan(
         state_requirements=("input.ground.clearance", "robot.joint.pole.joint_position"),
@@ -20,7 +20,7 @@ def generate(directory: Path) -> None:
         group_widths=source.observation_plan.group_widths,
     )
     replace(source, observation_plan=observation, input_requirements=parse_input_contract(contract)).write(
-        directory / "controller_inputs.uerlpol"
+        directory / "controller_inputs.onnx"
     )
 
 

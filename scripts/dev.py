@@ -53,7 +53,7 @@ def _print_root_help() -> None:
     print("usage: python scripts/dev.py <group> <command> [args...]")
     print("       python scripts/dev.py init [--ue-root PATH]")
     print("       python scripts/dev.py fix")
-    print("\nUnified EmbodiedUE developer & CI tooling CLI:\n")
+    print("\nUnified KineGen developer & CI tooling CLI:\n")
     for group, subcommands in _ROUTES.items():
         names = ", ".join(subcommands)
         print(f"  {group:<10} {names}")

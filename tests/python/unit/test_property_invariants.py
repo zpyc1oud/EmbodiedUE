@@ -143,7 +143,7 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
         timing=ArtifactTiming(physics_dt, dec_min, dec_max),
     )
 
-    path = tmp_path / f"prop_{seed}.uerlpol"
+    path = tmp_path / f"prop_{seed}.onnx"
     artifact.write(path)
     restored = PolicyArtifact.read(path)
 
@@ -222,11 +222,11 @@ def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, 
         ),
         timing=ArtifactTiming(1.0 / 60.0, 1, 2),
     )
-    good_path = tmp_path / "good.uerlpol"
+    good_path = tmp_path / "good.onnx"
     baseline.write(good_path)
     raw = bytearray(good_path.read_bytes())
 
-    bad_path = tmp_path / f"bad_{seed}.uerlpol"
+    bad_path = tmp_path / f"bad_{seed}.onnx"
     mode = seed % 3
     if mode == 0:
         cut = rng.randint(0, max(1, len(raw) - 2))

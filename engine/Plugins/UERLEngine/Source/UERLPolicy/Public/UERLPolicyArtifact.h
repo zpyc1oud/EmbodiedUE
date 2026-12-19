@@ -78,12 +78,6 @@ struct UERLPOLICY_API FUERLPolicyArtifactTiming
 	double DtMax() const { return PhysicsDt * static_cast<double>(DecimationMax); }
 };
 
-/**
- * Load a .uerlpol policy artifact: our observation/action plans plus raw ONNX bytes.
- *
- * This type only splits the container. It does not parse the ONNX graph — that
- * is NNE's job (ticket 14).
- */
 class UERLPOLICY_API FUERLPolicyArtifact
 {
 public:

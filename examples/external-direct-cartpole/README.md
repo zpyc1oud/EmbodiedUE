@@ -8,7 +8,7 @@ second runtime loop.
 
 ## Install and inspect
 
-Use Python 3.11 with the matching EmbodiedUE package installed. Package
+Use Python 3.11 with the matching KineGen package installed. Package
 checks do not start UE:
 
 ```powershell

@@ -37,7 +37,7 @@ def _prepare_saved_run_with_contract(
     run_dir.mkdir(parents=True)
     checkpoint = run_dir / "model_final.pt"
     checkpoint.write_bytes(b"checkpoint placeholder")
-    output = run_dir / "exported" / "cartpole.uerlpol"
+    output = run_dir / "exported" / "cartpole.onnx"
     config = build_run_config(
         CARTPOLE_TASK_ID,
         overrides={
@@ -130,7 +130,7 @@ def test_missing_export_contract_fails_without_opening_ue(
     assert not output.exists()
 
 
-def test_offline_export_skips_session_open_and_defaults_to_uerlpol(
+def test_offline_export_skips_session_open_and_defaults_to_onnx(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -160,7 +160,7 @@ def test_offline_export_skips_session_open_and_defaults_to_uerlpol(
 
     assert result == 0
     assert captured["checkpoint"] == checkpoint
-    assert captured["output"] == run_dir / "exported" / f"{CARTPOLE_TASK_ID}.uerlpol"
+    assert captured["output"] == run_dir / "exported" / f"{CARTPOLE_TASK_ID}.onnx"
     assert "mode=offline" in capsys.readouterr().out
 
 

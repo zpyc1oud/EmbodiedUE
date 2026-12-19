@@ -1,10 +1,10 @@
-# EmbodiedUE
+# KineGen
 
 Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`UERLEngine` runtime via `NNERuntimeORT` with zero Python dependency; `src/uerl` + `UERLTraining` Python/`rsl-rl` backend).
 
 ## Irreducible engineering judgment
 
-- **Product split**: Keep `UERLEngine` non-intrusive for UE 5.8 game developers (standard `APawn`, `AIController`, `NavMesh`, Enhanced Input, UE-native units on game-facing APIs) and keep training ergonomics Isaac-Lab-style in pure Python. Training and deployment couple only through `.uerlpol`.
+- **Product split**: Keep `UERLEngine` non-intrusive for UE 5.8 game developers (standard `APawn`, `AIController`, `NavMesh`, Enhanced Input, UE-native units on game-facing APIs) and keep training ergonomics Isaac-Lab-style in pure Python. Training and deployment couple only through `.onnx`.
 - **Pre-1.0 zero-compatibility iron law**: Delete obsolete formats, dual export/checkpoint paths, and legacy scripts outright. Never add compatibility shims or migration wrappers for unreleased local artifacts.
 - **Physics & timing semantics**: A `Session` owns `physics_dt` and an inclusive `decimation` range; each `Step` carries `step_decimation` in that range. Contact observations are geometric support values (`0` or `1`) at the final completed solver step.
 - **Honest reporting floor**: Never claim an unexecuted check passed. Distinguish Linux Python passes from real Windows UE 5.8 execution; mark unexecuted or environment-blocked checks as `Blocked` and list caveats under `Limitations`.

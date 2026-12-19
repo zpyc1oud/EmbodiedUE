@@ -85,6 +85,7 @@ GO2_CFG = RobotAssetCfg(
     actuators=(
         ActuatorGroupCfg(
             joint_names=".*",
+            coordinate="twist",
             target_mode="position",
             stiffness=25.0,
             damping=0.5,
