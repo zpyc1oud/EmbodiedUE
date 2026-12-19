@@ -17,6 +17,7 @@ struct FUERLRobotObservationSlotView
 	FQuat GroundRotation = FQuat::Identity;
 	FQuat ObservationRotation = FQuat::Identity;
 	EUERLTerrainQueryPurpose TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
+	bool bAtlas = false;
 	TArray<float>* TerrainHeightValues = nullptr;
 	TArray<FVector>* TerrainHeightWorldHits = nullptr;
 	TArray<uint8>* TerrainHeightHitValid = nullptr;

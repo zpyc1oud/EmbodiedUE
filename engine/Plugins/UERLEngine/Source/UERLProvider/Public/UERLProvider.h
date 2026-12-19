@@ -91,6 +91,9 @@ struct FUERLSlotContext
 	FVector TerrainBoundsOriginOffset = FVector::ZeroVector;
 	/** Identify whether this Slot has finite generated-terrain bounds. */
 	bool bTerrainBoundsValid = false;
+	/** Fixed routing for an authored atlas. Other providers leave the column unset. */
+	int32 AtlasColumn = INDEX_NONE;
+	uint16 AtlasInitialLevel = 0;
 	/** Store the immutable collision/query profile compiled for this Slot. */
 	FUERLSlotCollisionProfile CollisionProfile;
 	/** Identify ground primitives that receive Session-mediated friction updates. */

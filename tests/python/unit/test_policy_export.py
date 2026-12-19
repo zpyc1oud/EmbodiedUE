@@ -470,7 +470,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     obs_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     contract = ExportContract(
-        task_id="UERL-CartPole-Direct-v0",
+        task_id="UERL-CartPole-Direct",
         robot_id="uerl.robot.cartpole",
         actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("left", "right")),
         observation_plan=obs_plan,
@@ -581,7 +581,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
     torch.manual_seed(20260912)
     base_cfg = build_run_config(
-        "UERL-CartPole-Direct-v0",
+        "UERL-CartPole-Direct",
         overrides={
             "worker.slot_count": "2",
             "runner.device": "cpu",
@@ -627,7 +627,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
     output = tmp_path / "offline.uerlpol"
     export_cfg = build_run_config(
-        "UERL-CartPole-Direct-v0",
+        "UERL-CartPole-Direct",
         overrides={
             "worker.slot_count": "1",
             "runner.device": "cpu",
@@ -753,7 +753,7 @@ def test_export_contract_round_trips_control_interface_v3(tmp_path: Path) -> Non
         ),
     )
     contract = ExportContract(
-        task_id="UERL-PhantomX-Walk-v0",
+        task_id="UERL-PhantomX-Walk",
         robot_id="uerl.robot.skeletal_mesh",
         actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("policy",)),
         observation_plan=_observation_plan(4),

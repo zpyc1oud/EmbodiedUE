@@ -23,6 +23,7 @@ from .registration import (
     create_phantomx_worker_config,
     register_phantomx,
 )
+from .rough import PHANTOMX_ROUGH_TASK_ID
 from .task import PhantomXTask
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "PHANTOMX_FEET",
     "PHANTOMX_ENVIRONMENT_ID",
     "PHANTOMX_ROBOT_ID",
+    "PHANTOMX_ROUGH_TASK_ID",
     "PHANTOMX_TASK_ID",
     "PHANTOMX_TASK_VERSION",
     "PhantomXCommandConfig",

@@ -239,10 +239,12 @@ def register_external_tasks(registry: TaskRegistry, names: Sequence[str]) -> Non
 
 def create_default_registry(*, external_tasks: Sequence[str] | None = None) -> TaskRegistry:
     from .cartpole.registration import register_cartpole
+    from .go2 import register_go2
     from .phantomx.registration import register_phantomx
 
     registry = TaskRegistry()
     register_cartpole(registry)
+    register_go2(registry)
     register_phantomx(registry)
     names = external_tasks
     if names is None:

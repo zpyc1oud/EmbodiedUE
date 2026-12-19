@@ -158,7 +158,7 @@ def test_rsl_rl_config_derives_generic_names_and_ignores_dynamic_iterations(tmp_
     train_config = build_rsl_rl_train_config(build_training_config(tmp_path / "run"))
 
     assert train_config["experiment_name"] == "example"
-    assert train_config["run_name"] == "example_task_v0"
+    assert train_config["run_name"] == "example_task"
     assert "max_iterations" not in train_config
     print("[VERIFY] task_neutral_names=PASS dynamic_iterations=IGNORED")
 

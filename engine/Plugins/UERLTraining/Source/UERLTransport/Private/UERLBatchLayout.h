@@ -51,7 +51,8 @@ namespace UERLBatchLayout
 		const FLayout* Find(EKind Kind) const;
 	};
 
-	bool Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FSet& OutLayouts, FString& OutError);
+	bool Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FSet& OutLayouts, FString& OutError,
+		bool bAtlas = false);
 	TSharedRef<FJsonValue> FieldArray(const TArray<FUERLBatchFieldBinding>& Fields);
 
 	bool DecodeActions(const FLayout& Layout, const TArray<uint8>& Payload, FUERLMutableBatchView Actions, FString& OutError);
@@ -63,5 +64,6 @@ namespace UERLBatchLayout
 	bool DecodeResetValues(const FLayout& Layout, const TArray<uint8>& Payload, int32 NumSlots,
 		TArray<float>& OutValues, FString& OutError);
 	bool EncodeState(const FLayout& Layout, FUERLMutableBatchView States, FUERLFaultBatchView Faults,
-		const TArray<uint64>& Episodes, const TArray<int32>* ResetSlots, TArray<uint8>& OutPayload, FString& OutError);
+		const TArray<uint64>& Episodes, const TArray<int32>* ResetSlots, TArray<uint8>& OutPayload, FString& OutError,
+		TConstArrayView<float> AtlasPlacements = {});
 }

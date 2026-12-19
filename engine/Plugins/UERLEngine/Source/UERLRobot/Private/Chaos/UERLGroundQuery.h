@@ -70,7 +70,8 @@ bool QueryUERLGroundHitsBatch_Locked(
 	TConstArrayView<FVector> EndsCm,
 	const TCHAR* QueryName,
 	TArray<FVector>& OutImpactPointsCm,
-	FString& OutError);
+	FString& OutError,
+	bool bUseEndOnMiss = false);
 
 struct FUERLTerrainQueryBatchRequest;
 struct FUERLTerrainQueryBatchResult;

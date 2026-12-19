@@ -197,7 +197,7 @@ def main() -> None:
     import os
 
     os.environ["UERL_TASK_PLUGINS"] = "example-direct-cartpole"
-    _verify_installed_task("UERL-DirectCartPole-v0")
+    _verify_installed_task("UERL-DirectCartPole")
     print("[PASS] installed Direct Task stepped through DirectEnv")
 
 

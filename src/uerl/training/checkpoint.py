@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 
 import torch
 
 from ..core.config import ResolvedRunConfig
+from ..core.config.atlas import terrain_level_count
 from ..errors import ConfigError
 from ..tasks.registry import create_default_registry
 from .configuration import build_run_curriculum
@@ -157,10 +158,7 @@ def _validate_curriculum(
     options: TrainingOptions,
     state: Mapping[str, object],
 ) -> None:
-    terrain = config.worker.terrain_config
-    if options.terrain_level is not None and (
-        not terrain or not 0 <= options.terrain_level < cast(int, terrain["num_levels"])
-    ):
+    if options.terrain_level is not None and not 0 <= options.terrain_level < terrain_level_count(config.worker):
         _fail("fixed terrain level is outside the recorded terrain", "terrain_level")
     try:
         manager = build_run_curriculum(create_default_registry(), config, terrain_level=options.terrain_level)

@@ -106,7 +106,9 @@ def test_three_scene_terms_sample_declared_ranges_and_reproduce() -> None:
 
 class _RawEventSession:
     def __init__(self) -> None:
-        self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=4, decimation=(1, 1), terrain_config={}))
+        self.config: Any = SimpleNamespace(
+            worker=SimpleNamespace(environment_id="test", slot_count=4, decimation=(1, 1), terrain_config={})
+        )
         self.requests: list[dict[str, Any]] = []
 
     def event(self, request: dict[str, Any]) -> dict[str, Any]:

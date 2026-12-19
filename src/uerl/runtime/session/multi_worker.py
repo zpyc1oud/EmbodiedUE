@@ -13,6 +13,7 @@ import torch
 
 from ...core.codec import InitializeDescription, InitializeResult
 from ...core.config import LaunchMode, PresentationMode, ResolvedRunConfig
+from ...core.config.atlas import AtlasRoutes
 from ...core.config.manifest import RunRecorder
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
@@ -186,6 +187,7 @@ class MultiWorkerDirectSession:
 
         make_worker = worker_factory or (lambda cfg, dev: UEWorkerSession.open(cfg, device=dev))
 
+        atlas = AtlasRoutes.from_worker(config.worker)
         sub_configs: list[ResolvedRunConfig] = []
         base_dir = Path(config.logging.run_directory)
         for index, (start, end) in enumerate(ranges):
@@ -201,6 +203,9 @@ class MultiWorkerDirectSession:
                     worker=replace(
                         config.worker,
                         slot_count=end - start,
+                        environment_config=atlas.scalars(config.worker, start, end)
+                        if atlas
+                        else config.worker.environment_config,
                         run_seed=config.worker.run_seed + index,
                     ),
                     logging=replace(

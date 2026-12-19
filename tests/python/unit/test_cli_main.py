@@ -23,7 +23,7 @@ def test_unified_tasks_command_forwards_arguments(capsys: pytest.CaptureFixture[
     assert cli.main(["tasks", "--filter", "CartPole", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert [row["task_id"] for row in rows] == ["UERL-CartPole-Direct-v0"]
+    assert [row["task_id"] for row in rows] == ["UERL-CartPole-Direct"]
 
 
 @pytest.mark.parametrize("argv", [[], ["--help"]])
@@ -69,7 +69,7 @@ def test_task_check_unknown_id_returns_candidates(capsys: pytest.CaptureFixture[
 
     output = capsys.readouterr().out
     assert "unknown Task" in output
-    assert "UERL-CartPole-Direct-v0" in output
+    assert "UERL-CartPole-Direct" in output
     assert "uerl tasks" in output
 
 
@@ -77,7 +77,7 @@ def test_tasks_json_lists_stable_filtered_rows(capsys: pytest.CaptureFixture[str
     assert tasks_cli.main(["--filter", "phantomx", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert [row["task_id"] for row in rows] == ["UERL-PhantomX-Walk-v0"]
+    assert [row["task_id"] for row in rows] == ["UERL-PhantomX-Rough", "UERL-PhantomX-Walk"]
     assert {"task_id", "robot_id", "environment_id", "slot_count", "map_path"} <= set(rows[0])
 
 
@@ -86,11 +86,11 @@ def test_removed_phantomx_tasks_do_not_redirect_to_walk(
     variant: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(training, "run_training", lambda *a, **kw: pytest.fail("unexpected launch"))
-    task_id = f"UERL-PhantomX-{variant}-v0"
+    task_id = f"UERL-PhantomX-{variant}"
     assert cli.main(["train", "--task", task_id, "--session.mode", "attach"]) == 1
     output = capsys.readouterr().out
     assert "unknown Task" in output and task_id in output
-    assert "UERL-PhantomX-Walk-v0" in output
+    assert "UERL-PhantomX-Walk" in output
 
 
 def test_tasks_table_identifies_the_robot_by_asset(capsys: pytest.CaptureFixture[str]) -> None:
@@ -126,10 +126,10 @@ def test_runs_lists_newest_first_with_the_resumable_checkpoint(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    task_id = "UERL-PhantomX-Walk-v0"
+    task_id = "UERL-PhantomX-Walk"
     _write_run(tmp_path, task_id, "20260923-140000-walk", "model_50.pt")
     _write_run(tmp_path, task_id, "20260923-150000-walk", "model_final.pt")
-    _write_run(tmp_path, "UERL-CartPole-Direct-v0", "20260923-160000-smoke", "model_final.pt")
+    _write_run(tmp_path, "UERL-CartPole-Direct", "20260923-160000-smoke", "model_final.pt")
 
     assert runs.main(["--root", str(tmp_path), "--task", task_id, "--json"]) == 0
 
@@ -201,16 +201,16 @@ def test_common_flag_rejects_the_same_dotted_path() -> None:
 
 
 def test_unknown_task_reports_candidates_before_launching_ue(capsys: pytest.CaptureFixture[str]) -> None:
-    assert train_cli.main(["--task", "UERL-PhantomX-Wlak-v0"]) == 1
+    assert train_cli.main(["--task", "UERL-PhantomX-Wlak"]) == 1
 
     output = capsys.readouterr().out
-    assert "[FAIL] unknown Task 'UERL-PhantomX-Wlak-v0'" in output
+    assert "[FAIL] unknown Task 'UERL-PhantomX-Wlak'" in output
     assert "uerl tasks" in output
-    assert "UERL-PhantomX-Walk-v0" in output
+    assert "UERL-PhantomX-Walk" in output
 
 
 def test_unknown_override_path_names_the_path_and_the_preview_command(capsys: pytest.CaptureFixture[str]) -> None:
-    assert config_cli.main(["--task", "UERL-PhantomX-Walk-v0", "--runner.devcie", "cuda:0"]) == 1
+    assert config_cli.main(["--task", "UERL-PhantomX-Walk", "--runner.devcie", "cuda:0"]) == 1
 
     output = capsys.readouterr().out
     assert "[FAIL] config --runner.devcie" in output
@@ -221,7 +221,7 @@ def test_missing_run_directory_reports_the_resolved_path(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert play_cli.main(["--task", "UERL-PhantomX-Walk-v0", "--run", str(tmp_path / "absent")]) == 1
+    assert play_cli.main(["--task", "UERL-PhantomX-Walk", "--run", str(tmp_path / "absent")]) == 1
 
     assert "[FAIL] Run directory not found" in capsys.readouterr().out
 

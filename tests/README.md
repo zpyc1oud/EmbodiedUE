@@ -123,7 +123,7 @@ uv run python scripts/dev.py test e2e --suite direct-env
 uv run python scripts/dev.py test e2e --suite session
 
 # One-iteration CartPole training smoke test; this starts UE and trains.
-uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
+uv run uerl train --task UERL-CartPole-Direct --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
 
 # CartPole: 200 steps on the shared pytest host, or a fresh Worker process.
 uv run python scripts/dev.py test e2e --suite worker -k normal_worker_step_reset_chain
@@ -845,7 +845,7 @@ Build the matching UE host first. Select the same source revision for Python and
 UE. Use a new output path for each case:
 
 ```powershell
-uv run python scripts/dev.py bench runtime --task UERL-PhantomX-Walk-v0 --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
+uv run python scripts/dev.py bench runtime --task UERL-PhantomX-Walk --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
 ```
 
 The usual `--ue-root`, `--ue-executable`, and `--project` options select the

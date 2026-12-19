@@ -13,6 +13,7 @@ import torch
 
 from ...core.codec import InitializeDescription, InitializeResult, Layout
 from ...core.config import ResolvedRunConfig
+from ...core.config.atlas import AtlasRoutes
 from ...core.config.manifest import RunRecorder
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
@@ -26,6 +27,7 @@ from .transfer import (
     FieldPlan,
     compile_transfer_plans,
     encode_reset_mask,
+    require_segment,
     trusted_layout,
     unpack_reset_mask,
     validate_layout_contract,
@@ -117,8 +119,12 @@ class UEWorkerSession:
         self._initialize_result: InitializeResult | None = None
         self._robot_spec: RobotSpec | None = None
         self._terrain_config = session.config.worker.terrain_config
-        self._terrain_enabled = bool(self._terrain_config)
-        self._terrain_levels = torch.zeros(self.num_slots, dtype=torch.uint16, device=self._device)
+        self._atlas = AtlasRoutes.from_worker(session.config.worker)
+        self.atlas_placements: torch.Tensor | None = None
+        self._terrain_enabled = bool(self._terrain_config) or self._atlas is not None
+        self._terrain_levels = torch.tensor(
+            self._atlas.initial if self._atlas else (0,) * self.num_slots, dtype=torch.uint16, device=self._device
+        )
         self._episode_index = torch.zeros(self.num_slots, dtype=torch.uint64, device=self._device)
         self._closed = False
         self._last_step_timing: dict[str, float] = {}
@@ -206,6 +212,8 @@ class UEWorkerSession:
             "initial_state",
             result.initial_payload,
         )
+        if self._atlas:
+            self._accept_placements("initial_state", result.initial_payload, self._terrain_levels, episode_index)
         self._episode_index = episode_index
         self._initial_state = InitialState(values, state_valid, fault_code, episode_index)
         return self._initial_state
@@ -293,9 +301,16 @@ class UEWorkerSession:
         if not torch.equal(response_mask, request_mask):
             self.close("direct_session_reset_mask_mismatch")
             raise SessionError("Worker ResetResult mask does not match the request mask")
-        self._episode_index = episode_index
         if self._terrain_enabled:
-            self._terrain_levels = encoded_levels.to(device=self._device, dtype=torch.uint16).reshape(-1).clone()
+            expected = torch.where(
+                request_mask,
+                encoded_levels.to(device=self._device, dtype=torch.int64).reshape(-1),
+                self._terrain_levels.long(),
+            )
+            if self._atlas:
+                self._accept_placements("reset_result", payload, expected, episode_index, request_mask)
+            self._terrain_levels = expected.to(dtype=torch.uint16)
+        self._episode_index = episode_index
         reset_decode_s = time.perf_counter() - decode_start
         self._last_reset_timing = {
             "client_reset_encode": reset_encode_s,
@@ -426,7 +441,7 @@ class UEWorkerSession:
             if levels.numel() != self.num_slots:
                 raise SessionError("terrain levels must contain one value per Slot")
             if self._terrain_enabled:
-                raw_num_levels = self._terrain_config["num_levels"]
+                raw_num_levels = self._atlas.rows if self._atlas else self._terrain_config["num_levels"]
                 assert isinstance(raw_num_levels, int)
                 num_levels = raw_num_levels
                 if bool(torch.any(levels < 0)) or bool(torch.any(levels >= num_levels)):
@@ -445,6 +460,36 @@ class UEWorkerSession:
         elif reset_values is not None:
             raise SessionError("Robot reset values were supplied without a negotiated segment")
         return bytes(payload)
+
+    def _accept_placements(
+        self,
+        kind: str,
+        payload: bytes,
+        expected_levels: torch.Tensor,
+        episodes: torch.Tensor,
+        mask: torch.Tensor | None = None,
+    ) -> None:
+        assert self._atlas is not None
+        try:
+            seg = require_segment(self._layouts[kind], "system.atlas_placement", "float32", (self.num_slots, 5))
+            rows = torch.from_numpy(np.ndarray(seg.shape, dtype="<f4", buffer=payload, offset=seg.offset).copy())
+            expected_episodes = self._episode_index.long()
+            if mask is not None:
+                expected_episodes = expected_episodes + mask.long()
+                previous = self.atlas_placements
+                if previous is None or not torch.equal(rows[~mask.cpu()], previous[~mask.cpu()]):
+                    raise SessionError("Worker moved an unselected atlas slot")
+            if (
+                not torch.isfinite(rows).all()
+                or not torch.equal(rows[:, 0], expected_levels.cpu().float())
+                or not torch.equal(rows[:, 1], torch.tensor(self._atlas.columns, dtype=torch.float32))
+                or not torch.equal(episodes.long(), expected_episodes)
+            ):
+                raise SessionError("Worker atlas placement or episode acknowledgement mismatch")
+        except (SessionError, ValueError, TypeError):
+            self.close("invalid_atlas_acknowledgement")
+            raise
+        self.atlas_placements = rows
 
     def _sample_reset_values(self, reset_mask: torch.Tensor) -> torch.Tensor | None:
         if self._robot_spec is None or not self._robot_spec.reset:

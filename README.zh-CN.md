@@ -48,9 +48,9 @@ uv run uerl deploy --project '<target-project-directory>' --check
 - **3 条命令完成 训练 → 录屏评估 → 离线导出**：
 
 ```powershell
-uv run uerl train --task UERL-PhantomX-Walk-v0 --run-name flat
-uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/walk.mp4
-uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
+uv run uerl train --task UERL-PhantomX-Walk --run-name flat
+uv run uerl play --task UERL-PhantomX-Walk --run latest --record artifacts/walk.mp4
+uv run uerl export --task UERL-PhantomX-Walk --run latest
 ```
 
 </td>
@@ -91,17 +91,42 @@ uv run python scripts/dev.py build editor
 
 ```powershell
 uv run uerl tasks
-uv run uerl check task UERL-PhantomX-Walk-v0
+uv run uerl check task UERL-PhantomX-Walk
 uv run uerl check host
-uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
+uv run uerl train --task UERL-CartPole-Direct --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
 ```
 
 ### 内置参考任务
 
 | Task ID | 用途 | 默认 Slot 数 |
 |---|---|---:|
-| `UERL-CartPole-Direct-v0` | 倒立摆平衡与训练流程烟测 | 64 |
-| `UERL-PhantomX-Walk-v0` | 六足平地运动控制 | 256 |
+| `UERL-CartPole-Direct` | 倒立摆平衡与训练流程烟测 | 64 |
+| `UERL-PhantomX-Walk` | 六足平地运动控制 | 256 |
+| `UERL-PhantomX-Rough` | UE 多地形课程学习，10 行难度 × 20 列，六类地形 | 1024 |
+| `UERL-Go2-Flat` | Unitree Go2 平地速度跟踪，300 轮 | 4096 |
+| `UERL-Go2-Rough` | Unitree Go2 多地形课程学习，1500 轮 | 4096 |
+
+Go2 参考 Isaac Lab 的 Unitree 速度跟踪任务，使用 12 个关节位置目标、50 Hz 控制频率和每轮 24 步 PPO 采样。
+Flat 有 48 维观测，Rough 增加 187 个随偏航旋转的高度值，减去 0.5 米偏移。
+Chaos 使用小腿接触近似足端接触，按 PD 目标估计关节力矩，机身质量固定。
+为让 4096 个相互隔离的环境落在 UE 平地范围内，Flat 的间距设为 0.75 米。
+
+发布流程中的 `EmbodiedUE-training-source` 包含 Python 任务与 UE 宿主工程。
+Rough 加载 `/Game/Go2Rough/L_Go2Rough`，须保留同目录的 `.atlas` 文件和全部网格。
+每个环境固定地形列，从第 0 至 5 行随机起步。走到距地块中心约 4 米处升档，
+若位移小于 20 秒指令路程的一半则降档。地图参考 Isaac Lab 的 Go2 地形布局，
+两个任务都使用随偏航旋转的 17 × 11 高度图，间距 0.1 米。
+
+PhantomX Rough 使用 259 维观测，其中 187 维为地面高度减去机身高度，单位为米，射线未命中时取 −1 米。
+关节速度乘以 0.05。策略和价值网络使用相同的观测值，关闭观测噪声和运行归一化。
+机器人未跌倒时，距地块中心超过 4 米或任一局部坐标绝对值达到 3.97 米即可升档。
+升档只衡量地形进度。验收速度跟踪时，需关闭探索并单独测量机身前向速度。
+
+```powershell
+uv run uerl check task UERL-PhantomX-Rough
+uv run uerl train --task UERL-PhantomX-Rough --run-name rough
+uv run uerl play --task UERL-PhantomX-Rough --run latest --terrain-level 4 --terrain-column 12
+```
 
 随时用 `uv run uerl config --task <TaskID>` 查看解析后的默认配置（机器人声明位于 [`src/uerl/assets/robots/`](src/uerl/assets/robots/)）。
 

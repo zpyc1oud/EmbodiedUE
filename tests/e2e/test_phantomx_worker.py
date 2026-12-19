@@ -32,7 +32,7 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
             "-m",
             "uerl.cli.train",
             "--task",
-            "UERL-PhantomX-Walk-v0",
+            "UERL-PhantomX-Walk",
             "--ue-executable",
             ue_cmd(),
             "--project",
@@ -237,7 +237,7 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(
             joint_pos={"c1_.*": 0.03, "thigh_.*": 0.20, "tibia_.*": -0.35},
         ),
     )
-    base = create_default_registry().resolve("UERL-PhantomX-Walk-v0")
+    base = create_default_registry().resolve("UERL-PhantomX-Walk")
     registry = TaskRegistry()
     registry.register(
         replace(

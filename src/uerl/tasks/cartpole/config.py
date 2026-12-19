@@ -25,7 +25,7 @@ from ...core.config.training_spec import (
 )
 from ...errors import ConfigError
 
-CARTPOLE_TASK_ID = "UERL-CartPole-Direct-v0"
+CARTPOLE_TASK_ID = "UERL-CartPole-Direct"
 CARTPOLE_TASK_VERSION = "1.0.0"
 CARTPOLE_ENVIRONMENT_ID = "uerl.environment.shared_world"
 CARTPOLE_ROBOT_ID = "uerl.robot.skeletal_mesh"

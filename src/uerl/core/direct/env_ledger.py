@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 import torch
 
 from ...errors import SessionError
 from ..config import ResolvedRunConfig
+from ..config.atlas import terrain_level_count
 from .curriculum import CurriculumManager
 
 _DEFAULT_PHYSICS_DT = 1.0 / 60.0
@@ -46,10 +47,10 @@ class DirectEnvLedger:
             dtype=torch.float32,
             device=device,
         )
-        terrain_config = resolved_config.worker.terrain_config if resolved_config is not None else {}
-        self.terrain_enabled = bool(terrain_config)
+        num_levels = terrain_level_count(worker_config) if worker_config is not None else 0
+        self.terrain_enabled = num_levels > 0
         self.terrain_levels = self._resolve_initial_terrain_levels(
-            terrain_config=terrain_config,
+            num_levels=num_levels,
             curriculum_manager=curriculum_manager,
             initial_terrain_level=initial_terrain_level,
         )
@@ -155,7 +156,7 @@ class DirectEnvLedger:
     def _resolve_initial_terrain_levels(
         self,
         *,
-        terrain_config: Mapping[str, Any],
+        num_levels: int,
         curriculum_manager: CurriculumManager | None,
         initial_terrain_level: int | None,
     ) -> torch.Tensor:
@@ -163,7 +164,6 @@ class DirectEnvLedger:
         if initial_terrain_level is not None:
             if not self.terrain_enabled:
                 raise SessionError("initial terrain level requires a terrain configuration")
-            num_levels = cast(int, terrain_config["num_levels"])
             if not 0 <= initial_terrain_level < num_levels:
                 raise SessionError("initial terrain level is outside the configured range")
             initial_levels: tuple[int, ...] = (initial_terrain_level,) * self.num_envs

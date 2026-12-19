@@ -44,7 +44,7 @@ def _direct_trace(
     generated_flat: bool = False,
     shared_host: SharedWorkerPool,
 ) -> dict[str, np.ndarray[Any, Any]]:
-    map_name = "/Engine/Maps/Entry" if generated_flat else build_run_config("UERL-PhantomX-Walk-v0").session.map_path
+    map_name = "/Engine/Maps/Entry" if generated_flat else build_run_config("UERL-PhantomX-Walk").session.map_path
     with shared_host.session(map_name) as port:
         config = build_probe_config(directory, 1, decimation, generated_flat=generated_flat, attach_port=port)
         registry = create_default_registry()
@@ -171,7 +171,7 @@ def _sparse_sequence(
     *,
     shared_host: SharedWorkerPool,
 ) -> list[dict[str, np.ndarray[Any, Any]]]:
-    map_name = build_run_config("UERL-PhantomX-Walk-v0").session.map_path
+    map_name = build_run_config("UERL-PhantomX-Walk").session.map_path
     with shared_host.session(map_name) as port:
         config = build_probe_config(directory, 2, 1, attach_port=port)
         session = UERLSession.open(config, process_controller=WorkerProcessController())

@@ -13,9 +13,9 @@ def _registered_task_ids() -> tuple[str, ...]:
 
 def test_default_registry_contains_core_builtin_tasks() -> None:
     task_ids = _registered_task_ids()
-    assert "UERL-CartPole-Direct-v0" in task_ids
-    assert "UERL-PhantomX-Walk-v0" in task_ids
-    assert len(task_ids) >= 2
+    assert "UERL-CartPole-Direct" in task_ids
+    assert "UERL-PhantomX-Walk" in task_ids
+    assert "UERL-PhantomX-Rough" in task_ids
 
 
 @pytest.mark.parametrize("task_id", _registered_task_ids())

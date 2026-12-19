@@ -36,7 +36,7 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
             "uerl.cli.train",
             *host,
             "--task",
-            "UERL-CartPole-Direct-v0",
+            "UERL-CartPole-Direct",
             "--num-envs",
             "2",
             "--max-iterations",

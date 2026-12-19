@@ -10,6 +10,7 @@ from typing import Any, Protocol, cast
 
 from ...core.codec import sha256_json
 from ...core.codec.session import IBridgeSession, InitializeDescription, InitializeResult, SocketBridgeSession
+from ...core.config.atlas import AtlasRoutes
 from ...core.config.canonical import to_jsonable
 from ...core.config.manifest import GitIdentityError, RunManifest, RunRecorder, capture_git_identity
 from ...core.config.models import ResolvedRunConfig, SessionConfig
@@ -93,6 +94,14 @@ class UERLSession:
             config.logging.run_directory.mkdir(parents=True, exist_ok=True)
             worker_log_path = config.logging.run_directory.resolve() / "worker.log"
             extra_args: list[str] = [f"-abslog={worker_log_path.as_posix()}"]
+            if AtlasRoutes.from_worker(config.worker) is not None:
+                # Cold map loads can compile meshes during the topology handshake.
+                timeout_ms = math.ceil(config.session.request_timeout_s * 1000)
+                extra_args.extend((f"-uerlhandshaketimeoutms={timeout_ms}", f"-uerlrequesttimeoutms={timeout_ms}"))
+                if "-nullrhi" in config.session.worker_args:
+                    extra_args.append(
+                        "-ini:Engine:[/Script/Engine.RendererSettings]:r.GenerateMeshDistanceFields=False"
+                    )
             if config.logging.enable_perf_log:
                 performance_path = (config.logging.run_directory.resolve() / "worker_stage_latency.jsonl").as_posix()
                 extra_args.append(f"-uerlperformancepath={performance_path}")
@@ -459,6 +468,7 @@ def _build_initialize_request(
             }
             for target in robot_spec.reset
         ]
+    atlas = AtlasRoutes.from_worker(worker)
     worker_config = {
         "num_slots": worker.slot_count,
         "physics_dt": worker.physics_dt,
@@ -467,14 +477,24 @@ def _build_initialize_request(
         "world_map": config.session.map_path,
         "environment": {
             "id": worker.environment_id,
-            "scalars": worker.environment_config,
+            "scalars": atlas.scalars(worker) if atlas else worker.environment_config,
             **({"terrain": to_jsonable(worker.terrain_config)} if worker.terrain_config else {}),
         },
         "robot": robot_config,
     }
     if worker.inputs:
         worker_config["input_contract"] = input_declarations(worker.inputs)
+    extensions: dict[str, Any] = {}
+    if atlas is not None and robot_spec is not None:
+        semantics = worker.robot_semantics
+        if not robot_spec.reset or semantics is None:
+            raise SessionError("authored atlas requires nominal robot reset bindings")
+        if any(a != b for target in semantics.reset.distributions for a, b in target.bounds):
+            raise SessionError("authored atlas requires a fixed nominal reset pose")
+        sample = semantics.reset.sample(seed=worker.run_seed, episode_index=0, slot_ids=(0,))
+        extensions["initial_reset_values"] = list(robot_spec.resolve_reset_values(sample, 0))
     return {
+        **({"extensions": extensions} if extensions else {}),
         "task_id": config.task_id,
         "task_version": config.task_version,
         "worker_config": worker_config,

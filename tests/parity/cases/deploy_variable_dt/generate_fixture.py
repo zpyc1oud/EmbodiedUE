@@ -70,7 +70,7 @@ def main() -> None:
     )
     artifact = PolicyArtifact(
         format_version=old.format_version,
-        task_id="UERL-PhantomX-VariableDt-ContractFixture-v0",
+        task_id="UERL-PhantomX-VariableDt-ContractFixture",
         robot_id=old.robot_id,
         observation_plan=plan,
         action_plan=ActionPlan.from_json(old.action_plan.to_json()),

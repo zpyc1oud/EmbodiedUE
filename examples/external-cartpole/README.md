@@ -1,6 +1,6 @@
 # External CartPole
 
-This independent Python package registers `Example-CartPole-v0`.
+This independent Python package registers `Example-CartPole`.
 It changes one CartPole reward weight.
 It uses the existing CartPole Task, Robot declaration, actions, observations, and runtime.
 
@@ -18,9 +18,9 @@ From the copied directory, run these PowerShell commands:
 ```powershell
 uv pip install -e . --no-deps
 $env:UERL_TASK_PLUGINS = 'example-cartpole'
-uerl tasks --filter Example-CartPole-v0
-uerl check task Example-CartPole-v0
-uerl config --task Example-CartPole-v0 --json
+uerl tasks --filter Example-CartPole
+uerl check task Example-CartPole
+uerl config --task Example-CartPole --json
 ```
 
 The option `--no-deps` uses the prepared framework environment.
@@ -33,7 +33,7 @@ In Bash, replace the PowerShell environment assignment with `export UERL_TASK_PL
 ## Change one reward
 
 1. Edit `pole_position_weight` in `src/example_cartpole/reward.yaml`.
-2. Run `uerl config --task Example-CartPole-v0 --json` again.
+2. Run `uerl config --task Example-CartPole --json` again.
 3. Examine `task.rew_scale_pole_pos`.
 
 The initial weight is `-2.0`.
@@ -52,6 +52,6 @@ Task IDs must be unique across built-in Tasks and enabled packages.
 
 ## Runtime validation
 
-On a configured Windows/UE host, select this registration with `uerl train --task Example-CartPole-v0`.
+On a configured Windows/UE host, select this registration with `uerl train --task Example-CartPole`.
 Keep the package installed and its entry point enabled for saved Runs.
 Python preflight and package tests do not establish UE execution, training quality, or correct export.

@@ -62,7 +62,7 @@ def _config(
     worker_args: tuple[str, ...] = ("/Engine/Maps/Entry", "-uerlport=11111"),
 ) -> ResolvedRunConfig:
     return ResolvedRunConfig(
-        task_id="UERL-Test-v0",
+        task_id="UERL-Test",
         task_version="1.0.0",
         session=SessionConfig(
             mode=mode,
@@ -457,7 +457,7 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
     rc = train_cli.main(
         [
             "--task",
-            "UERL-PhantomX-Walk-v0",
+            "UERL-PhantomX-Walk",
             "--num-envs",
             "16",
             "--num-workers",

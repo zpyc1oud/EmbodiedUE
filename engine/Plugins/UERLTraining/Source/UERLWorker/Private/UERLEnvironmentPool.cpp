@@ -103,9 +103,27 @@ bool FUERLEnvironmentPool::Create(
 			return false;
 		}
 	}
-	if (TerrainConfig.NumLevels > 0)
+	bAuthoredAtlas = Slots[0].AtlasColumn != INDEX_NONE;
+	LevelCount = bAuthoredAtlas
+		? static_cast<int32>(EnvironmentConfig.Scalars.FindRef(TEXT("atlas.rows")))
+		: TerrainConfig.NumLevels;
+	bAllowSharedStatic = bAuthoredAtlas && EnvironmentConfig.Scalars.FindRef(TEXT("atlas.allow_shared_static")) == 1.0;
+	if (bAuthoredAtlas && (LevelCount <= 0 || TerrainConfig.NumLevels != 0))
+	{
+		OutError = TEXT("authored atlas requires valid rows and no procedural terrain");
+		Destroy();
+		return false;
+	}
+	if (LevelCount > 0)
 	{
 		ActiveTerrainLevels.Init(0, NumSlots);
+		if (bAuthoredAtlas)
+		{
+			for (const FUERLSlotContext& Slot : Slots)
+			{
+				ActiveTerrainLevels[Slot.SlotId] = Slot.AtlasInitialLevel;
+			}
+		}
 		TerrainLevelEventPending.Init(false, NumSlots);
 	}
 	if (!Robot->SpawnIntoSlots(World, Slots, OutError))
@@ -159,6 +177,9 @@ void FUERLEnvironmentPool::Destroy()
 	ResetBindings.Reset();
 	TerrainConfig = FUERLTerrainConfig();
 	ActiveTerrainLevels.Reset();
+	LevelCount = 0;
+	bAuthoredAtlas = false;
+	bAllowSharedStatic = false;
 	TerrainLevelEventPending.Reset();
 	CollisionPlan.Reset();
 	bCreated = false;
@@ -306,7 +327,7 @@ bool FUERLEnvironmentPool::BuildResetBatch(
 	FUERLResetBatch& OutReset,
 	FString& OutError) const
 {
-	if (TerrainConfig.NumLevels > 0 && !TerrainLevels.IsEmpty() && TerrainLevels.Num() != Slots.Num())
+	if (LevelCount > 0 && !TerrainLevels.IsEmpty() && TerrainLevels.Num() != Slots.Num())
 	{
 		OutError = TEXT("terrain level batch must contain one value per Slot");
 		return false;
@@ -337,7 +358,7 @@ bool FUERLEnvironmentPool::BuildResetBatch(
 		{
 			Row.Values.SetNumUninitialized(ResetBindings.Num());
 		}
-		if (TerrainConfig.NumLevels > 0)
+		if (LevelCount > 0)
 		{
 			Row.TerrainLevel = TerrainLevelEventPending.IsValidIndex(SlotId)
 				&& TerrainLevelEventPending[SlotId]
@@ -345,11 +366,13 @@ bool FUERLEnvironmentPool::BuildResetBatch(
 				: TerrainLevels.IsEmpty()
 				? ActiveTerrainLevels[SlotId]
 				: TerrainLevels[SlotId];
-			if (Row.TerrainLevel >= TerrainConfig.NumLevels)
+			if (Row.TerrainLevel >= LevelCount)
 			{
 				OutError = FString::Printf(TEXT("terrain level %d is out of range for Slot %d"), Row.TerrainLevel, SlotId);
 				return false;
 			}
+			Row.bHasGroundRotation = bAuthoredAtlas;
+			Row.GroundRotation = FQuat::Identity;
 			if (!Environment->ResolveGroundFrame(
 				SlotId,
 				Row.TerrainLevel,
@@ -381,9 +404,43 @@ bool FUERLEnvironmentPool::BuildResetBatch(
 	return true;
 }
 
-bool FUERLEnvironmentPool::InitializeSlots(const TArray<uint16>& TerrainLevels, FString& OutError)
+bool FUERLEnvironmentPool::InitializeSlots(
+	const TArray<uint16>& TerrainLevels, FString& OutError, TConstArrayView<float> InitialValues)
 {
-	return ApplyResetSlots(AllSlotIds(), TerrainLevels, {}, false, false, OutError);
+	if (!bAuthoredAtlas)
+	{
+		return ApplyResetSlots(AllSlotIds(), TerrainLevels, {}, false, false, OutError);
+	}
+	if (InitialValues.Num() != ResetBindings.Num() || InitialValues.IsEmpty())
+	{
+		OutError = TEXT("authored atlas requires one nominal Robot reset vector");
+		return false;
+	}
+	TArray<float> Values;
+	Values.Reserve(Slots.Num() * InitialValues.Num());
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		Values.Append(InitialValues.GetData(), InitialValues.Num());
+	}
+	return ApplyResetSlots(AllSlotIds(), {}, Values, true, false, OutError);
+}
+
+TArray<float> FUERLEnvironmentPool::AtlasPlacements() const
+{
+	TArray<float> Result;
+	if (bAuthoredAtlas)
+	{
+		Result.Reserve(Slots.Num() * 5);
+		for (const FUERLSlotContext& Slot : Slots)
+		{
+			Result.Add(static_cast<float>(ActiveTerrainLevels[Slot.SlotId]));
+			Result.Add(static_cast<float>(Slot.AtlasColumn));
+			Result.Add(static_cast<float>(Slot.Origin.X));
+			Result.Add(static_cast<float>(Slot.Origin.Y));
+			Result.Add(static_cast<float>(Slot.GroundHeight));
+		}
+	}
+	return Result;
 }
 
 bool FUERLEnvironmentPool::ResetSlots(
@@ -416,7 +473,7 @@ bool FUERLEnvironmentPool::ApplyResetSlots(
 			return false;
 		}
 	}
-	if (TerrainConfig.NumLevels > 0 && !TerrainLevels.IsEmpty())
+	if (LevelCount > 0 && !TerrainLevels.IsEmpty())
 	{
 		if (TerrainLevels.Num() != Slots.Num())
 		{
@@ -425,7 +482,7 @@ bool FUERLEnvironmentPool::ApplyResetSlots(
 		}
 		for (uint16 TerrainLevel : TerrainLevels)
 		{
-			if (TerrainLevel >= TerrainConfig.NumLevels)
+			if (TerrainLevel >= LevelCount)
 			{
 				OutError = FString::Printf(TEXT("terrain level %d is out of range"), TerrainLevel);
 				return false;
@@ -437,6 +494,26 @@ bool FUERLEnvironmentPool::ApplyResetSlots(
 		SlotIds, TerrainLevels, ResetValues, bApplyRobotOverrides, Reset, OutError))
 	{
 		return false;
+	}
+	if (bAuthoredAtlas && !bAllowSharedStatic)
+	{
+		// Validate the final occupancy, not intermediate row order: swaps are legal.
+		TArray<uint16> NextLevels = ActiveTerrainLevels;
+		for (const FUERLResetRow& Row : Reset.Rows)
+		{
+			NextLevels[Row.SlotId] = Row.TerrainLevel;
+		}
+		TSet<FIntPoint> Occupied;
+		for (const FUERLSlotContext& Slot : Slots)
+		{
+			const FIntPoint Tile(Slot.AtlasColumn, NextLevels[Slot.SlotId]);
+			if (Occupied.Contains(Tile))
+			{
+				OutError = FString::Printf(TEXT("duplicate atlas tile at Slot %d"), Slot.SlotId);
+				return false;
+			}
+			Occupied.Add(Tile);
+		}
 	}
 	if (!Environment->ResetSlots(Reset, OutError))
 	{
@@ -459,7 +536,7 @@ bool FUERLEnvironmentPool::ApplyResetSlots(
 		Slots[Row.SlotId].Origin = Row.Origin;
 		Slots[Row.SlotId].GroundHeight = Row.GroundHeight;
 		Slots[Row.SlotId].GroundNormal = Row.GroundNormal;
-		if (TerrainConfig.NumLevels > 0)
+		if (LevelCount > 0)
 		{
 			ActiveTerrainLevels[Row.SlotId] = Row.TerrainLevel;
 			TerrainLevelEventPending[Row.SlotId] = false;

@@ -47,6 +47,7 @@ namespace
 			FVector2D TerrainHalfExtent = FVector2D::ZeroVector;
 			FVector TerrainBoundsOriginOffset = FVector::ZeroVector;
 			bool bTerrainBoundsValid = false;
+			bool bAtlas = false;
 			mutable bool bTerrainBoundary = false;
 			mutable bool bHasRootTransformCheck = false;
 			mutable bool bLastRootTransformValid = true;
@@ -167,6 +168,7 @@ namespace
 			for (FUERLGenericRobotSpawnedSlot& Item : Spawned)
 			{
 				FSlot& Slot = Slots.AddDefaulted_GetRef();
+				Slot.bAtlas = SlotContexts[Slots.Num() - 1].AtlasColumn != INDEX_NONE;
 				Slot.Owner = Item.Owner;
 				Slot.Component = Item.Component;
 				Slot.BoneIndices = MoveTemp(Item.BoneIndices);
@@ -842,6 +844,7 @@ namespace
 			View.SlotIndex = static_cast<int32>(&Slot - Slots.GetData());
 			View.PhysicsState = (Frame.State.NumSlots == Slots.Num()) ? &Frame.State : nullptr;
 			View.PhysicsContacts = (Frame.Contacts.NumSlots == Slots.Num()) ? &Frame.Contacts : nullptr;
+			View.bAtlas = Slot.bAtlas;
 			View.Origin = Slot.Origin;
 			View.GroundRotation = Slot.GroundRotation;
 			View.ObservationRotation = Slot.bWorldUpObservationFrame

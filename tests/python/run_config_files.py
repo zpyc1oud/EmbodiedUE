@@ -29,7 +29,7 @@ def write_resolved_config(run_directory: Path, payload: Mapping[str, object]) ->
 def build_training_config(run_directory: Path) -> ResolvedRunConfig:
 
     return ResolvedRunConfig(
-        task_id="Example-Task-v0",
+        task_id="Example-Task",
         task_version="1.0",
         session=SessionConfig(mode=LaunchMode.ATTACH),
         worker=WorkerConfig(environment_id="environment", robot_id="robot", run_seed=7),

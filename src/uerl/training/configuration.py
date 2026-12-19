@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from ..core.config import ResolvedRunConfig
 from ..core.config._coercion import is_strict_number
+from ..core.config.atlas import AtlasRoutes
 from ..errors import ConfigError
 
 if TYPE_CHECKING:
@@ -101,6 +102,20 @@ def build_run_curriculum(
     manager = registry.create_curriculum(
         config.task_id, config.task, num_envs=worker.slot_count, device=ENVIRONMENT_DEVICE, run_seed=worker.run_seed
     )
+    atlas = AtlasRoutes.from_worker(worker)
+    if atlas:
+        import torch
+
+        atlas_terms = dict(manager.terms) if manager else {}
+        fixed = None
+        if terrain_level is not None:
+            if not 0 <= terrain_level < atlas.rows:
+                raise ConfigError("terrain level outside atlas", path="terrain_level")
+            atlas_terms.pop(TERRAIN_CURRICULUM_TERM, None)
+            fixed = torch.full((worker.slot_count,), terrain_level, dtype=torch.uint16, device=ENVIRONMENT_DEVICE)
+        elif manager is None or manager.terrain_levels() is None:
+            fixed = torch.tensor(atlas.initial, dtype=torch.uint16, device=ENVIRONMENT_DEVICE)
+        return CurriculumManager(atlas_terms, fixed_levels=fixed)
     terrain = worker.terrain_config
     if terrain_level is not None or not terrain:
         return manager

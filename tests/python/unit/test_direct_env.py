@@ -625,12 +625,24 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
     env.close()
 
 
-def test_restoring_terrain_curriculum_starts_on_saved_levels() -> None:
+@pytest.mark.parametrize("authored", [False, True])
+def test_restoring_terrain_curriculum_starts_on_saved_levels(authored: bool) -> None:
+    config = _terrain_resolved_config(0, num_levels=3)
+    if authored:
+        config = replace(
+            config,
+            worker=replace(
+                config.worker,
+                environment_id="uerl.environment.authored_terrain_atlas",
+                terrain_config={},
+                environment_config={"atlas.rows": 3.0, "atlas.columns": 2.0},
+            ),
+        )
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.2]))
     env = UERLDirectEnv(
         session,
         _LifecycleTask(),
-        resolved_config=_terrain_resolved_config(0, num_levels=3),
+        resolved_config=config,
         curriculum_manager=_terrain_curriculum_manager(num_levels=3, num_envs=2),
     )
     saved = env.curriculum_state_dict()

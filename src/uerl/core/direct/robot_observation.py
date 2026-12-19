@@ -156,7 +156,7 @@ def robot_observation_schema(
         descriptors.append(
             MappingProxyType(
                 {
-                    "name": f"robot.{target_namespace}.{target_name}.{observation.type.value}",
+                    "name": f"robot.{target_namespace}.{target_name.lower()}.{observation.type.value}",
                     "dtype": "float32",
                     "shape": shape,
                     "unit": observation.unit,

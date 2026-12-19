@@ -46,12 +46,12 @@ def test_installed_console_entrypoint_is_uerl() -> None:
 
 
 def test_play_rejects_more_than_one_slot(tmp_path: Path) -> None:
-    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk-v0")
+    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk")
     with pytest.raises(SystemExit):
         play.main(
             [
                 "--task",
-                "UERL-PhantomX-Walk-v0",
+                "UERL-PhantomX-Walk",
                 "--checkpoint",
                 str(checkpoint),
                 "--worker.slot_count",
@@ -61,12 +61,12 @@ def test_play_rejects_more_than_one_slot(tmp_path: Path) -> None:
 
 
 def test_play_rejects_an_unknown_controller_before_launch(tmp_path: Path) -> None:
-    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk-v0")
+    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk")
     with pytest.raises(SystemExit):
         play.main(
             [
                 "--task",
-                "UERL-PhantomX-Walk-v0",
+                "UERL-PhantomX-Walk",
                 "--checkpoint",
                 str(checkpoint),
                 "--controller",
@@ -205,13 +205,13 @@ def test_play_forwards_an_explicit_task_trace_path(
 
 
 def test_fixed_play_controller_requires_an_explicit_command(tmp_path: Path) -> None:
-    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk-v0")
+    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk")
 
     with pytest.raises(SystemExit):
         play.main(
             [
                 "--task",
-                "UERL-PhantomX-Walk-v0",
+                "UERL-PhantomX-Walk",
                 "--checkpoint",
                 str(checkpoint),
                 "--controller",

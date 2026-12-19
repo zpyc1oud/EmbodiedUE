@@ -85,6 +85,27 @@ jobs:
         run: |
           uv run --no-sync python scripts/dev.py build plugin --output artifacts/ci-ue-run/UERLEngine-release --zip artifacts/ci-ue-run/UERLEngine-release.zip
 
+      - name: Stage tracked training files with materialized LFS assets
+        if: ${{ inputs.mode == 'release' }}
+        shell: pwsh
+        run: |
+          git ls-files -- engine src scripts protocol examples pyproject.toml uv.lock README.md README.zh-CN.md LICENSE THIRD_PARTY_NOTICES.md | ForEach-Object {
+            $target = Join-Path artifacts/training-source $_
+            New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+            Copy-Item -LiteralPath $_ -Destination $target
+          }
+          $map = Get-Item artifacts/training-source/engine/Content/Go2Rough/L_Go2Rough.umap
+          if ($map.Length -lt 1024) { throw "Missing LFS map content" }
+          Get-Item artifacts/training-source/engine/Content/Go2Rough/L_Go2Rough.atlas
+
+      - name: Upload training source and UE host with authored maps
+        if: ${{ inputs.mode == 'release' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: EmbodiedUE-training-source
+          path: artifacts/training-source/
+          if-no-files-found: error
+
       - name: Upload UE release verification artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

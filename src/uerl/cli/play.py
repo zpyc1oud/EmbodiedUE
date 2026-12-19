@@ -81,9 +81,12 @@ def _parser() -> argparse.ArgumentParser:
     target_group.add_argument(
         "--terrain-level",
         type=int,
-        help="Fix the procedural terrain level for playback; omit to use the task curriculum.",
+        help="Fix the terrain level for playback; omit to use the task curriculum.",
     )
 
+    target_group.add_argument(
+        "--terrain-column", type=int, help="Select the zero-based column of an authored terrain atlas."
+    )
     host_group = parser.add_argument_group("UE host & display")
     add_host_flags(host_group)
     host_group.add_argument(
@@ -224,6 +227,15 @@ def main(argv: list[str] | None = None) -> int:
     base_config = run_config_source.resolve(direct_overrides).config
     if base_config.worker.slot_count != 1:
         parser.error("play controls one robot")
+    if args.terrain_column is not None:
+        from ..core.config.atlas import AtlasRoutes
+
+        atlas = AtlasRoutes.from_worker(base_config.worker)
+        if atlas is None or "atlas_column" not in base_config.worker.environment_config:
+            parser.error("--terrain-column requires an authored terrain atlas")
+        if not 0 <= args.terrain_column < atlas.width:
+            parser.error("--terrain-column is outside the authored atlas")
+        direct_overrides["worker.environment_config.atlas_column"] = str(args.terrain_column)
     map_name = base_config.session.map_path
     recorder = _start_viewport_recorder(parser, args, direct_overrides)
 

@@ -75,7 +75,13 @@ class CurriculumTerm(ManagerTermBase):
 class CurriculumManager(ManagerBase):
     """Orchestrate named curriculum terms through one task-neutral interface."""
 
-    def __init__(self, terms: Mapping[str, CurriculumTerm] | CurriculumCfg) -> None:
+    def __init__(
+        self,
+        terms: Mapping[str, CurriculumTerm] | CurriculumCfg,
+        *,
+        fixed_levels: torch.Tensor | None = None,
+    ) -> None:
+        self._fixed_levels = fixed_levels
         from uerl.core.mdp.terms import CurriculumCfg as _CurriculumCfg
 
         built: dict[str, CurriculumTerm]
@@ -83,7 +89,7 @@ class CurriculumManager(ManagerBase):
             built = {name: term_cfg.term_class(**dict(term_cfg.params)) for name, term_cfg in terms.terms.items()}
         else:
             built = dict(terms)
-        if not built or any(not name for name in built):
+        if (not built and fixed_levels is None) or any(not name for name in built):
             raise ValueError("curriculum terms require non-empty names")
         for name, term in built.items():
             if not isinstance(term, CurriculumTerm):
@@ -109,6 +115,8 @@ class CurriculumManager(ManagerBase):
         return term
 
     def terrain_levels(self) -> torch.Tensor | None:
+        if self._fixed_levels is not None:
+            return self._fixed_levels
         from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
 
         for term in self._terms.values():
@@ -234,14 +242,17 @@ class TerrainCurriculum:
                 )
             move_up = advanced > promote_distance
             move_down = advanced < commanded_distance * 0.5 and not move_up
-            if move_up:
-                if self._levels[slot_id] == self.num_levels - 1:
-                    self._levels[slot_id] = self._rollover_rng.randrange(self.num_levels)
-                else:
-                    self._levels[slot_id] += 1
-            elif move_down:
-                self._levels[slot_id] = max(0, self._levels[slot_id] - 1)
+            self.advance(slot_id, move_up=move_up, move_down=move_down)
         return self.levels
+
+    def advance(self, slot_id: int, *, move_up: bool, move_down: bool) -> None:
+        if move_up:
+            if self._levels[slot_id] == self.num_levels - 1:
+                self._levels[slot_id] = self._rollover_rng.randrange(self.num_levels)
+            else:
+                self._levels[slot_id] += 1
+        elif move_down:
+            self._levels[slot_id] = max(0, self._levels[slot_id] - 1)
 
 
 __all__ = [

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from uerl.core.config.entity import RobotEntityCfg
 from uerl.core.config.robot import ObsType, RobotSpec
 from uerl.core.direct.task import DirectTaskCfg
@@ -36,6 +38,7 @@ def build_phantomx_observation_cfg(
     *,
     gait_frequency_hz: float = 2.0,
     observation_noise: PhantomXObservationNoiseConfig | None = None,
+    height_field: str | None = None,
 ) -> ObservationCfg:
     noise = PhantomXObservationNoiseConfig() if observation_noise is None else observation_noise
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
@@ -57,7 +60,8 @@ def build_phantomx_observation_cfg(
         {
             "terrain": ObsTermCfg(
                 op="select",
-                params={"field": "robot.body.base_link.terrain_height"},
+                params={"field": height_field or "robot.body.base_link.terrain_height"},
+                clip=(-1.0, 1.0) if height_field else None,
             ),
             "clearance": ObsTermCfg(
                 op="select",
@@ -80,6 +84,28 @@ def build_phantomx_observation_cfg(
             "gait_phase": ObsTermCfg(op="phase_clock", params={"frequency_hz": float(gait_frequency_hz)}),
         },
     )
+
+    if height_field is not None:
+        terms["joint_vel"] = replace(terms["joint_vel"], scale=0.05)
+        for key in ("clearance", "control_frame_dt", "gait_phase"):
+            del terms[key]
+        rough_members = (
+            "lin_vel_b",
+            "ang_vel_b",
+            "gravity_b",
+            "velocity_cmd",
+            "joint_pos_rel",
+            "joint_vel",
+            "prev_action",
+            "contacts",
+            "terrain",
+        )
+        return ObservationCfg(
+            groups={
+                "policy": ObsGroupCfg(terms=terms, members=rough_members, enable_corruption=False),
+                "critic": ObsGroupCfg(terms={}, members=rough_members, enable_corruption=False),
+            }
+        )
 
     policy_members = (
         "lin_vel_b",
@@ -154,6 +180,8 @@ def build_phantomx_action_cfg(robot_spec: RobotSpec, *, action_clip: float) -> A
 def build_phantomx_walk_cfg(
     params: PhantomXTaskConfig,
     robot_spec: RobotSpec,
+    *,
+    height_field: str | None = None,
 ) -> DirectTaskCfg:
     base = RobotEntityCfg(body_names="base_link")
     tripod_a = RobotEntityCfg(body_names=("tibia_rf", "tibia_lm", "tibia_rr"))
@@ -286,6 +314,7 @@ def build_phantomx_walk_cfg(
             robot_spec,
             gait_frequency_hz=params.gait_frequency_hz,
             observation_noise=params.observation_noise,
+            height_field=height_field,
         ),
         terminations=terminations,
         rewards=rewards,

@@ -133,7 +133,9 @@ def _reset_payload() -> bytes:
 
 class _RawSession:
     def __init__(self) -> None:
-        self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=2, terrain_config={}))
+        self.config: Any = SimpleNamespace(
+            worker=SimpleNamespace(slot_count=2, terrain_config={}, environment_id="test")
+        )
         self.config.worker.decimation = (1, 1)
         self.input_requirements: tuple[Any, ...] = ()
         self.events: list[str] = []
@@ -368,3 +370,95 @@ def test_adapter_rejects_wrong_reset_mask_shape_before_worker_mutation(mask: tor
 
     assert raw.reset_payload is None
     assert raw.close_calls == 0
+
+
+class _AtlasSession(_RawSession):
+    def __init__(self) -> None:
+        super().__init__()
+        self.config.worker.environment_id = "uerl.environment.authored_terrain_atlas"
+        self.config.worker.inputs = ()
+        self.config.worker.environment_config = {
+            "atlas.rows": 10.0,
+            "atlas.columns": 20.0,
+            "atlas.slot.0": 0.0,
+            "atlas.slot.1": 41.0,
+        }
+        self.initial = np.array([[0, 0, -3600, 7600, 22], [2, 1, -2000, 6800, 26]], dtype="<f4")
+        self.after = self.initial.copy()
+        self.after[0] = [3, 0, -1200, 7600, 40]
+
+    def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
+        result = super().initialize(schema_request)
+        for layout in result.response["layouts"]:
+            kind = layout["layout_kind"]
+            if kind in {"initial_state", "reset_result"}:
+                layout["segments"].append(
+                    _segment("system.atlas_placement", "float32", [2, 5], layout["payload_length"], 40)
+                )
+                layout["payload_length"] += 40
+            if kind == "reset_request":
+                layout["segments"].append(_segment("terrain_level", "uint16", [2], 8, 4))
+                layout["payload_length"] = 12
+        return InitializeResult(
+            result.response,
+            FrameHeader(2, 0, 3, 2, 64, 1, UUID(int=1), 1),
+            _initialize_payload() + self.initial.tobytes(),
+        )
+
+    def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
+        self.reset_payload = payload
+        return object(), _reset_payload() + self.after.tobytes()
+
+
+def test_atlas_ignores_unselected_level_and_preserves_acknowledged_tile() -> None:
+    raw = _AtlasSession()
+    session = UEWorkerSession(raw)
+    _initialize(session)
+    session.reset(torch.tensor([True, False]), torch.tensor([3, 7]))
+    assert session.atlas_placements is not None
+    assert session.atlas_placements.tolist() == raw.after.tolist()
+    assert session._terrain_levels.tolist() == [3, 2]
+
+
+@pytest.mark.parametrize(("row", "column"), [(0, 0), (0, 1), (1, 0), (1, 3)])
+def test_atlas_rejects_inconsistent_publication(row: int, column: int) -> None:
+    raw = _AtlasSession()
+    session = UEWorkerSession(raw)
+    _initialize(session)
+    raw.after[row, column] += 1
+    with pytest.raises(SessionError, match="atlas"):
+        session.reset(torch.tensor([True, False]), torch.tensor([3, 7]))
+    assert session._terrain_levels.tolist() == [0, 2]
+    assert raw.close_calls == 1
+
+
+def test_atlas_rejects_invalid_level_before_submit() -> None:
+    raw = _AtlasSession()
+    session = UEWorkerSession(raw)
+    _initialize(session)
+    with pytest.raises(SessionError, match="configured range"):
+        session.reset(torch.tensor([True, True]), torch.tensor([3, 10]))
+    assert raw.reset_payload is None
+    assert session._terrain_levels.tolist() == [0, 2]
+
+
+def test_atlas_shards_keep_the_global_column_assignment() -> None:
+    from dataclasses import replace
+
+    from uerl.core.config import WorkerConfig
+    from uerl.core.config.atlas import ATLAS_ID, AtlasRoutes
+
+    worker = WorkerConfig(
+        slot_count=5,
+        environment_id=ATLAS_ID,
+        environment_config={"atlas.rows": 10.0, "atlas.columns": 3.0, "atlas_column": -1.0},
+    )
+    routes = AtlasRoutes.from_worker(worker)
+    assert routes is not None
+    assert routes.columns == (0, 0, 1, 1, 2)
+    shard = replace(worker, slot_count=2, environment_config=routes.scalars(worker, 3, 5))
+    local = AtlasRoutes.from_worker(shard)
+    assert local is not None and local.columns == (1, 2)
+    assert "atlas_column" not in shard.environment_config
+    assert shard.environment_config["atlas.slot.0"] == 1.0
+    assert shard.environment_config["atlas.slot.1"] == 2.0

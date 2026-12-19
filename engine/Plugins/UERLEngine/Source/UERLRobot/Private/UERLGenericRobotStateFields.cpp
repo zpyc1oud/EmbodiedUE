@@ -30,7 +30,7 @@ namespace UERLGenericRobotStateFieldsDetail
 		FUERLFieldDescriptor Field;
 		const TCHAR* Namespace = TEXT("body");
 		Field.Name = FName(*FString::Printf(
-			TEXT("robot.%s.%s.%s"), Namespace, *BodyName.ToString(), UERLObservationTypeName(Type)));
+			TEXT("robot.%s.%s.%s"), Namespace, *BodyName.ToString().ToLower(), UERLObservationTypeName(Type)));
 		if (Width > 1)
 		{
 			Field.Shape = { Width };
@@ -59,7 +59,7 @@ namespace UERLGenericRobotStateFieldsDetail
 	{
 		FUERLFieldDescriptor Field;
 		Field.Name = FName(*FString::Printf(
-			TEXT("robot.joint.%s.%s"), *JointName.ToString(), UERLObservationTypeName(Type)));
+			TEXT("robot.joint.%s.%s"), *JointName.ToString().ToLower(), UERLObservationTypeName(Type)));
 		Field.Unit = Unit;
 		Field.CoordinateFrame = CoordinateFrame;
 		Field.Semantic = UERLObservationTypeName(Type);

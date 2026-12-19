@@ -790,7 +790,7 @@ void FUERLWorkerRuntime::CommitInitialize(FUERLBridgeRequest& Request)
 	}
 #endif
 
-	if (!Pool->InitializeSlots(Request.TerrainLevels, Error))
+	if (!Pool->InitializeSlots(Request.TerrainLevels, Error, Request.ResetValues))
 	{
 		FailWorker(Error, &Request);
 		return;
@@ -861,6 +861,7 @@ void FUERLWorkerRuntime::FinishInitializeStabilization()
 		return;
 	}
 	ActiveInitializeRequest.EpisodeIndices = Pool->EpisodeIndices();
+	ActiveInitializeRequest.AtlasPlacements = Pool->AtlasPlacements();
 	ActiveInitializeRequest.Succeed();
 	Phase.Store(EUERLWorkerPhase::WaitingReady);
 	CompleteRequest(ActiveInitializeRequest);

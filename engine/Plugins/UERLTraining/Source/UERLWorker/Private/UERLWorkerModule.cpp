@@ -1,4 +1,5 @@
 #include "Modules/ModuleManager.h"
+#include "UERLAuthoredAtlas.h"
 #include "UERLAuthoredPursuitEnvironment.h"
 #include "UERLIsolatedGridEnvironment.h"
 #include "UERLRegistry.h"
@@ -13,6 +14,12 @@ public:
 	virtual void StartupModule() override
 	{
 		FString Error;
+		bAtlasRegistered = FUERLEnvironmentRegistry::Get().RegisterFactory(UERLAuthoredAtlas::MakeFactory(), Error);
+		if (!bAtlasRegistered)
+		{
+			UE_LOG(LogUERLWorker, Error, TEXT("authored-atlas Environment registration failed: %s"), *Error);
+		}
+		Error.Reset();
 		bAuthoredPursuitRegistered = FUERLEnvironmentRegistry::Get().RegisterFactory(
 			UERLAuthoredPursuit::MakeFactory(), Error);
 		if (!bAuthoredPursuitRegistered)
@@ -38,6 +45,11 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		if (bAtlasRegistered)
+		{
+			FUERLEnvironmentRegistry::Get().UnregisterFactory(UERLAuthoredAtlas::EnvironmentId);
+			bAtlasRegistered = false;
+		}
 		if (bIsolatedGridRegistered)
 		{
 			FUERLEnvironmentRegistry::Get().UnregisterFactory(UERLIsolatedGrid::EnvironmentId);
@@ -57,6 +69,7 @@ public:
 	}
 
 private:
+	bool bAtlasRegistered = false;
 	bool bAuthoredPursuitRegistered = false;
 	bool bSharedMapRegistered = false;
 	bool bIsolatedGridRegistered = false;

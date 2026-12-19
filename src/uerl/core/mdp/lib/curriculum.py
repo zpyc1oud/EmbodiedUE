@@ -199,6 +199,57 @@ class TerrainLevelTerm(CurriculumTerm):
         return pose
 
 
+class MapTerrainLevels(TerrainLevelTerm):
+    """Isaac Lab terrain_levels_vel using tile-local root poses and a fixed command horizon."""
+
+    def __init__(
+        self,
+        *,
+        num_envs: int,
+        num_levels: int,
+        terrain_size_x: float,
+        max_episode_length_s: float,
+        pose_field: str,
+        max_init_terrain_level: int,
+        completion: Callable[[torch.Tensor], torch.Tensor] | None = None,
+        device: str | torch.device = "cpu",
+        seed: int = 0,
+    ) -> None:
+        if not math.isfinite(max_episode_length_s) or max_episode_length_s <= 0:
+            raise ValueError("episode length must be finite and positive")
+        if not 0 <= max_init_terrain_level < num_levels:
+            raise ValueError("initial level outside terrain rows")
+        super().__init__(
+            num_levels=num_levels, num_envs=num_envs, terrain_size_x=terrain_size_x, device=device, seed=seed
+        )
+        self.completion = completion
+        self.duration = max_episode_length_s
+        self.pose_field = pose_field
+        self._curriculum.load_levels(
+            torch.randint(
+                max_init_terrain_level + 1, (num_envs,), generator=torch.Generator().manual_seed(seed)
+            ).tolist()
+        )
+
+    def update(self, step: CurriculumStep) -> dict[str, float]:
+        ids = (step.state_valid & (step.terminated | step.truncated)).nonzero().flatten()
+        xy = step.transition_state[self.pose_field][ids, :2]
+        distance = torch.linalg.vector_norm(xy, dim=1)
+        up = (
+            distance > self._curriculum.terrain_size_x / 2
+            if self.completion is None
+            else self.completion(xy) & ~step.terminated[ids]
+        )
+        down = ~up & (distance < 0.5 * self.duration * torch.linalg.vector_norm(step.command_velocity[ids], dim=1))
+        for slot, promote, demote in zip(ids.tolist(), up.tolist(), down.tolist(), strict=True):
+            self._curriculum.advance(slot, move_up=promote, move_down=demote)
+        return {
+            "next_level": float(self.levels().float().mean()),
+            "promoted": float(up.sum()),
+            "demoted": float(down.sum()),
+        }
+
+
 class ModifyRewardWeightTerm(CurriculumTerm):
     """Schedule a named reward term's weight by step threshold or linear ramp.
 
@@ -445,6 +496,7 @@ def _finite_values(value: object, length: int, *, non_negative: bool) -> list[fl
 
 
 __all__ = [
+    "MapTerrainLevels",
     "ModifyRewardWeightTerm",
     "ModifyTermCfgTerm",
     "RewardWeightMutable",

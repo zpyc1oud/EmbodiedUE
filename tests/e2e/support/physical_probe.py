@@ -31,7 +31,7 @@ def build_probe_config(
     generated_flat: bool = False,
     attach_port: int | None = None,
 ) -> ResolvedRunConfig:
-    base = build_run_config("UERL-PhantomX-Walk-v0")
+    base = build_run_config("UERL-PhantomX-Walk")
     overrides = {
         **build_launch_overrides(
             ue_executable=Path(ue_cmd()),
@@ -47,7 +47,7 @@ def build_probe_config(
         "task.max_episode_duration_s": "20",
         "logging.run_directory": str(directory),
     }
-    source = load_run_config_source("UERL-PhantomX-Walk-v0", None)
+    source = load_run_config_source("UERL-PhantomX-Walk", None)
     if generated_flat:
         worker = source.registration.worker_config_factory()
         flat = {

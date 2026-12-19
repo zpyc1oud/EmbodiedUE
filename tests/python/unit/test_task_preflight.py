@@ -11,7 +11,7 @@ from uerl.errors import ConfigError
 from uerl.policy.artifact import ArtifactTiming
 from uerl.training import build_run_config, robot_runtime_from_config
 
-TASK = "UERL-PhantomX-Walk-v0"
+TASK = "UERL-PhantomX-Walk"
 
 
 def test_override_report_contains_actual_timing_and_actuators() -> None:

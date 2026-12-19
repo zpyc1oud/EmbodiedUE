@@ -169,7 +169,7 @@ def test_explicit_task_conflict_fails_before_session(
     monkeypatch.setattr(UERLSession, "open", capture)
 
     result = (play.main if command == "play" else export.main)(
-        ["--task", "UERL-PhantomX-Walk-v0", "--run", str(run), "--session.mode", "attach"]
+        ["--task", "UERL-PhantomX-Walk", "--run", str(run), "--session.mode", "attach"]
     )
 
     assert result == 1
@@ -304,7 +304,7 @@ def test_checkpoint_rejects_task_from_unrelated_ancestor_snapshot(
     result = (play.main if command == "play" else export.main)(
         [
             "--task",
-            "UERL-PhantomX-Walk-v0",
+            "UERL-PhantomX-Walk",
             "--checkpoint",
             str(checkpoint),
             "--session.mode",
@@ -314,8 +314,8 @@ def test_checkpoint_rejects_task_from_unrelated_ancestor_snapshot(
 
     assert result == 1
     output = capsys.readouterr().out
-    assert "Run was trained for 'UERL-CartPole-Direct-v0'" in output
-    assert "not 'UERL-PhantomX-Walk-v0'" in output
+    assert "Run was trained for 'UERL-CartPole-Direct'" in output
+    assert "not 'UERL-PhantomX-Walk'" in output
     assert snapshot.read_bytes() == snapshot_before
     assert checkpoint.read_bytes() == checkpoint_before
 

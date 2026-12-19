@@ -24,7 +24,7 @@ def create_registration() -> TaskRegistration:
 
     return replace(
         create_cartpole_registration(),
-        task_id="Example-CartPole-v0",
+        task_id="Example-CartPole",
         task_version="0.1.0",
         task_config_factory=create_task_config,
     )

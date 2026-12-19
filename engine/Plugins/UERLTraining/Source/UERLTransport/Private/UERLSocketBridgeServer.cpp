@@ -535,7 +535,8 @@ private:
 		const FFrameHeader& Header,
 		FUERLWorkerProjection& Projection,
 		const TArray<FUERLFieldDescriptor>& RequestedStates,
-		const TArray<FUERLFieldDescriptor>& RequestedActions)
+		const TArray<FUERLFieldDescriptor>& RequestedActions,
+		const TSharedPtr<FJsonObject>& Json)
 	{
 		if (!bDescribePrepared)
 		{
@@ -557,7 +558,8 @@ private:
 		SelectedSchema.ResetWidth = Projection.RobotConfig.ResetBindings.Num();
 		Projection.ActionWidth = SelectedSchema.ActionWidth;
 		Projection.StateWidth = SelectedSchema.StateWidth;
-		if (!Compile(Projection.NumSlots, SelectedSchema, Layouts, Error))
+		const bool bAtlas = Projection.EnvironmentId == TEXT("uerl.environment.authored_terrain_atlas");
+		if (!Compile(Projection.NumSlots, SelectedSchema, Layouts, Error, bAtlas))
 		{
 			AbortPendingInitialize();
 			return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
@@ -571,6 +573,27 @@ private:
 		Commit.Sequence = Header.Sequence;
 		Commit.Projection = Projection;
 		Commit.SelectedSchema = SelectedSchema;
+		if (bAtlas)
+		{
+			const TSharedPtr<FJsonObject>* Extensions = nullptr;
+			const TArray<TSharedPtr<FJsonValue>>* Initial = nullptr;
+			if (!Json->TryGetObjectField(TEXT("extensions"), Extensions)
+				|| !(*Extensions)->TryGetArrayField(TEXT("initial_reset_values"), Initial)
+				|| Initial->Num() != SelectedSchema.ResetWidth || Initial->IsEmpty())
+			{
+				AbortPendingInitialize();
+				return Fail(TEXT("CONFIG_REJECTED"), TEXT("missing atlas initial reset vector"), Header.Sequence);
+			}
+			for (const auto& Value : *Initial)
+			{
+				if (Value->Type != EJson::Number || !FMath::IsFinite(static_cast<float>(Value->AsNumber())))
+				{
+					AbortPendingInitialize();
+					return Fail(TEXT("CONFIG_REJECTED"), TEXT("invalid atlas initial reset vector"), Header.Sequence);
+				}
+				Commit.ResetValues.Add(static_cast<float>(Value->AsNumber()));
+			}
+		}
 		Commit.States = { States.GetData(), Projection.NumSlots, Projection.StateWidth };
 		Commit.Faults = { Faults.GetData(), Projection.NumSlots };
 		SubmitWorker(Commit);
@@ -607,7 +630,7 @@ private:
 
 		TArray<uint8> InitialPayload;
 		if (!EncodeState(Layouts.InitialState, { States.GetData(), Projection.NumSlots, Projection.StateWidth },
-			{ Faults.GetData(), Projection.NumSlots }, Episodes, nullptr, InitialPayload, Error))
+			{ Faults.GetData(), Projection.NumSlots }, Episodes, nullptr, InitialPayload, Error, Commit.AtlasPlacements))
 		{
 			return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
 		}
@@ -673,7 +696,7 @@ private:
 		{
 			return Fail(TEXT("SCHEMA_MISMATCH"), Error, Header.Sequence);
 		}
-		return ProcessInitializeCommit(Header, Projection, RequestedStates, RequestedActions);
+		return ProcessInitializeCommit(Header, Projection, RequestedStates, RequestedActions, Json);
 	}
 
 	bool ProcessReady(const FFrameHeader& Header, const TArray<uint8>& Payload)
@@ -876,7 +899,7 @@ private:
 		Episodes = RequestDto.EpisodeIndices;
 		TArray<uint8> Result;
 		const double EncodeStartSeconds = FPlatformTime::Seconds();
-		if (!EncodeState(Layouts.ResetResult, RequestDto.States, RequestDto.Faults, Episodes, &ResetSlots, Result, Error))
+		if (!EncodeState(Layouts.ResetResult, RequestDto.States, RequestDto.Faults, Episodes, &ResetSlots, Result, Error, RequestDto.AtlasPlacements))
 		{
 			return Fail(TEXT("WORKER_FATAL"), Error, Header.Sequence);
 		}

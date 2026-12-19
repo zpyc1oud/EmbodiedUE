@@ -422,7 +422,15 @@ def _base_reset_buffer(
     existing = getattr(bridge, "robot_reset_values", None)
     if isinstance(existing, torch.Tensor) and existing.shape == (num_slots, width):
         return existing.detach().clone().to(dtype=torch.float32)
-    refs = torch.tensor([float(t.reference) for t in robot_spec.reset], dtype=torch.float32)
+    # Root bindings use a zero reference. Preserve the configured constant pose
+    # (especially spawn height) when a reset event only changes XY and yaw.
+    refs = torch.tensor(
+        [
+            float(t.lower) if t.target_type is ResetTargetType.ROOT_POSE and t.lower == t.upper else float(t.reference)
+            for t in robot_spec.reset
+        ],
+        dtype=torch.float32,
+    )
     return refs.unsqueeze(0).expand(num_slots, width).clone()
 
 

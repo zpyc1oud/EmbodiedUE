@@ -48,9 +48,9 @@ uv run uerl deploy --project '<target-project-directory>' --check
 - **Train -> Evaluate -> Export in 3 commands**:
 
 ```powershell
-uv run uerl train --task UERL-PhantomX-Walk-v0 --run-name flat
-uv run uerl play --task UERL-PhantomX-Walk-v0 --run latest --record artifacts/walk.mp4
-uv run uerl export --task UERL-PhantomX-Walk-v0 --run latest
+uv run uerl train --task UERL-PhantomX-Walk --run-name flat
+uv run uerl play --task UERL-PhantomX-Walk --run latest --record artifacts/walk.mp4
+uv run uerl export --task UERL-PhantomX-Walk --run latest
 ```
 
 </td>
@@ -94,17 +94,46 @@ Verify Python declarations without starting UE, or run a 1-iteration UE smoke tr
 
 ```powershell
 uv run uerl tasks
-uv run uerl check task UERL-PhantomX-Walk-v0
+uv run uerl check task UERL-PhantomX-Walk
 uv run uerl check host
-uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
+uv run uerl train --task UERL-CartPole-Direct --num-envs 2 --max-iterations 1 --device cpu --run-name smoke
 ```
 
 ### Built-in Tasks
 
 | Task ID | Purpose | Default Slots |
 |---|---|---:|
-| `UERL-CartPole-Direct-v0` | Balance reference & training smoke test | 64 |
-| `UERL-PhantomX-Walk-v0` | Flat-ground hexapod locomotion | 256 |
+| `UERL-CartPole-Direct` | Balance reference & training smoke test | 64 |
+| `UERL-PhantomX-Walk` | Flat-ground hexapod locomotion | 256 |
+| `UERL-PhantomX-Rough` | Six terrain families on a 10 × 20 UE map | 1024 |
+| `UERL-Go2-Flat` | Unitree Go2 flat velocity tracking, 300 iterations | 4096 |
+| `UERL-Go2-Rough` | Unitree Go2 rough terrain curriculum, 1500 iterations | 4096 |
+
+Go2 follows Isaac Lab's Unitree velocity tasks. Both use 12 position targets, a 50 Hz
+control loop and 24 steps per PPO rollout. Flat uses 48 observations. Rough adds
+187 yaw-aligned heights with a 0.5 m offset. The Chaos model uses calf contact as
+a proxy for foot contact and estimates joint torque from the PD targets. Base mass
+is fixed. Flat uses 0.75 m spacing to keep all 4096 isolated slots on the UE floor.
+
+The release workflow supplies the Python tasks and UE host in `EmbodiedUE-training-source`.
+Rough loads `/Game/Go2Rough/L_Go2Rough`. Keep the adjacent `.atlas` file and all meshes.
+Each slot keeps its column and starts on a random row from 0–5. Reaching the edge of
+the 4 m training radius advances the row. Covering less than half the commanded
+distance over the 20 s episode budget lowers it. The map follows Isaac Lab's Go2
+terrain layout. Both tasks use a yaw-aligned 17 × 11 height map at 0.1 m spacing.
+
+PhantomX Rough uses 259 inputs, including 187 ground heights relative to the base
+in metres. A missed ray returns −1 m. Joint velocities are scaled by 0.05.
+The actor and critic share the same observation values without noise or running
+normalization. An upright robot advances when its distance from the tile center
+exceeds 4 m or either local axis reaches ±3.97 m. This measures terrain progress.
+Check body-frame forward speed separately with exploration off.
+
+```powershell
+uv run uerl check task UERL-PhantomX-Rough
+uv run uerl train --task UERL-PhantomX-Rough --run-name rough
+uv run uerl play --task UERL-PhantomX-Rough --run latest --terrain-level 4 --terrain-column 12
+```
 
 Inspect resolved task defaults anytime with `uv run uerl config --task <TaskID>` (robot configs live in [`src/uerl/assets/robots/`](src/uerl/assets/robots/)).
 

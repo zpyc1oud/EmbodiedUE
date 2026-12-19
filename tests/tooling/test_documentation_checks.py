@@ -79,11 +79,11 @@ def test_bad_cli_examples_are_rejected(arguments: list[str]) -> None:
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["train", "--task", "UERL-CartPole-Direct-v0", "--num-envs", "2"],
+        ["train", "--task", "UERL-CartPole-Direct", "--num-envs", "2"],
         ["play", "--run", "$runDir", "--terrain-level", "$_"],
         ["config", "--task", "<TaskID>", "--runner.max_iterations", "100"],
         ["check", "host", "--project", "E:/host/host.uproject"],
-        ["check", "task", "UERL-DirectCartPole-v0", "--json"],
+        ["check", "task", "UERL-DirectCartPole", "--json"],
     ],
 )
 def test_supported_cli_examples_are_parsed(arguments: list[str]) -> None:
@@ -93,7 +93,7 @@ def test_supported_cli_examples_are_parsed(arguments: list[str]) -> None:
 def test_cli_check_never_runs_training(monkeypatch: pytest.MonkeyPatch) -> None:
     command = Mock(side_effect=AssertionError("must not execute documentation"))
     monkeypatch.setattr("uerl.cli.train.main", command)
-    assert check_command(["train", "--task", "UERL-CartPole-Direct-v0"]) is None
+    assert check_command(["train", "--task", "UERL-CartPole-Direct"]) is None
     command.assert_not_called()
 
 
@@ -133,8 +133,8 @@ def test_help_examples_are_valid(tokens: list[str]) -> None:
 
 
 def test_task_preflight_overrides_are_checked_without_allowing_host_overrides() -> None:
-    assert check_command(["check", "task", "UERL-PhantomX-Walk-v0", "--worker.physics_dt", ".005"]) is None
-    assert check_command(["check", "task", "UERL-PhantomX-Walk-v0", "--typo", "value"]) is not None
+    assert check_command(["check", "task", "UERL-PhantomX-Walk", "--worker.physics_dt", ".005"]) is None
+    assert check_command(["check", "task", "UERL-PhantomX-Walk", "--typo", "value"]) is not None
     assert check_command(["check", "host", "--worker.physics_dt", ".005"]) is not None
 
 

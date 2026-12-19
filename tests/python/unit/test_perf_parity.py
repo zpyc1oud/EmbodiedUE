@@ -534,7 +534,7 @@ def test_batch_codec_fast_validation_and_session_adapter_isolation() -> None:
     class _Raw:
         def __init__(self) -> None:
             self.config: Any = SimpleNamespace(
-                worker=SimpleNamespace(slot_count=2, terrain_config={}, decimation=(1, 1))
+                worker=SimpleNamespace(environment_id="test", slot_count=2, terrain_config={}, decimation=(1, 1))
             )
             self.described_robot_spec = RobotSpec(
                 (), (), (), ("root",), RobotTopology(("root",), ("simulated",), 0, False, ())

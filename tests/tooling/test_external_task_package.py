@@ -103,30 +103,30 @@ from uerl.core.direct.task import DirectTask
 from uerl.core.direct.capabilities import CapabilityStatus
 assert repository_config_root().is_relative_to(Path(sys.argv[1]))
 registry = create_default_registry(external_tasks=())
-bundled = {'UERL-CartPole-Direct-v0', 'UERL-PhantomX-Walk-v0'}
+bundled = {'UERL-CartPole-Direct', 'UERL-Go2-Flat', 'UERL-Go2-Rough', 'UERL-PhantomX-Rough', 'UERL-PhantomX-Walk'}
 assert {entry.task_id for entry in registry.list()} == bundled
 for entry in registry.list():
     build_run_config(entry.task_id)
 os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-direct-cartpole'
 registry = create_default_registry()
 assert {entry.task_id for entry in registry.list()} == bundled | {
-    'Example-CartPole-v0', 'UERL-DirectCartPole-v0'
+    'Example-CartPole', 'UERL-DirectCartPole'
 }
-example_config = registry.create_task_config('Example-CartPole-v0')
-direct_config = registry.create_task_config('UERL-DirectCartPole-v0')
+example_config = registry.create_task_config('Example-CartPole')
+direct_config = registry.create_task_config('UERL-DirectCartPole')
 assert example_config.rew_scale_pole_pos == -2.0
 assert direct_config.rew_scale_pole_pos == -2.0
-assert registry.create_task_config('UERL-CartPole-Direct-v0').rew_scale_pole_pos == -1.0
-assert isinstance(registry.create_task('Example-CartPole-v0', example_config), DirectTask)
-direct_task = registry.create_task('UERL-DirectCartPole-v0', direct_config)
+assert registry.create_task_config('UERL-CartPole-Direct').rew_scale_pole_pos == -1.0
+assert isinstance(registry.create_task('Example-CartPole', example_config), DirectTask)
+direct_task = registry.create_task('UERL-DirectCartPole', direct_config)
 assert isinstance(direct_task, DirectTask)
 assert direct_task.capabilities.train.status is CapabilityStatus.SUPPORTED
 assert direct_task.capabilities.evaluate.status is CapabilityStatus.SUPPORTED
 assert direct_task.capabilities.export.status is CapabilityStatus.UNSUPPORTED
-assert main(['check', 'task', 'Example-CartPole-v0']) == 0
+assert main(['check', 'task', 'Example-CartPole']) == 0
 direct_report = io.StringIO()
 with contextlib.redirect_stdout(direct_report):
-    assert main(['check', 'task', 'UERL-DirectCartPole-v0', '--json']) == 0
+    assert main(['check', 'task', 'UERL-DirectCartPole', '--json']) == 0
 direct_capabilities = json.loads(direct_report.getvalue())['capabilities']
 assert direct_capabilities['train']['status'] == 'supported'
 assert direct_capabilities['evaluate']['status'] == 'supported'
@@ -134,22 +134,22 @@ assert direct_capabilities['export']['status'] == 'unsupported'
 assert 'Manager-generated' in direct_capabilities['export']['reason']
 manager_report = io.StringIO()
 with contextlib.redirect_stdout(manager_report):
-    assert main(['check', 'task', 'Example-CartPole-v0', '--json']) == 0
+    assert main(['check', 'task', 'Example-CartPole', '--json']) == 0
 assert json.loads(manager_report.getvalue())['capabilities']['export']['status'] == 'unknown'
-assert main(['config', '--task', 'Example-CartPole-v0', '--json']) == 0
-assert main(['config', '--task', 'UERL-DirectCartPole-v0', '--json']) == 0
-assert main(['tasks', '--filter', 'Example-CartPole-v0']) == 0
-assert main(['tasks', '--filter', 'UERL-DirectCartPole-v0']) == 0
+assert main(['config', '--task', 'Example-CartPole', '--json']) == 0
+assert main(['config', '--task', 'UERL-DirectCartPole', '--json']) == 0
+assert main(['tasks', '--filter', 'Example-CartPole']) == 0
+assert main(['tasks', '--filter', 'UERL-DirectCartPole']) == 0
 # Package-owned resource changes feed the next fresh config without affecting built-ins.
 example_resource = Path(sys.argv[1]) / 'example_cartpole' / 'reward.yaml'
 example_resource.write_text('pole_position_weight: -3.0\\n', encoding='utf-8')
-assert registry.create_task_config('Example-CartPole-v0').rew_scale_pole_pos == -3.0
+assert registry.create_task_config('Example-CartPole').rew_scale_pole_pos == -3.0
 direct_resource = Path(sys.argv[1]) / 'example_direct_cartpole' / 'reward.yaml'
 direct_resource.write_text('pole_position_weight: -5.0\\n', encoding='utf-8')
-assert registry.create_task_config('UERL-DirectCartPole-v0').rew_scale_pole_pos == -5.0
-assert registry.create_task_config('UERL-CartPole-Direct-v0').rew_scale_pole_pos == -1.0
+assert registry.create_task_config('UERL-DirectCartPole').rew_scale_pole_pos == -5.0
+assert registry.create_task_config('UERL-CartPole-Direct').rew_scale_pole_pos == -1.0
 os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-cartpole'
-assert main(['check', 'task', 'Example-CartPole-v0']) == 1
+assert main(['check', 'task', 'Example-CartPole']) == 1
 """,
         encoding="utf-8",
     )

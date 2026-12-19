@@ -7,6 +7,8 @@
 
 namespace
 {
+	// Authored terrain can have real gaps. Encode them as one metre below the probe.
+	constexpr float AtlasMissDepthM = 1.0f;
 	constexpr double DeploymentProbeStartHeightM = 1.0;
 	constexpr double TrainingClearanceStartHeightM = 2.0;
 	constexpr double ClearanceEndDepthM = 20.0;
@@ -62,6 +64,11 @@ namespace
 		}
 		if ((*Slot.GroundClearanceHitValid)[BodyIndex] == 0)
 		{
+			if (Slot.bAtlas)
+			{
+				OutValue = AtlasMissDepthM;
+				return true;
+			}
 			OutError = FString::Printf(
 				TEXT("generic Robot ground-clearance query has no initial hit for body %d"), BodyIndex);
 			return false;
@@ -98,6 +105,11 @@ namespace
 		{
 			if ((*Slot.TerrainHeightHitValid)[Index] == 0)
 			{
+				if (Slot.bAtlas)
+				{
+					(*Slot.TerrainHeightValues)[Index] = -AtlasMissDepthM;
+					continue;
+				}
 				OutError = FString::Printf(
 					TEXT("generic Robot terrain-height query has no initial hit at scan index %d"), Index);
 				return false;
@@ -343,10 +355,14 @@ void ApplyGenericRobotTerrainQueryBatchResult(
 	TConstArrayView<FUERLSlotTerrainRaySlice> Slices,
 	const FUERLTerrainQueryBatchResult& Result)
 {
-	(void)Topology;
 	for (int32 SliceIdx = 0; SliceIdx < Slices.Num(); ++SliceIdx)
 	{
 		const FUERLRobotObservationSlotView& Slot = SlotViews[SliceIdx];
+		if (Slot.bAtlas)
+		{
+			Slot.GroundClearanceHitValid->Init(0, Topology.BodyNames.Num());
+			Slot.TerrainHeightHitValid->Init(0, UERLTerrainHeightScanWidth);
+		}
 		int32 Cursor = Slices[SliceIdx].RayStart;
 		for (const FUERLRobotObservationPlanEntry& Entry : Plan)
 		{

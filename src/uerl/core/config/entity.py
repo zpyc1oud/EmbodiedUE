@@ -167,8 +167,8 @@ class RobotEntityCfg:
             preserve_order=self.preserve_order,
             path="body_names",
         )
-        joint_field_names = tuple(f"robot.joint.{joint_names[index]}" for index in joint_ids)
-        body_field_names = tuple(f"robot.body.{body_names[index]}" for index in body_ids)
+        joint_field_names = tuple(f"robot.joint.{joint_names[index].lower()}" for index in joint_ids)
+        body_field_names = tuple(f"robot.body.{body_names[index].lower()}" for index in body_ids)
         joint_lower_limits = tuple(spec.topology.joints[index].lower_limit for index in joint_ids)
         joint_upper_limits = tuple(spec.topology.joints[index].upper_limit for index in joint_ids)
         actuator_by_joint = {

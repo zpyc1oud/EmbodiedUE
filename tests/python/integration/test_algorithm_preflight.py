@@ -150,7 +150,7 @@ def test_fresh_training_uses_one_recipe_per_command(
     invalid = replace(valid, parameters={**valid.parameters, "algorithm_class_name": PPO})
     factory = Mock(side_effect=[valid, invalid])
     registry = TaskRegistry()
-    registration = replace(registration, task_id="Changing-Recipe-v0", runner_config_factory=factory)
+    registration = replace(registration, task_id="Changing-Recipe", runner_config_factory=factory)
     registry.register(registration)
     monkeypatch.setattr("uerl.application.run_config.create_default_registry", lambda: registry)
     monkeypatch.setattr("uerl.training.runner.create_default_registry", lambda: registry)

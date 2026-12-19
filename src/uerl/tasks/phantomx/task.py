@@ -12,7 +12,8 @@ from uerl.core.config.robot import RobotSpec
 from uerl.core.direct.manager_task import ManagerBasedTask
 from uerl.core.direct.robot_observation import ObservationShapeTable
 from uerl.core.direct.task import CommandSource
-from uerl.core.direct.types import StepContext, TerminationResult
+from uerl.core.direct.types import SessionSchema, StepContext, TerminationResult
+from uerl.core.inputs import InputField
 from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
 from uerl.tasks.phantomx.composed import build_phantomx_walk_cfg
 from uerl.tasks.phantomx.config import PhantomXTaskConfig, load_phantomx_training_config
@@ -38,6 +39,7 @@ class PhantomXTask(ManagerBasedTask):
         robot_spec: RobotSpec | None = None,
         observation_shapes: ObservationShapeTable | None = None,
     ) -> None:
+        terrain = self.height_field
         params = PhantomXTaskConfig.from_direct(PhantomXTaskConfig() if params is None else params)
         if control_dt is None:
             training = load_phantomx_training_config()
@@ -51,10 +53,22 @@ class PhantomXTask(ManagerBasedTask):
             batch_size=batch_size,
             device=device,
             command_source=PhantomXVelocityCommandSource(config=params, batch_size=batch_size, device=device),
-            cfg_factory=lambda spec: build_phantomx_walk_cfg(params, spec),
+            cfg_factory=lambda spec: build_phantomx_walk_cfg(
+                params, spec, height_field=terrain.name if terrain else None
+            ),
+            extra_field_widths={terrain.name: terrain.shape[0]} if terrain else None,
             task_config=params,
             observation_shapes=observation_shapes,
         )
+
+    height_field: InputField | None = None
+
+    @property
+    def schema(self) -> SessionSchema:
+        schema = super().schema
+        if self.height_field is None or self.robot_spec is None:
+            return schema
+        return SessionSchema((*schema.state_requirements, self.height_field.to_mapping()), schema.action_schema)
 
     def align_batch(self, batch_size: int) -> None:
         super().align_batch(batch_size)

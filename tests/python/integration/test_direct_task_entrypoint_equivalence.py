@@ -37,9 +37,9 @@ from uerl.tasks.cartpole import (
 from uerl.tasks.registry import TaskRegistration, create_default_registry
 from uerl.training.rsl_rl import UERLVecEnvWrapper
 
-EXTERNAL_TASK_ID = "Test-CartPole-Minimal-v0"
+EXTERNAL_TASK_ID = "Test-CartPole-Minimal"
 EXTERNAL_ENTRY_POINT = "test-minimal-cartpole"
-EXTERNAL_MANAGER_TASK_ID = "Test-CartPole-Manager-v0"
+EXTERNAL_MANAGER_TASK_ID = "Test-CartPole-Manager"
 EXTERNAL_MANAGER_ENTRY_POINT = "test-manager-cartpole"
 _OBSERVATION_FIELDS = (
     "robot.joint.pole.joint_position",

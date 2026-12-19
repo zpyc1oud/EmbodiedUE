@@ -183,7 +183,7 @@ const UERLBatchLayout::FLayout* UERLBatchLayout::FSet::Find(EKind Kind) const
 	}
 }
 
-bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FSet& OutLayouts, FString& OutError)
+bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FSet& OutLayouts, FString& OutError, bool bAtlas)
 {
 	if (NumSlots <= 0 || !Schema.IsValid()) { OutError = TEXT("cannot compile layouts for invalid schema"); return false; }
 	OutLayouts = FSet();
@@ -213,6 +213,11 @@ bool UERLBatchLayout::Compile(int32 NumSlots, const FUERLBatchSchema& Schema, FS
 	AddFields(OutLayouts.ResetResult, NumSlots, Schema.StateFields);
 	AddSegment(OutLayouts.ResetResult, TEXT("system.reset_mask"), TEXT("uint8"), { (NumSlots + 7) / 8 });
 	AddSegment(OutLayouts.ResetResult, TEXT("system.episode_index"), TEXT("uint64"), { NumSlots });
+	if (bAtlas)
+	{
+		AddSegment(OutLayouts.InitialState, TEXT("system.atlas_placement"), TEXT("float32"), { NumSlots, 5 });
+		AddSegment(OutLayouts.ResetResult, TEXT("system.atlas_placement"), TEXT("float32"), { NumSlots, 5 });
+	}
 	return FinishLayout(OutLayouts.InitialState, OutError)
 		&& FinishLayout(OutLayouts.StepAction, OutError)
 		&& FinishLayout(OutLayouts.StepResult, OutError)
@@ -476,7 +481,8 @@ bool UERLBatchLayout::EncodeState(
 	const TArray<uint64>& Episodes,
 	const TArray<int32>* ResetSlots,
 	TArray<uint8>& OutPayload,
-	FString& OutError)
+	FString& OutError,
+	TConstArrayView<float> AtlasPlacements)
 {
 	if (!States.IsValid() || !Faults.IsValid() || Episodes.Num() != States.NumRows || Faults.NumRows != States.NumRows)
 	{
@@ -492,7 +498,23 @@ bool UERLBatchLayout::EncodeState(
 	OutPayload.SetNumZeroed(Layout.PayloadLength);
 	for (const FSegment& Segment : Layout.Segments)
 	{
-		if (Segment.DType == TEXT("float32") && Segment.BatchColumn >= 0)
+		if (Segment.Name == TEXT("system.atlas_placement"))
+		{
+			if (AtlasPlacements.Num() != 5 * States.NumRows)
+			{
+				OutError = TEXT("missing committed atlas placements");
+				return false;
+			}
+			for (int32 Index = 0; Index < AtlasPlacements.Num(); ++Index)
+			{
+				const float Value = AtlasPlacements[Index];
+				if (!FMath::IsFinite(Value)) { OutError = TEXT("invalid atlas placement"); return false; }
+				uint32 Bits;
+				FMemory::Memcpy(&Bits, &Value, sizeof(float));
+				Put32LE(OutPayload.GetData() + Segment.Offset + Index * 4, Bits);
+			}
+		}
+		else if (Segment.DType == TEXT("float32") && Segment.BatchColumn >= 0)
 		{
 			if (!EncodeFloat32Segment(Segment, States, Included, OutPayload, OutError)) { return false; }
 		}

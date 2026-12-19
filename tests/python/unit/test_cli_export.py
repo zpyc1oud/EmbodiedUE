@@ -184,7 +184,7 @@ def test_offline_export_rejects_mismatched_contract_task_id(
     _, checkpoint, output = _prepare_saved_run_with_contract(
         monkeypatch,
         tmp_path,
-        contract_task_id="Other-Task-v0",
+        contract_task_id="Other-Task",
     )
 
     result = export_cli.main(["--checkpoint", str(checkpoint), "--output", str(output)])

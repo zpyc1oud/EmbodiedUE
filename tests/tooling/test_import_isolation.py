@@ -128,14 +128,14 @@ from uerl.cli.main import main
 
 option = "--runner.parameters.algorithm_class_name"
 for task, override, objective in (
-    ("UERL-CartPole-Direct-v0", [], "per_step"),
-    ("UERL-PhantomX-Walk-v0", [], "phantomx_physical_time_v1"),
-    ("UERL-CartPole-Direct-v0", [option, "external_example:PPO"], "external_unverified"),
+    ("UERL-CartPole-Direct", [], "per_step"),
+    ("UERL-PhantomX-Walk", [], "phantomx_physical_time_v1"),
+    ("UERL-CartPole-Direct", [option, "external_example:PPO"], "external_unverified"),
 ):
     with contextlib.redirect_stdout(io.StringIO()) as out:
         assert main(["check", "task", task, "--json", *override]) == 0
     assert json.loads(out.getvalue())["algorithm"]["objective"] == objective
-assert main(["check", "task", "UERL-PhantomX-Walk-v0", option, "rsl_rl.algorithms.ppo:PPO"]) == 1
+assert main(["check", "task", "UERL-PhantomX-Walk", option, "rsl_rl.algorithms.ppo:PPO"]) == 1
 assert "uerl.training.rsl_rl" not in sys.modules
 """,
     ),
@@ -145,7 +145,7 @@ assert "uerl.training.rsl_rl" not in sys.modules
 import sys
 from pathlib import Path
 from uerl.training import build_launch_overrides, build_run_config
-config = build_run_config('UERL-PhantomX-Walk-v0', overrides={'worker.slot_count': '64'})
+config = build_run_config('UERL-PhantomX-Walk', overrides={'worker.slot_count': '64'})
 assert config.worker.slot_count == 64
 launch = build_launch_overrides(
     ue_executable=Path('UE.exe'),
