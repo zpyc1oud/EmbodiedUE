@@ -1,5 +1,3 @@
-"""Prove that tracing observes real PPO without changing its numerical result."""
-
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +9,9 @@ from rsl_rl.models import MLPModel
 from rsl_rl.storage import RolloutStorage
 from tensordict import TensorDict
 
-from uerl.training.debug_trace import TrainingDebugRecorder
-from uerl.training.rsl_rl.debug_ppo import DebugPPO, DebugTimeAwarePPO
-from uerl.training.rsl_rl.time_aware_ppo import TimeAwarePPO
+from kinegen.training.debug_trace import TrainingDebugRecorder
+from kinegen.training.rsl_rl.debug_ppo import DebugPPO, DebugTimeAwarePPO
+from kinegen.training.rsl_rl.time_aware_ppo import TimeAwarePPO
 
 
 def _run(kind: Any, recorder: TrainingDebugRecorder | None) -> tuple[Any, torch.Tensor]:
@@ -103,7 +101,7 @@ def test_training_trace_copies_before_mutation_and_refuses_overwrite(tmp_path: P
 
 
 def test_independent_audit_reconstructs_real_ppo_targets(tmp_path: Path) -> None:
-    from uerl.training.debug_audit import audit_policy, audit_returns, decode
+    from kinegen.training.debug_audit import audit_policy, audit_returns, decode
 
     path = tmp_path / "steps.yaml"
     recorder = TrainingDebugRecorder(path, max_steps=3, metadata={})
@@ -127,7 +125,7 @@ def test_independent_audit_reconstructs_real_ppo_targets(tmp_path: Path) -> None
 def test_independent_action_audit_catches_clip_scale_and_offset_errors() -> None:
     import numpy as np
 
-    from uerl.training.debug_audit import audit_actions
+    from kinegen.training.debug_audit import audit_actions
 
     plan = {
         "ops": [

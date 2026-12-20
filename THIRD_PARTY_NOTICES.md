@@ -1,6 +1,6 @@
 # Third-party notices
 
-Original EmbodiedUE project code, documentation, and configuration use [Apache-2.0](LICENSE).
+Original KineGen project code, documentation, and configuration use [Apache-2.0](LICENSE).
 Third-party dependencies and Unreal Engine retain their respective licenses.
 
 ## Python dependencies
@@ -21,3 +21,9 @@ Dependencies are declared in [pyproject.toml](pyproject.toml) and resolved in [u
 ## Engine
 
 - **Unreal Engine 5.8**: Separately acquired prerequisite; `engine/` contains project and plugin files rather than a bundled engine distribution. Follow the applicable [UE agreement](https://www.unrealengine.com/eula/unreal).
+
+## Go2 rough terrain
+
+The host assets in `engine/Content/Go2Rough` were generated with seed 42 from
+[Isaac Lab's Go2 rough terrain configuration](https://github.com/isaac-sim/IsaacLab/blob/8fb6c167aac666b65fa3dc9c970c806c47d4b747/source/isaaclab_tasks/isaaclab_tasks/core/velocity/config/go2/rough_env_cfg.py).
+See the [BSD-3-Clause license](engine/Content/Go2Rough/IsaacLab-LICENSE.txt).

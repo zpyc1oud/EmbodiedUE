@@ -1,20 +1,18 @@
-"""Verify play's UE-internal recording command surface."""
-
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from uerl.cli.play import _parser, _write_record_evidence
-from uerl.presentation import InternalViewportRecorder, raw_ffmpeg_command
-from uerl.tasks.evaluation import EvaluationSummary
+from kinegen.cli.play import _parser, _write_record_evidence
+from kinegen.presentation import InternalViewportRecorder, raw_ffmpeg_command
+from kinegen.tasks.evaluation import EvaluationSummary
 
 
 def test_play_accepts_viewport_recording_options() -> None:
     args = _parser().parse_args(
         [
             "--task",
-            "UERL-PhantomX-Walk-v0",
+            "KineGen-PhantomX-Walk",
             "--checkpoint",
             "model.pt",
             "--record",

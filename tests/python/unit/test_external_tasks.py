@@ -1,27 +1,25 @@
-"""Exercise the explicit external Task registration boundary."""
-
 from importlib.metadata import EntryPoint, EntryPoints
 
 import pytest
 
-from uerl.tasks.registry import create_default_registry
+from kinegen.tasks.registry import create_default_registry
 
 
 def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    builtins = create_default_registry(external_tasks=()).list()
     points = EntryPoints(
         [
             EntryPoint(
                 name="cartpole",
-                value="uerl.tasks.cartpole.registration:create_cartpole_registration",
-                group="uerl.tasks",
+                value="kinegen.tasks.cartpole.registration:create_cartpole_registration",
+                group="kinegen.tasks",
             ),
-            EntryPoint(name="unused", value="missing_package:factory", group="uerl.tasks"),
+            EntryPoint(name="unused", value="missing_package:factory", group="kinegen.tasks"),
         ]
     )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
-    assert len(create_default_registry(external_tasks=()).list()) == 4
-    # Loading the real factory proves discovery reaches existing duplicate validation.
-    from uerl.errors import RegistryError
+    assert create_default_registry(external_tasks=()).list() == builtins
+    from kinegen.errors import RegistryError
 
     with pytest.raises(RegistryError, match=r"cartpole.*already registered") as error:
         create_default_registry(external_tasks=("cartpole",))
@@ -31,7 +29,7 @@ def test_only_enabled_entry_point_is_loaded(monkeypatch: pytest.MonkeyPatch) -> 
 @pytest.mark.parametrize(
     ("value", "code", "message"),
     [
-        ("uerl.tasks.cartpole.config:CARTPOLE_TASK_ID", "INVALID_FACTORY", "callable"),
+        ("kinegen.tasks.cartpole.config:CARTPOLE_TASK_ID", "INVALID_FACTORY", "callable"),
         ("builtins:dict", "INVALID_REGISTRATION", "TaskRegistration"),
         ("missing_package:factory", "EXTERNAL_TASK_LOAD_FAILED", "missing_package"),
         ("builtins:len", "EXTERNAL_TASK_LOAD_FAILED", "zero-argument"),
@@ -43,9 +41,9 @@ def test_invalid_declarations_explain_the_source(
     code: str,
     message: str,
 ) -> None:
-    from uerl.errors import RegistryError
+    from kinegen.errors import RegistryError
 
-    points = EntryPoints([EntryPoint(name="broken", value=value, group="uerl.tasks")])
+    points = EntryPoints([EntryPoint(name="broken", value=value, group="kinegen.tasks")])
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: points)
     with pytest.raises(RegistryError, match=message) as error:
         create_default_registry(external_tasks=("broken",))
@@ -55,9 +53,9 @@ def test_invalid_declarations_explain_the_source(
 
 
 def test_missing_and_ambiguous_names_fail_before_import(monkeypatch: pytest.MonkeyPatch) -> None:
-    from uerl.errors import RegistryError
+    from kinegen.errors import RegistryError
 
-    point = EntryPoint(name="ambiguous", value="missing:factory", group="uerl.tasks")
+    point = EntryPoint(name="ambiguous", value="missing:factory", group="kinegen.tasks")
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: EntryPoints([point, point]))
     with pytest.raises(RegistryError) as error:
         create_default_registry(external_tasks=("missing",))
@@ -71,13 +69,16 @@ def test_cli_reports_duplicate_without_recursive_suggestions(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from uerl.cli.main import main
+    from kinegen.cli.main import main
 
+    builtins = create_default_registry(external_tasks=()).list()
     point = EntryPoint(
-        name="duplicate", value="uerl.tasks.cartpole.registration:create_cartpole_registration", group="uerl.tasks"
+        name="duplicate",
+        value="kinegen.tasks.cartpole.registration:create_cartpole_registration",
+        group="kinegen.tasks",
     )
     monkeypatch.setattr("importlib.metadata.entry_points", lambda **kwargs: EntryPoints([point]))
-    monkeypatch.setenv("UERL_TASK_PLUGINS", " duplicate ")
+    monkeypatch.setenv("KINEGEN_TASK_PLUGINS", " duplicate ")
     assert main(["tasks"]) == 1
     assert "already registered" in capsys.readouterr().out
-    assert len(create_default_registry(external_tasks=()).list()) == 4
+    assert create_default_registry(external_tasks=()).list() == builtins

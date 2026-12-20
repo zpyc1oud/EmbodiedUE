@@ -19,20 +19,11 @@
 #include "UERLTerrainGenerator.h"
 #include "UERLWorkerLog.h"
 
-// Static, editor-facing preview of the terrain catalogue.
-//
-// This is a visualisation-only path: it rebuilds the four catalogue terrains
-// (plane, heightfield, boxes, hand-placed obstacles) through the same
-// deterministic FUERLTerrainGenerator::BuildPlan the Worker uses, then spawns
-// visible meshes with Unreal's default grid material so a human can inspect them
-// in an editor viewport. It never runs a training session and is not wired into
-// the Bridge.
 
 namespace
 {
 	constexpr double TerrainPreviewCentimetresPerMetre = 100.0;
 
-	// Build the four-tier catalogue config the same way the UE unit test does.
 	FUERLTerrainConfig BuildCatalogConfig()
 	{
 		FUERLTerrainConfig Config;
@@ -59,8 +50,6 @@ namespace
 		Heightfield.Params->SetNumberField(TEXT("noise_step"), 0.02);
 		Heightfield.Params->SetNumberField(TEXT("horizontal_scale"), 0.25);
 		Heightfield.Params->SetNumberField(TEXT("vertical_scale"), 0.02);
-		// downsampled_scale > horizontal_scale => coarse random samples are
-		// interpolated into smooth, wide rolling hills rather than sharp noise.
 		Heightfield.Params->SetNumberField(TEXT("downsampled_scale"), 1.5);
 
 		FUERLTerrainTierConfig& Boxes = Config.Tiers.AddDefaulted_GetRef();
@@ -73,8 +62,6 @@ namespace
 		Boxes.Params->SetArrayField(TEXT("grid_height_range"), {
 			MakeShared<FJsonValueNumber>(0.05), MakeShared<FJsonValueNumber>(0.35) });
 		Boxes.Params->SetBoolField(TEXT("holes"), false);
-		// Isaac Lab-style independent random grid samples are rasterized into
-		// discrete piecewise-constant cuboids by FUERLTerrainGenerator.
 		Boxes.Params->SetStringField(TEXT("generator"), TEXT("random_grid"));
 		Boxes.Params->SetNumberField(TEXT("difficulty"), 1.0);
 
@@ -106,8 +93,6 @@ namespace
 		return Config;
 	}
 
-	// Unreal's default checkered grid material. It is untinted and its world-space
-	// grid makes slopes, steps and undulation easy to read by eye.
 	UMaterialInterface* LoadDefaultMaterial()
 	{
 		return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/M_Grid.M_Grid"));
@@ -117,8 +102,6 @@ namespace
 	{
 		const FUERLTerrainConfig Config = BuildCatalogConfig();
 
-		// Build one slot; BuildPlan lays the four tiers side by side along X.
-		// Passing one origin keeps the preview at one copy of each catalog terrain.
 		const double TierSpacingMetres = Config.CellSize[0] + 2.0 * Config.BorderWidth;
 		const TArray<FVector> SlotOrigins = { FVector::ZeroVector };
 
@@ -160,8 +143,6 @@ namespace
 				Owner->SetRootComponent(Boxes);
 				Boxes->SetMobility(EComponentMobility::Static);
 				Boxes->SetStaticMesh(Cube);
-				// The preview mirrors the runtime split: instance geometry is visual
-				// only, while training collision is owned by the merged patch mesh.
 				Boxes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				Boxes->SetGenerateOverlapEvents(false);
 				Boxes->SetCanEverAffectNavigation(false);
@@ -194,7 +175,6 @@ namespace
 					for (const FVector& Vertex : Mesh.VerticesMeters)
 					{
 						Vertices.Add(Vertex * TerrainPreviewCentimetresPerMetre);
-						// One UV tile per metre so the default grid material reads as scale.
 						UVs.Add(FVector2D(Vertex.X, Vertex.Y));
 					}
 					TArray<FLinearColor> Colors;
@@ -207,10 +187,7 @@ namespace
 			}
 		}
 
-		// Lighting is owned by FUERLViewportObserver in viewport mode. The preview
-		// command only adds terrain so it never creates a second custom sky rig.
 
-		// Point the player camera at the middle of the four side-by-side terrains.
 		const double CentreX = (Config.NumLevels - 1) * 0.5 * TierSpacingMetres * TerrainPreviewCentimetresPerMetre;
 		const FVector CentreOfTerrains(CentreX, 0.0, 0.0);
 		const double SpanCentimetres = Config.NumLevels * TierSpacingMetres * TerrainPreviewCentimetresPerMetre;

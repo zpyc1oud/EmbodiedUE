@@ -4,9 +4,9 @@ import struct
 from dataclasses import replace
 from importlib.resources import files
 
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
-from uerl.errors import ConfigError
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
+from kinegen.errors import ConfigError
 
 
 class ConstantFactory:
@@ -23,7 +23,6 @@ class ConstantFactory:
             raise ConfigError("constant value must be numeric", code="EXAMPLE_INPUT_PARAMETER")
         if abs(value) > 3.4028234663852886e38:
             raise ConfigError("constant value must fit float32", code="EXAMPLE_INPUT_PARAMETER")
-        # InputSpec has already rejected non-finite configuration values.
         return ResolvedInput(
             replace(spec, parameters={"value": struct.unpack("<f", struct.pack("<f", value))[0]}),
             (InputField(f"input.{spec.name}.value", (1,), "1", "none", "constant", self.provider_id),),

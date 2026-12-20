@@ -1,11 +1,9 @@
-"""Negative and positive unit tests for scripts/check_arch_boundaries.py."""
-
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from scripts.check_arch_boundaries import (
+from scripts.checks.check_arch_boundaries import (
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_CPP_HEADER_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,
@@ -88,12 +86,12 @@ def test_cpp_hardcode_gate_catches_robot_names_and_training_refs_but_ignores_com
 
 
 def test_python_package_direction_rejects_reverse_imports(tmp_path: Path) -> None:
-    policy_file = tmp_path / "src/uerl/policy/leak.py"
-    mdp_file = tmp_path / "src/uerl/core/mdp/leak.py"
+    policy_file = tmp_path / "src/kinegen/policy/leak.py"
+    mdp_file = tmp_path / "src/kinegen/core/mdp/leak.py"
     policy_file.parent.mkdir(parents=True)
     mdp_file.parent.mkdir(parents=True)
-    policy_file.write_text("from uerl.training import export\n", encoding="utf-8")
-    mdp_file.write_text("import uerl.tasks.phantomx\n", encoding="utf-8")
+    policy_file.write_text("from kinegen.training import export\n", encoding="utf-8")
+    mdp_file.write_text("import kinegen.tasks.phantomx\n", encoding="utf-8")
 
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_PACKAGE_DIRECTION}))
     assert not report.ok
@@ -138,7 +136,7 @@ def test_plugin_game_ref_catches_ascii_utf16_and_lfs_pointers_but_allows_plugin_
 
 
 def test_operator_registry_parity_catches_drift_and_missing_fixture(tmp_path: Path) -> None:
-    py_ops = tmp_path / "src/uerl/core/mdp/operators.py"
+    py_ops = tmp_path / "src/kinegen/core/mdp/operators.py"
     cpp_ops = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
     cases = tmp_path / "tests/parity/cases/scale"
     py_ops.parent.mkdir(parents=True)
@@ -196,7 +194,7 @@ def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot
 
 
 def test_py_escape_hatch_budget_rejects_noqa_unexplained_ignores_and_cast_growth(tmp_path: Path) -> None:
-    sample = tmp_path / "src/uerl/sample_slop.py"
+    sample = tmp_path / "src/kinegen/sample_slop.py"
     sample.parent.mkdir(parents=True)
     sample.write_text(
         "from typing import cast\n"
@@ -224,7 +222,7 @@ def test_py_escape_hatch_budget_rejects_noqa_unexplained_ignores_and_cast_growth
 
 
 def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_adapter(tmp_path: Path) -> None:
-    new_file = tmp_path / "src/uerl/new_module.py"
+    new_file = tmp_path / "src/kinegen/new_module.py"
     new_file.parent.mkdir(parents=True)
     new_file.write_text(
         "class NewAdapter(Base):  # type: ignore[misc]  # justified reason\n    pass\n",
@@ -235,10 +233,10 @@ def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_a
     assert any("1 '# type: ignore' comments (budget: 0)" in v.message for v in blocked.violations)
     new_file.unlink()
 
-    allowlisted = tmp_path / "src/uerl/training/rsl_rl/vecenv.py"
+    allowlisted = tmp_path / "src/kinegen/training/rsl_rl/vecenv.py"
     allowlisted.parent.mkdir(parents=True)
     allowlisted.write_text(
-        "class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n    pass\n",
+        "class KineGenVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n    pass\n",
         encoding="utf-8",
     )
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
@@ -342,7 +340,7 @@ def test_cpp_test_layout_parity_enforces_tier_folder_alignment(tmp_path: Path) -
 
 
 def test_cpp_test_layout_parity_handles_ancestor_tests_dir_and_stray_files(tmp_path: Path) -> None:
-    repo = tmp_path / "Tests" / "EmbodiedUE"
+    repo = tmp_path / "Tests" / "KineGen"
     private_root = repo / "engine/Plugins/UERLEngine/Source/UERLRobot/Private"
     (private_root / "Tests/Unit").mkdir(parents=True)
     (private_root / "Tests/Unit/GoodCustomTests.cpp").write_text(
@@ -467,3 +465,31 @@ def test_build_closure_bans_unrealed_and_nneruntimeort_in_terrain_module(tmp_pat
     )
     ok_report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_UE_BUILD_CLOSURE}))
     assert ok_report.ok, ok_report.violations
+
+
+def test_advance_and_dispatch_is_forbidden_in_policy_robot_public_and_robot_backend(
+    tmp_path: Path,
+) -> None:
+    policy_src = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyStepper.cpp"
+    robot_pub = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLBoundRobotBatch.h"
+    robot_chaos = tmp_path / "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLBoundRobotBatch.cpp"
+    worker_stepper = tmp_path / "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp"
+    for path in (policy_src, robot_pub, robot_chaos, worker_stepper):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    policy_src.write_text("Solver->AdvanceAndDispatch_External(0.005f);\n", encoding="utf-8")
+    robot_pub.write_text(
+        "#pragma once\n// AdvanceAndDispatch_External\nvoid Foo(void* S) { AdvanceAndDispatch_External(S); }\n",
+        encoding="utf-8",
+    )
+    robot_chaos.write_text("Solver->AdvanceAndDispatch_External(0.005f);\n", encoding="utf-8")
+    worker_stepper.write_text(
+        "Chaos::FPhysicsSolver* S = nullptr;\nS->AdvanceAndDispatch_External(0.005f);\n", encoding="utf-8"
+    )
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_CHAOS_CONFINEMENT}))
+    assert not report.ok
+    paths = {item.path for item in report.violations}
+    assert "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/LeakyStepper.cpp" in paths
+    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLBoundRobotBatch.h" in paths
+    assert "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLBoundRobotBatch.cpp" in paths
+    assert "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp" not in paths

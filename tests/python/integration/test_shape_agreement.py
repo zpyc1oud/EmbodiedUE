@@ -1,5 +1,3 @@
-"""Verify Describe-time Robot schema agreement before Initialize commit."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -8,10 +6,10 @@ from typing import Any
 import pytest
 import torch
 
-from uerl import ConfigError, UERLDirectEnv
-from uerl.core.config import DirectTaskConfig, RobotSpec
-from uerl.core.config.robot import ObsType, RobotTopology, merge_robot_spec, parse_robot_config
-from uerl.core.direct import (
+from kinegen import ConfigError, KineGenDirectEnv
+from kinegen.core.config import DirectTaskConfig, RobotSpec
+from kinegen.core.config.robot import ObsType, RobotTopology, merge_robot_spec, parse_robot_config
+from kinegen.core.direct import (
     InitialState,
     ObservationShapeTable,
     PhysicalCommandBatch,
@@ -20,7 +18,7 @@ from uerl.core.direct import (
     TransitionState,
     robot_observation_schema,
 )
-from uerl.tasks.cartpole import create_cartpole_task
+from kinegen.tasks.cartpole import create_cartpole_task
 
 
 def _robot_spec() -> RobotSpec:
@@ -28,6 +26,8 @@ def _robot_spec() -> RobotSpec:
         """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -75,8 +75,6 @@ reset:
 
 
 class _AgreementSession:
-    """Invoke the production bind callback with a reflected but inconsistent descriptor."""
-
     num_slots = 1
 
     def __init__(self) -> None:
@@ -133,7 +131,7 @@ def test_direct_env_rejects_reflected_robot_field_mismatch_before_ready() -> Non
     task = create_cartpole_task(DirectTaskConfig())
 
     with pytest.raises(ConfigError) as raised:
-        UERLDirectEnv(session, task)  # type: ignore[arg-type]
+        KineGenDirectEnv(session, task)  # type: ignore[arg-type]
 
     assert raised.value.code == "ROBOT_SHAPE_AGREEMENT_MISMATCH"
     assert raised.value.path == "observation.robot.joint.cart.joint_position.unit"

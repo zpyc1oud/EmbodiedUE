@@ -5,14 +5,14 @@ on:
     branches: [main]
     paths:
       - "engine/**"
-      - "demos/BossArena/Source/**"
-      - "src/uerl/core/codec/**"
-      - "src/uerl/core/mdp/**"
-      - "src/uerl/policy/**"
-      - "scripts/run_all_tests.py"
-      - "scripts/run_e2e.py"
-      - "scripts/select_impacted_tests.py"
-      - "scripts/test_runner_support.py"
+      - "src/kinegen/core/codec/**"
+      - "src/kinegen/core/mdp/**"
+      - "src/kinegen/policy/**"
+      - "scripts/dev.py"
+      - "scripts/testing/run_all_tests.py"
+      - "scripts/testing/run_e2e.py"
+      - "scripts/testing/select_impacted_tests.py"
+      - "scripts/testing/test_runner_support.py"
       - "tests/e2e/**"
       - ".github/workflows/ue-windows-checks.yml"
 
@@ -42,7 +42,7 @@ jobs:
       - name: Clean stale untracked source files
         shell: pwsh
         run: |
-          git clean -fd engine/Source engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source demos/BossArena/Source
+          git clean -fd engine/Source engine/Plugins/UERLEngine/Source engine/Plugins/UERLTraining/Source
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue artifacts/ci-ue-run, engine/Saved/Logs
 
       - name: Set up uv
@@ -55,16 +55,22 @@ jobs:
         id: route
         shell: pwsh
         run: |
-          $plan = uv run --no-project python scripts/select_impacted_tests.py --base origin/main --json | ConvertFrom-Json
+          $plan = uv run --no-project python scripts/dev.py test impacted --base origin/main --json | ConvertFrom-Json
           "run_ue_automation=$($plan.run_ue_automation.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "run_e2e_smoke=$($plan.run_e2e_smoke.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "run_boss_arena=$($plan.run_boss_arena.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Route: ue_automation=$($plan.run_ue_automation) e2e_smoke=$($plan.run_e2e_smoke) boss_arena=$($plan.run_boss_arena)"
+          Write-Host "Route: ue_automation=$($plan.run_ue_automation) e2e_smoke=$($plan.run_e2e_smoke)"
 
-      - name: Install Python dependencies (E2E smoke / BossArena routes only)
-        if: ${{ steps.route.outputs.run_e2e_smoke == 'true' || steps.route.outputs.run_boss_arena == 'true' }}
+      - name: Install Python dependencies (E2E smoke only)
+        if: ${{ steps.route.outputs.run_e2e_smoke == 'true' }}
         shell: pwsh
         run: uv sync --locked --extra cpu --group dev
+
+      - name: Initialize UE host profile
+        shell: pwsh
+        run: |
+          if (-not $env:UE_ROOT) { throw "UE_ROOT environment variable is not set on this runner." }
+          $project = (Resolve-Path -LiteralPath 'engine/UERLHost.uproject' -ErrorAction Stop).Path
+          uv run --no-project --python 3.11 python scripts/dev.py init --ue-root "$env:UE_ROOT" --project "$project" --no-check
 
       - name: Build UERLHostEditor
         shell: pwsh
@@ -75,19 +81,13 @@ jobs:
       - name: Run UE 5.8 Automation (Unit + Integration)
         shell: pwsh
         run: |
-          uv run --no-project --with pyyaml python scripts/run_all_tests.py --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
+          uv run --no-project --python 3.11 --with pyyaml python scripts/dev.py test all --ue-automation-only --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
 
       - name: Run Python-UE E2E smoke (Worker / Transport / Codec changes)
         if: ${{ steps.route.outputs.run_e2e_smoke == 'true' }}
         shell: pwsh
         run: |
-          uv run --no-sync python scripts/run_e2e.py --suite smoke --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
-
-      - name: Run BossArena E2E (BossArena C++ changes)
-        if: ${{ steps.route.outputs.run_boss_arena == 'true' }}
-        shell: pwsh
-        run: |
-          uv run --no-sync python scripts/run_e2e.py --suite boss-arena --no-progress --timeout 1200 --output-dir artifacts/ci-ue-run
+          uv run --no-sync python scripts/dev.py test e2e --suite smoke --no-progress --timeout 600 --output-dir artifacts/ci-ue-run
 
       - name: Upload UE verification artifacts
         if: always()

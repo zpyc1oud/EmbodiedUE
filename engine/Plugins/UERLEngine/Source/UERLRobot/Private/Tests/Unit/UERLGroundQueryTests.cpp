@@ -61,7 +61,6 @@ bool FUERLGroundQueryBindingsTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// The engine cube is 100 cm wide. These top surfaces are exactly 0 and 50 cm.
 	AActor* Floor = UERLGroundQueryTest::SpawnWorldStaticBox(*World, FVector(0.0, 0.0, -25.0), FVector(10.0, 10.0, 0.5));
 	AActor* Step = UERLGroundQueryTest::SpawnWorldStaticBox(*World, FVector(75.0, 0.0, 25.0), FVector(1.0, 1.0, 0.5));
 	if (!TestNotNull(TEXT("floor exists"), Floor) || !TestNotNull(TEXT("step exists"), Step))
@@ -203,7 +202,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 	UWorld* World = Scene->GetWorld();
 	if (!TestNotNull(TEXT("world"), World)) { return false; }
 
-	// Non-WorldStatic dynamic platform: ignores ECC_WorldStatic, blocks ECC_GameTraceChannel1.
 	AActor* DynamicGround = UERLGroundQueryTest::SpawnWorldStaticBox(*World, FVector(0.0, 0.0, -25.0), FVector(10.0, 10.0, 0.5));
 	if (!TestNotNull(TEXT("dynamic ground actor"), DynamicGround)) { return false; }
 	UStaticMeshComponent* DynamicComp = Cast<UStaticMeshComponent>(DynamicGround->GetRootComponent());
@@ -212,7 +210,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 	DynamicComp->SetCollisionResponseToAllChannels(ECR_Ignore);
 	DynamicComp->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 
-	// Robot owner carrying a shell above ground that blocks ECC_GameTraceChannel1, testing IgnoredActor exclusion.
 	AActor* RobotOwner = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
 	USkeletalMeshComponent* RobotMesh = NewObject<USkeletalMeshComponent>(RobotOwner);
 	if (USkeletalMesh* CartPoleMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole")))
@@ -240,7 +237,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// 1. QueryUERLGroundHit uses GroundTraceChannel and ignores RobotOwner.
 	TArray<FHitResult> Scratch;
 	FUERLGroundQueryContext Query;
 	Query.CollisionProfile = Plan.Profile(0);
@@ -258,7 +254,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("unmatched channel misses the dynamic floor"),
 		QueryUERLGroundHit(Query, *World, FVector(0.0, 0.0, 200.0), FVector(0.0, 0.0, -200.0), TEXT("channel-test"), Hit, Error));
 
-	// 2. MeasureUERLWorldStaticClearanceMeters uses GroundTraceChannel and ignores RobotOwner.
 	double ClearanceMeters = 0.0;
 	TestTrue(TEXT("clearance probe hits dynamic floor on ECC_GameTraceChannel1"),
 		MeasureUERLWorldStaticClearanceMeters(*World, FVector(0.0, 0.0, 100.0), FVector::UpVector, ClearanceMeters, Error, RobotOwner, ECC_GameTraceChannel1));
@@ -266,7 +261,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("clearance probe misses on ignored ECC_WorldStatic"),
 		MeasureUERLWorldStaticClearanceMeters(*World, FVector(0.0, 0.0, 100.0), FVector::UpVector, ClearanceMeters, Error, RobotOwner, ECC_WorldStatic));
 
-	// 3. uerl.ray_ground binds and samples in deployment without explicit ground actors.
 	FUERLInputSpec Spec;
 	Spec.Name = TEXT("scan");
 	Spec.ProviderId = TEXT("uerl.ray_ground");
@@ -290,7 +284,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 		Transform = FTransform(FQuat::Identity, FVector(0.0, 0.0, 100.0));
 		return true;
 	});
-	// Explicitly empty SceneBindings map tests DeploymentWorldStatic binding without InputGroundActors.
 	FUERLCompiledInputSet DeployInputs;
 	TestTrue(TEXT("deployment uerl.ray_ground binds with empty SceneBindings"),
 		DeployInputs.Bind(Registry, {Spec}, {DeployBinding}, Error));
@@ -308,7 +301,6 @@ bool FUERLDeploymentGroundChannelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("sampled relative height is -1.0m"),
 		RayValues.Num() == 1 && FMath::IsNearlyEqual(RayValues[0], -1.0f, 1.0e-4f));
 
-	// 4. TrainingOwned with empty ground actors must still fail loudly.
 	FUERLInputSlotBinding TrainBinding = DeployBinding;
 	TrainBinding.Slot.TerrainQueryPurpose = EUERLTerrainQueryPurpose::TrainingOwned;
 	FUERLCompiledInputSet TrainInputs;

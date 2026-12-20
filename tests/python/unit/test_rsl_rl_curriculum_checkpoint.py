@@ -1,5 +1,3 @@
-"""Verify curriculum state rides inside every RSL-RL checkpoint."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -8,15 +6,15 @@ from unittest.mock import Mock
 import pytest
 from rsl_rl.runners import OnPolicyRunner
 
-from uerl.core.direct.curriculum import CurriculumManager
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
-from uerl.tasks.phantomx.config import PhantomXCommandConfig, PhantomXCurriculumConfig
-from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
-from uerl.training.rsl_rl.runner import UERLOnPolicyRunner
+from kinegen.core.direct.curriculum import CurriculumManager
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.tasks.phantomx.config import PhantomXCommandConfig, PhantomXCurriculumConfig
+from kinegen.tasks.phantomx.curriculum import PhantomXCommandCurriculum
+from kinegen.training.rsl_rl.runner import KineGenOnPolicyRunner
 
 
 def test_runner_saves_and_restores_curriculum_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = object.__new__(UERLOnPolicyRunner)
+    runner = object.__new__(KineGenOnPolicyRunner)
     runner.alg = Mock()
     direct_env = Mock()
     direct_env.curriculum_state_dict.return_value = {"command": {"stage": 1}}
@@ -35,7 +33,7 @@ def test_runner_saves_and_restores_curriculum_state(monkeypatch: pytest.MonkeyPa
         map_location: str | None = None,
     ) -> dict[str, object]:
         del path, load_cfg, strict, map_location
-        return {"uerl_curriculum": {"command": {"stage": 1}}}
+        return {"kinegen_curriculum": {"command": {"stage": 1}}}
 
     monkeypatch.setattr(OnPolicyRunner, "save", fake_save)
     monkeypatch.setattr(OnPolicyRunner, "load", fake_load)
@@ -47,17 +45,16 @@ def test_runner_saves_and_restores_curriculum_state(monkeypatch: pytest.MonkeyPa
         "path": "model.pt",
         "infos": {
             "caller": "kept",
-            "uerl_curriculum": {"command": {"stage": 1}},
+            "kinegen_curriculum": {"command": {"stage": 1}},
         },
     }
-    assert infos["uerl_curriculum"] == {"command": {"stage": 1}}
+    assert infos["kinegen_curriculum"] == {"command": {"stage": 1}}
     direct_env.load_curriculum_state_dict.assert_called_once_with({"command": {"stage": 1}})
 
 
 def test_fixed_terrain_level_resume_restores_command_stage_without_terrain_term(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fixed-level Run registers no terrain term, yet resumes the command stage."""
 
     def command_term() -> PhantomXCommandCurriculum:
         return PhantomXCommandCurriculum(
@@ -79,11 +76,11 @@ def test_fixed_terrain_level_resume_restores_command_stage_without_terrain_term(
     checkpoint_curriculum = adaptive.state_dict()
     fixed_command = command_term()
     fixed = CurriculumManager({"command": fixed_command})
-    runner = object.__new__(UERLOnPolicyRunner)
+    runner = object.__new__(KineGenOnPolicyRunner)
     runner.env = Mock(direct_env=SimpleNamespace(load_curriculum_state_dict=fixed.load_state_dict))
 
     def fake_load(*_args: object, **_kwargs: object) -> dict[str, object]:
-        return {"uerl_curriculum": checkpoint_curriculum}
+        return {"kinegen_curriculum": checkpoint_curriculum}
 
     monkeypatch.setattr(OnPolicyRunner, "load", fake_load)
 
@@ -96,9 +93,8 @@ def test_fixed_terrain_level_resume_restores_command_stage_without_terrain_term(
 
 
 def test_runner_freezes_loaded_observation_normalization() -> None:
-    """Disable updates while preserving each model's loaded normalizer object."""
 
-    runner = object.__new__(UERLOnPolicyRunner)
+    runner = object.__new__(KineGenOnPolicyRunner)
     actor = SimpleNamespace(obs_normalization=True)
     critic = SimpleNamespace(obs_normalization=True)
     runner.alg = SimpleNamespace(actor=actor, critic=critic)

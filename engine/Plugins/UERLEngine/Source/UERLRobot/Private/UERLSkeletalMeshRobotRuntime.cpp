@@ -10,6 +10,23 @@
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 
+const TCHAR* FUERLSkeletalMeshRuntimeActuator::InvalidField() const
+{
+	if (JointName.IsNone()) { return TEXT("joint"); }
+	if (UERLJointAxis(Coordinate).IsEmpty()) { return TEXT("coordinate"); }
+	if (Axis != UERLJointAxis(Coordinate)) { return TEXT("axis"); }
+	const bool bPosition = TargetMode == TEXT("position");
+	if (!bPosition && TargetMode != TEXT("effort")) { return TEXT("target_mode"); }
+	const bool bLinear = Coordinate.StartsWith(TEXT("linear_"));
+	const TCHAR* ExpectedUnit = bPosition ? (bLinear ? TEXT("m") : TEXT("rad")) : (bLinear ? TEXT("N") : TEXT("N*m"));
+	if (Unit != ExpectedUnit) { return TEXT("unit"); }
+	if (!FMath::IsFinite(Stiffness) || (bPosition ? Stiffness <= 0.0 : Stiffness != 0.0)) { return TEXT("stiffness"); }
+	if (!FMath::IsFinite(Damping) || Damping < 0.0 || (!bPosition && Damping == 0.0)) { return TEXT("damping"); }
+	if (!FMath::IsFinite(EffortLimit) || EffortLimit <= 0.0) { return TEXT("effort_limit"); }
+	if (!FMath::IsFinite(DefaultPosition)) { return TEXT("default_position"); }
+	return nullptr;
+}
+
 namespace UERLSkeletalMeshRobotRuntimeDetail
 {
 	const FUERLJointTopology* FindJoint(const FUERLRobotTopology& Topology, FName Name, int32& OutIndex)
@@ -102,18 +119,25 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 				OutError = FString::Printf(TEXT("in-game robot has no scalar joint '%s'"), *Source.JointName.ToString());
 				return false;
 			}
+			if (const TCHAR* Field = Source.InvalidField())
+			{
+				OutError = FString::Printf(TEXT("actuators[%d].%s is invalid"), ActuatorIndex, Field);
+				return false;
+			}
+			if (Source.Coordinate != UERLJointCoordinateName(Joint->Coordinate))
+			{
+				OutError = FString::Printf(TEXT("actuators[%d].coordinate for '%s' differs from mesh: expected %s, got %s"),
+					ActuatorIndex, *Source.JointName.ToString(), UERLJointCoordinateName(Joint->Coordinate), *Source.Coordinate);
+				return false;
+			}
 			FUERLActuatorConfig& Actuator = InOutProviderConfig.Actuators.AddDefaulted_GetRef();
 			Actuator.Index = ActuatorIndex;
 			Actuator.JointIndex = JointIndex;
 			Actuator.JointName = Source.JointName;
-			Actuator.CoordinateType = Joint->CoordinateType == EUERLJointCoordinateType::Revolute
-				? TEXT("revolute") : TEXT("prismatic");
-			Actuator.Coordinate = UERLJointCoordinateName(Joint->Coordinate);
-			const bool bPositionTarget = Source.Stiffness > 0.0;
-			Actuator.TargetMode = bPositionTarget ? TEXT("position") : TEXT("effort");
-			Actuator.Unit = bPositionTarget
-				? UERLJointCoordinateUnit(Joint->CoordinateType)
-				: Joint->CoordinateType == EUERLJointCoordinateType::Prismatic ? TEXT("N") : TEXT("N*m");
+			Actuator.CoordinateType = UERLJointCoordinateTypeName(Joint->CoordinateType);
+			Actuator.Coordinate = Source.Coordinate;
+			Actuator.TargetMode = Source.TargetMode;
+			Actuator.Unit = Source.Unit;
 			Actuator.Stiffness = Source.Stiffness;
 			Actuator.Damping = Source.Damping;
 			Actuator.EffortLimit = Source.EffortLimit;
@@ -194,8 +218,6 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 			}
 			OutSources = InOutHostInputs.SourceFields();
 		}
-		// The combined binding also owns actuator columns. With input-only observations,
-		// bind the selected output schema while collecting no Robot state columns.
 		for (const FUERLFieldDescriptor& Field : OutSources.IsEmpty() ? OutSelectedStateFields : OutSources)
 		{
 			OutSchema.StateFields.Add({ Field, OutSchema.StateWidth });
@@ -234,9 +256,6 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 			&& Config.ClaimedMesh->GetOwner()->GetRootComponent() == Config.ClaimedMesh;
 		if (!Topology.bFixedBase && Config.bClaimAuthoredActor && Config.ClaimedMesh && !bClaimedRootIsActorRoot)
 		{
-			// Non-root claimed resets use the preserved Owner frame, not the ground frame.
-			// Keep ReferenceReset ground-relative for later pose resets, but express
-			// this initial world placement locally so clearance is not added twice.
 			const AActor* Owner = Config.ClaimedMesh->GetOwner();
 			const FQuat OwnerFrameRotation =
 				FRotator(0.0f, Owner->GetActorRotation().Yaw, 0.0f).Quaternion();
@@ -251,7 +270,6 @@ namespace UERLSkeletalMeshRobotRuntimeDetail
 		}
 		else if (!Topology.bFixedBase && bClaimedRootIsActorRoot)
 		{
-			// Root-owned claimed Pawn: preserve its initial authored yaw on the measured ground plane.
 			FUERLResetRow& InitialRow = OutInitialReset.Rows[0];
 			const FQuat AlignToGround = FQuat::FindBetweenNormals(
 				FVector::UpVector, Config.GroundNormal.GetSafeNormal());
@@ -305,7 +323,6 @@ public:
 	int32 SourceWidth = 0;
 	TArray<FUERLFieldDescriptor> SelectedStateFields;
 	TArray<float> State;
-	TArray<float> Actions;
 	int32 StateWidth = 0;
 	int32 ActuatorCount = 0;
 };
@@ -341,7 +358,6 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	ProviderConfig.PlacementTransform = Config.PlacementTransform;
 	ProviderConfig.bHasPlacementTransform = Config.bHasPlacementTransform;
 	ProviderConfig.Scalars.Add(UERLGenericRobot::ClaimAuthoredActor, Config.bClaimAuthoredActor ? 1.0 : 0.0);
-	// Deployment runs several synchronous Chaos substeps per game frame.
 	ProviderConfig.Scalars.Add(UERLGenericRobot::SolverStepCommands, 1.0);
 
 	FUERLProviderConfig ReflectionConfig;
@@ -437,7 +453,6 @@ bool FUERLSkeletalMeshRobotRuntime::Initialize(
 	Impl->ActuatorCount = Schema.ActionWidth;
 	Impl->SelectedStateFields = MoveTemp(SelectedStateFields);
 	Impl->State.SetNumZeroed(Impl->SourceWidth);
-	Impl->Actions.SetNumZeroed(Impl->ActuatorCount);
 	return true;
 }
 
@@ -521,6 +536,10 @@ bool FUERLSkeletalMeshRobotRuntime::CollectState(TArray<float>& OutState, FStrin
 		FUERLNamedStateWriter Writer(Impl->Binding, {Impl->State.GetData(), 1, Impl->SourceWidth});
 		if (!Impl->Robot->TryCollectState({0}, Writer, OutError)) { return false; }
 	}
+	else if (!Impl->Robot->RefreshPhysicsState({0}, OutError))
+	{
+		return false;
+	}
 	if (Impl->Inputs->IsActive())
 	{
 		FUERLSolverClockSnapshot Clock;
@@ -544,9 +563,6 @@ bool FUERLSkeletalMeshRobotRuntime::GetPrimaryActorTransform(FTransform& OutTran
 
 USkeletalMeshComponent* FUERLSkeletalMeshRobotRuntime::GetControlledMeshComponent() const
 {
-	// The spawned robot owns a separate actor whose root body already drives its
-	// component (SimulationUpatesComponentTransform), so only the claimed mesh
-	// needs an explicit sync target.
 	return Impl && Impl->ClaimedMesh.IsValid() ? Impl->ClaimedMesh.Get() : nullptr;
 }
 
@@ -559,12 +575,7 @@ bool FUERLSkeletalMeshRobotRuntime::ApplyActuatorTargets(
 		OutError = TEXT("in-game SkeletalMesh robot target width does not match its actuators");
 		return false;
 	}
-	Impl->Actions.SetNumUninitialized(Targets.Num());
-	FMemory::Memcpy(Impl->Actions.GetData(), Targets.GetData(), Targets.Num() * sizeof(float));
-	const FUERLNamedActionReader Reader(
-		Impl->Binding,
-		{ Impl->Actions.GetData(), 1, Impl->ActuatorCount });
-	return Impl->Robot->ApplyCommands(Reader, OutError);
+	return UERLGenericRobot::ApplyActuatorTargets(*Impl->Robot, Targets, OutError);
 }
 
 bool FUERLSkeletalMeshRobotRuntime::SetTorqueScale(float Scale, FString& OutError)
@@ -671,7 +682,6 @@ bool FUERLSkeletalMeshRobotRuntime::ReconfigureInPlace(
 	Impl->ActuatorCount = Schema.ActionWidth;
 	Impl->SelectedStateFields = MoveTemp(SelectedStateFields);
 	Impl->State.SetNumZeroed(Impl->SourceWidth);
-	Impl->Actions.SetNumZeroed(Impl->ActuatorCount);
 	if (!Impl->ReferenceReset.Rows.IsEmpty())
 	{
 		FUERLResetRow& RefRow = Impl->ReferenceReset.Rows[0];
@@ -705,7 +715,6 @@ bool FUERLSkeletalMeshRobotRuntime::ResetToReferencePose(FString& OutError)
 		{
 			return false;
 		}
-		// Start just above the root like StartPolicy so a ceiling cannot become the ground.
 		const FVector TraceStart = CurrentTransform.GetLocation() + FVector::UpVector * 10.0;
 		const FVector TraceEnd = CurrentTransform.GetLocation() - FVector::UpVector * 10000.0;
 		FCollisionQueryParams QueryParams(FCollisionQueryParams::DefaultQueryParam);
@@ -749,8 +758,6 @@ bool FUERLSkeletalMeshRobotRuntime::ResetToReferencePose(FString& OutError)
 			&& (!ClaimedOwner || ClaimedOwner->GetRootComponent() != Impl->ClaimedMesh.Get());
 		if (bPreservesOwnerFrame)
 		{
-			// A non-root claimed mesh keeps its Owner transform intact, so
-			// express the desired world pose in the Owner slot frame instead.
 			const AActor* Owner = ClaimedOwner;
 			if (!Owner)
 			{
@@ -816,7 +823,6 @@ void FUERLSkeletalMeshRobotRuntime::Reset()
 		Impl->Binding.Reset();
 		Impl->SelectedStateFields.Reset();
 		Impl->State.Reset();
-		Impl->Actions.Reset();
 		Impl->StateWidth = 0;
 		Impl->ActuatorCount = 0;
 	}
@@ -835,6 +841,11 @@ int32 FUERLSkeletalMeshRobotRuntime::ActuatorCount() const
 bool FUERLSkeletalMeshRobotRuntime::IsInitialized() const
 {
 	return Impl->Robot.IsValid();
+}
+
+bool FUERLSkeletalMeshRobotRuntime::IsLiveBindingValid() const
+{
+	return Impl && Impl->Robot.IsValid() && Impl->World.IsValid() && Impl->Robot->IsLiveBindingValid();
 }
 
 FName FUERLSkeletalMeshRobotRuntime::GetRootBodyName() const

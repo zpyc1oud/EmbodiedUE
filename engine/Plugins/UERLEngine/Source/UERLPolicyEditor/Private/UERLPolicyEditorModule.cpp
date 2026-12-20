@@ -1,6 +1,14 @@
 #include "Modules/ModuleManager.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
+#include "DesktopPlatformModule.h"
+#include "IAssetTools.h"
+#include "IDesktopPlatform.h"
+#include "Misc/Paths.h"
+#include "ObjectTools.h"
+#include "UObject/Package.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -70,6 +78,40 @@ namespace
 		GEditor->SelectNone(false, true);
 		GEditor->SelectActor(Spawned, true, true);
 		NotifyMenuAction(TEXT("Spawned AUERLRobotPawn. Assign RobotMesh and DefaultBehavior in Details."), true);
+	}
+
+	void ImportOnnxPolicy()
+	{
+		IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
+		TArray<FString> Files;
+		if (!Desktop || !Desktop->OpenFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+			TEXT("Import ONNX Policy"), FPaths::ProjectDir(), TEXT(""),
+			TEXT("ONNX Policy (*.onnx)|*.onnx"), EFileDialogFlags::None, Files) || Files.IsEmpty())
+		{
+			return;
+		}
+
+		FString PackageName;
+		FString AssetName;
+		const FString BaseName = ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(Files[0]));
+		FAssetToolsModule::GetModule().Get().CreateUniqueAssetName(
+			TEXT("/Game/Policies/") + BaseName, TEXT(""), PackageName, AssetName);
+		UPackage* Package = CreatePackage(*PackageName);
+		bool bCanceled = false;
+		UUERLPolicyArtifactFactory* Factory = NewObject<UUERLPolicyArtifactFactory>();
+		UObject* Asset = Package ? Factory->FactoryCreateFile(
+			UUERLPolicyAsset::StaticClass(), Package, FName(*AssetName), RF_Public | RF_Standalone,
+			Files[0], nullptr, GWarn, bCanceled) : nullptr;
+		if (!Asset)
+		{
+			NotifyMenuAction(TEXT("Policy import failed. Check the Output Log for ONNX validation errors."), false);
+			return;
+		}
+		FAssetRegistryModule::AssetCreated(Asset);
+		Package->MarkPackageDirty();
+		GEditor->SyncBrowserToObjects(TArray<UObject*>{Asset});
+		NotifyMenuAction(FString::Printf(TEXT("Imported %s. Save the asset to keep it."), *PackageName), true);
 	}
 
 	void RunProjectCheckFromMenu()
@@ -199,14 +241,20 @@ private:
 			return;
 		}
 		FToolMenuSection& Section = ToolsMenu->FindOrAddSection(TEXT("UERL"));
-		Section.Label = NSLOCTEXT("UERL", "ToolsSectionLabel", "EmbodiedUE");
+		Section.Label = NSLOCTEXT("UERL", "ToolsSectionLabel", "KineGen");
 		Section.AddSubMenu(
 			TEXT("UERLToolsSubMenu"),
-			NSLOCTEXT("UERL", "ToolsSubMenuLabel", "EmbodiedUE (UERL)"),
+			NSLOCTEXT("UERL", "ToolsSubMenuLabel", "KineGen (UERL)"),
 			NSLOCTEXT("UERL", "ToolsSubMenuTooltip", "Autonomous robot Pawns, health diagnostics, physics settings diff, and behavior preview."),
 			FNewToolMenuDelegate::CreateLambda([](UToolMenu* SubMenu)
 			{
 				FToolMenuSection& SubSection = SubMenu->FindOrAddSection(TEXT("UERLActions"));
+				SubSection.AddMenuEntry(
+					TEXT("ImportOnnxPolicy"),
+					NSLOCTEXT("UERL", "ImportOnnxEntry", "Import ONNX Policy..."),
+					NSLOCTEXT("UERL", "ImportOnnxTooltip", "Create a policy asset in /Game/Policies from an ONNX model with deployment metadata."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateStatic(&ImportOnnxPolicy)));
 				SubSection.AddMenuEntry(
 					TEXT("SpawnAutonomousRobotPawn"),
 					NSLOCTEXT("UERL", "SpawnPawnEntry", "Spawn Autonomous Robot Pawn (AUERLRobotPawn)"),

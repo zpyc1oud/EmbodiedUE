@@ -1,11 +1,9 @@
-"""Verify atomic Run Manifest recording at the filesystem boundary."""
-
 from pathlib import Path
 
 import pytest
 
-from uerl import ResolvedRunConfig, SessionConfig
-from uerl.core.config import (
+from kinegen import ResolvedRunConfig, SessionConfig
+from kinegen.core.config import (
     DirectTaskConfig,
     LoggingConfig,
     RslRlRunnerConfig,
@@ -13,14 +11,13 @@ from uerl.core.config import (
     RunRecorder,
     WorkerConfig,
 )
-from uerl.core.config import manifest as manifest_module
-from uerl.core.config.manifest import capture_git_identity
-from uerl.core.config.snapshot import resolved_config_from_yaml
-from uerl.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.config import manifest as manifest_module
+from kinegen.core.config.manifest import capture_git_identity
+from kinegen.core.config.snapshot import resolved_config_from_yaml
+from kinegen.core.config.yaml_loader import load_unique_yaml
 
 
 def _config() -> ResolvedRunConfig:
-    """Build a complete resolved Config for Manifest tests."""
 
     return ResolvedRunConfig(
         task_id="task",
@@ -30,7 +27,7 @@ def _config() -> ResolvedRunConfig:
             environment_id="environment",
             robot_id="robot",
             robot_config_path=Path("cartpole"),
-            terrain_config_path=Path("phantomx/terrain_continuous.yaml"),
+            terrain_config_path=Path("cartpole/terrain_flat.yaml"),
             run_seed=7,
         ),
         task=DirectTaskConfig(state_requirements=("state.value",)),
@@ -41,7 +38,6 @@ def _config() -> ResolvedRunConfig:
 
 
 def _manifest(run_directory: Path) -> RunManifest:
-    """Build a Manifest whose contract is independent of its output directory."""
 
     return RunManifest(
         resolved_config=_config(),
@@ -67,7 +63,7 @@ def test_manifest_identity_excludes_only_local_run_directory(tmp_path: Path) -> 
     first_payload = load_unique_yaml((first_directory / "manifest.yaml").read_text(encoding="utf-8"))
     assert isinstance(first_payload, dict)
     assert first_payload["resolved_config"]["worker"]["robot_config_path"] == "cartpole"
-    assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == ("phantomx/terrain_continuous.yaml")
+    assert first_payload["resolved_config"]["worker"]["terrain_config_path"] == "cartpole/terrain_flat.yaml"
     assert first_payload["git_identity"] == {
         "commit": "a" * 40,
         "ref": "feature/test",
@@ -89,7 +85,6 @@ def test_capture_git_identity_reads_the_source_checkout_outside_current_director
 
 
 def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> None:
-    """Write resolved Config and Manifest as YAML with complete fields."""
 
     run_directory = tmp_path / "run"
     recorder = RunRecorder(run_directory)
@@ -106,7 +101,7 @@ def test_manifest_and_resolved_config_are_written_as_yaml(tmp_path: Path) -> Non
     assert config_payload["task_id"] == "task"
     assert not (run_directory / "resolved_config.json").exists()
     assert not (run_directory / "manifest.json").exists()
-    print(f"[VERIFY] VC-002: yaml_config_and_manifest=WRITTEN hash={manifest_hash}")
+    print(f"[VERIFY] yaml_config_and_manifest=WRITTEN hash={manifest_hash}")
 
 
 @pytest.mark.parametrize("enclosing_checkout", [False, True], ids=["outside-checkout", "inside-unrelated-checkout"])
@@ -117,8 +112,8 @@ def test_installed_framework_records_package_identity_without_using_enclosing_gi
 ) -> None:
     root = Path(__file__).resolve().parents[3] if enclosing_checkout else tmp_path
     monkeypatch.setattr(manifest_module, "_SOURCE_REPOSITORY_ROOT", root)
-    monkeypatch.setattr(manifest_module, "__file__", str(root / "installed/uerl/core/config/manifest.py"))
+    monkeypatch.setattr(manifest_module, "__file__", str(root / "installed/kinegen/core/config/manifest.py"))
 
     identity = capture_git_identity()
 
-    assert identity == {"commit": "unavailable", "ref": "package:ue-rl-engine==0.1.0", "dirty": False}
+    assert identity == {"commit": "unavailable", "ref": "package:kinegen==0.1.0", "dirty": False}

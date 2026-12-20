@@ -129,8 +129,6 @@ namespace
 
 	const USceneComponent* ResolveBlueprintRootTemplate(const UClass* HostClass)
 	{
-		// Check the most-derived CDO first so inherited native roots with Blueprint-overridden
-		// properties (such as AUERLRobotPawn::RobotMesh->SkeletalMesh) are inspected directly.
 		if (const AActor* DerivedCDO = HostClass ? Cast<AActor>(HostClass->GetDefaultObject(false)) : nullptr)
 		{
 			if (const USceneComponent* DerivedRoot = DerivedCDO->GetRootComponent())
@@ -139,7 +137,6 @@ namespace
 			}
 		}
 
-		// For Blueprints inheriting Actor/Pawn with no native RootComponent, inspect SCS RootNodes.
 		TArray<const UClass*> ClassChain;
 		for (const UClass* Cursor = HostClass; Cursor && Cursor->IsChildOf(AActor::StaticClass()); Cursor = Cursor->GetSuperClass())
 		{
@@ -359,9 +356,9 @@ bool UERLPolicyEditorChecks::EvaluatePackagingReadiness(
 	OutMessage = TEXT(
 		"this is a Blueprint-only project and no prebuilt UnrealGame UERL binaries exist; "
 		"packaging with an installed engine will fail at startup with 'UERLInterface could not be found'. "
-		"Add any empty C++ class via Tools > New C++ Class, or run 'uerl deploy --project <dir> --init-cpp-target', "
+		"Add any empty C++ class via Tools > New C++ Class, or run 'kinegen deploy --project <dir> --init-cpp-target', "
 		"so UAT links the plugin into the game target. "
-		"scripts/package_plugin.py only distributes editor/static plugin libraries and does not replace a C++ Game Target");
+		"python scripts/dev.py build plugin only distributes editor/static plugin libraries and does not replace a C++ Game Target");
 	return false;
 }
 
@@ -669,7 +666,7 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 		FString Error;
 		if (!Asset->LoadArtifact(Parsed, Error))
 		{
-			continue; // bytes issues are reported by CollectArtifactIssues
+			continue;
 		}
 		const FUERLPhysicsGateReport Gate = CheckDeployPhysicsRequirements(Snapshot, Parsed.Timing(), true);
 		if (Gate.Tier == EUERLPhysicsCompatibilityTier::Ready)
@@ -680,9 +677,8 @@ int32 UERLPolicyEditorChecks::CollectDeployPhysicsIssues(UWorld& World, TArray<F
 		Issue.Category = FName(TEXT("DeployPhysics"));
 		Issue.PhysicsTier = Gate.Tier;
 		Issue.Message = FString::Printf(
-			TEXT("[%s] %s: %s. Optional project tuning in Config/DefaultEngine.ini under [/Script/Engine.PhysicsSettings]: "
-				"either Async Physics (bTickPhysicsAsync=True, AsyncFixedTimeStepSize <= artifact physics_dt) "
-				"or Synchronous Substepping (bSubstepping=True, MaxSubstepDeltaTime <= artifact physics_dt, MaxSubsteps covering artifact DtMax). "
+			TEXT("[%s] %s: %s. Recommended project tuning in Config/DefaultEngine.ini under [/Script/Engine.PhysicsSettings]: "
+				"Synchronous Substepping (bTickPhysicsAsync=False, bSubstepping=True, MaxSubstepDeltaTime <= artifact physics_dt, MaxSubsteps covering artifact DtMax). "
 				"Policies still run in non-strict mode when tier is TimingWarning or InstabilityRisk."),
 			FUERLPhysicsGateReport::TierToString(Gate.Tier),
 			*Asset->GetPathName(),

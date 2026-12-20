@@ -1,5 +1,3 @@
-"""Unit tests for Stage 1D multi-worker sessions, log isolation, and standalone launch args."""
-
 from __future__ import annotations
 
 import threading
@@ -12,9 +10,9 @@ from typing import Any, cast
 import pytest
 import torch
 
-from uerl import ConfigError, ProtocolError, ResolvedRunConfig, SessionConfig, SessionError
-from uerl.core.codec import InitializeDescription
-from uerl.core.config import (
+from kinegen import ConfigError, ProtocolError, ResolvedRunConfig, SessionConfig, SessionError
+from kinegen.core.codec import InitializeDescription
+from kinegen.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
@@ -22,21 +20,21 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
-from uerl.core.config.robot import ObsType, RobotSpec, RobotTopology
-from uerl.core.config.snapshot import decode_worker_args
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.types import (
+from kinegen.core.config.robot import ObsType, RobotSpec, RobotTopology
+from kinegen.core.config.snapshot import decode_worker_args
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.types import (
     InitialState,
     PhysicalCommandBatch,
     PostResetState,
     SessionSchema,
     TransitionState,
 )
-from uerl.core.mdp.lib.events import EventEffect
-from uerl.runtime.session.multi_worker import MultiWorkerDirectSession, partition_slot_ranges
-from uerl.runtime.session.process import PopenFactory
-from uerl.runtime.session.worker import UERLSession
-from uerl.training.configuration import build_launch_overrides
+from kinegen.core.mdp.lib.events import EventEffect
+from kinegen.host.launch import build_launch_overrides
+from kinegen.runtime.session.multi_worker import MultiWorkerDirectSession, partition_slot_ranges
+from kinegen.runtime.session.process import PopenFactory
+from kinegen.runtime.session.worker import KineGenSession
 
 
 def _robot_spec() -> RobotSpec:
@@ -64,7 +62,7 @@ def _config(
     worker_args: tuple[str, ...] = ("/Engine/Maps/Entry", "-uerlport=11111"),
 ) -> ResolvedRunConfig:
     return ResolvedRunConfig(
-        task_id="UERL-Test-v0",
+        task_id="KineGen-Test",
         task_version="1.0.0",
         session=SessionConfig(
             mode=mode,
@@ -235,8 +233,8 @@ def test_build_launch_overrides_handles_editor_and_standalone_binaries(tmp_path:
 def test_session_open_omits_perf_log_by_default_and_supports_opt_in(tmp_path: Path) -> None:
     import json
 
-    from uerl.core.direct.profiling import StageProfiler
-    from uerl.runtime.session.process import WorkerProcessController
+    from kinegen.core.direct.profiling import StageProfiler
+    from kinegen.runtime.session.process import WorkerProcessController
 
     launched: list[list[str]] = []
 
@@ -262,7 +260,7 @@ def test_session_open_omits_perf_log_by_default_and_supports_opt_in(tmp_path: Pa
     default_cfg = _config(default_dir)
     assert default_cfg.logging.enable_perf_log is False
     controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
-    session = UERLSession.open(default_cfg, process_controller=controller, bridge_factory=lambda _c: _FakeBridge())  # type: ignore[arg-type]
+    session = KineGenSession.open(default_cfg, process_controller=controller, bridge_factory=lambda _c: _FakeBridge())  # type: ignore[arg-type]
     session.close("done")
 
     assert len(launched) == 1
@@ -277,7 +275,7 @@ def test_session_open_omits_perf_log_by_default_and_supports_opt_in(tmp_path: Pa
         logging=LoggingConfig(run_directory=cfg_opt_in_dir, enable_perf_log=True),
     )
     cfg_controller = WorkerProcessController(popen_factory=cast(PopenFactory, popen))
-    cfg_session = UERLSession.open(
+    cfg_session = KineGenSession.open(
         cfg_opt_in,
         process_controller=cfg_controller,
         bridge_factory=lambda _c: _FakeBridge(),  # type: ignore[arg-type]
@@ -371,7 +369,6 @@ def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path)
     assert all(dec == 4 for i in range(4) for _, dec in adapters[i].step_calls)
     assert session.last_step_timing["server_total_ms"] == 4.0
 
-    # Sparse reset touching ONLY worker 0 (idx 1) and worker 2 (idx 6)
     mask = torch.zeros(10, dtype=torch.bool)
     mask[1] = True
     mask[6] = True
@@ -386,12 +383,10 @@ def test_multi_worker_session_step_sparse_reset_events_and_close(tmp_path: Path)
     assert post.episode_index[6].item() == 13
     assert post.episode_index[3].item() == 2
 
-    # All-False reset touches zero workers
     empty_post = session.reset(torch.zeros(10, dtype=torch.bool))
     assert len(adapters[0].reset_calls) == 1
     assert torch.equal(empty_post.episode_index, post.episode_index)
 
-    # Apply event touching worker 1 (idx 4) and worker 3 (idx 9) with terrain_levels remapping
     evt_mask = torch.zeros(10, dtype=torch.bool)
     evt_mask[4] = True
     evt_mask[9] = True
@@ -442,8 +437,8 @@ def test_multi_worker_rejects_heterogeneous_worker_specs(tmp_path: Path) -> None
 
 
 def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from uerl import training
-    from uerl.cli import train as train_cli
+    from kinegen import training
+    from kinegen.cli import train as train_cli
 
     captured: list[dict[str, Any]] = []
 
@@ -462,7 +457,7 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
     rc = train_cli.main(
         [
             "--task",
-            "UERL-PhantomX-Walk-v0",
+            "KineGen-PhantomX-Walk",
             "--num-envs",
             "16",
             "--num-workers",
@@ -480,8 +475,6 @@ def test_cli_train_wires_num_workers(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 class _BlockingFaultWorker(_FakeWorkerSession):
-    """Fake worker that either fails immediately or blocks until close() interrupts it."""
-
     def __init__(
         self,
         config: ResolvedRunConfig,
@@ -584,23 +577,21 @@ def test_multi_worker_fails_fast_aborts_blocked_sibling_and_rejects_subsequent_c
     with pytest.raises(SessionError, match="failed"):
         session.reset(torch.zeros(4, dtype=torch.bool))
 
-    # Closing an already-failed session is an idempotent no-op.
     session.close("done")
     assert workers[0].close_calls == ["multi_worker_fault"]
     assert workers[1].close_calls == ["multi_worker_fault"]
 
 
 def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention(tmp_path: Path) -> None:
-    """Aborting a live UERLSession unblocks SocketTransport.recv() immediately with no lock contention."""
     import socket
     import subprocess
 
-    from uerl.core.codec.frames import HEADER_SIZE, HELLO, PROTOCOL, RESPONSE, FrameHeader
-    from uerl.core.codec.json import canonical_json
-    from uerl.core.codec.session import SocketBridgeSession
-    from uerl.core.codec.transport import SocketTransport
-    from uerl.runtime.session.process import WorkerProcessController
-    from uerl.runtime.session.worker import SessionState
+    from kinegen.core.codec.frames import HEADER_SIZE, HELLO, PROTOCOL, RESPONSE, FrameHeader
+    from kinegen.core.codec.json import canonical_json
+    from kinegen.core.codec.session import SocketBridgeSession
+    from kinegen.core.codec.transport import SocketTransport
+    from kinegen.runtime.session.process import WorkerProcessController
+    from kinegen.runtime.session.worker import SessionState
 
     client_sock, server_sock = socket.socketpair()
     request_received = threading.Event()
@@ -637,7 +628,6 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
             )
             server_sock.sendall(resp_header.pack() + hello_body)
 
-            # Read the subsequent Describe request and intentionally hold the socket open without replying.
             next_header_bytes = _recv_exact(server_sock, HEADER_SIZE)
             if len(next_header_bytes) == HEADER_SIZE:
                 next_header = FrameHeader.unpack(next_header_bytes)
@@ -677,7 +667,7 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
             popen_factory=cast(PopenFactory, lambda _args, **_kw: hung_proc),
             close_timeout_s=5.0,
         )
-        session = UERLSession.open(
+        session = KineGenSession.open(
             cfg,
             process_controller=controller,
             bridge_factory=lambda _c: SocketBridgeSession(
@@ -701,7 +691,6 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
         worker_thread = threading.Thread(target=_blocked_describe, daemon=True)
         worker_thread.start()
         assert request_received.wait(timeout=2.0)
-        # Allow the worker thread to enter SocketTransport.recv().
         time.sleep(0.02)
 
         start = time.perf_counter()
@@ -728,7 +717,7 @@ def test_real_socket_session_abort_unblocks_blocked_recv_without_lock_contention
 
 
 def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Path) -> None:
-    from uerl.runtime.session.process import WorkerProcessController
+    from kinegen.runtime.session.process import WorkerProcessController
 
     launched_args: list[list[str]] = []
     bridge_ports: list[int] = []
@@ -783,7 +772,6 @@ def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Pa
         bridge_ports.append(cfg.port)
         return _FakeBridge()
 
-    # Dynamic port (port=0)
     dyn_cfg = replace(
         _config(tmp_path / "dyn"),
         session=replace(
@@ -792,7 +780,7 @@ def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Pa
             worker_args=("/Engine/Maps/Entry", "-uerlport=11111"),
         ),
     )
-    session = UERLSession.open(
+    session = KineGenSession.open(
         dyn_cfg,
         process_controller=WorkerProcessController(popen_factory=cast(PopenFactory, popen)),
         bridge_factory=make_bridge,  # type: ignore[arg-type]
@@ -805,9 +793,8 @@ def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Pa
     assert bridge_ports == [49201]
     assert len(seen_port_dirs) == 1 and not seen_port_dirs[0].exists()
 
-    # Explicit port (> 0) remains backward-compatible with no port file
     explicit_cfg = _config(tmp_path / "explicit")
-    session2 = UERLSession.open(
+    session2 = KineGenSession.open(
         explicit_cfg,
         process_controller=WorkerProcessController(popen_factory=cast(PopenFactory, popen)),
         bridge_factory=make_bridge,  # type: ignore[arg-type]
@@ -820,7 +807,7 @@ def test_session_open_dynamic_port_handoff_and_explicit_port_compat(tmp_path: Pa
 
 
 def test_session_open_dynamic_port_fails_fast_on_early_worker_crash(tmp_path: Path) -> None:
-    from uerl.runtime.session.process import WorkerProcessController
+    from kinegen.runtime.session.process import WorkerProcessController
 
     class _ImmediateCrashProc:
         def poll(self) -> int | None:
@@ -852,7 +839,7 @@ def test_session_open_dynamic_port_fails_fast_on_early_worker_crash(tmp_path: Pa
 
     start = time.perf_counter()
     with pytest.raises(SessionError, match=r"exited with code 2.*worker\.log"):
-        UERLSession.open(cfg, process_controller=controller)
+        KineGenSession.open(cfg, process_controller=controller)
     elapsed_s = time.perf_counter() - start
 
     assert elapsed_s < 0.2
@@ -861,7 +848,7 @@ def test_session_open_dynamic_port_fails_fast_on_early_worker_crash(tmp_path: Pa
 
 
 def test_multi_worker_default_uses_ephemeral_port_zero_without_probe(tmp_path: Path) -> None:
-    import uerl.runtime.session.multi_worker as multi_worker_mod
+    import kinegen.runtime.session.multi_worker as multi_worker_mod
 
     assert not hasattr(multi_worker_mod, "_allocate_distinct_ports")
 

@@ -1,5 +1,3 @@
-"""Play owns recording, one robot, and the named controller."""
-
 from __future__ import annotations
 
 from importlib.metadata import entry_points
@@ -8,21 +6,22 @@ from pathlib import Path
 import pytest
 import torch
 
-from tests.python.unit.test_phantomx_task import SHAPES, _robot_spec, _state
-from uerl.cli import export, play, train
-from uerl.core.config.canonical import to_jsonable
-from uerl.errors import ConfigError
-from uerl.tasks.cartpole import create_cartpole_task, create_cartpole_task_config
-from uerl.tasks.controllers import (
+from kinegen.cli import export, play, train
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.errors import ConfigError
+from kinegen.tasks.cartpole import create_cartpole_task, create_cartpole_task_config
+from kinegen.tasks.controllers import (
     FixedVelocityController,
     PlayerVelocityController,
     create_play_controller,
     register_play_controller,
 )
-from uerl.tasks.evaluation import EvaluationSummary
-from uerl.tasks.phantomx.config import PhantomXTaskConfig
-from uerl.tasks.phantomx.task import PhantomXTask
-from uerl.training import build_run_config
+from kinegen.tasks.evaluation import EvaluationSummary
+from kinegen.tasks.phantomx.config import PhantomXTaskConfig
+from kinegen.tasks.phantomx.task import PhantomXTask
+from kinegen.training import build_run_config
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 
 def _saved_checkpoint(tmp_path: Path, task_id: str) -> Path:
@@ -36,23 +35,31 @@ def _saved_checkpoint(tmp_path: Path, task_id: str) -> Path:
     return checkpoint
 
 
-def test_installed_console_entrypoint_is_uerl() -> None:
+def test_installed_console_entrypoint_is_kinegen() -> None:
     names = {entry_point.name for entry_point in entry_points(group="console_scripts")}
-    retired = {"uerl-play", "uerl-train", "uerl-export", "uerl-tasks", "uerl-config", "uerl-record-play"}
+    retired = {
+        "uerl",
+        "uerl-play",
+        "uerl-train",
+        "uerl-export",
+        "uerl-tasks",
+        "uerl-config",
+        "uerl-record-play",
+    }
 
     assert retired.isdisjoint(names)
-    entry_point = next(item for item in entry_points(group="console_scripts") if item.name == "uerl")
-    assert entry_point.value == "uerl.cli.main:main"
+    entry_point = next(item for item in entry_points(group="console_scripts") if item.name == "kinegen")
+    assert entry_point.value == "kinegen.cli.main:main"
     assert callable(entry_point.load())
 
 
 def test_play_rejects_more_than_one_slot(tmp_path: Path) -> None:
-    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk-v0")
+    checkpoint = _saved_checkpoint(tmp_path, "KineGen-PhantomX-Walk")
     with pytest.raises(SystemExit):
         play.main(
             [
                 "--task",
-                "UERL-PhantomX-Walk-v0",
+                "KineGen-PhantomX-Walk",
                 "--checkpoint",
                 str(checkpoint),
                 "--worker.slot_count",
@@ -62,12 +69,12 @@ def test_play_rejects_more_than_one_slot(tmp_path: Path) -> None:
 
 
 def test_play_rejects_an_unknown_controller_before_launch(tmp_path: Path) -> None:
-    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk-v0")
+    checkpoint = _saved_checkpoint(tmp_path, "KineGen-PhantomX-Walk")
     with pytest.raises(SystemExit):
         play.main(
             [
                 "--task",
-                "UERL-PhantomX-Walk-v0",
+                "KineGen-PhantomX-Walk",
                 "--checkpoint",
                 str(checkpoint),
                 "--controller",
@@ -77,7 +84,7 @@ def test_play_rejects_an_unknown_controller_before_launch(tmp_path: Path) -> Non
 
 
 def test_play_record_requires_a_new_viewport(tmp_path: Path) -> None:
-    from uerl.tasks.cartpole.config import CARTPOLE_TASK_ID
+    from kinegen.tasks.cartpole.config import CARTPOLE_TASK_ID
 
     checkpoint = _saved_checkpoint(tmp_path, CARTPOLE_TASK_ID)
     with pytest.raises(SystemExit):
@@ -112,7 +119,12 @@ def test_play_forces_one_slot_and_keeps_the_task_controller(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from uerl.tasks.cartpole.config import CARTPOLE_TASK_ID
+    from kinegen.host import profile as host_profile_module
+    from kinegen.tasks.cartpole.config import CARTPOLE_TASK_ID
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
 
     seen: dict[str, object] = {}
 
@@ -131,9 +143,9 @@ def test_play_forces_one_slot_and_keeps_the_task_controller(
             mean_reward=0.0,
         )
 
-    monkeypatch.setattr("uerl.training.run_evaluation", fake_run)
+    monkeypatch.setattr("kinegen.training.run_evaluation", fake_run)
     checkpoint = _saved_checkpoint(tmp_path, CARTPOLE_TASK_ID)
-    play.main(["--task", CARTPOLE_TASK_ID, "--checkpoint", str(checkpoint)])
+    assert play.main(["--task", CARTPOLE_TASK_ID, "--checkpoint", str(checkpoint)]) == 0
 
     assert seen == {
         "slots": 1,
@@ -148,8 +160,13 @@ def test_play_forwards_an_explicit_task_trace_path(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from uerl.tasks.phantomx.config import PHANTOMX_TASK_ID
-    from uerl.tasks.phantomx.evaluation import PhantomXEvaluationResult
+    from kinegen.host import profile as host_profile_module
+    from kinegen.tasks.phantomx.config import PHANTOMX_TASK_ID
+    from kinegen.tasks.phantomx.evaluation import PhantomXEvaluationResult
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
 
     seen: dict[str, object] = {}
 
@@ -181,23 +198,26 @@ def test_play_forwards_an_explicit_task_trace_path(
             dominant_body_height_frequency_hz=0.0,
         )
 
-    monkeypatch.setattr("uerl.training.run_evaluation", fake_run)
+    monkeypatch.setattr("kinegen.training.run_evaluation", fake_run)
     checkpoint = _saved_checkpoint(tmp_path, PHANTOMX_TASK_ID)
     trace_path = tmp_path / "run" / "traces" / "task.yaml"
 
-    play.main(
-        [
-            "--task",
-            PHANTOMX_TASK_ID,
-            "--checkpoint",
-            str(checkpoint),
-            "--trace",
-            str(trace_path),
-            "--controller",
-            "fixed",
-            "--fixed-velocity",
-            "0.45,0,0",
-        ]
+    assert (
+        play.main(
+            [
+                "--task",
+                PHANTOMX_TASK_ID,
+                "--checkpoint",
+                str(checkpoint),
+                "--trace",
+                str(trace_path),
+                "--controller",
+                "fixed",
+                "--fixed-velocity",
+                "0.45,0,0",
+            ]
+        )
+        == 0
     )
 
     assert seen["trace_path"] == trace_path
@@ -206,13 +226,13 @@ def test_play_forwards_an_explicit_task_trace_path(
 
 
 def test_fixed_play_controller_requires_an_explicit_command(tmp_path: Path) -> None:
-    checkpoint = _saved_checkpoint(tmp_path, "UERL-PhantomX-Walk-v0")
+    checkpoint = _saved_checkpoint(tmp_path, "KineGen-PhantomX-Walk")
 
     with pytest.raises(SystemExit):
         play.main(
             [
                 "--task",
-                "UERL-PhantomX-Walk-v0",
+                "KineGen-PhantomX-Walk",
                 "--checkpoint",
                 str(checkpoint),
                 "--controller",
@@ -276,7 +296,7 @@ def test_player_holds_default_targets_after_releasing_walk() -> None:
 
 
 def test_custom_controller_publishes_its_velocity_into_the_policy_observation(monkeypatch: pytest.MonkeyPatch) -> None:
-    from uerl.tasks import controllers
+    from kinegen.tasks import controllers
 
     monkeypatch.setattr(controllers, "_FACTORIES", dict(controllers._FACTORIES))
     expected = torch.tensor([[0.2, -0.1, 0.3]])
@@ -299,8 +319,10 @@ def test_custom_controller_publishes_its_velocity_into_the_policy_observation(mo
     replacement = create_play_controller("scripted-velocity", task, 1)
     assert replacement is not None
     task.use_command_source(replacement)
-    task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
-    state = _state(task, initial_command=torch.tensor([[0.9, 0.9]]))
+    spec = build_phantomx_robot_spec()
+    shapes = generic_robot_observation_shapes()
+    task.bind_robot_spec(spec, observation_shapes=shapes)
+    state = build_phantomx_state(spec, shapes, initial_command=torch.tensor([[0.9, 0.9]]))
 
     command = task.build_observations(state, torch.ones(1, dtype=torch.bool), torch.zeros(1, 18))["policy"][:, 9:12]
 
@@ -308,7 +330,7 @@ def test_custom_controller_publishes_its_velocity_into_the_policy_observation(mo
 
 
 def test_custom_controller_width_mismatch_fails_at_assembly(monkeypatch: pytest.MonkeyPatch) -> None:
-    from uerl.tasks import controllers
+    from kinegen.tasks import controllers
 
     monkeypatch.setattr(controllers, "_FACTORIES", dict(controllers._FACTORIES))
 
@@ -326,4 +348,4 @@ def test_custom_controller_width_mismatch_fails_at_assembly(monkeypatch: pytest.
     task.use_command_source(replacement)
 
     with pytest.raises(ConfigError, match="width"):
-        task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
+        task.bind_robot_spec(build_phantomx_robot_spec(), observation_shapes=generic_robot_observation_shapes())

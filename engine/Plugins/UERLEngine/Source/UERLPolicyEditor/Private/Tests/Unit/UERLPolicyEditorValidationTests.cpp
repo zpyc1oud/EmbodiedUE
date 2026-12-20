@@ -22,7 +22,7 @@ bool FUERLPolicyEditorPackagingReadinessTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("failure message offers the C++ class remedy"),
 		Message.Contains(TEXT("New C++ Class")));
 	TestTrue(TEXT("failure message offers the deploy command"),
-		Message.Contains(TEXT("uerl deploy")));
+		Message.Contains(TEXT("kinegen deploy")));
 	TestTrue(TEXT("failure message does not treat editor plugin binaries as a packaged game"),
 		Message.Contains(TEXT("does not replace a C++ Game Target")));
 
@@ -119,8 +119,6 @@ bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// Pin the deploy baseline for the duration of this test; other suites may
-	// leave Worker lockstep values behind, so ambient state is not trusted.
 	struct FPhysicsRestoreGuard
 	{
 		UPhysicsSettings* S = GetMutableDefault<UPhysicsSettings>();
@@ -145,15 +143,20 @@ bool FUERLPolicyEditorDeployPhysicsCheckTest::RunTest(const FString& Parameters)
 	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
 	TestEqual(TEXT("deploy baseline settings satisfy the shipped artifact"), Issues.Num(), 0);
 
-	// Async Physics with matching fixed dt is also Ready with zero issues.
 	Settings->bTickPhysicsAsync = true;
 	Settings->AsyncFixedTimeStepSize = 0.005f;
 	Settings->bSubstepping = false;
 	Issues.Reset();
 	UERLPolicyEditorChecks::CollectDeployPhysicsIssues(*World, Issues);
-	TestEqual(TEXT("async physics with matching fixed dt reports zero issues"), Issues.Num(), 0);
+	TestTrue(TEXT("async physics reports Unsupported issue"), Issues.Num() > 0);
+	if (Issues.Num() > 0)
+	{
+		TestEqual(TEXT("async physics tier is Unsupported"),
+			Issues[0].PhysicsTier, EUERLPhysicsCompatibilityTier::Unsupported);
+		TestTrue(TEXT("async physics issue names bTickPhysicsAsync"),
+			Issues[0].Message.Contains(TEXT("bTickPhysicsAsync")));
+	}
 
-	// Sync without substepping reports InstabilityRisk/TimingWarning with ini remedies.
 	Settings->bTickPhysicsAsync = false;
 	Settings->bSubstepping = false;
 	Issues.Reset();
@@ -206,10 +209,8 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// CartPole artifact requires channel "velocity" with width 1.
 	TestTrue(TEXT("CartPole mesh matches CartPole policy topology"), PolicyAsset->ValidateTargetMesh(Error));
 
-	// Mismatched mesh must be rejected by ValidateCandidateMesh.
 	if (USkeletalMesh* PhantomMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX")))
 	{
 		FUERLPolicyArtifact Parsed;
@@ -218,7 +219,6 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 			UUERLPolicyAsset::ValidateCandidateMesh(Parsed, PhantomMesh, Error));
 	}
 
-	// Build a transient Actor Blueprint containing a UUERLPhysicalControlComponent with invalid SetChannelVector2D & unknown channel calls.
 	UBlueprint* TestBP = FKismetEditorUtilities::CreateBlueprint(
 		AActor::StaticClass(),
 		GetTransientPackage(),
@@ -241,7 +241,6 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Node 1: width mismatch — SetChannelVector2D (width 2) on CartPole velocity (width 1).
 	UK2Node_CallFunction* WrongWidthNode = NewObject<UK2Node_CallFunction>(Graph);
 	WrongWidthNode->SetFromFunction(UUERLPhysicalControlComponent::StaticClass()->FindFunctionByName(
 		GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelVector2D)));
@@ -252,7 +251,6 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 		ChannelPin->DefaultValue = TEXT("velocity");
 	}
 
-	// Node 2: unknown channel name — SetChannelScalar("bogus_channel").
 	UK2Node_CallFunction* UnknownChannelNode = NewObject<UK2Node_CallFunction>(Graph);
 	UnknownChannelNode->SetFromFunction(UUERLPhysicalControlComponent::StaticClass()->FindFunctionByName(
 		GET_FUNCTION_NAME_CHECKED(UUERLPhysicalControlComponent, SetChannelScalar)));
@@ -268,7 +266,6 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 	FUERLPolicyBlueprintValidator::ValidateBlueprint(TestBP, Results);
 	TestEqual(TEXT("validator reports 2 compile errors (width mismatch + unknown channel)"), Results.NumErrors, 2);
 
-	// Also validate UUERLRobotMovementComponent::SetCustomChannelScalar & SetCustomChannelValues (MakeArray width mismatch).
 	UBlueprint* MoveBP = FKismetEditorUtilities::CreateBlueprint(
 		APawn::StaticClass(),
 		GetTransientPackage(),
@@ -335,7 +332,6 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// AutoMatchTargetMesh should succeed and bind SKM_CartPole on a meshless transient UUERLPolicyAsset.
 	UUERLPolicyAsset* UnboundAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
 	TestTrue(TEXT("import bytes for auto-match"), UnboundAsset->SetImportedBytes(Bytes, Error));
 	FString MatchStatus;
@@ -343,7 +339,6 @@ bool FUERLPolicyEditorBlueprintValidatorTest::RunTest(const FString& Parameters)
 		UUERLPolicyArtifactFactory::AutoMatchTargetMesh(UnboundAsset, MatchStatus));
 	TestEqual(TEXT("AutoMatchTargetMesh picked CartPole mesh"), UnboundAsset->TargetMesh.Get(), PolicyAsset->TargetMesh.Get());
 
-	// Check runtime helper checks.
 	TestTrue(TEXT("host project reports C++ Game Target"), UERLPolicyEditorChecks::HasProjectCppGameTarget());
 	FString OrtMsg;
 	TestTrue(TEXT("NNERuntimeORT check passes"), UERLPolicyEditorChecks::CheckNNEOrtRuntime(OrtMsg));
@@ -360,10 +355,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyEditorTest;
-	// 1. Planar locomotion policy (PhantomX variable-dt): SI -> UE unit conversion, derived overview, validation, AssetDefinition.
 	FString PhantomPath;
-	if (!TestTrue(TEXT("resolve phantomx_variable_dt.uerlpol"),
-		ResolveParityArtifact(TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.uerlpol"), PhantomPath)))
+	if (!TestTrue(TEXT("resolve phantomx_variable_dt.onnx"),
+		ResolveParityArtifact(TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.onnx"), PhantomPath)))
 	{
 		return false;
 	}
@@ -462,7 +456,6 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 		TestFalse(TEXT("UAssetDefinition_UERLPolicyAsset CanImport is false"), AssetDef->CanImport());
 	}
 
-	// 2. Non-holonomic 2-DOF planar locomotion (lateral_index == null -> bSupportsStrafe == false).
 	TArray<uint8> NonHolonomicBytes;
 	TestTrue(TEXT("rewrite phantomx artifact into 2-DOF non-holonomic policy"),
 		RewriteArtifactControlInterfaceJson(
@@ -507,10 +500,10 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 						}
 					}
 				}
-				if (const TSharedPtr<FJsonObject> GroupWidths = ObsPlan->GetObjectField(TEXT("group_widths")))
-				{
-					GroupWidths->SetNumberField(TEXT("policy"), 115);
-				}
+				const TSharedPtr<FJsonObject> Groups = ObsPlan->GetObjectField(TEXT("groups"));
+				TArray<TSharedPtr<FJsonValue>> Members = Groups->GetArrayField(TEXT("policy"));
+				Members.Add(MakeShared<FJsonValueString>(TEXT("contact_tibia_rf")));
+				Groups->SetArrayField(TEXT("policy"), Members);
 			},
 			NonHolonomicBytes));
 	UUERLPolicyAsset* NonHolonomicAsset = NewObject<UUERLPolicyAsset>(GetTransientPackageAsObject());
@@ -547,10 +540,9 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 		TestFalse(TEXT("2-DOF non-holonomic policy disables DefaultMaxStrafeSpeed EditCondition"), NonHolonomicStrafe->IsEditable());
 	}
 
-	// 3. Zero-channel custom policy (cartpole_no_commands.uerlpol).
 	FString CartPoleNoCmdPath;
-	if (!TestTrue(TEXT("resolve cartpole_no_commands.uerlpol"),
-		ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.uerlpol"), CartPoleNoCmdPath)))
+	if (!TestTrue(TEXT("resolve cartpole_no_commands.onnx"),
+		ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.onnx"), CartPoleNoCmdPath)))
 	{
 		return false;
 	}
@@ -576,9 +568,8 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 	TestFalse(TEXT("0-channel cartpole bUsesFootContact is false"),
 		CustomEmptyAsset->Overview.bUsesFootContact);
 
-	// 4. Custom policy with mixed units (m, rad, m/s, rad/s, scalar) -> CustomChannelDefaults conversion.
 	FString CartPoleCmdPath;
-	if (!TestTrue(TEXT("resolve cartpole_controller.uerlpol"),
+	if (!TestTrue(TEXT("resolve cartpole_controller.onnx"),
 		ResolveEditorArtifact(CartPoleCmdPath)))
 	{
 		return false;
@@ -674,7 +665,6 @@ bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	// 1. Blueprint inheriting ACharacter + UUERLRobotMovementComponent SCS template must be flagged across checks, Details, and Validator.
 	UBlueprint* CharBP = FKismetEditorUtilities::CreateBlueprint(
 		ACharacter::StaticClass(),
 		GetTransientPackage(),
@@ -713,7 +703,6 @@ bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Blueprint pre-compile validator emits compile error for ACharacter + UUERLRobotMovementComponent"),
 		CharResults.NumErrors >= 1);
 
-	// 2. Blueprint APawn with default scene root (non-SkeletalMesh RootComponent) + UUERLRobotMovementComponent must conflict.
 	UBlueprint* NonMeshPawnBP = FKismetEditorUtilities::CreateBlueprint(
 		APawn::StaticClass(),
 		GetTransientPackage(),
@@ -739,7 +728,6 @@ bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 			NonMeshReport.Summary.Contains(TEXT("RootComponent")));
 	}
 
-	// 3. Valid AUERLRobotPawn Blueprint subclass passes movement host compatibility.
 	UBlueprint* ValidPawnBP = FKismetEditorUtilities::CreateBlueprint(
 		AUERLRobotPawn::StaticClass(),
 		GetTransientPackage(),
@@ -761,7 +749,6 @@ bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// 4. Placed ACharacter host checks: UUERLRobotMovementComponent fails IsDataValid & Activate; UUERLPhysicalControlComponent supports dedicated mesh vs primary mesh warning.
 	TUniquePtr<FPreviewScene> Scene = MakeUnique<FPreviewScene>(
 		FPreviewScene::ConstructionValues()
 			.SetCreateDefaultLighting(false)
@@ -803,7 +790,6 @@ bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 		PlacedMove->IsActive());
 	PlacedMove->DestroyComponent();
 
-	// 4a. UUERLPhysicalControlComponent with a dedicated child SkeletalMeshComponent on ACharacter is valid.
 	USkeletalMeshComponent* DedicatedMech = NewObject<USkeletalMeshComponent>(PlacedChar);
 	DedicatedMech->SetSkeletalMesh(Shipped->TargetMesh);
 	DedicatedMech->SetupAttachment(PlacedChar->GetRootComponent());
@@ -822,7 +808,6 @@ bool FUERLHostConflictDiagnosticsTest::RunTest(const FString& Parameters)
 	PhysDedicated->DestroyComponent();
 	DedicatedMech->DestroyComponent();
 
-	// 4b. UUERLPhysicalControlComponent targeting ACharacter's primary Mesh with floating-base policy emits a warning.
 	if (USkeletalMeshComponent* CharPrimaryMesh = PlacedChar->GetMesh())
 	{
 		CharPrimaryMesh->SetSkeletalMesh(Shipped->TargetMesh);
@@ -961,14 +946,12 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 		return FreshValidator->ValidateLoadedAsset_Implementation(FAssetData(PolicyAsset), PolicyAsset, Ctx);
 	};
 
-	// 1. Empty SkeletalBodySetups must fail with Invalid (not silently Valid).
 	{
 		FDataValidationContext Ctx;
 		const EDataValidationResult Result = RunFreshValidator(Ctx);
 		TestEqual(TEXT("Empty PhysicsAsset returns Invalid"), Result, EDataValidationResult::Invalid);
 	}
 
-	// 2. Simulated body with zero collision shapes warns while remaining Valid.
 	USkeletalBodySetup* RootBody = NewObject<USkeletalBodySetup>(PhysAsset);
 	RootBody->BoneName = TEXT("root");
 	RootBody->PhysicsType = PhysType_Simulated;
@@ -981,7 +964,6 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 		TestTrue(TEXT("Zero-shape body emits warning"), Ctx.GetNumWarnings() >= 1);
 	}
 
-	// 3. Adjacent constraint with self-collision enabled emits a warning.
 	RootBody->AggGeom.SphereElems.Add(FKSphereElem(10.0f));
 	USkeletalBodySetup* ChildBody = NewObject<USkeletalBodySetup>(PhysAsset);
 	ChildBody->BoneName = TEXT("link_1");
@@ -1004,7 +986,6 @@ bool FUERLPolicyAssetValidatorPhysicsSanityTest::RunTest(const FString& Paramete
 		TestTrue(TEXT("Adjacent self-collision emits warning"), Ctx.GetNumWarnings() >= 1);
 	}
 
-	// 4. Disabling adjacent self-collision clears warnings.
 	PhysAsset->DisableCollision(0, 1);
 	{
 		FDataValidationContext Ctx;

@@ -1,12 +1,10 @@
-"""Existing-state selection preserves the host's declared physical meaning."""
-
 from dataclasses import replace
 
 import pytest
 import yaml
 
-from uerl.core.inputs import InputField, InputRegistry, InputSpec, StateInputFactory
-from uerl.errors import ConfigError
+from kinegen.core.inputs import InputField, InputRegistry, InputSpec, StateInputFactory
+from kinegen.errors import ConfigError
 
 
 def catalog() -> list[InputField]:
@@ -20,7 +18,7 @@ def test_selection_preserves_metadata_and_requested_order_through_yaml() -> None
     registry = InputRegistry()
     fields = catalog()
     registry.register(StateInputFactory(fields))
-    fields.clear()  # The factory owns its catalog, not the caller's list.
+    fields.clear()
     spec = InputSpec("proprioception", "uerl.state", 1, parameters={"fields": ["SUPPORT", "body_velocity"]})
     result = registry.compile([spec])
     assert [item.offset for item in result.fields] == [0, 2]

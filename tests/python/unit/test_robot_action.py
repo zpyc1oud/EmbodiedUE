@@ -1,12 +1,10 @@
-"""Verify indexed RobotSpec action resolution and column metadata."""
-
 from __future__ import annotations
 
 import pytest
 import torch
 
-from uerl.core.config import ActuatorSpec, ConstraintFrame, JointTopology, RobotSpec, RobotTopology
-from uerl.core.direct import ROBOT_ACTUATOR_TARGET_FIELD, resolve_robot_actions, robot_actuator_action_schema
+from kinegen.core.config import ActuatorSpec, ConstraintFrame, JointTopology, RobotSpec, RobotTopology
+from kinegen.core.direct import ROBOT_ACTUATOR_TARGET_FIELD, resolve_robot_actions, robot_actuator_action_schema
 
 _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 

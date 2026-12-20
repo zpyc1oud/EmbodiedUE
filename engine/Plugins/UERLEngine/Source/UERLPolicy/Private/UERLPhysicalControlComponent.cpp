@@ -224,15 +224,14 @@ void UUERLPhysicalControlComponent::TickComponent(
 	}
 }
 
-bool UUERLPhysicalControlComponent::SwitchBehavior(UUERLPolicyAsset* NewBehavior, float BlendTime)
+bool UUERLPhysicalControlComponent::SwitchBehavior(UUERLPolicyAsset* NewBehavior)
 {
 	if (!Host.IsValid() || !NewBehavior || !GetWorld() || !GetOwner())
 	{
 		return false;
 	}
-	const float EffectiveBlend = BlendTime < 0.0f ? BehaviorBlendTime : BlendTime;
 	FString Error;
-	return Host->SwitchBehavior(*GetWorld(), *GetOwner(), *NewBehavior, EffectiveBlend, BuildRuntimeSettings(), Error);
+	return Host->SwitchBehavior(*GetWorld(), *GetOwner(), *NewBehavior, BuildRuntimeSettings(), Error);
 }
 
 bool UUERLPhysicalControlComponent::ResetPose()

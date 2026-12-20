@@ -131,9 +131,6 @@ bool FUERLTerrainAtlas::BuildSharedPlan(
 		for (const FVector& OriginCentimetres : SlotOrigins)
 		{
 			const FVector OriginMetres = OriginCentimetres / CentimetresPerMetre;
-			// Shared atlas tiles are translated by PatchOrigin. Slot origins remain
-			// local coordinates inside every tile, so they must not include that
-			// per-level world translation when matching the reset sampling window.
 			ResetCenters.Add(FVector2D(OriginMetres.X, OriginMetres.Y));
 			FUERLTerrainSpawnSample& Sample = Plan.Samples.AddDefaulted_GetRef();
 			Sample.Origin = (PatchOrigin + OriginMetres)

@@ -1,14 +1,3 @@
-"""Verify formal Cart-Pole Task math without UE, Socket, or RSL-RL.
-
-Assertion对照 (ticket 26 — same numeric expectations as pre-migration):
-- action 0.5 → target 50.0; clip ±1 then ×100 → ±100 / 25
-- action_clip=0.5 with input 2.0 → target 50.0
-- policy obs order pole_pos, pole_vel, cart_pos, cart_vel; values [[1,3,0,0],[2,4,0,0]]
-- bounds: cart==3 / pole==π/2 not terminated; +eps is; no truncated
-- timeout at episode_steps == max_episode_steps-1 only
-- rewards alive [1.0, -0.04]; terminal [-2.0, -0.04]
-"""
-
 from __future__ import annotations
 
 import math
@@ -18,44 +7,31 @@ from typing import Any
 import pytest
 import torch
 
-from tests.python.builders import build_cartpole_robot_spec
-from uerl import ConfigError, UERLDirectEnv
-from uerl.core.config import DirectTaskConfig, ObsType
-from uerl.core.config.robot import RobotSpec
-from uerl.core.direct import (
+from kinegen import ConfigError, KineGenDirectEnv
+from kinegen.core.config import DirectTaskConfig
+from kinegen.core.direct import (
     InitialState,
-    ObservationShapeTable,
     StepContext,
     TerminationResult,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.task import DirectTask
-from uerl.tasks.cartpole import (
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.task import DirectTask
+from kinegen.tasks.cartpole import (
     CARTPOLE_CONTROL_DT,
     CARTPOLE_TASK_ID,
     CartPoleTaskConfig,
     build_cartpole_composed_cfg,
     create_cartpole_task,
 )
-
-CARTPOLE_SHAPES = ObservationShapeTable(
-    {
-        ObsType.JOINT_POSITION: (),
-        ObsType.JOINT_VELOCITY: (),
-    }
-)
-
-
-def _robot_spec() -> RobotSpec:
-    return build_cartpole_robot_spec()
+from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
 
 
 def _make_task(config: CartPoleTaskConfig | DirectTaskConfig | None = None) -> DirectTask:
     return create_cartpole_task(
         CartPoleTaskConfig() if config is None else config,
-        robot_spec=_robot_spec(),
+        robot_spec=build_cartpole_robot_spec(),
         observation_shapes=CARTPOLE_SHAPES,
     )
 
@@ -65,7 +41,6 @@ def _context(
     state: torch.Tensor,
     episode_steps: torch.Tensor | None = None,
 ) -> StepContext:
-    """Build a compact valid-row context from the Cart-Pole observation order."""
 
     fields = task.observation_groups["policy"]
     values = {name: state[:, index : index + 1] for index, name in enumerate(fields)}
@@ -95,7 +70,7 @@ class _RobotSpecBindingSession:
 
     def __init__(self) -> None:
         self.close_calls = 0
-        spec = _robot_spec()
+        spec = build_cartpole_robot_spec()
         self.descriptor = {
             "available_state_schema": list(robot_observation_schema(spec, CARTPOLE_SHAPES)),
             "available_action_schema": list(robot_actuator_action_schema(spec)),
@@ -103,7 +78,7 @@ class _RobotSpecBindingSession:
 
     def initialize_with_robot_spec(self, schema: Any, bind_robot_spec: Any) -> InitialState:
         del schema
-        spec = _robot_spec()
+        spec = build_cartpole_robot_spec()
         bound_schema = bind_robot_spec(spec, CARTPOLE_SHAPES)
         names = tuple(str(item["name"]) for item in bound_schema.as_request()["state_requirements"])
         return InitialState(
@@ -135,7 +110,7 @@ def test_cartpole_robot_spec_drives_action_schema_and_scale() -> None:
     )
 
 
-def test_ac_py_unit_generic_001_direct_env_rejects_task_reordering_of_robot_projection() -> None:
+def test_direct_env_rejects_task_reordering_of_robot_projection() -> None:
     params = CartPoleTaskConfig()
     task = _ReorderedObservationTask(
         control_dt=CARTPOLE_CONTROL_DT,
@@ -147,7 +122,7 @@ def test_ac_py_unit_generic_001_direct_env_rejects_task_reordering_of_robot_proj
     session = _RobotSpecBindingSession()
 
     with pytest.raises(ConfigError) as raised:
-        UERLDirectEnv(session, task)  # type: ignore[arg-type]
+        KineGenDirectEnv(session, task)  # type: ignore[arg-type]
 
     assert raised.value.code == "ROBOT_OBSERVATION_PROJECTION_MISMATCH"
     assert session.close_calls == 1
@@ -158,17 +133,16 @@ def test_cartpole_robot_observation_values_follow_declared_order() -> None:
     raw_state = {
         "robot.joint.pole.joint_position": torch.tensor([[1.0], [2.0]]),
         "robot.joint.pole.joint_velocity": torch.tensor([[3.0], [4.0]]),
-        "robot.joint.cart.joint_position": torch.zeros(2, 1),
-        "robot.joint.cart.joint_velocity": torch.zeros(2, 1),
+        "robot.joint.cart.joint_position": torch.tensor([[5.0], [6.0]]),
+        "robot.joint.cart.joint_velocity": torch.tensor([[7.0], [8.0]]),
     }
 
     observations = task.build_observations(raw_state, torch.ones(2, dtype=torch.bool), torch.zeros(2, 1))
 
-    torch.testing.assert_close(observations["policy"], torch.tensor([[1.0, 3.0, 0.0, 0.0], [2.0, 4.0, 0.0, 0.0]]))
+    torch.testing.assert_close(observations["policy"], torch.tensor([[1.0, 3.0, 5.0, 7.0], [2.0, 4.0, 6.0, 8.0]]))
 
 
-def test_ac_py_unit_generic_002_cartpole_schema_and_robot_action_scale_are_stable() -> None:
-    """Verify names, clipping, and Newton action scaling."""
+def test_cartpole_schema_and_robot_action_scale_are_stable() -> None:
 
     task = _make_task()
     commands = task.preprocess_actions(torch.tensor([[-2.0], [0.25], [2.0]]), {})
@@ -185,7 +159,6 @@ def test_ac_py_unit_generic_002_cartpole_schema_and_robot_action_scale_are_stabl
 
 
 def test_cartpole_bounds_trigger_only_physical_termination() -> None:
-    """Verify strict cart and pole thresholds without a timeout."""
 
     state = torch.zeros(4, 4)
     state[0, 2] = 3.0
@@ -204,21 +177,18 @@ def test_cartpole_bounds_trigger_only_physical_termination() -> None:
 
 
 def test_cartpole_timeout_is_separate_from_termination() -> None:
-    """Verify the configured episode limit produces truncation only."""
 
     task = _make_task()
-    state = torch.zeros(2, 4)
-    episode_steps = torch.tensor([task.max_episode_steps - 1, 1], dtype=torch.long)
+    state = torch.zeros(3, 4)
+    episode_steps = torch.tensor([298, 299, 300])
 
     terminations = task.compute_terminations(_context(task, state, episode_steps))
 
     assert not bool(terminations.terminated.any())
-    assert bool(terminations.truncated[0])
-    assert not bool(terminations.truncated[1])
+    assert terminations.truncated.tolist() == [False, False, True]
 
 
 def test_cartpole_reward_uses_pre_reset_transition_state() -> None:
-    """Verify alive, terminal, and shaping terms from the transition batch."""
 
     task = _make_task()
     state = torch.tensor([[0.0, 0.0, 0.0, 0.0], [1.0, 4.0, 0.0, 2.0]])
@@ -235,11 +205,10 @@ def test_cartpole_reward_uses_pre_reset_transition_state() -> None:
 
     torch.testing.assert_close(alive, torch.tensor([1.0, -0.04]))
     torch.testing.assert_close(terminal, torch.tensor([-2.0, -0.04]))
-    print(f"[VERIFY] VC-007: task_id={CARTPOLE_TASK_ID} math=PASS")
+    print(f"[VERIFY] task_id={CARTPOLE_TASK_ID} math=PASS")
 
 
 def test_cartpole_config_factory_preserves_typed_parameters() -> None:
-    """Verify per-Run config parameters remain typed and immutable."""
 
     config = CartPoleTaskConfig(action_clip=0.5)
     task = _make_task(config)
@@ -250,8 +219,10 @@ def test_cartpole_config_factory_preserves_typed_parameters() -> None:
 
 
 def test_cartpole_generic_config_preserves_explicit_zero_timeout() -> None:
-    """Preserve the Direct Config meaning of zero: no timeout."""
 
     task = _make_task(DirectTaskConfig(max_episode_steps=0))
 
     assert task.max_episode_steps == 0
+    result = task.compute_terminations(_context(task, torch.zeros(2, 4), torch.tensor([300, 301])))
+    assert not result.truncated.any()
+    assert not result.terminated.any()

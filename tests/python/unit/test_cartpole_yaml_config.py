@@ -1,14 +1,12 @@
-"""Verify CartPole training semantics are loaded from the dedicated YAML folder."""
-
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
 
-from uerl import ConfigError
-from uerl.runtime.session.worker import _build_initialize_request
-from uerl.tasks.cartpole import (
+from kinegen import ConfigError
+from kinegen.runtime.session.worker import _build_initialize_request
+from kinegen.tasks.cartpole import (
     CARTPOLE_ENVIRONMENT_ID,
     CARTPOLE_ROBOT_ID,
     CARTPOLE_TASK_ID,
@@ -16,15 +14,14 @@ from uerl.tasks.cartpole import (
     load_cartpole_training_config,
     parse_cartpole_training_config,
 )
-from uerl.training import build_rsl_rl_train_config, build_run_config
+from kinegen.training import build_rsl_rl_train_config, build_run_config
 
 
 def test_default_cartpole_config_is_in_dedicated_task_folder() -> None:
-    """Load canonical Task/Worker/runner values from the packaged CartPole YAML."""
 
     config = load_cartpole_training_config()
 
-    assert DEFAULT_CARTPOLE_TRAINING_CONFIG == Path("src/uerl/configs/cartpole/flat.yaml").resolve()
+    assert DEFAULT_CARTPOLE_TRAINING_CONFIG == Path("src/kinegen/configs/cartpole/flat.yaml").resolve()
     assert config.worker.environment_id == CARTPOLE_ENVIRONMENT_ID
     assert config.worker.robot_id == CARTPOLE_ROBOT_ID
     assert config.worker.robot_asset_path == "/Game/Robots/CartPole/SKM_CartPole"
@@ -105,7 +102,6 @@ def test_cartpole_yaml_merges_with_reflected_topology() -> None:
 
 
 def test_cartpole_yaml_identity_and_robot_reset_stays_python_owned() -> None:
-    """Keep reset distributions in the Python-owned RobotSpec projection."""
 
     resolved = build_run_config(CARTPOLE_TASK_ID)
     request = _build_initialize_request(
@@ -124,7 +120,6 @@ def test_cartpole_yaml_identity_and_robot_reset_stays_python_owned() -> None:
 
 
 def test_cartpole_runner_settings_are_consumed_without_hardcoded_defaults() -> None:
-    """Translate every RSL-RL setting from YAML into the runner config."""
 
     resolved = build_run_config(CARTPOLE_TASK_ID)
     train_config = build_rsl_rl_train_config(resolved)
@@ -139,7 +134,6 @@ def test_cartpole_runner_settings_are_consumed_without_hardcoded_defaults() -> N
 
 
 def test_cartpole_yaml_rejects_unknown_task_key() -> None:
-    """Keep the dedicated file strict so C++/Python drift fails at the boundary."""
 
     document = """
 robot:
@@ -170,7 +164,6 @@ runner: {}
 
 
 def test_cartpole_yaml_rejects_duplicate_keys() -> None:
-    """Reject duplicate YAML keys instead of silently taking the last value."""
 
     document = """
 robot:
@@ -186,7 +179,6 @@ robot:
 
 
 def test_cartpole_yaml_rejects_unregistered_robot_asset_reference() -> None:
-    """Resolve Robot semantics only from the built-in asset declaration registry."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
         "asset: cartpole", 'asset: "C:/outside/robot.yaml"'
@@ -207,7 +199,6 @@ def test_cartpole_yaml_rejects_unregistered_robot_asset_reference() -> None:
     ],
 )
 def test_cartpole_yaml_rejects_removed_worker_config(injected: str, path: str) -> None:
-    """Reject removed config surfaces instead of silently accepting them."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
         "    origin_y_m: 0.0\n",
@@ -222,7 +213,6 @@ def test_cartpole_yaml_rejects_removed_worker_config(injected: str, path: str) -
 
 
 def test_cartpole_yaml_rejects_uint64_overflow_seed() -> None:
-    """Reject a seed that UE's ReadU64 cannot consume."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace(
         "run_seed: 0", "run_seed: 18446744073709551616"
@@ -236,7 +226,6 @@ def test_cartpole_yaml_rejects_uint64_overflow_seed() -> None:
 
 
 def test_cartpole_yaml_rejects_non_integer_shared_world_columns() -> None:
-    """Shared-world columns must be an integer Slot-grid count."""
 
     document = DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8").replace("columns: 8", "columns: 8.5")
 
@@ -256,7 +245,6 @@ def test_cartpole_yaml_rejects_non_integer_shared_world_columns() -> None:
     ],
 )
 def test_cartpole_yaml_matches_ue_worker_bounds(field: str, value: str, path: str, code: str) -> None:
-    """Reject values that UE ParseWorkerConfig cannot consume."""
 
     original_values = {
         "slot_count": "64",
@@ -284,7 +272,6 @@ def test_cartpole_yaml_matches_ue_worker_bounds(field: str, value: str, path: st
     ],
 )
 def test_cartpole_yaml_requires_fixed_training_step_baseline(field: str, value: str, path: str) -> None:
-    """Keep the five-second, 60 Hz Cart-Pole baseline explicit at the config boundary."""
 
     original_values = {
         "physics_dt": "0.00833333333333333",
@@ -339,7 +326,6 @@ def test_cartpole_yaml_requires_fixed_training_step_baseline(field: str, value: 
     ],
 )
 def test_cartpole_yaml_rejection_paths(replacement: str, path: str, code: str) -> None:
-    """Cover former hand-validator rejection paths with generic configspec codes."""
 
     original_keys = {
         "pole_angle_limit: 0.0": "pole_angle_limit: 1.5707963267948966",

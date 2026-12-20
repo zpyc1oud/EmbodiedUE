@@ -224,7 +224,7 @@ namespace UERLSocketBridgeCodecInternal
 		{
 			const TSharedPtr<FJsonObject> Item = TryGetJsonObject(Values[Position]);
 			if (!UERLSocketBridgeCodec::CheckKeys(Item,
-				{ TEXT("index"), TEXT("joint_index"), TEXT("joint"), TEXT("coordinate"),
+				{ TEXT("index"), TEXT("joint_index"), TEXT("joint"), TEXT("coordinate"), TEXT("axis"),
 				  TEXT("coordinate_type"), TEXT("unit"), TEXT("target_mode"), TEXT("stiffness"),
 				  TEXT("damping"), TEXT("effort_limit"), TEXT("default_pos") }, {}, OutError))
 			{
@@ -250,6 +250,12 @@ namespace UERLSocketBridgeCodecInternal
 			if (JointName.IsEmpty())
 			{
 				OutError = TEXT("actuator projection joint must be a non-empty string");
+				return false;
+			}
+			FString Axis;
+			if (!Item->TryGetStringField(TEXT("axis"), Axis) || Axis.IsEmpty() || Axis != UERLJointAxis(Binding.Coordinate))
+			{
+				OutError = FString::Printf(TEXT("actuators[%d].axis disagrees with coordinate"), Position);
 				return false;
 			}
 			Binding.JointName = FName(*JointName);
@@ -401,6 +407,7 @@ namespace UERLSocketBridgeCodecInternal
 				Item->SetStringField(TEXT("joint"), Binding.JointName.ToString());
 				Item->SetStringField(TEXT("coordinate"), Binding.Coordinate);
 				Item->SetStringField(TEXT("coordinate_type"), Binding.CoordinateType);
+				Item->SetStringField(TEXT("axis"), UERLJointAxis(Binding.Coordinate));
 				Item->SetStringField(TEXT("unit"), Binding.Unit);
 				Item->SetStringField(TEXT("target_mode"), Binding.TargetMode);
 				Item->SetNumberField(TEXT("stiffness"), Binding.Stiffness);

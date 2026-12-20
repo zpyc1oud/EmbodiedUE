@@ -22,6 +22,7 @@ public class UERLPolicyEditor : ModuleRules
 			"BlueprintGraph",
 			"ContentBrowser",
 			"DataValidation",
+			"DesktopPlatform",
 			"EditorFramework",
 			"EditorSubsystem",
 			"InputCore",

@@ -1,5 +1,3 @@
-"""Verify the raw Session to typed DirectSession mapping."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -11,14 +9,13 @@ import numpy as np
 import pytest
 import torch
 
-from uerl import SessionError, UEWorkerSession
-from uerl.core.codec import FrameHeader, InitializeDescription, InitializeResult
-from uerl.core.config.robot import RobotSpec, RobotTopology
-from uerl.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
+from kinegen import SessionError, UEWorkerSession
+from kinegen.core.codec import FrameHeader, InitializeDescription, InitializeResult
+from kinegen.core.config.robot import RobotSpec, RobotTopology
+from kinegen.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
 
 
 def _descriptor(kind: str, payload_length: int, segments: list[dict[str, object]]) -> dict[str, object]:
-    """Build a trusted descriptor for the adapter test fake."""
 
     return {
         "layout_kind": kind,
@@ -101,7 +98,6 @@ def _layouts() -> list[dict[str, object]]:
 
 
 def _robot_spec() -> RobotSpec:
-    """Return the minimal reflected RobotSpec required by the v2 seam."""
 
     return RobotSpec(
         actuators=(),
@@ -136,10 +132,10 @@ def _reset_payload() -> bytes:
 
 
 class _RawSession:
-    """Provide a minimal raw session with the formal Session surface."""
-
     def __init__(self) -> None:
-        self.config: Any = SimpleNamespace(worker=SimpleNamespace(slot_count=2, terrain_config={}))
+        self.config: Any = SimpleNamespace(
+            worker=SimpleNamespace(slot_count=2, terrain_config={}, environment_id="test")
+        )
         self.config.worker.decimation = (1, 1)
         self.input_requirements: tuple[Any, ...] = ()
         self.events: list[str] = []
@@ -162,13 +158,11 @@ class _RawSession:
         }
 
     def describe(self, schema_request: Mapping[str, Any]) -> InitializeDescription:
-        """Record the required topology description phase."""
 
         self.events.append("describe")
         return InitializeDescription(self.descriptor)
 
     def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
-        """Record Initialize and return trusted layouts plus initial payload."""
 
         self.events.append("initialize")
         return InitializeResult(
@@ -182,46 +176,39 @@ class _RawSession:
         )
 
     def acknowledge_ready(self) -> Mapping[str, Any]:
-        """Record the Ready acknowledgement requested by the adapter."""
 
         self.events.append("ready")
         return {}
 
     def event(self, request: Mapping[str, Any]) -> dict[str, Any]:
-        """Record an event request while satisfying the raw Session seam."""
 
         self.events.append("event")
         return {}
 
     def step(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-        """Record the encoded command payload and return a scripted Step result."""
 
         self.events.append("step")
         self.step_payload = payload
         return object(), _step_payload()
 
     def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-        """Record the encoded mask payload and return a scripted Reset result."""
 
         self.events.append("reset")
         self.reset_payload = payload
         return object(), _reset_payload()
 
     def close(self, reason: str = "session_close") -> None:
-        """Count adapter cleanup calls and record their order."""
 
         self.close_calls += 1
         self.events.append("close")
 
 
 def _initialize(adapter: UEWorkerSession) -> InitialState:
-    """Drive the formal Describe→RobotSpec bind→Commit test lifecycle."""
 
     return adapter.initialize_with_robot_spec(_schema(), lambda _robot_spec, _shapes: _schema())
 
 
 def test_adapter_encodes_commands_and_decodes_state_batches() -> None:
-    """Map the named fields while keeping system vectors typed and separate."""
 
     raw = _RawSession()
     adapter = UEWorkerSession(raw)
@@ -248,7 +235,6 @@ def test_adapter_encodes_commands_and_decodes_state_batches() -> None:
 
 
 def test_adapter_requires_and_encodes_variable_step_decimation() -> None:
-    """A variable range cannot silently choose a frame count."""
 
     raw = _RawSession()
     raw.config.worker.decimation = (1, 7)
@@ -262,7 +248,6 @@ def test_adapter_requires_and_encodes_variable_step_decimation() -> None:
 
 
 def test_adapter_packs_sparse_reset_and_updates_episode_index() -> None:
-    """Reset masks use the wire bitset and the returned episode index."""
 
     raw = _RawSession()
     adapter = UEWorkerSession(raw)
@@ -285,11 +270,8 @@ def test_adapter_packs_sparse_reset_and_updates_episode_index() -> None:
 
 
 def test_adapter_encodes_terrain_levels_at_the_negotiated_offset() -> None:
-    """Write uint16 terrain levels little-endian while preserving zero padding."""
 
     class TerrainSession(_RawSession):
-        """Add the terrain segment expected by a configured Worker."""
-
         def __init__(self) -> None:
             super().__init__()
             self.config.worker.terrain_config = {"num_levels": 3}
@@ -323,13 +305,9 @@ def test_adapter_encodes_terrain_levels_at_the_negotiated_offset() -> None:
 
 
 def test_adapter_rejects_missing_required_system_segment() -> None:
-    """Reject a negotiated StepResult layout that cannot report fault state."""
 
     class MissingFaultSession(_RawSession):
-        """Remove the required fault segment from the negotiated StepResult layout."""
-
         def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
-            """Return a response whose fault metadata is intentionally incomplete."""
 
             result = super().initialize(schema_request)
             layouts = list(result.response["layouts"])
@@ -345,13 +323,9 @@ def test_adapter_rejects_missing_required_system_segment() -> None:
 
 
 def test_adapter_rejects_reset_result_mask_mismatch() -> None:
-    """Reject a Worker ResetResult that acknowledges a different Slot set."""
 
     class MismatchedResetSession(_RawSession):
-        """Return a ResetResult mask that differs from the requested Slot set."""
-
         def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-            """Clear the acknowledged bit while retaining an otherwise valid payload."""
 
             result = bytearray(_reset_payload())
             result[8] = 0
@@ -368,13 +342,9 @@ def test_adapter_rejects_reset_result_mask_mismatch() -> None:
 
 
 def test_adapter_rejects_unused_reset_mask_bits() -> None:
-    """Reject a ResetResult bitset that sets slots outside the negotiated batch."""
 
     class InvalidResetSession(_RawSession):
-        """Set a high bit outside the two-Slot negotiated batch."""
-
         def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
-            """Return a ResetResult with an unused mask bit set."""
 
             result = bytearray(_reset_payload())
             result[8] = 4
@@ -390,7 +360,6 @@ def test_adapter_rejects_unused_reset_mask_bits() -> None:
 
 @pytest.mark.parametrize("mask", [torch.tensor([True]), torch.tensor([[True], [False]])])
 def test_adapter_rejects_wrong_reset_mask_shape_before_worker_mutation(mask: torch.Tensor) -> None:
-    """A mask must address the negotiated Slot vector before sending any Reset."""
 
     raw = _RawSession()
     adapter = UEWorkerSession(raw)
@@ -401,3 +370,95 @@ def test_adapter_rejects_wrong_reset_mask_shape_before_worker_mutation(mask: tor
 
     assert raw.reset_payload is None
     assert raw.close_calls == 0
+
+
+class _AtlasSession(_RawSession):
+    def __init__(self) -> None:
+        super().__init__()
+        self.config.worker.environment_id = "uerl.environment.authored_terrain_atlas"
+        self.config.worker.inputs = ()
+        self.config.worker.environment_config = {
+            "atlas.rows": 10.0,
+            "atlas.columns": 20.0,
+            "atlas.slot.0": 0.0,
+            "atlas.slot.1": 41.0,
+        }
+        self.initial = np.array([[0, 0, -3600, 7600, 22], [2, 1, -2000, 6800, 26]], dtype="<f4")
+        self.after = self.initial.copy()
+        self.after[0] = [3, 0, -1200, 7600, 40]
+
+    def initialize(self, schema_request: Mapping[str, Any]) -> InitializeResult:
+        result = super().initialize(schema_request)
+        for layout in result.response["layouts"]:
+            kind = layout["layout_kind"]
+            if kind in {"initial_state", "reset_result"}:
+                layout["segments"].append(
+                    _segment("system.atlas_placement", "float32", [2, 5], layout["payload_length"], 40)
+                )
+                layout["payload_length"] += 40
+            if kind == "reset_request":
+                layout["segments"].append(_segment("terrain_level", "uint16", [2], 8, 4))
+                layout["payload_length"] = 12
+        return InitializeResult(
+            result.response,
+            FrameHeader(2, 0, 3, 2, 64, 1, UUID(int=1), 1),
+            _initialize_payload() + self.initial.tobytes(),
+        )
+
+    def reset(self, layout_id: int, payload: bytes) -> tuple[object, bytes]:
+        self.reset_payload = payload
+        return object(), _reset_payload() + self.after.tobytes()
+
+
+def test_atlas_ignores_unselected_level_and_preserves_acknowledged_tile() -> None:
+    raw = _AtlasSession()
+    session = UEWorkerSession(raw)
+    _initialize(session)
+    session.reset(torch.tensor([True, False]), torch.tensor([3, 7]))
+    assert session.atlas_placements is not None
+    assert session.atlas_placements.tolist() == raw.after.tolist()
+    assert session._terrain_levels.tolist() == [3, 2]
+
+
+@pytest.mark.parametrize(("row", "column"), [(0, 0), (0, 1), (1, 0), (1, 3)])
+def test_atlas_rejects_inconsistent_publication(row: int, column: int) -> None:
+    raw = _AtlasSession()
+    session = UEWorkerSession(raw)
+    _initialize(session)
+    raw.after[row, column] += 1
+    with pytest.raises(SessionError, match="atlas"):
+        session.reset(torch.tensor([True, False]), torch.tensor([3, 7]))
+    assert session._terrain_levels.tolist() == [0, 2]
+    assert raw.close_calls == 1
+
+
+def test_atlas_rejects_invalid_level_before_submit() -> None:
+    raw = _AtlasSession()
+    session = UEWorkerSession(raw)
+    _initialize(session)
+    with pytest.raises(SessionError, match="configured range"):
+        session.reset(torch.tensor([True, True]), torch.tensor([3, 10]))
+    assert raw.reset_payload is None
+    assert session._terrain_levels.tolist() == [0, 2]
+
+
+def test_atlas_shards_keep_the_global_column_assignment() -> None:
+    from dataclasses import replace
+
+    from kinegen.core.config import WorkerConfig
+    from kinegen.core.config.atlas import ATLAS_ID, AtlasRoutes
+
+    worker = WorkerConfig(
+        slot_count=5,
+        environment_id=ATLAS_ID,
+        environment_config={"atlas.rows": 10.0, "atlas.columns": 3.0, "atlas_column": -1.0},
+    )
+    routes = AtlasRoutes.from_worker(worker)
+    assert routes is not None
+    assert routes.columns == (0, 0, 1, 1, 2)
+    shard = replace(worker, slot_count=2, environment_config=routes.scalars(worker, 3, 5))
+    local = AtlasRoutes.from_worker(shard)
+    assert local is not None and local.columns == (1, 2)
+    assert "atlas_column" not in shard.environment_config
+    assert shard.environment_config["atlas.slot.0"] == 1.0
+    assert shard.environment_config["atlas.slot.1"] == 2.0

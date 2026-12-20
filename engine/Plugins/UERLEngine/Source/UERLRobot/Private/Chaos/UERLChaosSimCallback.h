@@ -2,20 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Templates/UniquePtr.h"
+#include "UERLPhysicsSnapshot.h"
 #include "UERLPhysicsTypes.h"
 
 class UWorld;
 struct FUERLChaosSlotCache;
 
-/**
- * Game-thread host for the single solver-wide Chaos simulation callback.
- *
- * Owns one Chaos::TSimCallbackObject per bound UWorld solver:
- * - OnPreSimulate_Internal: applies all slots' revolute angular drives and
- *   explicit effort/prismatic actuators on the physics thread before every substep.
- * - OnPostSolve_Internal: accumulates real Chaos contact impulses across all
- *   substeps and publishes the aligned solver clock through FSimCallbackOutput.
- */
 class FUERLChaosSimCallbackHost final
 {
 public:
@@ -27,25 +19,31 @@ public:
 
 	bool Register(
 		UWorld& World,
-		const FUERLPhysicsModel& Model,
+		const FUERLCompiledRobotModel& Model,
 		TConstArrayView<FUERLChaosSlotCache> Slots,
+		TConstArrayView<float> FlatTargets,
+		TConstArrayView<float> FlatTorqueScales,
 		FString& OutError);
 
 	bool UpdateTopology(
 		UWorld& World,
-		const FUERLPhysicsModel& Model,
+		const FUERLCompiledRobotModel& Model,
 		TConstArrayView<FUERLChaosSlotCache> Slots,
+		TConstArrayView<float> FlatTargets,
+		TConstArrayView<float> FlatTorqueScales,
 		FString& OutError);
 
 	void Unregister();
 	bool IsRegistered() const;
 
-	void PublishControl(
-		TConstArrayView<FUERLChaosSlotCache> Slots,
-		int32 TargetsPerSlot,
-		bool bTorqueScalesChanged);
+	void PublishTargets(TConstArrayView<float> FlatTargets);
+	void PublishTorqueScales(TConstArrayView<float> SlotTorqueScales);
 
-	void MarkSlotsReset(TConstArrayView<int32> ResetSlotIndices);
+	void MarkSlotsReset(
+		TConstArrayView<int32> ResetSlotIndices,
+		TConstArrayView<FUERLChaosSlotCache> Slots);
+
+	void InvalidateSlots(TConstArrayView<int32> InvalidatedSlotIndices);
 
 	bool ReadCompletedClock(FUERLSolverClockSnapshot& OutClock) const;
 
@@ -56,7 +54,7 @@ public:
 	bool ConsumeContacts(
 		TConstArrayView<int32> SlotIndices,
 		double FallbackStepSeconds,
-		TArray<FUERLChaosSlotCache>& Slots,
+		TConstArrayView<FUERLChaosSlotCache> Slots,
 		FUERLPhysicsContacts& OutContacts,
 		FString& OutError);
 

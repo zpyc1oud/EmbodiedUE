@@ -55,7 +55,6 @@ namespace
 			}
 			else
 			{
-				// Out-of-range indices still need a non-None name for IsValid().
 				Field.Observation.JointName = TEXT("pole_joint");
 			}
 		}

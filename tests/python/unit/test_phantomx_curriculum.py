@@ -1,20 +1,18 @@
-"""Verify PhantomX stages through the generic curriculum term interface."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
 
 import torch
 
-from uerl.core.direct import CurriculumStep
-from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
-from uerl.tasks.phantomx.config import (
+from kinegen.core.direct import CurriculumStep
+from kinegen.tasks.phantomx.commands import PhantomXVelocityCommandSource
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PhantomXCommandConfig,
     PhantomXCurriculumConfig,
     PhantomXTaskConfig,
 )
-from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
+from kinegen.tasks.phantomx.curriculum import PhantomXCommandCurriculum
 
 POSE_FIELD = "robot.body.base_link.body_pose"
 
@@ -159,7 +157,6 @@ def test_command_sampling_changes_only_at_episode_reset() -> None:
 
 
 def test_partial_first_reset_samples_only_selected_slot() -> None:
-    """A command item may initialize one Slot while another keeps supplied latches."""
 
     commands = PhantomXCommandConfig(
         initial_speed_min=0.4,
@@ -219,12 +216,6 @@ def test_command_curriculum_does_not_promote_when_timeout_overlaps_failure() -> 
 
 
 def test_command_channel_matches_recorded_injection_sequence() -> None:
-    """AC_PY_UNIT_CURRMGR_001: channels match independently recorded inject values.
-
-    Expected tensors are produced by the same seeded ``random.Random`` formula the
-    curriculum used before CommandSource existed — not by reading ``current()``
-    or ``transform_state`` — so a shared publish helper cannot fake parity.
-    """
 
     import math
     import random
@@ -241,7 +232,6 @@ def test_command_channel_matches_recorded_injection_sequence() -> None:
     num_envs = 2
 
     def expected_commands(*, episode_counts: tuple[int, int], turn: bool) -> dict[str, torch.Tensor]:
-        # Identity pose → heading 0 (matches ``_state()``).
         current_heading = 0.0
         initials: list[list[float]] = []
         headings: list[list[float]] = []
@@ -299,7 +289,6 @@ def test_command_channel_matches_recorded_injection_sequence() -> None:
 
 
 def test_promotion_weights_tracking_error_by_completed_physical_time() -> None:
-    """A long poorly tracked interval must not be hidden by a short good one."""
     from dataclasses import replace
 
     config = PhantomXCurriculumConfig(
@@ -318,7 +307,6 @@ def test_promotion_weights_tracking_error_by_completed_physical_time() -> None:
     result = term.update(
         replace(base, metrics={"phantomx/linear_velocity_error": torch.tensor([0.4, 0.0])}, transition_dt=0.035)
     )
-    # Errors are .35 and .05 m/s. Only one episode qualifies; no promotion.
     assert result["stage"] == 0.0
     assert result["success_rate"] == 0.5
 

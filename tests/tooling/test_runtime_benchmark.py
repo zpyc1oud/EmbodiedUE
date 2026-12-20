@@ -1,5 +1,3 @@
-"""Check benchmark accounting and ownership without claiming runtime throughput."""
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -9,8 +7,8 @@ import pytest
 import torch
 import yaml
 
-from scripts import benchmark_runtime
-from uerl import UERLDirectEnv, UEWorkerSession
+from kinegen import KineGenDirectEnv, UEWorkerSession
+from scripts.reports import benchmark_runtime
 
 
 def _step(dt: float, *, invalid: bool = False, done: bool = False) -> tuple[object, ...]:
@@ -47,7 +45,7 @@ def test_measure_excludes_warmup_and_preserves_actual_control_intervals() -> Non
     env.step.side_effect = [_step(10.0), _step(0.005), _step(0.020, done=True), _step(0.035)]
     timestamps = iter([0.0, 0.0, 0.01, 0.02, 0.05, 0.06, 0.08, 0.12])
     report = benchmark_runtime.measure(
-        cast(UERLDirectEnv, env), steps=3, warmup_steps=1, clock=lambda: next(timestamps)
+        cast(KineGenDirectEnv, env), steps=3, warmup_steps=1, clock=lambda: next(timestamps)
     )
     assert env.step.call_count == 4
     for call in env.step.call_args_list:
@@ -63,7 +61,7 @@ def test_measure_rejects_faulted_rows_instead_of_reporting_high_throughput(warmu
     env = _env()
     env.step.return_value = _step(0.02, invalid=True)
     with pytest.raises(RuntimeError, match="invalid or faulted Slot"):
-        benchmark_runtime.measure(cast(UERLDirectEnv, env), steps=2, warmup_steps=warmup)
+        benchmark_runtime.measure(cast(KineGenDirectEnv, env), steps=2, warmup_steps=warmup)
     assert env.step.call_count == 1
 
 
@@ -75,7 +73,7 @@ def test_existing_report_is_not_overwritten_or_followed_by_worker_launch(
     opener = Mock()
     monkeypatch.setattr(UEWorkerSession, "open", opener)
     with pytest.raises(SystemExit) as error:
-        benchmark_runtime.main(["--task", "UERL-CartPole-Direct-v0", "--output", str(path)])
+        benchmark_runtime.main(["--task", "KineGen-CartPole-Direct", "--output", str(path)])
     assert error.value.code == 2
     assert path.read_text(encoding="utf-8") == "preserve"
     opener.assert_not_called()
@@ -86,7 +84,7 @@ def test_setup_failure_closes_owned_session_and_writes_failed_yaml(
 ) -> None:
     session = Mock()
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
-    monkeypatch.setattr(benchmark_runtime, "UERLDirectEnv", Mock(side_effect=RuntimeError("initialization failed")))
+    monkeypatch.setattr(benchmark_runtime, "KineGenDirectEnv", Mock(side_effect=RuntimeError("initialization failed")))
     monkeypatch.setattr(
         benchmark_runtime,
         "resolve_host_flags",
@@ -96,7 +94,7 @@ def test_setup_failure_closes_owned_session_and_writes_failed_yaml(
         ),
     )
     path = tmp_path / "report.yaml"
-    result = benchmark_runtime.main(["--task", "UERL-CartPole-Direct-v0", "--output", str(path)])
+    result = benchmark_runtime.main(["--task", "KineGen-CartPole-Direct", "--output", str(path)])
     assert result == 1
     session.close.assert_called_once_with("runtime_benchmark_setup_failed")
     report = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -112,4 +110,4 @@ def test_nonfinite_task_output_fails_even_when_worker_flags_are_valid() -> None:
     observations, rewards, terminated, truncated, info = _step(0.02)
     env.step.return_value = ({"policy": torch.full((4, 1), float("nan"))}, rewards, terminated, truncated, info)
     with pytest.raises(RuntimeError, match="non-finite observation or reward"):
-        benchmark_runtime.measure(cast(UERLDirectEnv, env), steps=1, warmup_steps=0)
+        benchmark_runtime.measure(cast(KineGenDirectEnv, env), steps=1, warmup_steps=0)

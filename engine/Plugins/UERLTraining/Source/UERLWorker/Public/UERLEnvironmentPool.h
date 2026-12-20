@@ -54,8 +54,11 @@ public:
 
 	/** Apply one decoded physical command batch to all active Slots. */
 	bool ApplyCommands(const FUERLNamedActionReader& Reader, FString& OutError);
-	/** Place all Slots at their initial terrain levels without applying Robot reset overrides. */
-	bool InitializeSlots(const TArray<uint16>& TerrainLevels, FString& OutError);
+	/** Atlas initialization applies the negotiated nominal pose before stabilization. */
+	bool InitializeSlots(const TArray<uint16>& TerrainLevels, FString& OutError,
+		TConstArrayView<float> InitialValues = {});
+	/** All confirmed rows, or empty for non-atlas environments. */
+	TArray<float> AtlasPlacements() const;
 	/** Return the active Robot's physical command retention requirement. */
 	bool RequiresCommandsEveryPhysicsFrame() const;
 	/** Sample the active Robot's terminal support and latest solver-step force. */
@@ -82,8 +85,6 @@ public:
 	const TArray<uint64>& EpisodeIndices() const { return Episodes; }
 
 #if WITH_DEV_AUTOMATION_TESTS
-	// Independent test capture uses the Environment-owned frame, never the
-	// moving robot Actor transform as a substitute for the Slot origin.
 	const FUERLSlotContext* PhysicalTestSlot(int32 SlotId) const
 	{
 		return Slots.IsValidIndex(SlotId) ? &Slots[SlotId] : nullptr;
@@ -106,7 +107,6 @@ private:
 		bool bAdvanceEpisode,
 		FString& OutError);
 
-	// Keep original overrides alive while transient training materials replace them.
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, TStrongObjectPtr<UPhysicalMaterial>> OriginalGroundMaterials;
 	TUniquePtr<IUERLEnvironment> Environment;
 	TUniquePtr<IUERLRobot> Robot;
@@ -118,6 +118,9 @@ private:
 	FUERLSlotCollisionPlan CollisionPlan;
 	TArray<uint16> ActiveTerrainLevels;
 	TArray<bool> TerrainLevelEventPending;
+	int32 LevelCount = 0;
+	bool bAuthoredAtlas = false;
+	bool bAllowSharedStatic = false;
 	bool bCreated = false;
 	FUERLHostInputs HostInputs;
 	FUERLBatchBinding SourceBinding;

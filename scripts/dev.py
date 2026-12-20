@@ -1,10 +1,3 @@
-"""Unified repository developer and CI CLI for EmbodiedUE.
-
-Keeps contributor/agent tooling strictly separate from the user-facing ``uerl``
-product CLI while providing one discoverable, lazy-loaded entry point over
-``scripts/*.py``.
-"""
-
 from __future__ import annotations
 
 import difflib
@@ -20,50 +13,52 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     "check": {
-        "boundaries": ("scripts.check_arch_boundaries", "Run static architectural boundary gates."),
-        "slop": ("scripts.check_slop", "Run ratcheted Python/C++ anti-slop quality gates."),
-        "docs": ("scripts.check_docs", "Verify documentation links, CLI references, and native skills."),
-        "protocol": ("scripts.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
-        "policy-zoo": ("scripts.validate_policy_zoo", "Validate the Policy Zoo catalog."),
-        "static": ("scripts.run_all_tests", "Run the full CI-equivalent static gate suite (--static-only)."),
-        "feature-map": ("scripts.generate_feature_map", "Verify docs/feature-map.yaml matches the codebase."),
-        "state-chart": ("scripts.generate_state_chart", "Verify docs/session-state-chart.md matches session code."),
+        "boundaries": ("scripts.checks.check_arch_boundaries", "Run strict architectural boundary checks."),
+        "docs": ("scripts.checks.check_docs", "Verify documentation links and CLI references."),
+        "protocol": ("scripts.checks.generate_protocol", "Verify generated Python/C++ protocol files match schema."),
+        "static": ("scripts.testing.run_all_tests:static_main", "Run CI checks and the non-UE Python test suite."),
     },
     "gen": {
-        "protocol": ("scripts.generate_protocol", "Regenerate Python and C++ protocol files from JSON schema."),
+        "protocol": ("scripts.checks.generate_protocol", "Regenerate Python and C++ protocol files from JSON schema."),
     },
     "test": {
-        "all": ("scripts.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
-        "e2e": ("scripts.run_e2e", "Run targeted or sharded UE E2E test suites."),
-        "impacted": ("scripts.select_impacted_tests", "Select PR verification routing from git diff."),
+        "all": ("scripts.testing.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
+        "e2e": ("scripts.testing.run_e2e", "Run targeted or sharded UE E2E test suites."),
+        "impacted": ("scripts.testing.select_impacted_tests", "Select PR verification routing from git diff."),
     },
     "evidence": {
-        "render": ("scripts.generate_pr_evidence", "Render deterministic PR validation Markdown from summary.yaml."),
-        "contact-sheet": ("scripts.make_contact_sheet", "Assemble a labeled PNG contact sheet from a video."),
+        "render": (
+            "scripts.reports.generate_pr_evidence",
+            "Render deterministic PR validation Markdown from summary.yaml.",
+        ),
+        "contact-sheet": ("scripts.reports.make_contact_sheet", "Assemble a labeled PNG contact sheet from a video."),
     },
     "build": {
-        "worker": ("scripts.build_headless_worker", "Build the headless UE training worker binary."),
-        "plugin": ("scripts.package_plugin", "Package the standalone UERLEngine plugin archive."),
+        "editor": ("scripts.build_tools.build_editor", "Build the UERLHostEditor Win64 Development target."),
+        "worker": ("scripts.build_tools.build_headless_worker", "Build the headless UE training worker binary."),
+        "plugin": ("scripts.build_tools.package_plugin", "Package the standalone UERLEngine plugin archive."),
     },
     "bench": {
-        "runtime": ("scripts.benchmark_runtime", "Run the manual UE runtime throughput benchmark."),
+        "runtime": ("scripts.reports.benchmark_runtime", "Run the manual UE runtime throughput benchmark."),
     },
 }
 
 _DEFAULT_FLAGS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("check", "static"): ("--static-only",),
+    ("check", "boundaries"): ("--strict",),
     ("check", "protocol"): ("--check",),
 }
 
 
 def _print_root_help() -> None:
     print("usage: python scripts/dev.py <group> <command> [args...]")
-    print("       python scripts/dev.py fix [--tighten]")
-    print("\nUnified EmbodiedUE developer & CI tooling CLI:\n")
+    print("       python scripts/dev.py init [--ue-root PATH]")
+    print("       python scripts/dev.py fix")
+    print("\nUnified KineGen developer & CI tooling CLI:\n")
     for group, subcommands in _ROUTES.items():
         names = ", ".join(subcommands)
         print(f"  {group:<10} {names}")
-    print(f"  {'fix':<10} Format, auto-fix lint, regenerate protocol, and optionally tighten slop baseline.")
+    print(f"  {'init':<10} Detect, validate, and write local .kinegen.toml host config.")
+    print(f"  {'fix':<10} Format, auto-fix lint, and regenerate protocol.")
     print("\nRun 'python scripts/dev.py <group> --help' for subcommand descriptions.")
 
 
@@ -73,13 +68,19 @@ def _print_group_help(group: str) -> None:
         print(f"  {name:<12} {desc}")
 
 
-def _dispatch(module_name: str, argv: list[str]) -> int:
-    repo_root = str(_REPO_ROOT)
-    if repo_root not in sys.path:
-        sys.path.insert(0, repo_root)
+def _dispatch(target: str, argv: list[str]) -> int:
+    for path in (_REPO_ROOT, _REPO_ROOT / "src"):
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+    module_name, _, entry_name = target.partition(":")
     module = importlib.import_module(module_name)
-    entry = cast(_EntryFn, module.main)
-    return int(entry(argv))
+    entry = cast(_EntryFn, getattr(module, entry_name or "main"))
+    try:
+        return int(entry(argv))
+    except SystemExit as exc:
+        if exc.code in (None, 0):
+            return 0
+        raise
 
 
 def _run_fix_step(label: str, cmd: list[str]) -> int:
@@ -89,20 +90,17 @@ def _run_fix_step(label: str, cmd: list[str]) -> int:
 
 def _run_fix(argv: list[str]) -> int:
     if any(arg in {"-h", "--help"} for arg in argv):
-        print("usage: python scripts/dev.py fix [--tighten]")
-        print("\nRun ruff format, ruff check --fix, protocol codegen, and optional slop baseline tightening.")
+        print("usage: python scripts/dev.py fix")
+        print("\nRun ruff format, ruff check --fix, and protocol codegen.")
         return 0
-    unknown = [arg for arg in argv if arg != "--tighten"]
-    if unknown:
-        print(f"Unknown fix argument(s): {', '.join(unknown)}. Supported: --tighten", file=sys.stderr)
+    if argv:
+        print(f"Unknown fix argument(s): {', '.join(argv)}", file=sys.stderr)
         return 2
     steps: list[tuple[str, list[str]]] = [
         ("ruff format", [sys.executable, "-m", "ruff", "format"]),
         ("ruff check --fix", [sys.executable, "-m", "ruff", "check", "--fix"]),
-        ("protocol codegen", [sys.executable, "scripts/generate_protocol.py"]),
+        ("protocol codegen", [sys.executable, "scripts/dev.py", "gen", "protocol"]),
     ]
-    if "--tighten" in argv:
-        steps.append(("tighten slop baseline", [sys.executable, "scripts/check_slop.py", "--tighten"]))
     for label, cmd in steps:
         rc = _run_fix_step(label, cmd)
         if rc != 0:
@@ -122,10 +120,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     group = args[0]
+    if group == "init":
+        return _dispatch("kinegen.cli.init", args[1:])
     if group == "fix":
         return _run_fix(args[1:])
 
-    all_groups = (*_ROUTES, "fix")
+    all_groups = (*_ROUTES, "init", "fix")
     if group not in _ROUTES:
         hint = _suggest(group, all_groups)
         print(f"Unknown dev command group: {group!r}.{hint} Available: {', '.join(all_groups)}", file=sys.stderr)
@@ -146,9 +146,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    module_name, _ = subcommands[subcommand]
-    prefix = _DEFAULT_FLAGS.get((group, subcommand), ())
-    return _dispatch(module_name, [*prefix, *rest[1:]])
+    target, _ = subcommands[subcommand]
+    forwarded = rest[1:]
+    defaults = _DEFAULT_FLAGS.get((group, subcommand), ())
+    prefix = [flag for flag in defaults if flag not in forwarded]
+    return _dispatch(target, [*prefix, *forwarded])
 
 
 if __name__ == "__main__":

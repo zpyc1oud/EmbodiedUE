@@ -1,19 +1,16 @@
-"""Verify DirectTask manager assembly order and empty command seam."""
-
 from __future__ import annotations
 
 import pytest
 import torch
 
-from tests.python.builders import build_chain_topology
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec, parse_robot_config
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.task import DirectTask, DirectTaskCfg, EmptyCommandSource
-from uerl.core.direct.types import StepContext, TerminationResult
-from uerl.core.mdp import lib as mdp
-from uerl.core.mdp.terms import (
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import ObsType, RobotSpec, merge_robot_spec, parse_robot_config
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.task import DirectTask, DirectTaskCfg, EmptyCommandSource
+from kinegen.core.direct.types import StepContext, TerminationResult
+from kinegen.core.mdp import lib as mdp
+from kinegen.core.mdp.terms import (
     ActionCfg,
     ActionTermCfg,
     DoneTermCfg,
@@ -24,8 +21,9 @@ from uerl.core.mdp.terms import (
     RewTermCfg,
     TerminationCfg,
 )
-from uerl.errors import ConfigError
-from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
+from kinegen.errors import ConfigError
+from kinegen.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
+from tests.python.builders import build_cartpole_robot_spec, build_chain_topology
 
 SCALAR_SHAPES = ObservationShapeTable(
     {
@@ -40,6 +38,8 @@ def _two_joint_spec() -> RobotSpec:
         """
 actuators:
   - joint: hip
+    target_mode: effort
+    coordinate: twist
     stiffness: 0.0
     damping: 0.1
     effort_limit: 1.0
@@ -57,7 +57,7 @@ reset:
     return merge_robot_spec(config, build_chain_topology(("base", "thigh"), ("hip",)))
 
 
-def test_ac_py_unit_composed_001_implements_direct_task_contract() -> None:
+def test_implements_direct_task_contract() -> None:
     task = create_cartpole_task(CartPoleTaskConfig())
     assert isinstance(task, DirectTask)
     assert callable(task.preprocess_actions)
@@ -68,8 +68,7 @@ def test_ac_py_unit_composed_001_implements_direct_task_contract() -> None:
     assert hasattr(task, "schema")
 
 
-def test_ac_py_unit_composed_002_assembly_order_obs_and_reward_depend_on_prior() -> None:
-    """Observation references previous_action width; reward inspects terminations."""
+def test_assembly_order_obs_and_reward_depend_on_prior() -> None:
 
     spec = _two_joint_spec()
     cfg = DirectTaskCfg(
@@ -151,7 +150,7 @@ def test_ac_py_unit_composed_002_assembly_order_obs_and_reward_depend_on_prior()
         slot_fault_code=torch.zeros(2, dtype=torch.uint16),
         episode_steps=torch.zeros(2, dtype=torch.long),
     )
-    from uerl.training.debug_audit import audit_actions
+    from kinegen.training.debug_audit import audit_actions
 
     audit_actions(
         task.action_plan.to_json(),
@@ -178,7 +177,7 @@ def test_ac_py_unit_composed_002_assembly_order_obs_and_reward_depend_on_prior()
     }
 
 
-def test_ac_py_unit_composed_003_empty_command_source_rejects_command_op() -> None:
+def test_empty_command_source_rejects_command_op() -> None:
     spec = _two_joint_spec()
     cfg = DirectTaskCfg(
         task=CartPoleTaskConfig(max_episode_steps=0),
@@ -235,15 +234,12 @@ def test_ac_py_unit_composed_003_empty_command_source_rejects_command_op() -> No
     assert raised.value.code == "OP_MISSING_CHANNEL"
 
 
-def test_ac_py_unit_composed_004_cartpole_numerical_parity() -> None:
-    """Frozen expectations from pre-migration CartPoleTask (tolerance 1e-6)."""
+def test_cartpole_numerical_parity() -> None:
 
     import math
 
-    from tests.python.unit.test_cartpole_product_task import _robot_spec
-
     task = create_cartpole_task(CartPoleTaskConfig())
-    task.bind_robot_spec(_robot_spec(), observation_shapes=SCALAR_SHAPES)
+    task.bind_robot_spec(build_cartpole_robot_spec(), observation_shapes=SCALAR_SHAPES)
     commands = task.preprocess_actions(torch.tensor([[0.5], [-1.0], [1.0]]), {})
     torch.testing.assert_close(
         commands["robot.actuator.target"],
@@ -309,7 +305,6 @@ def test_ac_py_unit_composed_004_cartpole_numerical_parity() -> None:
 
 
 def test_direct_task_and_manager_based_task_separation() -> None:
-    """DirectTask is pure direct-workflow; ManagerBasedTask requires cfg or cfg_factory."""
 
     direct = DirectTask()
     assert not isinstance(direct, ManagerBasedTask)

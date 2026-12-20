@@ -1,5 +1,3 @@
-"""Build and use a separately installed provider without checkout imports."""
-
 from __future__ import annotations
 
 import os
@@ -58,10 +56,10 @@ def test_external_input_wheel_contains_configuration_and_uses_public_registry(tm
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-import uerl
+import kinegen
 import example_input
-from uerl.core.inputs import InputRegistry, InputSpec, StateInputFactory
-assert Path(uerl.__file__).is_relative_to(Path(sys.argv[1]))
+from kinegen.core.inputs import InputRegistry, InputSpec, StateInputFactory
+assert Path(kinegen.__file__).is_relative_to(Path(sys.argv[1]))
 assert Path(example_input.__file__).is_relative_to(Path(sys.argv[1]))
 registry = InputRegistry()
 example_input.register_inputs(registry)

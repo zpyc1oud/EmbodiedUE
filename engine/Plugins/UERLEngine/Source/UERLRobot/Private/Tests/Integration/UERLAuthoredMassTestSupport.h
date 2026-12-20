@@ -14,8 +14,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 namespace UERLPhysicsResponseTests
 {
-    // Rebuild mass geometry from the authored aggregate, without reading the
-    // solver's shapes or using live mass/inertia as the expected result.
     inline bool CheckAuthoredMassProperties(FAutomationTestBase& Test,
         USkeletalBodySetup& Setup, FBodyInstance& Body)
     {
@@ -67,9 +65,6 @@ namespace UERLPhysicsResponseTests
             { Test.AddError(TEXT("missing COM nudge inertia setting")); return false; }
             if (NudgeAffectsInertia->GetInt() != 0)
             {
-                // The installed engine's authored COM correction is applied
-                // in actor coordinates before principal-axis decomposition.
-                // This checks that contract, not a hardware inertia model.
                 for (int32 Axis = 0; Axis < 3; ++Axis)
                 {
                     ActorInertia.SetAt(Axis, Axis, ActorInertia.GetAt(Axis, Axis)

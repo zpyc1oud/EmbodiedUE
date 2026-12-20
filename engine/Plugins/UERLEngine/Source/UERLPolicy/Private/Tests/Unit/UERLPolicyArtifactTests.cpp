@@ -4,11 +4,10 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 #include "UERLPolicyArtifact.h"
+#include "UERLPolicyArtifactFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -41,9 +40,8 @@ namespace UERLPolicyArtifactTestsPrivate
 
 	bool ListArtifactCases(const FString& CorpusDir, TArray<FString>& OutArtifactPaths, FString& OutError)
 	{
-		// Traverse the corpus directory — do not hard-code case names (testing.md §5.2).
 		TArray<FString> Names;
-		IFileManager::Get().FindFiles(Names, *FPaths::Combine(CorpusDir, TEXT("*.uerlpol")), true, false);
+		IFileManager::Get().FindFiles(Names, *FPaths::Combine(CorpusDir, TEXT("*.onnx")), true, false);
 		Names.Sort();
 		OutArtifactPaths.Reset();
 		for (const FString& Name : Names)
@@ -52,7 +50,7 @@ namespace UERLPolicyArtifactTestsPrivate
 		}
 		if (OutArtifactPaths.Num() == 0)
 		{
-			OutError = FString::Printf(TEXT("no *.uerlpol cases under '%s'"), *CorpusDir);
+			OutError = FString::Printf(TEXT("no *.onnx cases under '%s'"), *CorpusDir);
 			return false;
 		}
 		return true;
@@ -72,85 +70,6 @@ namespace UERLPolicyArtifactTestsPrivate
 			OutError = TEXT("expected json failed to deserialize");
 			return false;
 		}
-		return true;
-	}
-
-	bool ReadArtifactJson(const TArray<uint8>& Bytes, TSharedPtr<FJsonObject>& OutObject, FString& OutError)
-	{
-		if (Bytes.Num() < 16)
-		{
-			OutError = TEXT("artifact bytes are too short for a JSON segment");
-			return false;
-		}
-		uint32 JsonLength = 0;
-		FMemory::Memcpy(&JsonLength, Bytes.GetData() + 12, sizeof(JsonLength));
-		if (JsonLength > static_cast<uint32>(Bytes.Num() - 16))
-		{
-			OutError = TEXT("artifact JSON segment exceeds the input");
-			return false;
-		}
-		const FUTF8ToTCHAR Converted(
-			reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + 16), static_cast<int32>(JsonLength));
-		const FString JsonText(Converted.Length(), Converted.Get());
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
-		if (!FJsonSerializer::Deserialize(Reader, OutObject) || !OutObject.IsValid())
-		{
-			OutError = TEXT("artifact JSON segment failed to deserialize");
-			return false;
-		}
-		return true;
-	}
-
-	bool RewriteArtifactJson(
-		const TArray<uint8>& Original,
-		const TSharedRef<FJsonObject>& Root,
-		TArray<uint8>& OutBytes,
-		FString& OutError)
-	{
-		if (Original.Num() < 16)
-		{
-			OutError = TEXT("artifact bytes are too short for JSON rewrite");
-			return false;
-		}
-		uint32 OriginalJsonLength = 0;
-		FMemory::Memcpy(&OriginalJsonLength, Original.GetData() + 12, sizeof(OriginalJsonLength));
-		const int64 OnnxLengthOffset = 16ll + OriginalJsonLength;
-		if (OnnxLengthOffset < 16 || OnnxLengthOffset + 8 > Original.Num())
-		{
-			OutError = TEXT("artifact JSON length is invalid for rewrite");
-			return false;
-		}
-		uint64 OnnxLength = 0;
-		FMemory::Memcpy(&OnnxLength, Original.GetData() + OnnxLengthOffset, sizeof(OnnxLength));
-		if (OnnxLength > static_cast<uint64>(Original.Num()) - static_cast<uint64>(OnnxLengthOffset + 8))
-		{
-			OutError = TEXT("artifact ONNX length is invalid for rewrite");
-			return false;
-		}
-
-		FString JsonText;
-		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonText);
-		if (!FJsonSerializer::Serialize(Root, Writer))
-		{
-			OutError = TEXT("artifact JSON rewrite failed to serialize");
-			return false;
-		}
-		const FTCHARToUTF8 JsonUtf8(*JsonText);
-		if (static_cast<uint64>(JsonUtf8.Length()) > static_cast<uint64>(TNumericLimits<uint32>::Max()))
-		{
-			OutError = TEXT("artifact JSON rewrite is too large");
-			return false;
-		}
-
-		OutBytes.Reset();
-		OutBytes.Append(Original.GetData(), 16);
-		const uint32 NewJsonLength = static_cast<uint32>(JsonUtf8.Length());
-		FMemory::Memcpy(OutBytes.GetData() + 12, &NewJsonLength, sizeof(NewJsonLength));
-		OutBytes.Append(reinterpret_cast<const uint8*>(JsonUtf8.Get()), JsonUtf8.Length());
-		OutBytes.Append(
-			Original.GetData() + OnnxLengthOffset,
-			static_cast<int32>(8 + OnnxLength));
 		return true;
 	}
 
@@ -219,7 +138,7 @@ bool FUERLPolicyArtifactLoadCorpusTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.onnx cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty())
 	{
 		AddError(Error);
@@ -426,15 +345,29 @@ bool FUERLPolicyArtifactLoadCorpusTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		// Trust Load's ONNX payload; compare against reviewed expected length (no re-slice).
 		double ExpectedNBytes = 0.0;
 		TestTrue(
 			*FString::Printf(TEXT("%s onnx_nbytes present"), *Stem),
 			Expected->TryGetNumberField(TEXT("onnx_nbytes"), ExpectedNBytes));
+		TArray<uint8> FileBytes;
+		TestTrue(
+			*FString::Printf(TEXT("%s read raw onnx file"), *Stem),
+			FFileHelper::LoadFileToArray(FileBytes, *ArtifactPath));
+		TestTrue(
+			*FString::Printf(TEXT("%s onnx byte count includes embedded metadata"), *Stem),
+			Artifact.OnnxBytes().Num() >= static_cast<int32>(ExpectedNBytes));
 		TestEqual(
-			*FString::Printf(TEXT("%s onnx byte count"), *Stem),
+			*FString::Printf(TEXT("%s onnx matches complete annotated file"), *Stem),
 			Artifact.OnnxBytes().Num(),
-			static_cast<int32>(ExpectedNBytes));
+			FileBytes.Num());
+		TestTrue(
+			*FString::Printf(TEXT("%s onnx bytes bitwise match file"), *Stem),
+			Artifact.OnnxBytes().Num() == FileBytes.Num()
+				&& FMemory::Memcmp(
+					   Artifact.OnnxBytes().GetData(),
+					   FileBytes.GetData(),
+					   FileBytes.Num())
+					== 0);
 
 		FUERLPolicyArtifact Reloaded;
 		TestTrue(*FString::Printf(TEXT("%s reload"), *Stem), Reloaded.Load(ArtifactPath, Error));
@@ -474,7 +407,7 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.onnx cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty())
 	{
 		AddError(Error);
@@ -507,19 +440,61 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 			LoadError.Contains(ExpectedToken, ESearchCase::IgnoreCase));
 	};
 
-	// These are the same format/segment mismatches rejected by the Python reader.
+	{
+		TArray<uint8> Bytes;
+		if (!TestTrue(TEXT("read FlatWalk sample"), FFileHelper::LoadFileToArray(Bytes, *FPaths::Combine(
+			FPaths::ProjectDir(), TEXT("Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx"))))) { return false; }
+		FUERLPolicyArtifact Sample;
+		if (!TestTrue(TEXT("sample accepts actuator order distinct from topology"), Sample.LoadFromBytes(Bytes, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		for (const FString Field : { TEXT("joint"), TEXT("command_fields"), TEXT("slice") })
+		{
+			TSharedPtr<FJsonObject> Json;
+			if (!ReadArtifactJson(Bytes, Json, Error)) { AddError(Error); return false; }
+			const auto& Plan = Json->GetObjectField(TEXT("action_plan"));
+			if (Field == TEXT("joint"))
+			{
+				const auto& Rows = Json->GetObjectField(TEXT("robot_runtime"))->GetArrayField(TEXT("actuators"));
+				const FString First = Rows[0]->AsObject()->GetStringField(Field);
+				Rows[0]->AsObject()->SetStringField(Field, Rows[1]->AsObject()->GetStringField(Field));
+				Rows[1]->AsObject()->SetStringField(Field, First);
+			}
+			else if (Field == TEXT("command_fields"))
+			{
+				auto Fields = Plan->GetArrayField(Field);
+				Fields.Swap(0, 1);
+				Plan->SetArrayField(Field, Fields);
+			}
+			else
+			{
+				TArray<TSharedPtr<FJsonObject>> Slices;
+				for (const auto& Value : Plan->GetArrayField(TEXT("ops")))
+				{
+					const auto& Op = Value->AsObject();
+					if (Op->GetStringField(TEXT("op")) == Field) { Slices.Add(Op->GetObjectField(TEXT("params"))); }
+				}
+				if (!TestTrue(TEXT("sample has multiple slices"), Slices.Num() >= 2)) { return false; }
+				const double First = Slices[0]->GetNumberField(TEXT("start"));
+				Slices[0]->SetNumberField(TEXT("start"), Slices[1]->GetNumberField(TEXT("start")));
+				Slices[1]->SetNumberField(TEXT("start"), First);
+			}
+			TArray<uint8> Invalid;
+			if (!RewriteArtifactJson(Bytes, Json.ToSharedRef(), Invalid, Error)) { AddError(Error); return false; }
+			ExpectLoadFails(Invalid, *Field, *Field);
+		}
+	}
+
 	{
 		TArray<uint8> InputBytes;
 		if (!TestTrue(TEXT("read declared-input artifact"), FFileHelper::LoadFileToArray(InputBytes,
-			*FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"))))) { return false; }
+			*FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.onnx"))))) { return false; }
 		FUERLPolicyArtifact InputBaseline;
-		if (!TestTrue(TEXT("valid v1 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
-		TArray<uint8> WrongVersion = InputBytes;
-		const uint32 UnsupportedVersion = 2;
-		FMemory::Memcpy(WrongVersion.GetData() + 8, &UnsupportedVersion, sizeof(UnsupportedVersion));
-		ExpectLoadFails(WrongVersion, TEXT("bad_version_2"), TEXT("version"));
+		if (!TestTrue(TEXT("valid v2 declared-input baseline"), InputBaseline.LoadFromBytes(InputBytes, Error))) { return false; }
 		TSharedPtr<FJsonObject> Root;
-		if (!TestTrue(TEXT("read v1 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
+		if (!TestTrue(TEXT("read v2 JSON"), ReadArtifactJson(InputBytes, Root, Error))) { return false; }
 		Root->RemoveField(TEXT("input_contract"));
 		TArray<uint8> Missing;
 		if (!TestTrue(TEXT("rewrite missing contract"), RewriteArtifactJson(InputBytes, Root.ToSharedRef(), Missing, Error))) { return false; }
@@ -527,36 +502,69 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 	}
 
 	{
-		TArray<uint8> BadMagic = Good;
-		const ANSICHAR Poison[] = "BADMAGIC";
-		FMemory::Memcpy(BadMagic.GetData(), Poison, 8);
-		ExpectLoadFails(BadMagic, TEXT("bad_magic"), TEXT("magic"));
+		for (const TCHAR* Field : { TEXT("axis"), TEXT("coordinate"), TEXT("unit"), TEXT("target_mode"), TEXT("index") })
+		{
+			TSharedPtr<FJsonObject> Json;
+			if (!ReadArtifactJson(Good, Json, Error)) { AddError(Error); return false; }
+			const auto& Runtime = Json->GetObjectField(TEXT("robot_runtime"));
+			TArray<TSharedPtr<FJsonValue>> Rows = Runtime->GetArrayField(TEXT("actuators"));
+			if (FCString::Strcmp(Field, TEXT("index")) == 0)
+			{
+				Rows.Swap(0, 1);
+				Runtime->SetArrayField(TEXT("actuators"), Rows);
+			}
+			else
+			{
+				Rows[0]->AsObject()->SetStringField(Field, TEXT("z"));
+			}
+			TArray<uint8> Invalid;
+			if (!RewriteArtifactJson(Good, Json.ToSharedRef(), Invalid, Error)) { AddError(Error); return false; }
+			ExpectLoadFails(Invalid, Field, Field);
+		}
 	}
 	{
-		TArray<uint8> BadVersion = Good;
-		const uint32 WrongVersion = 99;
-		FMemory::Memcpy(BadVersion.GetData() + 8, &WrongVersion, sizeof(WrongVersion));
-		ExpectLoadFails(BadVersion, TEXT("bad_version"), TEXT("version"));
+		TSharedPtr<FJsonObject> Json;
+		TArray<uint8> BadVersion;
+		if (!ReadArtifactJson(Good, Json, Error)) { AddError(Error); return false; }
+		Json->SetNumberField(TEXT("format_version"), 1);
+		if (!RewriteArtifactJson(Good, Json.ToSharedRef(), BadVersion, Error)) { AddError(Error); return false; }
+		ExpectLoadFails(BadVersion, TEXT("unsupported version"), TEXT("format_version"));
 	}
 	{
-		TArray<uint8> Oob = Good;
-		uint32 JsonLength = 0;
-		FMemory::Memcpy(&JsonLength, Good.GetData() + 12, sizeof(JsonLength));
-		const int32 OnnxLenOffset = 16 + static_cast<int32>(JsonLength);
-		const uint64 Huge = static_cast<uint64>(Good.Num()) + 1000ull;
-		FMemory::Memcpy(Oob.GetData() + OnnxLenOffset, &Huge, sizeof(Huge));
-		ExpectLoadFails(Oob, TEXT("onnx_oob"), TEXT("onnx"));
+		TArray<uint8> Truncated = Good;
+		Truncated.Pop();
+		ExpectLoadFails(Truncated, TEXT("truncated protobuf"), TEXT("ONNX"));
 	}
 	{
-		uint32 JsonLength = 0;
-		FMemory::Memcpy(&JsonLength, Good.GetData() + 12, sizeof(JsonLength));
-		const int32 TruncateAt = 16 + FMath::Max(1, static_cast<int32>(JsonLength) / 2);
-		TArray<uint8> Truncated;
-		Truncated.Append(Good.GetData(), TruncateAt);
-		ExpectLoadFails(Truncated, TEXT("json_truncated"), TEXT("json"));
+		const ANSICHAR Key[] = "kinegen.policy";
+		TArray<uint8> Missing = Good;
+		for (int32 Index = 0; Index + 14 <= Missing.Num(); ++Index)
+		{
+			if (!FMemory::Memcmp(Missing.GetData() + Index, Key, 14))
+			{
+				Missing[Index] = 'x';
+			}
+		}
+		ExpectLoadFails(Missing, TEXT("missing contract"), TEXT("missing"));
+		TArray<uint8> Duplicate = Good;
+		Duplicate.Append({114, 20, 10, 14});
+		Duplicate.Append(reinterpret_cast<const uint8*>(Key), 14);
+		Duplicate.Append({18, 2, 123, 125});
+		ExpectLoadFails(Duplicate, TEXT("duplicate contract"), TEXT("duplicate"));
+		TArray<uint8> Repeated = Missing;
+		const ANSICHAR Json[] = R"({"x":1,"x":2})";
+		Repeated.Append({114, 31, 10, 14});
+		Repeated.Append(reinterpret_cast<const uint8*>(Key), 14);
+		Repeated.Append({18, 13});
+		Repeated.Append(reinterpret_cast<const uint8*>(Json), sizeof(Json) - 1);
+		ExpectLoadFails(Repeated, TEXT("duplicate JSON key"), TEXT("duplicate"));
+		Missing.Append({114, 19, 10, 14});
+		Missing.Append(reinterpret_cast<const uint8*>(Key), 14);
+		Missing.Append({18, 1, 123});
+		ExpectLoadFails(Missing, TEXT("malformed contract"), TEXT("JSON"));
 	}
 
-	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_ARTIFACT_002: four corruptions fail Load with distinct errors"));
+	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_ARTIFACT_002: corrupt ONNX metadata rejected"));
 	return true;
 }
 
@@ -578,7 +586,7 @@ bool FUERLPolicyArtifactTimingTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.onnx cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty() || ArtifactPaths.Num() == 0)
 	{
 		AddError(Error.IsEmpty() ? TEXT("artifact corpus is empty") : Error);
@@ -679,11 +687,11 @@ bool FUERLPolicyArtifactTimingTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUERLPolicyArtifactIgnoresOnnxGraphTest,
-	"UERL.Unit.Policy.Artifact.AC_UE_UNIT_ARTIFACT_003.LoadDoesNotParseOnnx",
+	FUERLPolicyArtifactPreservesOnnxTest,
+	"UERL.Unit.Policy.Artifact.AC_UE_UNIT_ARTIFACT_003.PreservesOnnx",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FUERLPolicyArtifactIgnoresOnnxGraphTest::RunTest(const FString& Parameters)
+bool FUERLPolicyArtifactPreservesOnnxTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyArtifactTestsPrivate;
 	FString CorpusDir;
@@ -696,7 +704,7 @@ bool FUERLPolicyArtifactIgnoresOnnxGraphTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.onnx cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty())
 	{
 		AddError(Error);
@@ -714,38 +722,10 @@ bool FUERLPolicyArtifactIgnoresOnnxGraphTest::RunTest(const FString& Parameters)
 		AddError(Error);
 		return false;
 	}
-	uint32 JsonLength = 0;
-	FMemory::Memcpy(&JsonLength, Good.GetData() + 12, sizeof(JsonLength));
-	const int32 OnnxLenOffset = 16 + static_cast<int32>(JsonLength);
-	const int32 OnnxStart = OnnxLenOffset + 8;
-
-	TArray<uint8> FakeOnnx;
-	FakeOnnx.SetNumUninitialized(64);
-	for (int32 Index = 0; Index < FakeOnnx.Num(); ++Index)
-	{
-		FakeOnnx[Index] = static_cast<uint8>(Index * 17 + 3);
-	}
-	TArray<uint8> Mutated;
-	Mutated.Append(Good.GetData(), OnnxStart);
-	const uint64 FakeLength = static_cast<uint64>(FakeOnnx.Num());
-	FMemory::Memcpy(Mutated.GetData() + OnnxLenOffset, &FakeLength, sizeof(FakeLength));
-	Mutated.Append(FakeOnnx);
-
-	FUERLPolicyArtifact Artifact;
-	TestTrue(
-		TEXT("Load succeeds with structurally valid container even when ONNX is garbage"),
-		Artifact.LoadFromBytes(Mutated, Error));
-	if (!Error.IsEmpty())
-	{
-		AddError(Error);
-	}
-	TestEqual(TEXT("onnx garbage byte count preserved"), Artifact.OnnxBytes().Num(), FakeOnnx.Num());
-	TestTrue(
-		TEXT("onnx garbage bytes preserved bitwise"),
-		Artifact.OnnxBytes().Num() == FakeOnnx.Num()
-			&& FMemory::Memcmp(Artifact.OnnxBytes().GetData(), FakeOnnx.GetData(), FakeOnnx.Num()) == 0);
-
-	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_ARTIFACT_003: Load does not parse ONNX graph"));
+	TestTrue(TEXT("NNE receives the complete annotated ONNX model"),
+		Baseline.OnnxBytes().Num() == Good.Num()
+		&& FMemory::Memcmp(Baseline.OnnxBytes().GetData(), Good.GetData(), Good.Num()) == 0);
+	AddInfo(TEXT("[VERIFY] AC_UE_UNIT_ARTIFACT_003: ONNX bytes retained"));
 	return true;
 }
 
@@ -768,14 +748,13 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 	}
 
 	TArray<FString> ArtifactPaths;
-	TestTrue(TEXT("traverse *.uerlpol cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
+	TestTrue(TEXT("traverse *.onnx cases"), ListArtifactCases(CorpusDir, ArtifactPaths, Error));
 	if (!Error.IsEmpty() || ArtifactPaths.Num() == 0)
 	{
 		AddError(Error.IsEmpty() ? TEXT("artifact corpus is empty") : Error);
 		return false;
 	}
 
-	// 1. Corpus tiny_mlp round-trip against expected JSON.
 	TArray<uint8> Good;
 	if (!TestTrue(TEXT("read tiny_mlp corpus"), FFileHelper::LoadFileToArray(Good, *ArtifactPaths[0])))
 	{
@@ -814,10 +793,9 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		TestNull(TEXT("tiny_mlp FindChannel missing"), TinyArtifact.ControlInterface().FindChannel(TEXT("velocity")));
 	}
 
-	// 2. 3-DOF planar_locomotion corpus round-trip (phantomx_variable_dt.uerlpol).
 	{
 		const FString PlanarCorpusPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
-			FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.uerlpol")));
+			FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("deploy_variable_dt"), TEXT("phantomx_variable_dt.onnx")));
 		FUERLPolicyArtifact PlanarArtifact;
 		if (TestTrue(TEXT("load 3-DOF planar corpus"), PlanarArtifact.Load(PlanarCorpusPath, Error)))
 		{
@@ -951,7 +929,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		}
 	};
 
-	// 3. Rejection cases.
 	{
 		TSharedPtr<FJsonObject> Root;
 		TestTrue(TEXT("parse baseline for missing_control_interface"), ReadArtifactJson(Good, Root, Error));
@@ -1121,7 +1098,6 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 		}
 	}
 
-	// 4. 2-DOF planar_locomotion (lateral_index: null) succeeds with bHasLateral == false.
 	{
 		TSharedPtr<FJsonObject> Root;
 		TestTrue(TEXT("parse baseline for 2dof_planar"), ReadArtifactJson(Good, Root, Error));
@@ -1179,4 +1155,4 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif

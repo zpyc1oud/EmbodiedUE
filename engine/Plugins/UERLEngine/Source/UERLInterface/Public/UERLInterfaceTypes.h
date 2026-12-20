@@ -66,7 +66,7 @@ struct FUERLActuatorConfig
 	/** Identify the reflected coordinate type and coordinate name. */
 	FString CoordinateType;
 	FString Coordinate;
-	/** Identify the target unit and derived control mode. */
+	/** Identify the target unit and explicit control mode. */
 	FString Unit;
 	FString TargetMode;
 	/** Store the unified actuator law coefficients in SI units. */
@@ -454,6 +454,15 @@ inline const TCHAR* UERLJointCoordinateName(EUERLJointCoordinate Coordinate)
 	case EUERLJointCoordinate::Twist: return TEXT("twist");
 	default: return TEXT("none");
 	}
+}
+
+/** Positive constraint-frame axis, not a world-space direction. */
+inline FString UERLJointAxis(const FString& Coordinate)
+{
+	if (Coordinate == TEXT("linear_x") || Coordinate == TEXT("twist")) { return TEXT("x"); }
+	if (Coordinate == TEXT("linear_y") || Coordinate == TEXT("swing2")) { return TEXT("y"); }
+	if (Coordinate == TEXT("linear_z") || Coordinate == TEXT("swing1")) { return TEXT("z"); }
+	return FString();
 }
 
 /** Return the stable wire spelling of a reflected joint coordinate type. */

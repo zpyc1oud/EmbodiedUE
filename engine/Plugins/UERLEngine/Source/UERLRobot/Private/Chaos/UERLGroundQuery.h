@@ -10,7 +10,6 @@ class AActor;
 class UPrimitiveComponent;
 class UWorld;
 
-/** Borrow query bindings independently of Robot topology and observation caches. */
 struct FUERLGroundQueryContext
 {
 	AActor* IgnoredActor = nullptr;
@@ -23,7 +22,6 @@ struct FUERLGroundQueryContext
 	TConstArrayView<UPrimitiveComponent*> PermittedComponents;
 };
 
-/** Pre-resolved Chaos simple-shape target for lock-free raycasts within an active ExecuteRead scope. */
 struct FUERLPreparedGroundBodyTarget
 {
 	AActor* OwnerActor = nullptr;
@@ -32,24 +30,20 @@ struct FUERLPreparedGroundBodyTarget
 	TArray<const Chaos::FImplicitObject*, TInlineAllocator<4>> SimpleGeometries;
 };
 
-/** Snapshot of query-eligible permitted ground shapes valid for the enclosing physics read lock. */
 struct FUERLPreparedGroundTargets
 {
 	TArray<FUERLPreparedGroundBodyTarget, TInlineAllocator<4>> BodyTargets;
 	TArray<UPrimitiveComponent*, TInlineAllocator<4>> FallbackComponents;
 };
 
-/** Resolve query-eligible ground primitives owned by permitted terrain Actors. */
 void ResolveUERLPermittedGroundComponents(
 	const FUERLGroundQueryContext& Query,
 	TArray<UPrimitiveComponent*, TInlineAllocator<8>>& OutComponents);
 
-/** Populate Chaos simple-shape raycast targets for PermittedComponents inside ExecuteRead. */
 void PrepareUERLPermittedGroundTargets_AssumesLocked(
 	TConstArrayView<UPrimitiveComponent*> PermittedComponents,
 	FUERLPreparedGroundTargets& OutTargets);
 
-/** Raycast prepared ground shapes inside ExecuteRead, returning World ImpactPoint without SQ locks. */
 bool QueryUERLGroundHit_PreparedLocked(
 	const FUERLGroundQueryContext& Query,
 	const FUERLPreparedGroundTargets& Targets,
@@ -59,7 +53,6 @@ bool QueryUERLGroundHit_PreparedLocked(
 	FVector& OutImpactPoint,
 	FString& OutError);
 
-/** Trace one segment using the existing Slot channel or ground-owner filtering. */
 bool QueryUERLGroundHit(
 	const FUERLGroundQueryContext& Query,
 	UWorld& World,
@@ -69,7 +62,6 @@ bool QueryUERLGroundHit(
 	FHitResult& OutHit,
 	FString& OutError);
 
-/** Execute a batch of prepared-shape raycasts under a single physics read lock. */
 bool QueryUERLGroundHitsBatch_Locked(
 	UWorld* World,
 	TConstArrayView<UPrimitiveComponent*> PermittedComponents,
@@ -78,13 +70,13 @@ bool QueryUERLGroundHitsBatch_Locked(
 	TConstArrayView<FVector> EndsCm,
 	const TCHAR* QueryName,
 	TArray<FVector>& OutImpactPointsCm,
-	FString& OutError);
+	FString& OutError,
+	bool bUseEndOnMiss = false);
 
 struct FUERLTerrainQueryBatchRequest;
 struct FUERLTerrainQueryBatchResult;
 class FUERLChaosSlotRegistry;
 
-/** Execute a batched terrain raycast across Slots under a single Chaos physics read lock. */
 bool ExecuteChaosTerrainQuery(
 	UWorld& World,
 	const FUERLChaosSlotRegistry& Registry,

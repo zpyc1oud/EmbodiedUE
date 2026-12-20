@@ -1,5 +1,3 @@
-"""Verify per-stage latency accumulation and per-iteration JSONL flushing."""
-
 from __future__ import annotations
 
 import json
@@ -7,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from uerl.core.direct.profiling import DETAIL_STAGE_NAMES, STAGE_NAMES, StageProfiler
+from kinegen.core.direct.profiling import DETAIL_STAGE_NAMES, STAGE_NAMES, StageProfiler
 
 
 def test_commit_step_returns_prefixed_stage_seconds(tmp_path: Path) -> None:
@@ -36,7 +34,6 @@ def test_flushes_one_jsonl_record_per_rollout_window(tmp_path: Path) -> None:
 
 
 def test_records_exclusive_client_step_details_for_roundtrip_accounting(tmp_path: Path) -> None:
-    """Persist the exclusive client phases needed to reconcile Step roundtrip."""
 
     path = tmp_path / "stage.jsonl"
     profiler = StageProfiler(rollout_length=1, jsonl_path=path)

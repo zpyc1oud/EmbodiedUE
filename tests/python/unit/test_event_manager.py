@@ -1,5 +1,3 @@
-"""Ticket 30: EventManager mode scheduling, reset parity, and Session-only effects."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -8,19 +6,21 @@ from typing import Any
 import pytest
 import torch
 
-from uerl.core.config.robot import RobotTopology, merge_robot_spec, parse_robot_config
-from uerl.core.mdp.lib.events import (
+from kinegen.core.config.robot import RobotTopology, merge_robot_spec, parse_robot_config
+from kinegen.core.mdp.lib.events import (
     RecordingEventBridge,
     sample_robot_reset_distributions,
     sample_robot_reset_event,
 )
-from uerl.core.mdp.managers.event import EventManager
-from uerl.core.mdp.terms import EventCfg, EventTermCfg
-from uerl.errors import ConfigError
+from kinegen.core.mdp.managers.event import EventManager
+from kinegen.core.mdp.terms import EventCfg, EventTermCfg
+from kinegen.errors import ConfigError
 
 _CARTPOLE_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -48,7 +48,7 @@ def _seeded_generator(seed: int) -> torch.Generator:
 
 
 def _cartpole_bundle() -> tuple[Any, Any]:
-    from uerl.core.config.robot import ConstraintFrame, JointTopology
+    from kinegen.core.config.robot import ConstraintFrame, JointTopology
 
     frame = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 
@@ -103,12 +103,10 @@ def _record_call(
     **_params: object,
 ) -> None:
     del generator
-    # Stage a sentinel tensor so AC_006 can prove Session-bridge-only mutation.
     bridge.write_robot_reset_values(torch.full((mask.numel(), 1), value), mask)
 
 
-def test_ac_py_unit_evtmgr_001_modes_fire_at_correct_timing() -> None:
-    """AC_PY_UNIT_EVTMGR_001: each mode fires on apply; available_modes filters empty."""
+def test_modes_fire_at_correct_timing() -> None:
 
     fired: list[str] = []
 
@@ -143,14 +141,12 @@ def test_ac_py_unit_evtmgr_001_modes_fire_at_correct_timing() -> None:
     assert manager.available_modes == frozenset({"startup", "reset", "interval"})
     manager.apply("startup")
     manager.apply("reset", mask=torch.tensor([True, False, True, False]))
-    # First interval countdown is 0.05s; one 0.05 step fires all slots.
     due = manager.apply("interval", dt=0.05)
     assert fired == ["startup", "reset", "interval:4"]
     assert due is not None and bool(due.all())
 
 
-def test_ac_py_unit_evtmgr_002_reset_sampling_bit_identical() -> None:
-    """AC_PY_UNIT_EVTMGR_002: event reset path matches direct sample bit-for-bit."""
+def test_reset_sampling_bit_identical() -> None:
 
     semantics, spec = _cartpole_bundle()
     run_seed = 42
@@ -187,12 +183,10 @@ def test_ac_py_unit_evtmgr_002_reset_sampling_bit_identical() -> None:
 
     assert bridge.robot_reset_values is not None
     assert torch.equal(bridge.robot_reset_values, direct)
-    # Unselected rows stay zero in both paths.
     assert torch.equal(direct[2], torch.zeros_like(direct[2]))
 
 
-def test_ac_py_unit_evtmgr_003_interval_timers_are_slot_independent() -> None:
-    """AC_PY_UNIT_EVTMGR_003: interval countdowns differ across ≥4 Slots."""
+def test_interval_timers_are_slot_independent() -> None:
 
     def _noop(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
         del bridge, mask, kwargs
@@ -214,8 +208,7 @@ def test_ac_py_unit_evtmgr_003_interval_timers_are_slot_independent() -> None:
     assert 0 < int(due.sum()) < 4
 
 
-def test_ac_py_unit_evtmgr_004_seeded_sequences_reproduce() -> None:
-    """AC_PY_UNIT_EVTMGR_004: same seed → same interval fire sequence."""
+def test_seeded_sequences_reproduce() -> None:
 
     def _mark(bridge: RecordingEventBridge, mask: torch.Tensor, **kwargs: object) -> None:
         del kwargs
@@ -247,8 +240,7 @@ def test_ac_py_unit_evtmgr_004_seeded_sequences_reproduce() -> None:
     assert _run(123) != _run(456)
 
 
-def test_ac_py_unit_evtmgr_005_reset_mask_selects_rows() -> None:
-    """AC_PY_UNIT_EVTMGR_005: reset apply only touches selected Slots."""
+def test_reset_mask_selects_rows() -> None:
 
     seen_masks: list[torch.Tensor] = []
 
@@ -266,8 +258,7 @@ def test_ac_py_unit_evtmgr_005_reset_mask_selects_rows() -> None:
     assert torch.equal(seen_masks[0], mask)
 
 
-def test_ac_py_unit_evtmgr_006_events_only_use_session_bridge() -> None:
-    """AC_PY_UNIT_EVTMGR_006: mutations appear only as Session bridge calls."""
+def test_events_only_use_session_bridge() -> None:
 
     cfg = EventCfg(
         terms={
@@ -301,8 +292,7 @@ def test_available_modes_omits_empty_modes() -> None:
     assert manager.available_modes == frozenset({"reset"})
 
 
-def test_ac_py_unit_evtmgr_007_interval_terms_follow_their_own_ranges() -> None:
-    """A fast push cannot pull a slower configured event forward."""
+def test_interval_terms_follow_their_own_ranges() -> None:
 
     fired: list[tuple[str, list[bool]]] = []
 
@@ -334,8 +324,7 @@ def test_ac_py_unit_evtmgr_007_interval_terms_follow_their_own_ranges() -> None:
     assert fired[-2:] == [("fast", [True, True]), ("slow", [True, True])]
 
 
-def test_ac_py_unit_evtmgr_008_reset_restarts_only_selected_slot_interval() -> None:
-    """New episodes receive a full interval while survivors retain their countdown."""
+def test_reset_restarts_only_selected_slot_interval() -> None:
 
     fired: list[list[bool]] = []
 
@@ -358,7 +347,6 @@ def test_ac_py_unit_evtmgr_008_reset_restarts_only_selected_slot_interval() -> N
 
 
 def test_event_manager_active_terms_find_terms_and_get_set_term_cfg() -> None:
-    """EventManager groups active_terms by mode and supports find_terms, get_term_cfg, and set_term_cfg."""
 
     _, spec = _cartpole_bundle()
     startup_cfg = EventTermCfg(func=_record_call, mode="startup", params={"value": 1.0})

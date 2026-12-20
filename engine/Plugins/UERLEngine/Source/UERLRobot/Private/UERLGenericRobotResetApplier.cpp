@@ -67,8 +67,12 @@ namespace
 				static_cast<float>(Values[3]),
 				static_cast<float>(Values[4]),
 				static_cast<float>(Values[5]));
-			TargetRoot.LinearVelocity = SlotGroundRotation.RotateVector(LocalLinear);
+			// Root input is measured at the mesh origin; rebase operates at body transform origins.
+			const FTransform MeshWorld = RecoverGenericRobotRootWorld(
+				(*Slot.CanonicalBodies)[Topology.RootBodyIndex].SlotTransform, TargetRoot.Transform);
 			TargetRoot.AngularVelocity = SlotGroundRotation.RotateVector(LocalAngular);
+			TargetRoot.LinearVelocity = SlotGroundRotation.RotateVector(LocalLinear) + FVector::CrossProduct(
+				TargetRoot.AngularVelocity, TargetRoot.Transform.GetLocation() - MeshWorld.GetLocation());
 		}
 		for (int32 BodyIndex = 0; BodyIndex < InOutBodies.Num(); ++BodyIndex)
 		{
@@ -310,28 +314,36 @@ namespace
 }
 
 bool BuildGenericRobotResetBatch(
-	TArrayView<FUERLRobotResetSlotRef> Slots,
+	TConstArrayView<FUERLRobotResetSlotRef> Slots,
 	const FUERLRobotTopology& Topology,
 	TConstArrayView<int32> ParentBodyIndices,
 	TConstArrayView<FUERLActuatorConfig> Actuators,
 	TConstArrayView<FUERLResetBinding> ResetBindings,
 	const FUERLResetBatch& Reset,
 	FUERLSlotResetBatch& OutBatch,
+	TArray<FUERLStagedSlotResetCommit>& OutStagedCommits,
 	FString& OutError)
 {
 	OutBatch.Entries.Reset(Reset.Rows.Num());
+	OutStagedCommits.Reset(Reset.Rows.Num());
 	TArray<FComputedSlotReset> Computed;
 	Computed.Reserve(Reset.Rows.Num());
+	TBitArray<TInlineAllocator<16>> SeenSlots(false, Slots.Num());
 
 	for (const FUERLResetRow& Row : Reset.Rows)
 	{
-		FUERLRobotResetSlotRef* Slot = Slots.IsValidIndex(Row.SlotId) ? &Slots[Row.SlotId] : nullptr;
-		if (!Slot || !Slot->Owner || !Slot->Component || !Slot->Origin || !Slot->GroundRotation
-			|| !Slot->CanonicalBodies || !Slot->Targets || !Slot->bTerrainBoundary)
+		const FUERLRobotResetSlotRef* Slot = Slots.IsValidIndex(Row.SlotId) ? &Slots[Row.SlotId] : nullptr;
+		if (!Slot || !Slot->Owner || !Slot->Component || !Slot->CanonicalBodies)
 		{
 			OutError = FString::Printf(TEXT("missing generic Robot body for reset Slot %d"), Row.SlotId);
 			return false;
 		}
+		if (SeenSlots[Row.SlotId])
+		{
+			OutError = FString::Printf(TEXT("duplicate generic Robot reset Slot %d"), Row.SlotId);
+			return false;
+		}
+		SeenSlots[Row.SlotId] = true;
 		FComputedSlotReset& Plan = Computed.AddDefaulted_GetRef();
 		if (!BuildSingleSlotResetPlan(
 			*Slot, Topology, ParentBodyIndices, Actuators, ResetBindings, Row, Plan, OutError))
@@ -340,14 +352,13 @@ bool BuildGenericRobotResetBatch(
 		}
 	}
 
-	// Commit provider-side metadata and hand off the validated batch to the physics backend.
 	for (FComputedSlotReset& Plan : Computed)
 	{
-		FUERLRobotResetSlotRef& Slot = Slots[Plan.SlotId];
-		*Slot.Origin = Plan.NewOrigin;
-		*Slot.GroundRotation = Plan.NewGroundRotation;
-		*Slot.bTerrainBoundary = false;
-		*Slot.Targets = MoveTemp(Plan.NewTargets);
+		FUERLStagedSlotResetCommit& Commit = OutStagedCommits.AddDefaulted_GetRef();
+		Commit.SlotId = Plan.SlotId;
+		Commit.NewOrigin = Plan.NewOrigin;
+		Commit.NewGroundRotation = Plan.NewGroundRotation;
+		Commit.NewTargets = MoveTemp(Plan.NewTargets);
 		OutBatch.Entries.Add(MoveTemp(Plan.Entry));
 	}
 

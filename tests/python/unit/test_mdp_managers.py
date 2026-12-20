@@ -1,5 +1,3 @@
-"""Tests for the unified MDP ManagerBase/ManagerTermBase hierarchy, CommandManager, and CurriculumManager."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -7,9 +5,9 @@ from collections.abc import Mapping
 import pytest
 import torch
 
-from uerl.core.direct import curriculum as direct_curriculum
-from uerl.core.direct import task as direct_task
-from uerl.core.mdp.managers import (
+from kinegen.core.direct import curriculum as direct_curriculum
+from kinegen.core.direct import task as direct_task
+from kinegen.core.mdp.managers import (
     ActionManager,
     CommandManager,
     CommandSource,
@@ -29,12 +27,10 @@ from uerl.core.mdp.managers import (
     TerminationManager,
     TerrainCurriculum,
 )
-from uerl.errors import ConfigError
+from kinegen.errors import ConfigError
 
 
 class _FakeBindableCommandSource:
-    """Minimal bindable command source with reset tracking for CommandManager tests."""
-
     def __init__(self, channel_name: str = "velocity", width: int = 3) -> None:
         self.bound_curriculum: CommandSource | None = None
         self.reset_calls: list[tuple[torch.Tensor, Mapping[str, torch.Tensor] | None]] = []
@@ -59,8 +55,6 @@ class _FakeBindableCommandSource:
 
 
 class _SimpleCommandTerm(CommandTerm):
-    """Minimal CommandTerm verifying ManagerTermBase contract."""
-
     def __init__(self) -> None:
         self._cmd = torch.zeros((2, 3), dtype=torch.float32)
         self.elapsed = 0.0
@@ -86,8 +80,6 @@ class _SimpleCommandTerm(CommandTerm):
 
 
 class _NoopCurriculumTerm(CurriculumTerm):
-    """Minimal CurriculumTerm for ManagerBase introspection tests."""
-
     def __init__(self) -> None:
         self.reset_calls = 0
 
@@ -111,7 +103,6 @@ class _NoopCurriculumTerm(CurriculumTerm):
 
 
 def test_all_mdp_managers_inherit_from_manager_base_and_define_reset() -> None:
-    """Every MDP manager shares the common ManagerBase contract including active_terms, find_terms, and reset."""
 
     for manager_cls in (
         ActionManager,
@@ -132,7 +123,6 @@ def test_all_mdp_managers_inherit_from_manager_base_and_define_reset() -> None:
 
 
 def test_command_term_callable_and_reset() -> None:
-    """CommandTerm satisfies ManagerTermBase __call__ and mask reset semantics."""
 
     term = _SimpleCommandTerm()
     out = term(0.5)
@@ -143,7 +133,6 @@ def test_command_term_callable_and_reset() -> None:
 
 
 def test_curriculum_and_command_backward_compatible_reexports() -> None:
-    """Legacy import paths under uerl.core.direct stay identity-equivalent."""
 
     assert direct_curriculum.CurriculumManager is CurriculumManager
     assert direct_curriculum.CurriculumStep is CurriculumStep
@@ -155,7 +144,6 @@ def test_curriculum_and_command_backward_compatible_reexports() -> None:
 
 
 def test_command_manager_single_term_and_empty_behavior() -> None:
-    """CommandManager handles empty and single-term sources with reset/curriculum delegation."""
 
     empty = CommandManager()
     assert isinstance(empty.source, EmptyCommandSource)
@@ -188,7 +176,6 @@ def test_command_manager_single_term_and_empty_behavior() -> None:
 
 
 def test_command_manager_multi_term_aggregation_and_conflict_rejection() -> None:
-    """CommandManager supports multiple named terms, find_terms, get_term, and rejects duplicate channels."""
 
     vel = _FakeBindableCommandSource("velocity", 3)
     goal = _FakeBindableCommandSource("goal_pos", 2)
@@ -206,7 +193,6 @@ def test_command_manager_multi_term_aggregation_and_conflict_rejection() -> None
 
 
 def test_curriculum_manager_active_terms_find_get_reset_and_repr() -> None:
-    """CurriculumManager exposes active_terms, find_terms, get_term, and optional-arg reset via ManagerBase."""
 
     alpha = _NoopCurriculumTerm()
     beta = _NoopCurriculumTerm()
@@ -225,8 +211,6 @@ def test_curriculum_manager_active_terms_find_get_reset_and_repr() -> None:
 
 
 class _CountingRecorderTerm(RecorderTerm[object, object, object]):
-    """Minimal RecorderTerm tracking lifecycle hook order."""
-
     def __init__(self) -> None:
         self.events: list[str] = []
 
@@ -259,7 +243,6 @@ class _CountingRecorderTerm(RecorderTerm[object, object, object]):
 
 
 def test_recorder_manager_lifecycle_find_and_get_term() -> None:
-    """RecorderManager dispatches step/reset/close hooks and exposes active_terms, find_terms, and get_term."""
 
     empty: RecorderManager[object, object, object] = RecorderManager()
     assert empty.active_terms == []

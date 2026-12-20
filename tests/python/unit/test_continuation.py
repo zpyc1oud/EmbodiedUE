@@ -1,17 +1,15 @@
-"""Continuation uses recorded semantics and permits only explicit operational changes."""
-
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
 
+from kinegen.application.continuation import Continuation
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.errors import ConfigError
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 from tests.python.run_config_files import write_resolved_config
-from uerl.application.continuation import Continuation
-from uerl.core.config.canonical import to_jsonable
-from uerl.errors import ConfigError
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_run_config
 
 
 def test_continuation_reuses_captured_source_and_reports_budget(tmp_path: Path) -> None:
@@ -31,7 +29,7 @@ def test_continuation_reuses_captured_source_and_reports_budget(tmp_path: Path) 
         ),
     )
     continuation = Continuation.open(CARTPOLE_TASK_ID, run / "model_final.pt")
-    snapshot.unlink()  # Neither the second build nor defaults may replace the captured semantics.
+    snapshot.unlink()
     overrides = {"runner.max_iterations": "7", "runner.device": "cpu"}
     first = continuation.resolve(overrides)
     final = continuation.resolve(overrides, launch_overrides={"session.port": "45001"})

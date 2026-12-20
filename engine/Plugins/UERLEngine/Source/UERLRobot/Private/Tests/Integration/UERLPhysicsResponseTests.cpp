@@ -7,9 +7,6 @@ namespace UERLPhysicsResponseTests
 	bool RunFreeBody(FAutomationTestBase& Test, bool Angular)
 	{
 		FLockstepSettings Settings;
-		// These are deliberate *applied-input* corruptions, while the declared SI
-		// command and independent expected response remain unchanged. The oracle
-		// must reject absent input, reversed input, and a 100x conversion error.
 		for (double InputScale : { 1.0, 0.0, -1.0, 0.01 })
 		{
 			for (double MassKg : { 1.0, 2.0 })
@@ -25,7 +22,6 @@ namespace UERLPhysicsResponseTests
 						Test.AddError(TEXT("analytic cube fixture has no physical body"));
 						return false;
 					}
-					// Complete creation before taking the initial condition.
 					World->Tick(ELevelTick::LEVELTICK_All, static_cast<float>(Dt));
 					++GFrameCounter;
 					const double InertiaSi = MassKg * 0.2 * 0.2 / 6.0;
@@ -41,8 +37,6 @@ namespace UERLPhysicsResponseTests
 					const FTransform Start = Body->GetUnrealWorldTransform();
 					for (int32 Step = 0; Step < Steps; ++Step)
 					{
-						// Exercise the production SI conversion. The oracle above does
-						// not call this function or read a converted command back.
 						const double ChaosInput = ConvertGenericJointEffortToChaos(InputSi * InputScale,
 							Angular ? EUERLJointCoordinate::Twist : EUERLJointCoordinate::LinearX);
 						if (Angular) { Cube->AddTorqueInRadians(Axis * ChaosInput, NAME_None, false); }
@@ -53,8 +47,6 @@ namespace UERLPhysicsResponseTests
 					const FVector Velocity = Angular ? Body->GetUnrealWorldAngularVelocityInRadians()
 						: Body->GetUnrealWorldVelocity() / 100.0;
 					const FVector ExpectedVelocity = AccelerationSi * Duration;
-					// 0.5% relative plus a small absolute floor detects far smaller
-					// errors than the former constrained 0.1x..1x acceleration bound.
 					const double VelocityTolerance = 1.0e-4 + ExpectedVelocity.Size() * 0.005;
 					const bool VelocityMatches = Matches(Velocity, ExpectedVelocity, VelocityTolerance);
 					Test.TestEqual(TEXT("velocity oracle accepts nominal input and rejects each corrupted input"),
@@ -66,8 +58,6 @@ namespace UERLPhysicsResponseTests
 							? (End.GetRotation() * Start.GetRotation().Inverse()).GetNormalized().GetTwistAngle(Axis)
 							: FVector::DotProduct((End.GetLocation() - Start.GetLocation()) / 100.0, Axis);
 						const double ExpectedDisplacement = 0.5 * AccelerationSi.Size() * Duration * Duration;
-						// First-order integration bound, fixed before measurement and
-						// proportional to dt. Compare with the continuous solution.
 						const double PositionTolerance = 1.0e-4 + AccelerationSi.Size() * Duration * Dt;
 						Test.TestTrue(TEXT("displacement stays inside the declared integration-error bound"),
 							FMath::Abs(Displacement - ExpectedDisplacement) <= PositionTolerance);
@@ -150,7 +140,6 @@ bool FUERLLoadedPositionDriveResponseTest::RunTest(const FString& Parameters)
 					ReportHinge(*this, *Cube, Joint->ConstraintInstance, TEXT("equilibrium"), Step);
 				}
 			}
-			// Static balance: Kp * (target - q) + external_torque = 0.
 			const double ExpectedQ = Target + LoadNm / 2.0;
 			TestTrue(TEXT("measured load deflection agrees with independent static torque balance"),
 				FMath::IsFinite(LastQ) && FMath::Abs(LastQ - ExpectedQ) < 0.0025);
@@ -191,7 +180,6 @@ bool FUERLSaturatedPositionDriveResponseTest::RunTest(const FString& Parameters)
 			FMath::Abs(JointPosition(*Cube, Joint->ConstraintInstance) - Sign * 0.5) < 1.0e-4);
 		for (int32 Step = 0; Step < 20; ++Step)
 		{
-			// The drive must oppose the external load at its 0.2 Nm cap.
 			Cube->AddTorqueInRadians(FVector::XAxisVector * (Sign * 0.4 * 10000.0), NAME_None, false);
 			if (!Tick(*this, *World, Dt)) { return false; }
 			ReportHinge(*this, *Cube, Joint->ConstraintInstance, TEXT("saturation"), Step);
@@ -237,12 +225,9 @@ bool FUERLAngularDampingResponseTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("an unforced damping drive cannot increase kinetic energy"), Speed <= PreviousSpeed + 1.0e-6);
 				PreviousSpeed = Speed;
 			}
-			// I*w_dot = -Kd*w. Predict from the declared SI parameters.
 			constexpr double InertiaSi = 10.0 * 0.2 * 0.2 / 6.0;
 			constexpr double Rate = 0.2 / InertiaSi;
 			const double ExpectedW = Sign * 0.4 * FMath::Exp(-Rate * Duration);
-			// Implicit Euler has log(1+x) >= x-x^2/2 for x >= 0.
-			// This bounds its endpoint error above the continuous exponential.
 			const double Tolerance = 1.0e-4 + FMath::Abs(ExpectedW)
 				* (FMath::Exp(Rate * Rate * Duration * Dt / 2.0) - 1.0);
 			const FVector ActualW = Body->GetUnrealWorldAngularVelocityInRadians();

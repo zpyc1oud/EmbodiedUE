@@ -332,7 +332,6 @@ bool FUERLPlanRuntime::CompileOps(
 						OutError,
 						FString::Printf(TEXT("ops[%d] joint_pos_rel missing params.default"), OpIndex));
 				}
-				// Arity already enforced by CheckArity; only compare default vs input width.
 				if (Default->Num() != InputWidths[0])
 				{
 					return Fail(

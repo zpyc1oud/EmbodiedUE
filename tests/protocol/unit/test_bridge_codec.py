@@ -1,10 +1,8 @@
-"""Verify the formal Python U4 wire codec against golden behavior."""
-
 from uuid import UUID
 
 import pytest
 
-from uerl.core.codec import (
+from kinegen.core.codec import (
     HEADER_SIZE,
     REQUEST,
     STEP,
@@ -22,7 +20,6 @@ GOLDEN_JCS_HASH = "cdab067e9f3beb32d1252cfd63e492592fecbf591b0d08cadb24bb17f3864
 
 
 def test_frame_header_matches_cross_language_golden() -> None:
-    """Keep the U4 frame layout and byte order stable."""
 
     header = FrameHeader(
         major=2,
@@ -43,7 +40,6 @@ def test_frame_header_matches_cross_language_golden() -> None:
 
 
 def test_canonical_hash_matches_cross_language_golden() -> None:
-    """Keep canonical JSON ordering and number formatting stable."""
 
     assert sha256_json({"b": 1, "a": "x"}) == GOLDEN_JCS_HASH
     assert canonical_json([1e30, 4.50, 2e-3, 1e-27]) == b"[1e+30,4.5,0.002,1e-27]"
@@ -51,7 +47,6 @@ def test_canonical_hash_matches_cross_language_golden() -> None:
 
 
 def test_strict_json_rejects_duplicate_and_non_finite_values() -> None:
-    """Reject malformed control payloads before they enter domain code."""
 
     with pytest.raises(BridgeProtocolError, match="duplicate"):
         strict_loads(b'{"a":1,"a":2}')
@@ -62,7 +57,6 @@ def test_strict_json_rejects_duplicate_and_non_finite_values() -> None:
 
 
 def test_header_rejects_unknown_flags() -> None:
-    """Reject unknown frame flags at the external frame boundary."""
 
     malformed = bytearray.fromhex(GOLDEN_HEADER_HEX)
     malformed[11] |= 0x10
@@ -72,7 +66,6 @@ def test_header_rejects_unknown_flags() -> None:
 
 
 def test_layout_validates_hash_and_layout_id() -> None:
-    """Validate a generic descriptor without importing task-specific schema."""
 
     descriptor = {
         "layout_kind": "initial_state",
@@ -102,7 +95,6 @@ def test_layout_validates_hash_and_layout_id() -> None:
 
 
 def test_layout_rejects_payload_length_not_explained_by_segments() -> None:
-    """Reject a descriptor whose declared bytes do not match its segments."""
 
     descriptor = {
         "layout_kind": "initial_state",
@@ -130,7 +122,6 @@ def test_layout_rejects_payload_length_not_explained_by_segments() -> None:
 
 
 def test_batch_codec_rejects_non_finite_float_payload() -> None:
-    """Reject non-finite values before a batch reaches task code."""
 
     descriptor = {
         "layout_kind": "step_result",

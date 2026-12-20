@@ -1,13 +1,11 @@
-"""Verify the Python-owned built-in Robot asset declaration library."""
-
 from __future__ import annotations
 
 from dataclasses import replace
 
 import pytest
 
-from uerl import ConfigError
-from uerl.assets.robots import (
+from kinegen import ConfigError
+from kinegen.assets.robots import (
     CARTPOLE_ASSET_REF,
     CARTPOLE_CFG,
     PHANTOMX_ASSET_REF,
@@ -16,15 +14,15 @@ from uerl.assets.robots import (
     load_robot_asset,
     replace_actuators,
 )
-from uerl.assets.robots.base import RobotInitStateCfg
-from uerl.assets.robots.phantomx import PHANTOMX_JOINTS
-from uerl.core.config.robot import parse_robot_config
+from kinegen.assets.robots.base import RobotInitStateCfg
+from kinegen.assets.robots.phantomx import PHANTOMX_JOINTS
+from kinegen.core.config.robot import parse_robot_config
 
-# Test-only migration snapshots. They preserve the exact old YAML contract
-# after configs/robots is removed; runtime declarations live in assets/robots.
 _LEGACY_CARTPOLE_YAML = """
 actuators:
   - joint: cart
+    target_mode: effort
+    coordinate: linear_x
     stiffness: 0.0
     damping: 1.0
     effort_limit: 100.0
@@ -73,24 +71,42 @@ reset:
 
 _LEGACY_PHANTOMX_YAML = """
 actuators:
-  - {joint: c1_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_rf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_rm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_rr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_lf, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_lm, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
-  - {joint: c1_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
-  - {joint: thigh_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
-  - {joint: tibia_lr, stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_rr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_rr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_rr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lf, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lm, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
+  - {joint: c1_lr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.0, action_scale: 0.45}
+  - {joint: thigh_lr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: 0.15, action_scale: 0.45}
+  - {joint: tibia_lr, coordinate: twist, target_mode: position,
+     stiffness: 18.0, damping: 0.45, effort_limit: 2.8, default_pos: -0.30, action_scale: 0.45}
 observations:
   - {type: joint_position, joint: c1_rf}
   - {type: joint_position, joint: thigh_rf}
@@ -291,13 +307,11 @@ reset:
     ],
 )
 def test_builtin_assets_match_the_migrated_robot_yaml_contract(reference: str, snapshot: str) -> None:
-    """Compare every actuator, observation, and reset field with the old parser output."""
 
     assert load_robot_asset(reference) == parse_robot_config(snapshot, source="migration snapshot")
 
 
 def test_phantomx_regex_defaults_expand_every_joint_and_later_patterns_win() -> None:
-    """Use full-match selectors with explicit later-pattern-wins semantics."""
 
     expanded = PHANTOMX_CFG.init_state.expand_joint_positions(PHANTOMX_JOINTS)
     assert tuple(expanded) == PHANTOMX_JOINTS
@@ -313,7 +327,6 @@ def test_phantomx_regex_defaults_expand_every_joint_and_later_patterns_win() -> 
 
 
 def test_robot_asset_regex_zero_match_fails_with_available_names() -> None:
-    """Do not silently accept a declaration pattern that selects nothing."""
 
     invalid = replace(
         PHANTOMX_CFG,
@@ -329,7 +342,6 @@ def test_robot_asset_regex_zero_match_fails_with_available_names() -> None:
 
 
 def test_replace_actuators_derives_without_mutating_the_builtin_asset() -> None:
-    """Override group fields in a new declaration and preserve the source."""
 
     derived = replace_actuators(PHANTOMX_CFG, stiffness=40.0)
 
@@ -344,7 +356,6 @@ def test_replace_actuators_derives_without_mutating_the_builtin_asset() -> None:
 
 
 def test_robot_asset_registry_resolves_only_registered_declaration_keys() -> None:
-    """The stable key is a registry identity, never a filesystem lookup."""
 
     assert get_robot_asset(CARTPOLE_ASSET_REF) is CARTPOLE_CFG
 

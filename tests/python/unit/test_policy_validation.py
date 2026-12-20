@@ -1,5 +1,3 @@
-"""Unit tests for pure validation and ONNX-shape helpers in ``uerl.policy._validation``."""
-
 from __future__ import annotations
 
 import math
@@ -10,8 +8,8 @@ import onnx
 import pytest
 from onnx import TensorProto, helper
 
-from uerl.errors import ConfigError
-from uerl.policy._validation import (
+from kinegen.errors import ConfigError
+from kinegen.policy._validation import (
     SUPPORTED_CONTROL_UNITS,
     _feature_dim,
     _parse_onnx_model,
@@ -41,7 +39,6 @@ def test_parse_onnx_model_accepts_valid_and_rejects_corrupt_or_invalid_graph() -
     assert exc_info.value.code == "ARTIFACT_ONNX_INVALID"
     assert exc_info.value.path == "onnx"
 
-    # Structurally decodable protobuf that fails onnx.checker.check_model (dangling input).
     bad_node = helper.make_node("Identity", inputs=["missing_tensor"], outputs=["action"])
     y = helper.make_tensor_value_info("action", TensorProto.FLOAT, [1, 2])
     bad_graph = helper.make_graph([bad_node], "broken", [], [y])

@@ -54,6 +54,12 @@ namespace UERLPolicyAssetValidation
 					*Actuator.JointName.ToString());
 				return false;
 			}
+			if (Actuator.Coordinate != UERLJointCoordinateName(FoundJoint->Coordinate))
+			{
+				OutError = FString::Printf(TEXT("robot_runtime joint %s.coordinate expected %s, got %s"),
+					*Actuator.JointName.ToString(), UERLJointCoordinateName(FoundJoint->Coordinate), *Actuator.Coordinate);
+				return false;
+			}
 		}
 
 		const TArray<FUERLResolvedInput>& Inputs = ParsedArtifact.InputRequirements();

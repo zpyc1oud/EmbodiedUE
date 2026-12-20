@@ -1,15 +1,13 @@
-"""Prove CartPole and PhantomX reject the same illegal runner inputs equivalently."""
-
 from __future__ import annotations
 
 import pytest
 
-from uerl import ConfigError
-from uerl.tasks.cartpole.config import (
+from kinegen import ConfigError
+from kinegen.tasks.cartpole.config import (
     DEFAULT_CARTPOLE_TRAINING_CONFIG,
     parse_cartpole_training_config,
 )
-from uerl.tasks.phantomx.config import (
+from kinegen.tasks.phantomx.config import (
     DEFAULT_PHANTOMX_TRAINING_CONFIG,
     parse_phantomx_training_config,
 )
@@ -67,7 +65,6 @@ def test_runner_rejection_parity_across_tasks(
     path: str,
     code: str,
 ) -> None:
-    """Same illegal runner inputs must produce the same code and path shape."""
 
     cartpole_doc = _inject(
         DEFAULT_CARTPOLE_TRAINING_CONFIG.read_text(encoding="utf-8"),

@@ -1,14 +1,12 @@
-"""Unit tests for ActionPlanExecutor and shared-operator reuse."""
-
 from __future__ import annotations
 
 import pytest
 import torch
 
-from uerl.core.mdp.executor import ActionPlanExecutor, PlanExecutor
-from uerl.core.mdp.operators import require_operator
-from uerl.core.mdp.plan import ActionPlan, ObservationPlan, PlanOp
-from uerl.errors import ConfigError
+from kinegen.core.mdp.executor import ActionPlanExecutor, PlanExecutor
+from kinegen.core.mdp.operators import require_operator
+from kinegen.core.mdp.plan import ActionPlan, ObservationPlan, PlanOp
+from kinegen.errors import ConfigError
 
 
 def _full_chain_action_plan(width: int = 4) -> ActionPlan:
@@ -26,7 +24,6 @@ def _full_chain_action_plan(width: int = 4) -> ActionPlan:
 
 
 def test_action_plan_reuses_same_operator_specs_as_observation() -> None:
-    """clip / scale / offset in action and observation plans share OperatorSpec identity."""
 
     obs = ObservationPlan(
         state_requirements=("robot.x",),
@@ -50,8 +47,7 @@ def test_action_plan_reuses_same_operator_specs_as_observation() -> None:
         assert obs_specs[name] is require_operator(name)
 
 
-def test_action_plan_matches_legacy_decode_at_1e_6() -> None:
-    """DefaultPosition + ActionScale * clamp(action, -1, 1) within 1e-6."""
+def test_action_plan_clips_then_applies_scale_and_default_position() -> None:
 
     actions = torch.tensor([[0.3, -0.5, 0.7, -0.2, 1.5, -2.0], [-1.5, 0.5, -0.7, 0.2, -0.3, 2.0]], dtype=torch.float32)
     defaults = (0.0, 0.15, -0.3, 0.05, 0.1, -0.2)
@@ -74,7 +70,6 @@ def test_action_plan_matches_legacy_decode_at_1e_6() -> None:
 
 
 def test_action_plan_command_field_width_mismatch_at_compile() -> None:
-    """AC_PARITY_ACTION_003: produced width vs command_channels fails at Compile."""
 
     plan = _full_chain_action_plan(4)
     with pytest.raises(ConfigError, match="target") as exc_info:
@@ -83,7 +78,6 @@ def test_action_plan_command_field_width_mismatch_at_compile() -> None:
 
 
 def test_policy_action_is_source_operator() -> None:
-    """policy_action is an arity-0 source like previous_action."""
 
     spec = require_operator("policy_action")
     assert spec.is_source is True

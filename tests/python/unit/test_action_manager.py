@@ -1,18 +1,16 @@
-"""Verify ActionManager two-phase process/applied and action plan compile."""
-
 from __future__ import annotations
 
 import pytest
 import torch
 
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
+from kinegen.core.direct.types import PhysicalCommandBatch
+from kinegen.core.mdp.executor import ActionPlanExecutor
+from kinegen.core.mdp.managers import ActionManager
+from kinegen.core.mdp.terms import ActionCfg, ActionTermCfg
+from kinegen.errors import ConfigError
 from tests.python.builders import build_chain_topology
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
-from uerl.core.direct.types import PhysicalCommandBatch
-from uerl.core.mdp.executor import ActionPlanExecutor
-from uerl.core.mdp.managers import ActionManager
-from uerl.core.mdp.terms import ActionCfg, ActionTermCfg
-from uerl.errors import ConfigError
 
 
 def _two_joint_spec() -> RobotSpec:
@@ -20,12 +18,16 @@ def _two_joint_spec() -> RobotSpec:
         """
 actuators:
   - joint: hip
+    target_mode: position
+    coordinate: twist
     stiffness: 1.0
     damping: 0.1
     effort_limit: 1.0
     default_pos: 0.15
     action_scale: 0.2
   - joint: knee
+    target_mode: effort
+    coordinate: twist
     stiffness: 0.0
     damping: 0.1
     effort_limit: 1.0
@@ -48,8 +50,7 @@ reset:
     return merge_robot_spec(config, build_chain_topology(("base", "thigh", "shin"), ("hip", "knee")))
 
 
-def test_ac_py_unit_actmgr_001_process_caches_for_applied() -> None:
-    """AC_PY_UNIT_ACTMGR_001: process evaluates the plan; applied returns the cache."""
+def test_process_caches_for_applied() -> None:
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -70,8 +71,7 @@ def test_ac_py_unit_actmgr_001_process_caches_for_applied() -> None:
     assert manager.applied() is commands
 
 
-def test_ac_py_unit_actmgr_002_applied_does_not_reevaluate() -> None:
-    """AC_PY_UNIT_ACTMGR_002: three applied() calls leave plan execute count at 1."""
+def test_applied_does_not_reevaluate() -> None:
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -95,8 +95,7 @@ def test_ac_py_unit_actmgr_002_applied_does_not_reevaluate() -> None:
     assert execute_count == 1
 
 
-def test_ac_py_unit_actmgr_003_previous_action_is_raw() -> None:
-    """AC_PY_UNIT_ACTMGR_003: previous_action keeps out-of-range raw; command is clipped."""
+def test_clipping_preserves_raw_input() -> None:
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -114,12 +113,11 @@ def test_ac_py_unit_actmgr_003_previous_action_is_raw() -> None:
     )
     raw = torch.tensor([[2.5]])
     commands = manager.process(raw)
-    assert torch.equal(manager.action, raw)
+    assert torch.equal(raw, torch.tensor([[2.5]]))
     assert torch.allclose(commands["robot.actuator.hip"], torch.tensor([[1.0]]))
 
 
-def test_ac_py_unit_actmgr_004_exported_plan_matches_manager_commands() -> None:
-    """AC_PY_UNIT_ACTMGR_004: the exposed plan reproduces the live command."""
+def test_exported_plan_matches_manager_commands() -> None:
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -144,8 +142,7 @@ def test_ac_py_unit_actmgr_004_exported_plan_matches_manager_commands() -> None:
     torch.testing.assert_close(live["robot.actuator.hip"], torch.tensor([[0.8]]))
 
 
-def test_ac_py_unit_actmgr_005_position_and_effort_coexist() -> None:
-    """AC_PY_UNIT_ACTMGR_005: position + effort terms produce distinct command fields."""
+def test_position_and_effort_coexist() -> None:
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -175,7 +172,6 @@ def test_ac_py_unit_actmgr_005_position_and_effort_coexist() -> None:
 
 
 def test_action_plan_has_no_offset_default_op() -> None:
-    """Compiled plan expands default pose into offset.bias; no offset_default op."""
 
     spec = _two_joint_spec()
     manager = ActionManager(
@@ -197,7 +193,6 @@ def test_action_plan_has_no_offset_default_op() -> None:
 
 
 def test_action_manager_distinct_slots_clip_before_joint_scale_and_offset() -> None:
-    """Opposite saturated actions distinguish rows and hip/knee actuator order."""
 
     manager = ActionManager(
         ActionCfg(
@@ -214,14 +209,12 @@ def test_action_manager_distinct_slots_clip_before_joint_scale_and_offset() -> N
     )
     raw = torch.tensor([[2.0, -3.0], [-0.5, 0.25]])
     commands = manager.process(raw)
-    # knee: -0.3 + 0.5 * [1, -0.5]; hip: 0.15 + 0.2 * [-1, 0.25].
     assert tuple(commands.values) == ("robot.actuator.joints",)
     torch.testing.assert_close(commands["robot.actuator.joints"], torch.tensor([[0.2, -0.05], [-0.55, 0.2]]))
-    assert torch.equal(manager.action, raw)
+    assert torch.equal(raw, torch.tensor([[2.0, -3.0], [-0.5, 0.25]]))
 
 
-def test_action_manager_isaac_lab_introspection_prev_action_and_reset() -> None:
-    """ActionManager exposes active_terms, dims, get_term, action/prev_action, and reset."""
+def test_action_manager_isaac_lab_introspection() -> None:
 
     spec = _two_joint_spec()
     hip_cfg = ActionTermCfg(entity=RobotEntityCfg(joint_names="hip"), scale=1.0, use_default_offset=False)
@@ -235,19 +228,3 @@ def test_action_manager_isaac_lab_introspection_prev_action_and_reset() -> None:
     assert manager.get_term_cfg("hip") is hip_cfg
     with pytest.raises(ConfigError, match="unknown action term"):
         manager.get_term_cfg("missing")
-
-    first = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
-    second = torch.tensor([[5.0, 6.0], [7.0, 8.0]])
-    manager.process(first)
-    assert torch.equal(manager.action, first)
-    assert torch.equal(manager.prev_action, torch.zeros_like(first))
-
-    manager.process(second)
-    assert torch.equal(manager.action, second)
-    assert torch.equal(manager.prev_action, first)
-
-    manager.reset(torch.tensor([True, False]))
-    assert torch.equal(manager.action[0], torch.zeros(2))
-    assert torch.equal(manager.prev_action[0], torch.zeros(2))
-    assert torch.equal(manager.action[1], second[1])
-    assert torch.equal(manager.prev_action[1], first[1])

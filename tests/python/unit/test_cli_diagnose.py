@@ -1,5 +1,3 @@
-"""Verify the unified ``uerl diagnose`` CLI command group."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from uerl.cli.main import main
+from kinegen.cli.main import main
 
 
 def test_diagnose_training_debug_outputs_yaml(
@@ -23,7 +21,7 @@ def test_diagnose_training_debug_outputs_yaml(
         seen.append(path)
         return {"steps": 4, "valid": True}
 
-    monkeypatch.setattr("uerl.training.debug_audit.audit_training_trace", fake_audit)
+    monkeypatch.setattr("kinegen.training.debug_audit.audit_training_trace", fake_audit)
 
     assert main(["diagnose", "training-debug", str(trace)]) == 0
     assert seen == [trace]
@@ -45,7 +43,7 @@ def test_diagnose_compare_traces_returns_status_exit_code(
         assert lhs == task_trace and rhs == ue_trace
         return {"status": status, "pairs": 1}
 
-    monkeypatch.setattr("uerl.training.policy_trace.compare_policy_traces", fake_compare)
+    monkeypatch.setattr("kinegen.training.policy_trace.compare_policy_traces", fake_compare)
 
     assert main(["diagnose", "compare-traces", str(task_trace), str(ue_trace)]) == expected_code
     assert yaml.safe_load(capsys.readouterr().out) == {"status": status, "pairs": 1}
@@ -60,7 +58,7 @@ def test_diagnose_compare_traces_handles_errors(
         del lhs, rhs
         raise ValueError("mismatched metadata")
 
-    monkeypatch.setattr("uerl.training.policy_trace.compare_policy_traces", failing_compare)
+    monkeypatch.setattr("kinegen.training.policy_trace.compare_policy_traces", failing_compare)
 
     assert main(["diagnose", "compare-traces", str(tmp_path / "a.yaml"), str(tmp_path / "b.yaml")]) == 2
     assert "Trace comparison failed: mismatched metadata" in capsys.readouterr().err
@@ -89,8 +87,8 @@ def test_diagnose_training_trace_forwards_options_and_events(
         captured.update(events_dir=events_dir, last_iterations=last_iterations)
         return {"scalars": {"Train/mean_reward": {"latest": 1.0}}}
 
-    monkeypatch.setattr("uerl.training.trace_diagnostics.diagnose_task_trace", fake_diagnose)
-    monkeypatch.setattr("uerl.training.trace_diagnostics.summarize_training_scalars", fake_scalars)
+    monkeypatch.setattr("kinegen.training.trace_diagnostics.diagnose_task_trace", fake_diagnose)
+    monkeypatch.setattr("kinegen.training.trace_diagnostics.summarize_training_scalars", fake_scalars)
 
     result = main(
         [

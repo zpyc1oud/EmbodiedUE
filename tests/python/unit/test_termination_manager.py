@@ -1,18 +1,16 @@
-"""Verify TerminationManager wraps combine_termination_terms with params."""
-
 from __future__ import annotations
 
 import pytest
 import torch
 
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import RobotSpec
+from kinegen.core.direct.types import StepContext
+from kinegen.core.mdp.lib import terminations as term_lib
+from kinegen.core.mdp.managers import TerminationManager
+from kinegen.core.mdp.terms import DoneTermCfg, TerminationCfg
+from kinegen.errors import ConfigError
 from tests.python.builders import build_step_context, build_tiny_robot_spec
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec
-from uerl.core.direct.types import StepContext
-from uerl.core.mdp.lib import terminations as term_lib
-from uerl.core.mdp.managers import TerminationManager
-from uerl.core.mdp.terms import DoneTermCfg, TerminationCfg
-from uerl.errors import ConfigError
 
 
 def _context(
@@ -27,8 +25,7 @@ def _tiny_spec() -> RobotSpec:
     return build_tiny_robot_spec(include_contact_force=True)
 
 
-def test_ac_py_unit_donemgr_001_timeout_and_failure_masks_per_row() -> None:
-    """AC_PY_UNIT_DONEMGR_001: terminated/truncated masks do not cross-contaminate."""
+def test_timeout_and_failure_masks_per_row() -> None:
 
     spec = _tiny_spec()
     manager = TerminationManager(
@@ -56,8 +53,7 @@ def test_ac_py_unit_donemgr_001_timeout_and_failure_masks_per_row() -> None:
     assert torch.equal(result.reason["timeout"], torch.tensor([False, False, True]))
 
 
-def test_ac_py_unit_donemgr_002_entity_resolved_at_assemble() -> None:
-    """AC_PY_UNIT_DONEMGR_002: RobotEntityCfg in params resolves during manager init."""
+def test_entity_resolved_at_assemble() -> None:
 
     spec = _tiny_spec()
     entity = RobotEntityCfg(body_names="base")
@@ -85,8 +81,7 @@ def test_ac_py_unit_donemgr_002_entity_resolved_at_assemble() -> None:
     assert torch.equal(result.terminated, torch.tensor([False, True]))
 
 
-def test_ac_py_unit_donemgr_003_reason_keys_exact() -> None:
-    """AC_PY_UNIT_DONEMGR_003: reason keys match declared term names exactly."""
+def test_reason_keys_exact() -> None:
 
     spec = _tiny_spec()
     expected = ("base_contact", "timeout")
@@ -104,8 +99,7 @@ def test_ac_py_unit_donemgr_003_reason_keys_exact() -> None:
     assert manager.active_terms == list(expected)
 
 
-def test_ac_py_unit_donemgr_004_shape_check_still_enforced() -> None:
-    """AC_PY_UNIT_DONEMGR_004: combiner shape validation still fires through the manager."""
+def test_shape_check_still_enforced() -> None:
 
     spec = _tiny_spec()
     manager = TerminationManager(
@@ -122,24 +116,18 @@ def test_ac_py_unit_donemgr_004_shape_check_still_enforced() -> None:
         manager.compute(_context(steps=torch.zeros(2, dtype=torch.long)))
 
 
-def test_ac_py_unit_donemgr_004_duplicate_name_still_enforced() -> None:
-    """AC_PY_UNIT_DONEMGR_004: combiner duplicate-name check still fires through the manager."""
+def test_duplicate_name_still_enforced() -> None:
+    from kinegen.core.direct.termination import TerminationTerm, combine_termination_terms
 
-    from uerl.core.direct.termination import TerminationTerm
+    def timeout(context: StepContext) -> torch.Tensor:
+        return term_lib.time_out(context, max_steps=1)
 
-    spec = _tiny_spec()
-    manager = TerminationManager(
-        TerminationCfg(terms={"timeout": DoneTermCfg(func=term_lib.time_out, time_out=True, params={"max_steps": 1})}),
-        spec,
-    )
-    # Dict configs cannot express duplicate keys; inject through the manager wrap.
-    evaluate = manager._terms[0].evaluate
-    manager._terms = (
-        TerminationTerm(name="dup", time_out=False, evaluate=evaluate),
-        TerminationTerm(name="dup", time_out=True, evaluate=evaluate),
+    terms = (
+        TerminationTerm(name="dup", time_out=False, evaluate=timeout),
+        TerminationTerm(name="dup", time_out=True, evaluate=timeout),
     )
     with pytest.raises(ValueError, match="more than once"):
-        manager.compute(_context(steps=torch.zeros(1, dtype=torch.long)))
+        combine_termination_terms(terms, _context(steps=torch.zeros(1, dtype=torch.long)))
 
 
 def test_termination_lib_time_out_inclusive_boundary() -> None:
@@ -148,7 +136,6 @@ def test_termination_lib_time_out_inclusive_boundary() -> None:
 
 
 def test_termination_lib_bad_orientation_strict_limit() -> None:
-    """Tilt exactly at limit_rad does not terminate; above does."""
 
     import math
 
@@ -224,7 +211,6 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
         entity=body,
         minimum_m=0.05,
     )
-    # z < 0.05 only; z==0.05 is allowed
     assert torch.equal(height, torch.tensor([False, False]))
     height_low = term_lib.root_height_below(
         _context(
@@ -236,7 +222,6 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
     )
     assert bool(height_low.item())
 
-    # joint limits: lower=-1 upper=1; exactly at bound OK; outside fails
     at_bound = term_lib.joint_limit_violated(
         _context(
             steps=torch.zeros(1, dtype=torch.long),
@@ -256,7 +241,6 @@ def test_termination_lib_contact_force_and_height_and_joint_limits() -> None:
 
 
 def test_termination_manager_buffers_get_term_and_term_cfg() -> None:
-    """TerminationManager caches dones/terminated/time_outs/get_term and supports get_term_cfg/set_term_cfg."""
 
     spec = _tiny_spec()
     manager = TerminationManager(

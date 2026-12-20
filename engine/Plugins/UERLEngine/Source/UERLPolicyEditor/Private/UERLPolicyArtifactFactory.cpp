@@ -55,14 +55,13 @@ namespace
 UUERLPolicyArtifactFactory::UUERLPolicyArtifactFactory()
 {
 	SupportedClass = UUERLPolicyAsset::StaticClass();
-	bEditorImport = true;
+	bEditorImport = false;
 	bText = false;
-	Formats.Add(TEXT("uerlpol;UERL policy asset"));
 }
 
 bool UUERLPolicyArtifactFactory::FactoryCanImport(const FString& Filename)
 {
-	return FPaths::GetExtension(Filename, false).Equals(TEXT("uerlpol"), ESearchCase::IgnoreCase);
+	return false;
 }
 
 bool UUERLPolicyArtifactFactory::AutoMatchTargetMesh(UUERLPolicyAsset* Asset, FString& OutStatusMessage)
@@ -207,6 +206,10 @@ UObject* UUERLPolicyArtifactFactory::FactoryCreateFile(
 	UClass* AssetClass = (InClass && InClass->IsChildOf(UUERLPolicyAsset::StaticClass()))
 		? InClass
 		: UUERLPolicyAsset::StaticClass();
+	if (!InName.IsNone() && FindObject<UObject>(InParent, *InName.ToString()))
+	{
+		return nullptr;
+	}
 	UUERLPolicyAsset* Asset = NewObject<UUERLPolicyAsset>(InParent, AssetClass, InName, Flags);
 	FString Error;
 	if (!Asset->SetImportedBytes(Bytes, Error))

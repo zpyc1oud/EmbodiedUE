@@ -16,12 +16,36 @@
 ## Tests
 
 This directory contains tests, mocks, fixtures, and E2E orchestration.
-Product interfaces and Tasks belong in `src/uerl`.
+Product interfaces and Tasks belong in `src/kinegen`.
 Use [Write tests](README.md#write-tests) for examples, fixture rules, independent assertions, and review steps.
 
 For several reviewed features, follow [batch validation](../CONTRIBUTING.md#batch-validation).
 Run early checks per feature and shared UE checks on the frozen integration candidate.
 Record the exact combined revision; a different subset does not inherit its acceptance automatically.
+
+### Choose one scope
+
+| Goal | Command |
+|---|---|
+| Run all seven local gates, including non-UE pytest | `uv run python scripts/dev.py check static` |
+| Preview the test plan for a branch | `uv run python scripts/dev.py test impacted --base origin/main` |
+| Run all real UE end-to-end tests | `uv run python scripts/dev.py test e2e` |
+| Run Python, UE Automation and E2E on a built Windows host | `uv run python scripts/dev.py test all --fast --timeout 2400` |
+
+`test impacted` compares **committed** changes with local `main` by default.
+For working-tree edits, pass the changed paths instead, e.g. `test impacted --files tests/python/unit/test_reward_manager.py`.
+Use `--json` for the plan. With `--execute`, test logs go to stderr so stdout stays valid JSON.
+Neither planning nor pytest collection runs tests. Use `pytest --collect-only` directly to list cases.
+Commands that run pytest reject `--co`, `--collectonly` and `--collect-only` in `PYTEST_ADDOPTS`.
+`--execute` runs only selected non-UE pytest targets. A pytest failure keeps its exit code.
+Pending UE checks or an empty Python selection return 2. Run any listed docs and boundary checks separately.
+For a configured Windows host, the plan's `e2e_targets` lists smoke tests, changed E2E files and known
+consumers of shared helpers. Use `test e2e --files tests/e2e/test_cartpole_worker.py` for specific files
+instead of `--suite`. File selection is serial; both commands combine repeated `--files` groups without
+duplicates. The Windows PR workflow still runs only the smoke suite when its E2E step is enabled.
+
+Use `check static` instead of the retired `test all --static-only`.
+`test all` does not run lint, type checks, docs, protocol generation checks or architecture checks.
 
 <a id="test-suites-test-layers"></a>
 ### Test layers
@@ -76,57 +100,61 @@ These cases do not establish physical behavior or the real UE training procedure
 <a id="test-suites-windows-and-ue-checks"></a>
 ### Windows and UE checks
 
-These commands require a UE 5.8 Windows host and a built `UERLHostEditor`.
-Both runners use the product host profile resolver.
-Select `--host-profile`, `UERL_HOST_PROFILE`, or the default `~/.uerl/host.toml`.
-Explicit `--ue-executable` and `--project` paths override profile fields.
-Relative paths in a profile start at the profile's directory.
-If the profile omits the executable, `UE_ROOT`, then `UE_58_ROOT`, supplies the engine root before the default Epic installation.
-The default project remains `engine/UERLHost.uproject`.
+These commands require a UE 5.8 Windows host initialized once via `uv run kinegen init` (or `uv run python scripts/dev.py init`) and a built `UERLHostEditor`.
+Both runners read `<repo>/.kinegen.toml` (`ue_root` and `project`).
+Explicit `--ue-root`, `--ue-executable`, and `--project` flags override the configured fields for a single run.
+Relative paths in `.kinegen.toml` start at the repository root.
 The runner prints the selected paths and their sources.
 
 ```powershell
-# Python, UE Automation, and real UE E2E.
-uv run python scripts/run_all_tests.py
+# Native Unit and Integration groups only. Only --automation-jobs controls parallelism here.
+uv run python scripts/dev.py test all --ue-automation-only
 
 # Real Worker tests.
-uv run python scripts/run_e2e.py --suite worker
+uv run python scripts/dev.py test e2e --suite worker
 
-# All real UE suites; missing UE dependencies fail rather than silently skip.
-uv run python scripts/run_e2e.py --suite all
-
-# Build the standalone demo and run its native Automation test.
-uv run python scripts/run_e2e.py --suite boss-arena
+# Session and DirectEnv smoke subset only.
+uv run python scripts/dev.py test e2e --suite smoke
 
 # Typed DirectEnv stepping lifecycle.
-uv run python scripts/run_e2e.py --suite direct-env
+uv run python scripts/dev.py test e2e --suite direct-env
 
 # Session lifecycle.
-uv run python scripts/run_e2e.py --suite session
+uv run python scripts/dev.py test e2e --suite session
 
 # One-iteration CartPole training smoke test; this starts UE and trains.
-uv run uerl train --task UERL-CartPole-Direct-v0 --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
+uv run kinegen train --task KineGen-CartPole-Direct --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
 
-# Direct orchestration entry points.
+# CartPole: 200 steps on the shared pytest host, or a fresh Worker process.
+uv run python scripts/dev.py test e2e --suite worker -k normal_worker_step_reset_chain
 uv run python -m tests.e2e.support.worker_runner
+
+# Includes the 1,000-step stability check; the pytest stability case runs 600 steps.
 uv run python -m tests.e2e.support.phase1 all
 
 # Protocol rejection cases.
-uv run python scripts/run_e2e.py --suite worker -k "u4_005 or u4_006"
+uv run python scripts/dev.py test e2e --suite worker -k "destructive_envelope_errors or timeout_and_half_close"
 
 # Presentation, ownership, failure cleanup, and PIE attach.
-uv run python scripts/run_e2e.py --suite worker -k "u5_007 or u5_008 or u5_009 or u5_010"
+uv run python scripts/dev.py test e2e --suite worker -k "none_and_viewport or attached_shutdown or failure_cleanup or editor_pie_attach"
 ```
 
-For a custom host, use the same profile as the product CLI:
+CartPole repeatability compares three runs. Alongside the 1% cart-position peak
+spread limit, every reset mask (`terminated | truncated`) must match and every
+returned policy observation must be finite. For reset slots this compares the
+post-reset observation, not the terminal observation or the termination cause.
+For each slot and channel, divide the largest per-frame spread by its peak absolute
+value over all frames and runs (floored at `1e-9`); the ratio must not exceed 1%.
+
+To override `.kinegen.toml` for one command, pass the same host flags as the product CLI:
 
 ```powershell
-uv run python scripts/run_e2e.py --suite worker --host-profile E:/uerl/host.toml
-uv run python scripts/run_all_tests.py --host-profile E:/uerl/host.toml --timeout 2400 --output-dir E:/uerl/test-results
+uv run python scripts/dev.py test e2e --suite worker --ue-root "E:/Epic Games/UE_5.8"
+uv run python scripts/dev.py test all --ue-root "E:/Epic Games/UE_5.8" --timeout 2400 --output-dir E:/kinegen/test-results
 
 # Live progress is enabled by default; add --fast to run E2E across 2 shards.
-uv run python scripts/run_all_tests.py --fast
-uv run python scripts/run_e2e.py --suite all --jobs 2
+uv run python scripts/dev.py test all --fast
+uv run python scripts/dev.py test e2e --jobs 2
 ```
 
 `--timeout` limits each stage in seconds; its default is 1800.
@@ -140,11 +168,11 @@ The scripts capture detailed output in these files and display live stage progre
 
 #### Parallel execution notes
 
-By default, `scripts/run_all_tests.py` and `scripts/run_e2e.py` run all stages serially (`1` worker per stage).
-Optional concurrency flags (`--fast`, `--e2e-jobs N`, `--python-jobs N`, `--automation-jobs N`, and `run_e2e.py --jobs N`) trade memory for shorter wall time:
+By default, `python scripts/dev.py test all` and `python scripts/dev.py test e2e` run all stages serially (`1` worker per stage).
+Optional concurrency flags (`--fast`, `--e2e-jobs N`, `--python-jobs N`, `--automation-jobs N`, and `python scripts/dev.py test e2e --jobs N`) trade memory for shorter wall time:
 
 - **`--fast` preset (`--e2e-jobs 2`, Python and Automation serial):** On a 16 GB RAM Windows host, UE E2E accounts for most of the runtime and speeds up cleanly with 2 parallel shards. Keep `--python-jobs 1` and `--automation-jobs 1` on 16 GB hosts: multiple concurrent `pytest` processes repeat `torch+cu128` DLL cold loads, and running 3 concurrent UE Editor Automation processes causes RAM, Chaos thread, and AssetRegistry contention that slows both stages down compared to serial runs. Higher-memory workstations (32–64 GB+) can override `--python-jobs` and `--automation-jobs` explicitly.
-- **Process isolation in parallel E2E:** E2E tests do not share or reuse one long-lived UE 5.8 process across cases because cases validate distinct launch flags, maps, viewport/PIE modes, and fresh-session determinism. Parallel E2E instead overlaps UE cold starts across separate `pytest` shard processes with staggered launches (2 s), `-p no:cacheprovider`, and per-shard `--basetemp` directories.
+- **Process isolation in parallel E2E:** Each pytest shard has its own temporary directory and process. Cases that request `shared_ue_host` can reuse a headless host per map within that shard. Process-ownership and presentation tests launch their own hosts.
 - **Heavy-memory co-location:** The E2E shard planner detects modules marked with `pytest.mark.heavy_memory` (such as 64-slot procedural terrain workers) and serializes them in one shard to bound peak RAM usage.
 - **Headless trace disabled:** Headless UE Automation and E2E Worker launches pass `-notraceserver -trace=none -traceautostart=false` to avoid Unreal Trace Server port-1985 contention across concurrent workers.
 
@@ -166,9 +194,7 @@ Python subprocess tests do not establish Windows process-tree or Unreal behavior
 For direct UE Automation, run the complete core and extended filters.
 Use a separate Editor process for each group.
 A fresh terrain process prevents order-dependent preview-scene physics.
-The command `scripts/run_e2e.py --suite all` includes `PIEAttach` and supplies its port and Python client.
-It also builds the standalone `BossArenaEditor` test in a temporary project with plugins copied from `engine/Plugins`.
-The demo's training-package test runs in the default Python suite.
+The command `python scripts/dev.py test e2e` includes `PIEAttach` and supplies its port and Python client.
 
 ```powershell
 $automationGroups = @(
@@ -201,7 +227,7 @@ The delay is test instrumentation, not a product setting or wire configuration.
 ### Quantitative physics response
 
 Run `UERL.Integration.PhysicsResponse` in a fresh Editor process.
-The complete test runner includes this group and requires each named case in `PHYSICS_RESPONSE_CASES` in `scripts/run_all_tests.py`.
+The complete test runner includes this group and requires each named case in `PHYSICS_RESPONSE_CASES` in `scripts/testing/run_all_tests.py`.
 An unrelated passing case cannot replace a missing physical test.
 These cases use real Chaos simulation. They do not train a policy.
 The analytical bodies disable sleep and body inertia conditioning.
@@ -255,14 +281,14 @@ These unit cases establish oracle sensitivity, not physical correctness.
 Run only these real-process cases with:
 
 ```powershell
-uv run python scripts/run_e2e.py --suite worker -k physical
+uv run python scripts/dev.py test e2e --suite worker -k physical
 ```
 
 Keep measured contact impulse, mean support, and the published final-step force separate.
 For D4, the final-step force is that step's impulse divided by physics dt.
 An interval momentum balance needs the sum of all solver-step impulses.
 Do not infer contact torque from a force magnitude or assume equal loading on all six feet.
-Use [Issue #67](https://github.com/zpyc1oud/EmbodiedUE/issues/67) for the remaining acceptance scope and reviewed evidence.
+Use [Issue #67](https://github.com/zpyc1oud/KineGen/issues/67) for the remaining acceptance scope and reviewed evidence.
 
 The free-body cases vary mass and physics step duration.
 They use rotated bodies and a multi-axis input to expose frame errors.
@@ -343,7 +369,7 @@ The Chaos fixtures and predictions are project-specific.
 
 1. Exercise implemented behavior through executable entry points.
    Do not define acceptance or performance requirements for hypothetical features.
-2. Use the existing acceptance-case identifier convention and a behavior-based test name.
+2. Name Python tests for the observable behavior, not a ticket number.
    Organize the case as Arrange, Act, and Assert.
 3. Use assertions to determine the result.
    Use `[VERIFY]` output only for supplementary observations.
@@ -388,7 +414,7 @@ state; verification output is limited to the behavior the test actually asserts.
 <a id="test-suites-import-boundary"></a>
 ### Import boundary
 
-Pytest imports product code from `src/uerl` through the paths in `pyproject.toml`.
+Pytest imports product code from `src/kinegen` through the paths in `pyproject.toml`.
 The directory `tests/protocol/support/` contains an independent test-only oracle.
 Product code must not import it.
 It is not a training entry point.
@@ -404,7 +430,7 @@ owned-descendant timeout cleanup. Test-support sockets and packaging commands ha
 <a id="write-tests-write-tests"></a>
 ## Write tests
 
-Use this guide when you add behavior or repair a defect in EmbodiedUE.
+Use this guide when you add behavior or repair a defect in KineGen.
 The [test guide](README.md#test-suites) gives the suite layout and execution commands.
 The [contribution workflow](../CONTRIBUTING.md#contribution-workflow) gives the review and merge requirements.
 
@@ -412,7 +438,7 @@ The [contribution workflow](../CONTRIBUTING.md#contribution-workflow) gives the 
 ### Before you start
 
 1. Identify the behavior that changed.
-2. Read the applicable contract in [CONTEXT](../docs/architecture.md#context), the accepted RFC, or the module documentation.
+2. Read the applicable contract, the accepted RFC, or the module documentation.
 3. Find the nearest existing test.
 4. Write down the input, operation, and expected result.
 5. Select a test layer from the next section.
@@ -438,10 +464,9 @@ It does not prove a correct reward, physical response, or reset.
 Choose the smallest layer that can detect the defect.
 Add another layer when the change crosses a contract.
 For example, a new plan operator needs Python, C++, parity, and applicable engine evidence.
-Obey the [operator admission procedure](../docs/architecture.md#operators).
+Obey the operator admission procedure (independent expected values, parity coverage, and Python/C++ registry alignment).
 
 Native C++ files belong in their UBT module.
-The directory `tests/ue/unit/` contains an index, not a separate C++ build target.
 
 <a id="write-tests-write-a-python-unit-test"></a>
 ### Write a Python unit test
@@ -449,7 +474,7 @@ The directory `tests/ue/unit/` contains an index, not a separate C++ build targe
 Use the existing file when it owns the behavior.
 Use a new `test_*.py` file for a separate component.
 Name each function after the behavior and its condition.
-Keep an existing acceptance-case identifier when that suite uses one.
+Use descriptive parameter IDs to distinguish scenarios in pytest output.
 
 Separate these parts:
 
@@ -461,7 +486,7 @@ Separate these parts:
 #### Example: reward calculation
 
 Read [test_reward_manager.py](python/unit/test_reward_manager.py).
-The function `test_ac_py_unit_rewmgr_001_weighted_sum_with_negative_weight` uses three fixed terms:
+The function `test_weighted_sum_with_negative_weight` uses three fixed terms:
 
 | Term | Value | Weight | Contribution |
 |---|---:|---:|---:|
@@ -507,7 +532,7 @@ A second compact batch updates stable Slots 0 and 2; per-Slot logs and reset pre
 Identical rows would conceal a first-row broadcast.
 
 [test_policy_export.py](python/unit/test_policy_export.py) exports a real supported Manager declaration.
-Its `test_ac_py_unit_export_002_takes_direct_task_objects_not_rebuild` checks returned plan identity,
+Its `test_takes_direct_task_objects_not_rebuild` checks returned plan identity,
 then reads the saved artifact and executes its restored plan.
 A custom member order, scale and clip produce literal two-Slot values.
 A local dictionary holding a plan cannot establish that the exporter or file preserves it.
@@ -608,8 +633,8 @@ Do not increase a tolerance to hide a failed assertion.
 Deployment inference fixtures use their specified tolerances, including `atol=rtol=2e-5`.
 Do not apply that limit to an entire physical rollout without a separate basis.
 
-<a id="write-tests-write-package-and-generator-tests"></a>
-### Write package and generator tests
+<a id="write-tests-write-package-tests"></a>
+### Write package tests
 
 Read [test_external_task_package.py](tooling/test_external_task_package.py).
 Build the actual package.
@@ -621,8 +646,6 @@ Make sure that resources remain accessible after removal of staged source files.
 Make sure that Task construction and CLI configuration meet the contract.
 Assert that package import does not change built-in defaults.
 
-For generator changes, use [test_cli_new.py](python/unit/test_cli_new.py).
-Include the generated result in the relevant package test.
 A source-text assertion cannot replace an installation test.
 
 <a id="write-tests-write-ue-automation-cases"></a>
@@ -680,7 +703,7 @@ Run commands from the repository root.
 2. Run the affected case.
 
    ```powershell
-   uv run pytest tests/python/unit/test_reward_manager.py::test_ac_py_unit_rewmgr_001_weighted_sum_with_negative_weight -q
+   uv run pytest tests/python/unit/test_reward_manager.py::test_weighted_sum_with_negative_weight -q
    ```
 
    The selected case must complete and pass.
@@ -701,25 +724,22 @@ Run commands from the repository root.
    ```
 
 Default pytest collection excludes real UE E2E.
-GitHub CI currently runs Ruff and Mypy only.
 A green static check is not runtime evidence.
 
 On a built Windows/UE host, select the applicable engine scope:
 
 ```powershell
-uv run python scripts/run_e2e.py --suite worker
-uv run python scripts/run_e2e.py --suite direct-env
-uv run python scripts/run_e2e.py --suite all
-uv run python scripts/run_all_tests.py
+uv run python scripts/dev.py test e2e --suite worker
+uv run python scripts/dev.py test e2e --suite direct-env
+uv run python scripts/dev.py test e2e
+uv run python scripts/dev.py test all
 ```
 
 Use only the commands needed for the selected scope.
 The full runner already includes Python, UE Automation, and E2E.
 Do not repeat an unchanged successful suite without a specific reason.
 
-For custom UE paths, set `UE_ROOT` or `UE_58_ROOT`.
-The E2E Worker runner selects `UE_ROOT` first.
-It then selects `UE_58_ROOT`, or the default Epic installation.
+Configure the UE 5.8 root once via `uv run kinegen init` (writes `<repo>/.kinegen.toml`), or pass `--ue-root` / `--ue-executable` explicitly.
 See the [test guide](README.md#test-suites) for native filters and commands.
 
 <a id="write-tests-prove-a-regression-repair"></a>
@@ -774,7 +794,7 @@ A documentation check must not launch training, UE, or a shell command from an e
 Run the repository-wide check before you submit documentation changes:
 
 ```powershell
-uv run python scripts/check_docs.py
+uv run python scripts/dev.py check docs
 ```
 
 See [the documentation check](../CONTRIBUTING.md#contributing-check-documentation) for supported syntax and manual review requirements.
@@ -825,10 +845,10 @@ Build the matching UE host first. Select the same source revision for Python and
 UE. Use a new output path for each case:
 
 ```powershell
-uv run python scripts/benchmark_runtime.py --task UERL-PhantomX-Walk-v0 --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
+uv run python scripts/dev.py bench runtime --task KineGen-PhantomX-Walk --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
 ```
 
-The usual `--host-profile`, `--ue-executable` and `--project` options select the
+The usual `--ue-root`, `--ue-executable`, and `--project` options select the
 host. `--map` overrides the Task map. Omit `--decimation` to retain the Task's
 configured interval range. The report records the effective choice.
 
@@ -957,12 +977,12 @@ through 64-Slot Describe, Commit, physical Step, sparse Reset and shutdown.
 Declared rays are compared with independent body-height telemetry before and
 after Step and Reset. The PhantomX physical-response E2E checks distinct root
 heights, falling motion, sparse height reset, and continued motion on the other Slot.
-`UERL.Integration.Policy.DeclaredInputs` loads the paired `.uerlpol` artifact,
+`UERL.Integration.Policy.DeclaredInputs` loads the paired `.onnx` artifact,
 checks a literal 0.25 metre ground clearance and matching ONNX output, resets
 the controller and verifies explicit component ground binding.
 `e2e/test_fresh_policy_game.py` trains one CPU iteration, exports the saved Run,
 and supplies its artifact to `UERL.E2E.Policy.FreshExport` through
-`-uerlinputartifact=<fresh-export.uerlpol>`. That native case requires the argument.
+`-uerlinputartifact=<fresh-export.onnx>`. That native case requires the argument.
 This one-iteration path establishes pipeline behavior,
 not learning quality. External plugin installation still needs its own UE result.
 

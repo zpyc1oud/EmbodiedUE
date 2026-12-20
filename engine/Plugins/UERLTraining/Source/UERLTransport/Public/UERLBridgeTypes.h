@@ -1,7 +1,5 @@
 #pragma once
 
-// Transport/Worker seam types. Staging PODs are owned by UERLInterface
-// (UERLBatchStaging.h); this header must not redefine them.
 #include "UERLBatchStaging.h"
 #include "UERLInterfaceTypes.h"
 #include "UERLInputContract.h"
@@ -142,6 +140,8 @@ struct FUERLBridgeRequest
 	FUERLEventBatch Event;
 	/** Carry the current per-Slot episode indices. */
 	TArray<uint64> EpisodeIndices;
+	/** Confirmed [level, column, x_cm, y_cm, ground_z_cm] after initialization/reset only. */
+	TArray<float> AtlasPlacements;
 	/** Carry the persisted Manifest hash for Ready acknowledgement. */
 	FString ManifestHash;
 	/** Carry process-local timings for a Step without changing the wire protocol. */

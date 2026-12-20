@@ -1,5 +1,3 @@
-"""Run small real subprocesses and independent Automation completion fixtures."""
-
 from __future__ import annotations
 
 import argparse
@@ -12,8 +10,8 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from scripts import run_all_tests, run_e2e
-from scripts.test_runner_support import (
+from scripts.testing import run_all_tests, run_e2e
+from scripts.testing.test_runner_support import (
     ProgressSnapshot,
     TestRun,
     _stop_windows_process,
@@ -72,9 +70,9 @@ def test_interrupt_records_result_and_cleans_owned_process(tmp_path: Path, monke
     process.pid = 12345
     process.wait.side_effect = KeyboardInterrupt
     process.poll.return_value = -15
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.Popen", Mock(return_value=process))
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.Popen", Mock(return_value=process))
     cleanup = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.stop_owned_process", cleanup)
+    monkeypatch.setattr("scripts.testing.test_runner_support.stop_owned_process", cleanup)
     run = TestRun(tmp_path, ["interrupt", "later"], 10)
     assert run.run(0, ["selected-child"]) == 130
     cleanup.assert_called_once_with(process)
@@ -97,7 +95,6 @@ def test_interrupt_records_result_and_cleans_owned_process(tmp_path: Path, monke
 def test_automation_requires_current_log_and_completion(tmp_path: Path, content: str | None, expected: int) -> None:
     run = TestRun(tmp_path, ["UE"], 10)
     run.stages[0].status = "passed"
-    # A successful old log in the parent directory must not be used.
     (tmp_path / "UERLHost.log").write_text(
         "Test Completed. Result={Success} Name={test} Path={UERL.Unit.test}\n**** TEST COMPLETE. EXIT CODE: 0 ****",
     )
@@ -136,7 +133,7 @@ def test_windows_cleanup_targets_only_owned_pid(monkeypatch: pytest.MonkeyPatch)
     process.pid = 12345
     process.poll.return_value = None
     command = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.run", command)
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.run", command)
     _stop_windows_process(process)
     assert command.call_args.args[0] == ["taskkill", "/PID", "12345", "/T", "/F"]
     assert command.call_args.kwargs["check"] is True
@@ -148,7 +145,7 @@ def test_windows_cleanup_does_not_target_an_exited_pid(monkeypatch: pytest.Monke
     process.pid = 12345
     process.poll.return_value = 0
     command = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.run", command)
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.run", command)
     _stop_windows_process(process)
     command.assert_not_called()
 
@@ -158,8 +155,10 @@ def test_cleanup_failure_is_visible(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     process.pid = 12345
     process.wait.side_effect = subprocess.TimeoutExpired("child", 1)
     process.poll.return_value = None
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.Popen", Mock(return_value=process))
-    monkeypatch.setattr("scripts.test_runner_support.stop_owned_process", Mock(side_effect=PermissionError("denied")))
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.Popen", Mock(return_value=process))
+    monkeypatch.setattr(
+        "scripts.testing.test_runner_support.stop_owned_process", Mock(side_effect=PermissionError("denied"))
+    )
     run = TestRun(tmp_path, ["slow"], 1)
     assert run.run(0, ["owned-child"]) == 124
     assert run.stages[0].status == "timed_out"
@@ -176,17 +175,15 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
     project = tmp_path / "host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     commands: list[list[str]] = []
 
     def execute(self: TestRun, index: int, command: list[str]) -> int:
         commands.append(command)
         self.stages[index].status = "passed"
-        if index in {1, 2, 3}:
+        if index == 1:
             log_argument = next(arg for arg in command if arg.startswith("-abslog="))
-            names = run_all_tests.selected_automation_cases()[index - 1]
-            if missing_declared_case and index == 1:
+            names = tuple(sorted(name for group in run_all_tests.selected_automation_cases() for name in group))
+            if missing_declared_case:
                 names = tuple(name for name in names if name != "UERL.Integration.Policy.DeclaredInputs.GameContract")
             Path(log_argument.removeprefix("-abslog=")).write_text(
                 "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
@@ -208,11 +205,11 @@ def test_full_runner_passes_paths_and_uses_distinct_automation_logs(
     if missing_declared_case:
         assert len(commands) == 2
         return
-    assert len(commands) == 5
-    assert all(command[:2] == [str(executable), str(project)] for command in commands[1:4])
-    logs = [next(arg for arg in command if arg.startswith("-abslog=")) for command in commands[1:4]]
-    assert len(set(logs)) == 3
-    assert "-ExecCmds=Automation RunTests UERL.Integration.PhysicsResponse;Quit" in commands[3]
+    assert len(commands) == 3
+    assert commands[1][:2] == [str(executable), str(project)]
+    exec_cmd = next(arg for arg in commands[1] if arg.startswith("-ExecCmds="))
+    for _, filters in run_all_tests.UE_AUTOMATION_GROUPS:
+        assert filters in exec_cmd
     assert commands[-1] == [sys.executable, "-m", "pytest", "-v", "-s", "tests/e2e"]
 
 
@@ -235,12 +232,11 @@ def test_missing_native_filter_is_rejected(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def _linux_process_exited(state_file: Path) -> bool:
-    # The kernel can reap the child between exists() and read_text(). Read once.
     try:
         state = state_file.read_text().split(") ", 1)[1].split()[0]
     except FileNotFoundError:
         return True
-    return state == "Z"  # Exited and awaiting reaping by the container's init.
+    return state == "Z"
 
 
 @pytest.mark.parametrize("content,exited", [(None, True), ("12 (python) Z 1", True), ("12 (python) S 1", False)])
@@ -280,10 +276,10 @@ def test_report_write_failure_after_spawn_still_cleans_child(tmp_path: Path, mon
     process = Mock()
     process.pid = 12345
     process.poll.return_value = None
-    monkeypatch.setattr("scripts.test_runner_support.subprocess.Popen", Mock(return_value=process))
+    monkeypatch.setattr("scripts.testing.test_runner_support.subprocess.Popen", Mock(return_value=process))
     monkeypatch.setattr(run, "save", Mock(side_effect=[None, OSError("disk full"), None]))
     cleanup = Mock()
-    monkeypatch.setattr("scripts.test_runner_support.stop_owned_process", cleanup)
+    monkeypatch.setattr("scripts.testing.test_runner_support.stop_owned_process", cleanup)
     assert run.run(0, ["owned-child"]) == 2
     assert run.stages[0].status == "failed"
     assert run.stages[0].detail == "disk full"
@@ -501,7 +497,7 @@ def test_progress_parsers_and_formatter_handle_automation_and_pytest() -> None:
 def test_e2e_shard_planner_isolates_terrain_heavy_files_and_covers_all_files() -> None:
     assert run_e2e.plan_e2e_shards("all", 1) == [["tests/e2e"]]
     expected_files = sorted(
-        path.relative_to(run_e2e.REPO_ROOT).as_posix() for path in (run_e2e.REPO_ROOT / "tests/e2e").glob("test_*.py")
+        path.relative_to(run_e2e.REPO_ROOT).as_posix() for path in (run_e2e.REPO_ROOT / "tests/e2e").rglob("test_*.py")
     )
     shards_2 = run_e2e.plan_e2e_shards("all", 2)
     assert len(shards_2) == 2
@@ -548,8 +544,6 @@ def test_full_runner_fast_preset_uses_parallel_shards(
     project = tmp_path / "host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.delenv("UERL_HOST_PROFILE", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     parallel_batches: list[tuple[int, list[tuple[int, list[str]]]]] = []
 
     def fake_parallel(
@@ -598,23 +592,10 @@ def test_full_runner_fast_preset_uses_parallel_shards(
     assert [batch[0] for batch in parallel_batches] == [4, 3, 2]
     assert len(parallel_batches[1][1]) == 3
 
-    serial_calls: list[int] = []
-    e2e_batches: list[int] = []
+    default_fast_batches: list[tuple[int, list[tuple[int, list[str]]]]] = []
+    combined_names = tuple(sorted(name for group in run_all_tests.selected_automation_cases() for name in group))
 
-    def fake_serial(self: TestRun, index: int, command: list[str]) -> int:
-        serial_calls.append(index)
-        self.stages[index].status = "passed"
-        abslog = next((arg.removeprefix("-abslog=") for arg in command if arg.startswith("-abslog=")), None)
-        if abslog is not None:
-            names = run_all_tests.selected_automation_cases()[index - 1]
-            Path(abslog).write_text(
-                "".join(f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in names)
-                + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
-                encoding="utf-8",
-            )
-        return 0
-
-    def fake_fast_parallel(
+    def fake_default_fast_parallel(
         self: TestRun,
         tasks: list[tuple[int, list[str]]],
         *,
@@ -622,13 +603,22 @@ def test_full_runner_fast_preset_uses_parallel_shards(
         stagger_s: float = 0.0,
     ) -> int:
         del stagger_s
-        e2e_batches.append(max_workers)
-        for stage_index, _ in tasks:
+        default_fast_batches.append((max_workers, list(tasks)))
+        for stage_index, command in tasks:
             self.stages[stage_index].status = "passed"
+            abslog = next((arg.removeprefix("-abslog=") for arg in command if arg.startswith("-abslog=")), None)
+            if abslog is not None:
+                Path(abslog).write_text(
+                    "".join(
+                        f"Test Completed. Result={{Success}} Name={{test}} Path={{{name}}}\n" for name in combined_names
+                    )
+                    + "**** TEST COMPLETE. EXIT CODE: 0 ****\n",
+                    encoding="utf-8",
+                )
         return 0
 
-    monkeypatch.setattr(TestRun, "run", fake_serial)
-    monkeypatch.setattr(TestRun, "run_parallel", fake_fast_parallel)
+    monkeypatch.setattr(TestRun, "run_parallel", fake_default_fast_parallel)
+    expected_py_shards = len(run_all_tests.discover_python_shards(run_all_tests._default_python_jobs()))
     assert (
         run_all_tests.main(
             [
@@ -644,5 +634,40 @@ def test_full_runner_fast_preset_uses_parallel_shards(
         )
         == 0
     )
-    assert serial_calls == [0, 1, 2, 3]
-    assert e2e_batches == [2]
+    assert [batch[0] for batch in default_fast_batches] == [expected_py_shards + 1, 2]
+    assert any(any(arg.startswith("-abslog=") for arg in cmd) for _, cmd in default_fast_batches[0][1])
+
+
+def test_explicit_e2e_files_reach_one_host_configured_pytest_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    files = ["tests/e2e/test_cartpole_worker.py", "tests/e2e/test_fresh_policy_game.py"]
+    host = Mock(return_value=True)
+    execute = Mock(return_value=7)
+    monkeypatch.setattr(TestRun, "configure_host", host)
+    monkeypatch.setattr(TestRun, "run", execute)
+    args = ["--files", *files, "--files", files[1], "-k", "worker", "--output-dir", str(tmp_path)]
+    assert run_e2e.main(args) == 7
+    host.assert_called_once()
+    execute.assert_called_once_with(0, [sys.executable, "-m", "pytest", "-v", "-s", *files, "-k", "worker"])
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["tests/e2e/../tooling/test_dev_cli.py"],
+        ["tests/e2e/test_missing.py"],
+        ["tests/e2e/support/host.py"],
+        ["tests/e2e/test_cartpole_worker.py", "--suite", "worker"],
+        ["tests/e2e/test_cartpole_worker.py", "--suite", "all"],
+        ["tests/e2e/test_cartpole_worker.py", "--jobs", "2"],
+    ],
+)
+def test_invalid_e2e_files_do_not_launch_a_host(arguments: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    host = Mock(return_value=False)
+    monkeypatch.setattr(TestRun, "configure_host", host)
+    with pytest.raises(SystemExit) as error:
+        run_e2e.main(["--files", *arguments])
+    assert error.value.code == 2
+    host.assert_not_called()

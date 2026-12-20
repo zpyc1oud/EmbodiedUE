@@ -1,5 +1,3 @@
-"""Launch a real UE Worker through the product runtime modes end to end."""
-
 from __future__ import annotations
 
 import math
@@ -11,22 +9,23 @@ import sys
 import tempfile
 import time
 from collections.abc import Sequence
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from typing import Any, TextIO, cast
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 import torch
 
+from kinegen import KineGenDirectEnv, KineGenSession, UEWorkerSession
+from kinegen.core.config import PresentationMode
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
+from kinegen.training import WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
 from tests.e2e.support.host import resolve_test_host, worker_log_path
-from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.core.config import PresentationMode
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
-from uerl.training import WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
+
+if TYPE_CHECKING:
+    from tests.e2e.support.shared_host import SharedWorkerPool
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-HOST_PROFILE = resolve_test_host()
-UE_CMD = str(HOST_PROFILE.ue_executable)
-UPROJECT = str(HOST_PROFILE.project)
 TRAIN_MAP = "/Engine/Maps/Entry"
 
 N = 64
@@ -34,8 +33,15 @@ NUM_STEPS = 200
 SEED = 0
 
 
+def ue_cmd() -> str:
+    return str(resolve_test_host().ue_executable)
+
+
+def uproject() -> str:
+    return str(resolve_test_host().project)
+
+
 def free_port() -> int:
-    """Reserve one local TCP port for a Worker launch."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
@@ -61,8 +67,8 @@ def _launch(
     )
     return subprocess.Popen(
         [
-            UE_CMD,
-            UPROJECT,
+            ue_cmd(),
+            uproject(),
             TRAIN_MAP,
             "-game",
             f"-uerlport={port}",
@@ -92,7 +98,6 @@ def _launch_resolved(
     worker_args: Sequence[str],
     log_file: TextIO,
 ) -> subprocess.Popen[str]:
-    """Launch an externally hosted Worker with resolved Session arguments."""
 
     return subprocess.Popen(
         [str(worker_executable), *worker_args, "-uerlattach"],
@@ -121,8 +126,7 @@ def run_owned_command(
     cwd: Path,
     timeout: float,
 ) -> subprocess.CompletedProcess[str]:
-    """Capture a trainer/export child and reclaim its owned tree on failure."""
-    from scripts.test_runner_support import stop_owned_process
+    from scripts.testing.test_runner_support import stop_owned_process
 
     process = subprocess.Popen(
         command,
@@ -148,14 +152,13 @@ def run_owned_command(
 
 
 def _cleanup_run(
-    env: UERLDirectEnv | None,
-    session: UERLSession | None,
+    env: KineGenDirectEnv | None,
+    session: KineGenSession | None,
     process: subprocess.Popen[str] | None,
     *,
     reason: str,
     terminate_host: bool,
 ) -> int:
-    """Close acquired resources independently while retaining the primary error."""
     primary = sys.exception()
     errors: list[BaseException] = []
     for resource in (env, session):
@@ -190,15 +193,19 @@ def run_session(
     *,
     presentation: str = "none",
     attached: bool = False,
+    shared_host: SharedWorkerPool | None = None,
 ) -> dict[str, object]:
-    """Run the real Worker through the product Session and DirectEnv seams."""
 
-    assert os.path.exists(UE_CMD), f"UnrealEditor-Cmd not found: {UE_CMD}"
-    assert os.path.exists(UPROJECT), f"uproject not found: {UPROJECT}"
+    executable = ue_cmd()
+    project_path = uproject()
+    assert os.path.exists(executable), f"UnrealEditor-Cmd not found: {executable}"
+    assert os.path.exists(project_path), f"uproject not found: {project_path}"
+    if shared_host is not None and (presentation != "none" or attached):
+        raise ValueError("shared_host only supports standard headless non-attached sessions")
 
-    port = _free_port()
+    use_shared = shared_host is not None
     ownership = "attached" if attached else "process"
-    log_path = worker_log_path(f"_ue_worker_{presentation}_{ownership}")
+    log_path = "" if use_shared else worker_log_path(f"_ue_worker_{presentation}_{ownership}")
     presentation_mode = PresentationMode(presentation)
     stats: dict[str, object] = {
         "resets": 0,
@@ -210,10 +217,14 @@ def run_session(
         "host_survived_shutdown": False,
     }
     trajectory: list[bytes] = []
-    with tempfile.TemporaryDirectory(prefix="uerl-worker-run-") as run_directory:
+    reset_masks: list[bytes] = []
+    with (
+        tempfile.TemporaryDirectory(prefix="kinegen-worker-run-") as run_directory,
+        shared_host.session(TRAIN_MAP) if shared_host is not None else nullcontext(_free_port()) as port,
+    ):
         overrides = build_launch_overrides(
-            ue_executable=Path(UE_CMD),
-            project=Path(UPROJECT),
+            ue_executable=Path(executable),
+            project=Path(project_path),
             map_name=TRAIN_MAP,
             port=port,
             presentation=presentation_mode,
@@ -225,11 +236,11 @@ def run_session(
                 "logging.run_directory": run_directory,
             }
         )
-        overrides["session.mode"] = "attach" if attached else "launch"
+        overrides["session.mode"] = "attach" if (attached or use_shared) else "launch"
         config = build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
         proc: subprocess.Popen[str] | None = None
-        raw_session: UERLSession | None = None
-        env: UERLDirectEnv | None = None
+        raw_session: KineGenSession | None = None
+        env: KineGenDirectEnv | None = None
         return_code = 0
         reset_count = 0
         timeout_count = 0
@@ -237,8 +248,12 @@ def run_session(
         max_cart_vel = 0.0
         step_count = 0
         controller = WorkerProcessController()
-        with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
-            if not attached:
+        with ExitStack() as log_stack:
+            log_file: TextIO | None = (
+                None if use_shared else log_stack.enter_context(open(log_path, "w", encoding="utf-8", errors="replace"))
+            )
+            if not attached and not use_shared:
+                assert log_file is not None
 
                 def start_worker(args: Sequence[str], **kwargs: Any) -> subprocess.Popen[str]:
                     return subprocess.Popen(
@@ -254,20 +269,21 @@ def run_session(
             try:
                 if attached:
                     assert config.session.worker_executable is not None
+                    assert log_file is not None
                     proc = _launch_resolved(
                         config.session.worker_executable,
                         config.session.worker_args,
                         log_file,
                     )
-                raw_session = UERLSession.open(config, process_controller=controller)
-                if not attached:
+                raw_session = KineGenSession.open(config, process_controller=controller)
+                if not attached and not use_shared:
                     assert controller.handle is not None
                     assert controller.handle.process is not None
                     proc = controller.handle.process
                 print(f"[FLOW] launching UE worker port={port}, product Session/DirectEnv")
                 task = create_cartpole_task(config.task)
                 adapter = UEWorkerSession(raw_session)
-                env = UERLDirectEnv(
+                env = KineGenDirectEnv(
                     adapter,
                     task,
                     resolved_config=config,
@@ -298,6 +314,7 @@ def run_session(
                     assert tuple(state.shape) == (N, 4)
                     assert state.dtype == torch.float32
                     done = terminated | truncated
+                    reset_masks.append(done.contiguous().numpy().tobytes())
                     if bool(done.any()):
                         reset_count += int(done.sum().item())
                         post_reset = state[done]
@@ -338,10 +355,15 @@ def run_session(
                     terminate_host=attached,
                 )
 
-    if not attached and return_code != 0:
+    if not attached and not use_shared and return_code != 0:
         raise RuntimeError(f"UE Worker exited abnormally with code {return_code}; see {log_path}")
     stats["trajectory"] = tuple(trajectory)
+    stats["reset_masks"] = tuple(reset_masks)
     stats["return_code"] = return_code
+    if use_shared:
+        stats["rhi"] = "Null"
+        stats["viewport_window"] = False
+        return stats
     with open(log_path, encoding="utf-8", errors="replace") as log_file:
         log_text = log_file.read()
     stats["fixed_step_log_count"] = len(re.findall(r"\[VERIFY\] fixed step=", log_text))
@@ -380,18 +402,14 @@ def run_session(
 
 
 def run_pie_attach() -> bool:
-    """Drive StartAttached inside a real Editor PIE GameInstance, then prove reattach.
-
-    Returns:
-        ``True`` after two attached sessions, ordered cleanup, and automation
-        success markers are observed.
-    """
     port = _free_port()
     log_path = worker_log_path("_ue_worker_pie_attach")
-    with tempfile.TemporaryDirectory(prefix="uerl-pie-attach-") as run_directory:
+    executable = ue_cmd()
+    project_path = uproject()
+    with tempfile.TemporaryDirectory(prefix="kinegen-pie-attach-") as run_directory:
         overrides = build_launch_overrides(
-            ue_executable=Path(UE_CMD),
-            project=Path(UPROJECT),
+            ue_executable=Path(executable),
+            project=Path(project_path),
             map_name=TRAIN_MAP,
             port=port,
             presentation=PresentationMode.NONE,
@@ -408,8 +426,8 @@ def run_pie_attach() -> bool:
         with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
             proc = subprocess.Popen(
                 [
-                    UE_CMD,
-                    UPROJECT,
+                    executable,
+                    project_path,
                     TRAIN_MAP,
                     f"-uerltestpieattachport={port}",
                     "-ExecCmds=Automation RunTests UERL.Harness.Worker.PIEAttach;Quit",
@@ -427,11 +445,11 @@ def run_pie_attach() -> bool:
                 cwd=REPO_ROOT,
                 text=True,
             )
-            raw_session: UERLSession | None = None
-            env: UERLDirectEnv | None = None
+            raw_session: KineGenSession | None = None
+            env: KineGenDirectEnv | None = None
             try:
-                raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-                env = UERLDirectEnv(
+                raw_session = KineGenSession.open(config, process_controller=WorkerProcessController())
+                env = KineGenDirectEnv(
                     UEWorkerSession(raw_session),
                     create_cartpole_task(config.task),
                     resolved_config=config,
@@ -478,7 +496,6 @@ def run_pie_attach() -> bool:
 
 
 def main() -> int:
-    """Run the default Worker regression and return a process-style status code."""
 
     stats = run_session()
     steps = cast(int, stats["steps"])

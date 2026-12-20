@@ -1,5 +1,3 @@
-"""Verify real SocketBridgeSession TCP fragmentation handling and connection deadlines."""
-
 from __future__ import annotations
 
 import socket
@@ -8,11 +6,11 @@ import time
 
 import pytest
 
-from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
-from uerl.core.codec.json import canonical_json, strict_loads
-from uerl.core.codec.protocol_types import BridgeState
-from uerl.core.codec.session import SocketBridgeSession
-from uerl.errors import SessionError
+from kinegen.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
+from kinegen.core.codec.json import canonical_json, strict_loads
+from kinegen.core.codec.protocol_types import BridgeState
+from kinegen.core.codec.session import SocketBridgeSession
+from kinegen.errors import SessionError
 
 
 def _state(session: SocketBridgeSession) -> BridgeState:
@@ -29,8 +27,7 @@ def _recv_exact(connection: socket.socket, length: int) -> bytes:
     return bytes(result)
 
 
-def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
-    """Exercise real SocketBridgeSession reassembling a Hello frame split into 3-byte TCP writes."""
+def test_fragmented_hello_response_is_reassembled() -> None:
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
@@ -94,7 +91,6 @@ def test_ac_u4_005_fragmented_hello_response_is_reassembled() -> None:
 def test_socket_session_connection_attempt_uses_remaining_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Real SocketBridgeSession uses remaining startup budget across OS connect retries."""
 
     now = [0.0]
     timeouts: list[float] = []

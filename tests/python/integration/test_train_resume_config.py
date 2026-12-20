@@ -1,5 +1,3 @@
-"""Exercise both training configuration builds up to the real Session seam."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -9,17 +7,17 @@ from typing import NoReturn
 import pytest
 import torch
 
+from kinegen.cli import train
+from kinegen.core.config import ResolvedRunConfig
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.runtime.session import KineGenSession
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID, registration
+from kinegen.tasks.cartpole.config import load_cartpole_training_config
+from kinegen.training import build_run_config
+from kinegen.training.checkpoint import TrainingOptions
+from kinegen.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
 from tests.python.run_config_files import write_resolved_config
-from uerl.cli import train
-from uerl.core.config import ResolvedRunConfig
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
-from uerl.runtime.session import UERLSession
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID, registration
-from uerl.tasks.cartpole.config import load_cartpole_training_config
-from uerl.training import build_run_config
-from uerl.training.checkpoint import TrainingOptions
-from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
 
 
 @pytest.mark.parametrize("reference", ["run", "file", "latest", "dotted"])
@@ -31,6 +29,11 @@ def test_resume_preserves_semantics_at_final_session_and_reports_exact_budget_di
     reference: str,
     mode: str,
 ) -> None:
+    from kinegen.host import profile as host_profile_module
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     run = tmp_path / "runs" / CARTPOLE_TASK_ID / "20261003-source"
     run.mkdir(parents=True)
     checkpoint = run / "model_final.pt"
@@ -56,7 +59,7 @@ def test_resume_preserves_semantics_at_final_session_and_reports_exact_budget_di
             "optimizer_state_dict": {"state": {}, "param_groups": [{"params": [0], "lr": 0.001}]},
             "iter": 12,
             "infos": {
-                "uerl_curriculum": {"terrain": dict(term.state_dict())},
+                "kinegen_curriculum": {"terrain": dict(term.state_dict())},
                 TRAINING_OPTIONS_KEY: TrainingOptions().to_dict(),
             },
         },
@@ -78,7 +81,7 @@ def test_resume_preserves_semantics_at_final_session_and_reports_exact_budget_di
         captured.append(config)
         raise SessionReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     selected = {"run": str(run), "file": str(checkpoint), "latest": "latest", "dotted": str(checkpoint)}[reference]
     argv = [
         "--task",
@@ -138,7 +141,7 @@ def test_invalid_continuation_stops_before_session_or_output(
     def forbidden(*args: object, **kwargs: object) -> NoReturn:
         pytest.fail("invalid continuation reached Session.open")
 
-    monkeypatch.setattr(UERLSession, "open", forbidden)
+    monkeypatch.setattr(KineGenSession, "open", forbidden)
     argv = ["--task", CARTPOLE_TASK_ID, "--resume", str(run), "--run-dir", str(output)]
     if case == "reward_change":
         argv += ["--task.rew_scale_alive", "2"]
@@ -156,8 +159,8 @@ def test_unreadable_checkpoint_returns_actionable_failure_without_writes(
     capsys: pytest.CaptureFixture[str],
     kind: str,
 ) -> None:
-    from uerl.errors import ConfigError
-    from uerl.training.checkpoint import inspect_resume_checkpoint
+    from kinegen.errors import ConfigError
+    from kinegen.training.checkpoint import inspect_resume_checkpoint
 
     run = tmp_path / "source"
     run.mkdir()
@@ -181,7 +184,7 @@ def test_unreadable_checkpoint_returns_actionable_failure_without_writes(
     def forbidden(*args: object, **kwargs: object) -> NoReturn:
         pytest.fail("unreadable checkpoint reached Session.open")
 
-    monkeypatch.setattr(UERLSession, "open", forbidden)
+    monkeypatch.setattr(KineGenSession, "open", forbidden)
     assert (
         train.main(
             [

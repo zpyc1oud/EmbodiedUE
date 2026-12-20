@@ -1,5 +1,3 @@
-"""UX and discoverability tests for the user-facing ``uerl`` CLI."""
-
 from __future__ import annotations
 
 import os
@@ -9,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from uerl.cli import main as cli_main
-from uerl.cli import play as cli_play
-from uerl.cli import train as cli_train
+from kinegen.cli import main as cli_main
+from kinegen.cli import play as cli_play
+from kinegen.cli import train as cli_train
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -29,7 +27,7 @@ def test_root_help_groups_commands_with_descriptions(capsys: pytest.CaptureFixtu
 def test_version_flag_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main.main(["--version"]) == 0
     out = capsys.readouterr().out.strip()
-    assert out.startswith("uerl ")
+    assert out.startswith("kinegen ")
 
     assert cli_main.main(["-V"]) == 0
     assert capsys.readouterr().out.strip() == out
@@ -68,10 +66,10 @@ import sys
 class RejectTorch(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname == "torch" or fullname.startswith("torch."):
-            raise AssertionError("uerl CLI attempted to import torch")
+            raise AssertionError("kinegen CLI attempted to import torch")
 
 sys.meta_path.insert(0, RejectTorch())
-from uerl.cli import main as cli_main
+from kinegen.cli import main as cli_main
 assert cli_main.main(["--help"]) == 0
 assert cli_main.main(["--version"]) == 0
 assert "torch" not in sys.modules

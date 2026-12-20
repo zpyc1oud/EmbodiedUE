@@ -57,14 +57,7 @@ struct UERLPOLICY_API FUERLControlInterface
 };
 
 /** Actuator drive parameters carried in the artifact ``robot_runtime`` segment. */
-struct UERLPOLICY_API FUERLPolicyRobotRuntimeActuator
-{
-	FName JointName;
-	double Stiffness = 0.0;
-	double Damping = 0.0;
-	double EffortLimit = 0.0;
-	double DefaultPosition = 0.0;
-};
+using FUERLPolicyRobotRuntimeActuator = FUERLSkeletalMeshRuntimeActuator;
 
 /** Deployment robot-runtime segment: actuator parameters only (no topology map). */
 struct UERLPOLICY_API FUERLPolicyRobotRuntime
@@ -85,12 +78,6 @@ struct UERLPOLICY_API FUERLPolicyArtifactTiming
 	double DtMax() const { return PhysicsDt * static_cast<double>(DecimationMax); }
 };
 
-/**
- * Load a .uerlpol policy artifact: our observation/action plans plus raw ONNX bytes.
- *
- * This type only splits the container. It does not parse the ONNX graph — that
- * is NNE's job (ticket 14).
- */
 class UERLPOLICY_API FUERLPolicyArtifact
 {
 public:

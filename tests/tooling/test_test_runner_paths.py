@@ -1,90 +1,222 @@
-"""The test runners use product host profiles and explicit path precedence."""
-
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import runpy
+import shutil
 import subprocess
+import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
 
 import pytest
+import yaml
 
-from scripts.test_runner_support import TestRun, add_runner_flags
+from kinegen.errors import ConfigError
+from kinegen.host import profile as host_profile_module
+from scripts.testing.test_runner_support import TestRun, add_runner_flags
 from tests.e2e.support.host import host_environment, resolve_test_host, worker_log_path
-from uerl.errors import ConfigError
 
 
 @pytest.fixture(autouse=True)
 def clean_host_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for variable in ("UE_ROOT", "UE_58_ROOT", "UERL_HOST_PROFILE", "UERL_TEST_UE_EXECUTABLE", "UERL_TEST_PROJECT"):
-        monkeypatch.delenv(variable, raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", tmp_path / ".kinegen.toml")
+    for name in ("KINEGEN_TEST_UE_ROOT", "KINEGEN_TEST_UE_EXECUTABLE", "KINEGEN_TEST_PROJECT"):
+        monkeypatch.delenv(name, raising=False)
 
 
-def profile_file(tmp_path: Path) -> Path:
-    profile = tmp_path / "host.toml"
-    profile.write_text('ue_executable = "Custom Engine/editor.exe"\nproject = "Custom Project/host.uproject"\n')
-    return profile
+def config_file(tmp_path: Path) -> Path:
+    config = tmp_path / ".kinegen.toml"
+    config.write_text('ue_root = "Custom Engine"\nproject = "Custom Project/host.uproject"\n', encoding="utf-8")
+    return config
 
 
-@pytest.mark.parametrize("variable", ["UE_ROOT", "UE_58_ROOT"])
-def test_worker_runner_uses_custom_engine_root(variable: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(variable, str(tmp_path / "Custom Engine"))
-    script = Path(__file__).resolve().parents[1] / "e2e/support/worker_runner.py"
-    settings = runpy.run_path(str(script))
-    assert Path(settings["UE_CMD"]) == tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
-    assert Path(settings["UPROJECT"]).is_file()
+def test_worker_runner_reads_repo_config_lazily(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.e2e.support import worker_runner
+
+    config_file(tmp_path)
+    assert (
+        Path(worker_runner.ue_cmd())
+        == (tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()
+    )
+    assert Path(worker_runner.uproject()) == (tmp_path / "Custom Project/host.uproject").resolve()
 
 
-def test_profile_beats_root_fallback_and_resolves_relative_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_explicit_paths_beat_config_and_output_env_passes_to_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("UERL_HOST_PROFILE", str(profile_file(tmp_path)))
-    monkeypatch.setenv("UE_ROOT", str(tmp_path / "ignored"))
-    host = resolve_test_host()
-    assert host.ue_executable == tmp_path / "Custom Engine/editor.exe"
-    assert host.project == tmp_path / "Custom Project/host.uproject"
-    assert host.sources == {"ue_executable": "profile", "project": "profile"}
-
-
-def test_explicit_paths_beat_profile_and_pass_to_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = config_file(tmp_path)
     host = resolve_test_host(
-        profile_path=profile_file(tmp_path),
+        config_path=config,
         ue_executable=tmp_path / "selected.exe",
         project=tmp_path / "selected.uproject",
     )
-    for key, value in host_environment(host, tmp_path / "reports").items():
-        monkeypatch.setenv(key, value)
+    assert host.ue_executable == (tmp_path / "selected.exe").resolve()
+    assert host.project == (tmp_path / "selected.uproject").resolve()
+    environment = host_environment(host, tmp_path / "reports")
+    assert environment["KINEGEN_TEST_OUTPUT_DIR"] == str(tmp_path / "reports")
     child = resolve_test_host()
-    assert child.ue_executable == tmp_path / "selected.exe"
-    assert child.project == tmp_path / "selected.uproject"
-    assert child.profile_path == tmp_path / "host.toml"
+    assert child.config_path == config.resolve()
+    assert child.ue_executable == (tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()
 
 
-def test_absent_default_profile_stays_optional_in_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    host = resolve_test_host()
-    environment = host_environment(host, tmp_path)
-    assert "UERL_HOST_PROFILE" not in environment
-    for key, value in environment.items():
-        monkeypatch.setenv(key, value)
-    assert resolve_test_host().project == host.project.resolve()
+@pytest.mark.parametrize("stale_config", [False, True])
+def test_runner_passes_the_selected_host_to_a_real_e2e_subprocess(
+    stale_config: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = config_file(tmp_path) if stale_config else tmp_path / ".kinegen.toml"
+    root = tmp_path / "Selected Engine"
+    exe = root / "Engine/Binaries/Win64/Custom Cmd.exe"
+    project = tmp_path / "Selected project.uproject"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    project.touch()
+    monkeypatch.setenv("KINEGEN_TEST_UE_ROOT", "stale root")
+    monkeypatch.setenv("KINEGEN_TEST_UE_EXECUTABLE", "stale executable")
+    monkeypatch.setenv("KINEGEN_TEST_PROJECT", "stale project")
+    parser = argparse.ArgumentParser()
+    add_runner_flags(parser)
+    args = parser.parse_args(["--ue-root", str(root), "--ue-executable", str(exe), "--project", str(project)])
+    run = TestRun(tmp_path / "reports", ["host"], 30, show_progress=False)
+    assert run.configure_host(args, 0)
+    assert run.host is not None
+    assert run.host.config_path == config
+    assert (
+        run.run(
+            0,
+            [
+                sys.executable,
+                "-c",
+                "from tests.e2e.support.host import resolve_test_host; "
+                "from tests.e2e.support.worker_runner import ue_cmd, uproject; "
+                "import json; print(json.dumps([str(resolve_test_host().ue_root), ue_cmd(), uproject()]))",
+            ],
+        )
+        == 0
+    )
+    summary = yaml.safe_load((run.directory / "summary.yaml").read_text(encoding="utf-8"))
+    selected = [str(path.resolve()) for path in (root, exe, project)]
+    assert [summary["host"][key] for key in ("ue_root", "ue_executable", "project")] == selected
+    stdout = (run.directory / "01.stdout.log").read_text(encoding="utf-8")
+    assert json.loads(stdout.strip()) == selected
 
 
-def test_explicit_missing_profile_is_not_ignored(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="Cannot read host profile"):
-        resolve_test_host(profile_path=tmp_path / "missing.toml")
+@pytest.mark.parametrize(("workflow", "job"), [("checks", "ue-windows"), ("release", "ue-windows-release")])
+@pytest.mark.parametrize("stale_config", [False, True])
+def test_windows_workflow_initializes_checkout_host_before_build(
+    workflow: str, job: str, stale_config: bool, tmp_path: Path
+) -> None:
+    repo = Path(__file__).resolve().parents[2]
+    yml_path = repo / ".github" / "workflows" / f"ue-windows-{workflow}.yml"
+    steps = yaml.safe_load(yml_path.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    names = [step["name"] for step in steps]
+    init_index = names.index("Initialize UE host profile")
+    assert init_index < names.index("Build UERLHostEditor")
+    assert steps[init_index]["shell"] == "pwsh"
+    pwsh = shutil.which("pwsh")
+    if pwsh is None or shutil.which("uv") is None:
+        pytest.skip("PowerShell and uv are required to execute the workflow step")
+    work = tmp_path / "Checkout with spaces"
+    scripts = work / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(repo / "scripts/dev.py", scripts)
+    shutil.copytree(repo / "src/kinegen", work / "src/kinegen", ignore=shutil.ignore_patterns("__pycache__"))
+    project = work / "engine/UERLHost.uproject"
+    project.parent.mkdir()
+    project.write_text("{}", encoding="utf-8")
+    root = tmp_path / "Engine with spaces & brackets [5.8]"
+    for part in ("Engine/Binaries/Win64/UnrealEditor-Cmd.exe", "Engine/Build/BatchFiles/Build.bat"):
+        path = root / part
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    config = work / ".kinegen.toml"
+    if stale_config:
+        config.write_text('ue_root = "old engine"\nproject = "old project"\n', encoding="utf-8")
+    proc = subprocess.run(
+        [pwsh, "-NoProfile", "-NonInteractive", "-Command", steps[init_index]["run"]],
+        cwd=work,
+        env={**os.environ, "UE_ROOT": str(root.resolve()), "UV_PYTHON": sys.executable},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert tomllib.loads(config.read_text(encoding="utf-8")) == {
+        "ue_root": root.resolve().as_posix(),
+        "project": project.resolve().as_posix(),
+    }
 
 
-def test_root_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UE_ROOT", str(tmp_path / "first"))
-    monkeypatch.setenv("UE_58_ROOT", str(tmp_path / "second"))
-    assert resolve_test_host().ue_executable == tmp_path / "first/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+def test_missing_config_raises_clear_error(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError) as error:
+        resolve_test_host(config_path=tmp_path / "missing.toml")
+    assert error.value.code == "HOST_CONFIG_MISSING"
+
+
+@pytest.mark.parametrize("case", ["no_commit", "status_unavailable", "detached", "dirty"])
+def test_saved_run_preserves_git_uncertainty_and_detached_head(
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        monkeypatch.delenv(key, raising=False)
+    repo = tmp_path / "git"
+    repo.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+    git("init", "-q")
+    commit = "unavailable"
+    if case != "no_commit":
+        git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        )
+        git("switch", "--detach", "-q")
+        commit = git("rev-parse", "HEAD")
+    if case == "dirty":
+        (repo / "change.txt").write_text("change", encoding="utf-8")
+        git("add", "-f", "change.txt")
+    root = repo / ".git" if case == "status_unavailable" else repo
+    monkeypatch.setattr("scripts.testing.test_runner_support.REPO_ROOT", root)
+    run = TestRun(tmp_path / "reports", ["Probe"], 15, show_progress=False)
+    assert run.run(0, [sys.executable, "-c", "print('ok')"]) == 0
+    path = run.directory / "summary.yaml"
+    provenance = yaml.safe_load(path.read_text(encoding="utf-8"))["git"]
+    assert provenance["commit"] == commit
+    assert provenance["dirty"] is {"detached": False, "dirty": True}.get(case)
+    assert provenance["dirty_files"] == (["change.txt"] if case == "dirty" else [])
+    if case == "detached":
+        assert provenance["branch"] == "HEAD"
+    proc = subprocess.run(
+        [sys.executable, "scripts/dev.py", "evidence", "render", "--summary", str(path), "--strict"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == (0 if case == "detached" else 1), proc.stderr
+    assert ("**Overall**: **Passed**" in proc.stdout) == (case == "detached")
+    if case in {"no_commit", "status_unavailable"}:
+        assert "Working Tree: **Unknown**" in proc.stdout
 
 
 def test_missing_host_is_blocked_without_running_stage(tmp_path: Path) -> None:
+    config_file(tmp_path)
     parser = argparse.ArgumentParser()
     add_runner_flags(parser)
     args = parser.parse_args(["--ue-executable", str(tmp_path / "missing.exe")])
@@ -96,7 +228,7 @@ def test_missing_host_is_blocked_without_running_stage(tmp_path: Path) -> None:
 
 
 def test_worker_logs_are_unique_in_selected_output_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UERL_TEST_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("KINEGEN_TEST_OUTPUT_DIR", str(tmp_path))
     first = Path(worker_log_path("worker"))
     first.write_text("previous evidence")
     second = Path(worker_log_path("worker"))
@@ -124,15 +256,15 @@ def test_e2e_session_launch_uses_selected_host(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from kinegen import KineGenSession, ResolvedRunConfig
     from tests.e2e.support import worker_runner
-    from uerl import ResolvedRunConfig, UERLSession
 
     executable = tmp_path / "selected-engine.exe"
     project = tmp_path / "selected-host.uproject"
     executable.touch()
     project.touch()
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
+    monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
+    monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
     settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / (module + ".py")))
 
     def capture(config: ResolvedRunConfig, **kwargs: object) -> NoReturn:
@@ -140,33 +272,42 @@ def test_e2e_session_launch_uses_selected_host(
         assert Path(config.session.worker_args[0]) == project
         raise _LaunchBoundaryReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     callback = cast(Callable[..., None], settings[case])
 
     def _invoke() -> None:
         if case == "test_phantomx_default_pose_settles_without_spurious_reset":
-            callback(tmp_path, terrain_level=0)
+            callback(tmp_path, terrain_level=0, shared_ue_host=None)
         elif case == "test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values":
             callback(
                 tmp_path,
-                task_id=settings["PHANTOMX_TERRAIN_TASK_ID"],
                 map_name="/Engine/Maps/Entry",
+                shared_ue_host=None,
             )
         else:
-            callback(tmp_path)
+            callback(tmp_path, shared_ue_host=None)
 
     with pytest.raises(_LaunchBoundaryReached):
         _invoke()
 
 
-def test_e2e_training_child_uses_selected_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("module", "case"),
+    [
+        ("test_phantomx_worker", "test_generic_phantomx_training_retains_position_targets"),
+        ("test_phantomx_walk_export", "test_phantomx_walk_export_produces_valid_onnx"),
+    ],
+)
+def test_e2e_training_child_uses_selected_host(
+    module: str, case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from tests.e2e.support import worker_runner
 
     executable = tmp_path / "selected-engine.exe"
     project = tmp_path / "selected-host.uproject"
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
-    settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / "test_phantomx_worker.py"))
+    monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
+    monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
+    settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / (module + ".py")))
 
     def capture(command: list[str], **kwargs: object) -> NoReturn:
         assert command[command.index("--ue-executable") + 1] == str(executable)
@@ -177,38 +318,4 @@ def test_e2e_training_child_uses_selected_host(tmp_path: Path, monkeypatch: pyte
         if callable(callback) and getattr(callback, "__module__", None) == "<run_path>":
             monkeypatch.setitem(callback.__globals__, "run_owned_command", capture)
     with pytest.raises(_LaunchBoundaryReached):
-        cast(Callable[..., None], settings["test_generic_phantomx_training_retains_position_targets"])(tmp_path)
-
-
-@pytest.mark.parametrize("stage", ["variant_train", "walk_train"])
-def test_e2e_variant_children_use_selected_host(
-    stage: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from tests.e2e.support import worker_runner
-
-    executable = tmp_path / "selected-engine.exe"
-    project = tmp_path / "selected-host.uproject"
-    monkeypatch.setattr(worker_runner, "UE_CMD", str(executable))
-    monkeypatch.setattr(worker_runner, "UPROJECT", str(project))
-    settings = runpy.run_path(str(Path(worker_runner.__file__).parents[1] / "test_phantomx_variants_composed.py"))
-
-    def capture(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert command[command.index("--ue-executable") + 1] == str(executable)
-        assert command[command.index("--project") + 1] == str(project)
-        raise _LaunchBoundaryReached
-
-    for callback in settings.values():
-        if callable(callback) and getattr(callback, "__module__", None) == "<run_path>":
-            monkeypatch.setitem(callback.__globals__, "run_owned_command", capture)
-
-    def _invoke_stage() -> None:
-        if stage == "variant_train":
-            callback = cast(Callable[..., None], settings["test_phantomx_composed_variant_trains_one_iteration"])
-            callback(settings["PHANTOMX_TASK_ID"], tmp_path)
-        else:
-            cast(Callable[..., None], settings["test_phantomx_walk_export_produces_valid_uerlpol"])(tmp_path)
-
-    with pytest.raises(_LaunchBoundaryReached):
-        _invoke_stage()
+        cast(Callable[..., None], settings[case])(tmp_path)

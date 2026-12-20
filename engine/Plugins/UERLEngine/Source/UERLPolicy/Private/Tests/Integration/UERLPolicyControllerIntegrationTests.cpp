@@ -1,14 +1,17 @@
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "PreviewScene.h"
 
 #include "Misc/Paths.h"
 #include "UERLPolicyController.h"
 #include "../UERLPolicyControllerTestSupport.h"
+#include "UERLPolicyArtifactFixture.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
@@ -32,11 +35,11 @@ bool FUERLDeclaredInputGameTest::RunTest(const FString&)
 	auto* Mesh = Ground->GetStaticMeshComponent();
 	Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 	Mesh->SetMobility(EComponentMobility::Static);
-	Mesh->SetWorldScale3D(FVector(10, 10, 1)); // Top is exactly -25 cm; CartPole root is at zero.
+	Mesh->SetWorldScale3D(FVector(10, 10, 1));
 	Mesh->SetCollisionObjectType(ECC_WorldStatic);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	FUERLPolicyControllerConfig Config;
-	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.uerlpol"));
+	Config.ArtifactPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("../tests/parity/cases/inputs/controller_inputs.onnx"));
 	Config.AssetPath = TEXT("/Game/Robots/CartPole/SKM_CartPole.SKM_CartPole");
 	Config.bClaimAuthoredActor = false;
 	Config.TerrainQueryActors.Add(Ground);
@@ -121,7 +124,6 @@ bool FUERLPolicyControllerInitializeFromArtifactTest::RunTest(const FString& Par
 		return false;
 	}
 
-	// Arrange — caller supplies only artifact path + asset path (+ placement).
 	FUERLPolicyControllerConfig Config;
 	Config.ArtifactPath = ArtifactPath;
 	Config.AssetPath = CartPoleRobotAsset;
@@ -139,7 +141,6 @@ bool FUERLPolicyControllerInitializeFromArtifactTest::RunTest(const FString& Par
 	}
 	TestTrue(TEXT("controller is initialized"), Controller.IsInitialized());
 
-	// Assert — RequiredCommands match artifact command ops (velocity width 1).
 	const TArray<FUERLPolicyCommandChannel>& Required = Controller.RequiredCommands();
 	TestEqual(TEXT("RequiredCommands count"), Required.Num(), 1);
 	if (Required.Num() == 1)
@@ -247,12 +248,10 @@ bool FUERLPolicyControllerStepFiniteAndCommandsTest::RunTest(const FString& Para
 	TestEqual(TEXT("disabling capture clears the prior action diagnostic"), Controller.LastPreviousAction().Num(), 0);
 	TestEqual(TEXT("disabling capture clears prior command diagnostics"), Controller.LastCommands().Num(), 0);
 
-	// Missing command channel must error (no silent zero-fill).
 	FUERLPolicyCommands EmptyCommands;
 	TestFalse(TEXT("Step rejects missing command channel"), Controller.Step(EmptyCommands, Timing, Error));
 	TestTrue(TEXT("missing-channel error names velocity"), Error.Contains(TEXT("velocity")));
 
-	// Wrong width must error.
 	FUERLPolicyCommands WideCommands;
 	const float WideValues[] = {0.0f, 1.0f};
 	WideCommands.Set(TEXT("velocity"), WideValues);
@@ -284,7 +283,7 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 	FModuleManager::Get().LoadModuleChecked(TEXT("UERLRobot"));
 
 	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.uerlpol"));
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.onnx"));
 	TestTrue(TEXT("PhantomX deploy artifact exists"), FPaths::FileExists(ArtifactPath));
 	if (!FPaths::FileExists(ArtifactPath))
 	{
@@ -311,7 +310,6 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 		return false;
 	}
 
-	// Arrange — same host-facing config surface as the deployment component.
 	FUERLPolicyControllerConfig Config;
 	Config.ArtifactPath = ArtifactPath;
 	Config.AssetPath = TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX");
@@ -336,7 +334,6 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 		TEXT("RequiredCommands reports velocity/3 as subsystem provides"),
 		Required.Num() == 1 && Required[0].Name == FName(TEXT("velocity")) && Required[0].Width == 3);
 
-	// Act — host supplies pursuit commands (zeros stand in for no player pawn).
 	FUERLPolicyCommands Commands;
 	const float VelocityValues[] = {0.0f, 0.0f, 0.0f};
 	Commands.Set(TEXT("velocity"), VelocityValues);
@@ -361,5 +358,188 @@ bool FUERLPolicyControllerPhantomXPursuitLoopTest::RunTest(const FString& Parame
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyControllerHotSwapFailureAtomicityTest,
+	"UERL.Integration.Policy.Controller.HotSwapFailureDoesNotCorruptOrReportCleanRecovery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyControllerHotSwapFailureAtomicityTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace UERLPolicyControllerTestsPrivate;
+
+	const FString ArtifactPath = FPaths::ConvertRelativePathToFull(
+		FPaths::ProjectContentDir() / TEXT("UERLHost/Policies/PhantomXContinuousSmooth.onnx"));
+	TArray<uint8> ValidBytes;
+	if (!TestTrue(TEXT("Loaded PhantomX artifact bytes"), FFileHelper::LoadFileToArray(ValidBytes, *ArtifactPath)))
+	{
+		return false;
+	}
+
+	TUniquePtr<FPreviewScene> PreviewScene = MakeUnique<FPreviewScene>(
+		FPreviewScene::ConstructionValues()
+			.SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(true)
+			.ShouldSimulatePhysics(true)
+			.SetTransactional(false)
+			.SetEditor(false));
+	UWorld* World = PreviewScene->GetWorld();
+	if (!TestNotNull(TEXT("world created"), World)) { return false; }
+	AActor* Ground = SpawnGround(*World);
+	if (!TestNotNull(TEXT("ground created"), Ground)) { return false; }
+
+	USkeletalMesh* PhantomXMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX"));
+	if (!TestNotNull(TEXT("Loaded PhantomX mesh"), PhantomXMesh)) { return false; }
+	AActor* RobotActor = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(0.0, 0.0, 20.0), FRotator::ZeroRotator);
+	USkeletalMeshComponent* MeshComp = NewObject<USkeletalMeshComponent>(RobotActor);
+	RobotActor->SetRootComponent(MeshComp);
+	MeshComp->SetSkeletalMeshAsset(PhantomXMesh);
+	MeshComp->SetPhysicsAsset(PhantomXMesh->GetPhysicsAsset(), true);
+	MeshComp->SetMobility(EComponentMobility::Movable);
+	MeshComp->SetWorldLocation(FVector(0.0, 0.0, 20.0));
+	MeshComp->RegisterComponent();
+
+	FUERLPolicyControllerConfig Config;
+	Config.ArtifactPath = ArtifactPath;
+	Config.AssetPath = TEXT("/Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX");
+	Config.GroundOrigin = FVector(0.0, 0.0, 0.0);
+	Config.GroundNormal = FVector::UpVector;
+	Config.TerrainQueryActors.Add(Ground);
+	Config.InitialRootHeightMeters = 0.18;
+	Config.bClaimAuthoredActor = true;
+	Config.ClaimedMesh = MeshComp;
+
+	FString Error;
+	FUERLPolicyController Controller;
+	if (!TestTrue(TEXT("Initialize succeeds"), Controller.Initialize(*World, Config, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	FUERLPolicyCommands Commands;
+	const float Vel[] = { 0.2f, 0.0f, 0.0f };
+	Commands.Set(TEXT("velocity"), Vel);
+	if (!TestTrue(TEXT("Bootstrap succeeds"), Controller.Step(Commands, { 0.02, 0.0 }, Error, true, true)))
+	{
+		AddError(Error);
+		return false;
+	}
+
+	const TArray<uint8> InvalidBytes = { 0x01, 0x02, 0x03 };
+	FString RejectErr;
+	TestFalse(
+		TEXT("HotSwap rejects malformed candidate bytes atomically"),
+		Controller.HotSwap(*World, InvalidBytes, Config, RejectErr));
+	TestTrue(TEXT("Rejected HotSwap keeps controller initialized"), Controller.IsInitialized());
+	TestTrue(
+		TEXT("Active controller continues stepping after rejected HotSwap"),
+		Controller.Step(Commands, { 0.02, 0.005 }, Error, true, false));
+
+	if (!TestTrue(TEXT("ResetPose captures original reference"), Controller.ResetToReferencePose(Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	TArray<float> OriginalPose;
+	if (!TestTrue(TEXT("Read original reference state"), Controller.CollectState(OriginalPose, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	const TArray<FUERLFieldDescriptor> OriginalFields = Controller.GetSelectedStateFields();
+	using namespace UERLPolicyArtifactTestsPrivate;
+	for (const bool bChangeMode : { false, true })
+	{
+		TSharedPtr<FJsonObject> Root;
+		if (!TestTrue(TEXT("Read valid candidate manifest"), ReadArtifactJson(ValidBytes, Root, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		const auto& Runtime = Root->GetObjectField(TEXT("robot_runtime"));
+		TArray<TSharedPtr<FJsonValue>> CandidateActuators = Runtime->GetArrayField(TEXT("actuators"));
+		if (!TestTrue(TEXT("PhantomX has distinct actuator slots"), CandidateActuators.Num() >= 2))
+		{
+			return false;
+		}
+		if (bChangeMode)
+		{
+			CandidateActuators[0]->AsObject()->SetNumberField(TEXT("stiffness"), 0.0);
+			CandidateActuators[0]->AsObject()->SetStringField(TEXT("target_mode"), TEXT("effort"));
+			CandidateActuators[0]->AsObject()->SetStringField(TEXT("unit"), TEXT("N*m"));
+		}
+		else
+		{
+			CandidateActuators.Swap(0, 1);
+			CandidateActuators[0]->AsObject()->SetNumberField(TEXT("index"), 0);
+			CandidateActuators[1]->AsObject()->SetNumberField(TEXT("index"), 1);
+			const auto& Columns = Root->GetArrayField(TEXT("action_columns"));
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				Columns[Index]->AsObject()->SetStringField(TEXT("joint"),
+					CandidateActuators[Index]->AsObject()->GetStringField(TEXT("joint")));
+			}
+		}
+		Runtime->SetArrayField(TEXT("actuators"), MoveTemp(CandidateActuators));
+		TArray<uint8> CandidateBytes;
+		if (!TestTrue(TEXT("Repack valid candidate manifest with the original ONNX"),
+			RewriteArtifactJson(ValidBytes, Root.ToSharedRef(), CandidateBytes, Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		if (!TestTrue(TEXT("Original policy drives robot before incompatible swap"),
+			Controller.Step(Commands, { 0.02, 0.0 }, Error, true, true)))
+		{
+			AddError(Error);
+			return false;
+		}
+		const TArray<float> OriginalTargets = Controller.LastActuatorTargets();
+		const bool bSwapped = Controller.HotSwap(*World, CandidateBytes, Config, Error);
+		TestFalse(bChangeMode ? TEXT("HotSwap rejects switching position to effort")
+			: TEXT("HotSwap rejects a permutation of the same joints"), bSwapped);
+		TestTrue(TEXT("Rejection identifies actuator incompatibility"), Error.Contains(TEXT("actuator")));
+		TestTrue(TEXT("Rejected candidate preserves the active targets"), Controller.LastActuatorTargets() == OriginalTargets);
+		if (!TestTrue(TEXT("ResetPose works after incompatible candidate"), Controller.ResetToReferencePose(Error)))
+		{
+			AddError(Error);
+			return false;
+		}
+		TArray<float> Current;
+		if (!TestTrue(TEXT("Read rejected-swap reference state"), Controller.CollectState(Current, Error))
+			|| !TestEqual(TEXT("State layout remains the original one"), Current.Num(), OriginalPose.Num()))
+		{
+			return false;
+		}
+		int32 Offset = 0;
+		int32 CheckedJoints = 0;
+		for (const FUERLFieldDescriptor& Field : OriginalFields)
+		{
+			if (Field.Observation.Type == EUERLObservationType::JointPosition)
+			{
+				TestTrue(*FString::Printf(TEXT("ResetPose retains %s"), *Field.Name.ToString()),
+					FMath::IsNearlyEqual(OriginalPose[Offset], Current[Offset], 1.0e-4f));
+				++CheckedJoints;
+			}
+			Offset += Field.Width;
+		}
+		TestTrue(TEXT("ResetPose compared multiple articulated joint positions"), CheckedJoints > 1);
+		if (bSwapped && !Controller.HotSwap(*World, ValidBytes, Config, Error))
+		{
+			AddError(Error);
+			return false;
+		}
+	}
+	TestTrue(TEXT("Original policy still evaluates after both rejections"),
+		Controller.Step(Commands, { 0.02, 0.0 }, Error, true, true));
+
+	RobotActor->Destroy();
+	FString SwapErr;
+	const bool bSwapOk = Controller.HotSwap(*World, ValidBytes, Config, SwapErr);
+	TestFalse(TEXT("HotSwap fails when live binding was destroyed before reconfigure"), bSwapOk);
+	TestFalse(TEXT("Failed HotSwap shuts down controller instead of claiming recovery"),
+		Controller.IsInitialized());
+	return true;
+}
 
 #endif

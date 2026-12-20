@@ -1,5 +1,3 @@
-"""Consolidated Config unit tests: frozen models, root-relative paths, and versioned YAML snapshots."""
-
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
@@ -8,28 +6,22 @@ from pathlib import Path
 import pytest
 import yaml
 
-from uerl import ConfigError, ResolvedRunConfig, SessionConfig
-from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.config.paths import ConfigPathResolver
-from uerl.core.config.snapshot import (
+from kinegen import ConfigError, ResolvedRunConfig, SessionConfig
+from kinegen.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.config.paths import ConfigPathResolver
+from kinegen.core.config.snapshot import (
     RESOLVED_CONFIG_SCHEMA_VERSION,
     decode_worker_args,
     encode_worker_args,
     resolved_config_from_yaml,
     resolved_config_to_yaml,
 )
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.phantomx import PHANTOMX_TERRAIN_TASK_ID
-from uerl.training import build_run_config
-
-# ---------------------------------------------------------------------------
-# Frozen model boundaries
-# ---------------------------------------------------------------------------
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 
 
 def _resolved_config() -> ResolvedRunConfig:
-    """Build a representative resolved model without invoking the Resolver."""
 
     return ResolvedRunConfig(
         task_id="example",
@@ -44,7 +36,6 @@ def _resolved_config() -> ResolvedRunConfig:
 
 
 def test_config_partitions_are_frozen() -> None:
-    """Keep resolved partitions immutable after construction."""
 
     config = _resolved_config()
 
@@ -56,7 +47,6 @@ def test_config_partitions_are_frozen() -> None:
 
 
 def test_nested_config_mappings_are_frozen() -> None:
-    """Keep nested Config values stable after resolution."""
 
     source = {"limits": {"max_force": 1.0}}
     config = WorkerConfig(environment_config=source)
@@ -68,23 +58,16 @@ def test_nested_config_mappings_are_frozen() -> None:
 
 
 def test_session_is_one_partition_of_the_complete_config() -> None:
-    """Keep session settings separate from Worker and runner settings."""
 
     config = _resolved_config()
 
     assert config.session.mode is LaunchMode.ATTACH
-    # Worker spawn and Slot initialization, not a single socket read, set this budget.
     assert config.session.connect_timeout_s == 120.0
     assert config.session.request_timeout_s == 120.0
     assert config.worker.environment_id == "environment"
     assert config.worker.robot_asset_path == ""
     assert config.runner.device == "cpu"
     assert config.logging.run_directory.name == "runs"
-
-
-# ---------------------------------------------------------------------------
-# Canonical root-relative path identity & safety
-# ---------------------------------------------------------------------------
 
 
 def test_resolver_returns_logical_identity_and_absolute_read_path(tmp_path: Path) -> None:
@@ -124,11 +107,11 @@ def test_config_identity_is_independent_of_cwd(tmp_path: Path, monkeypatch: pyte
 
 
 def test_terrain_source_identity_is_logical() -> None:
-    config = build_run_config(PHANTOMX_TERRAIN_TASK_ID)
+    config = build_run_config(CARTPOLE_TASK_ID)
 
     terrain_config_path = config.worker.terrain_config_path
     assert terrain_config_path is not None
-    assert terrain_config_path == Path("phantomx/terrain_continuous.yaml")
+    assert terrain_config_path == Path("cartpole/terrain_flat.yaml")
     assert not terrain_config_path.is_absolute()
 
 
@@ -147,11 +130,6 @@ def test_resolver_rejects_symlink_escape(tmp_path: Path) -> None:
         ConfigPathResolver(root).resolve("robot.yaml", path="robot.config_path")
 
     assert raised.value.code == "INVALID_CONFIG_PATH"
-
-
-# ---------------------------------------------------------------------------
-# Versioned YAML snapshots & worker arguments
-# ---------------------------------------------------------------------------
 
 
 def test_resolved_config_snapshot_round_trips_as_versioned_yaml() -> None:

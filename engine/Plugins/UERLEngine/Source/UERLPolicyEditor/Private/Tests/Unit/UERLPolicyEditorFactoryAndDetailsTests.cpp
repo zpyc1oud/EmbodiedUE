@@ -11,7 +11,7 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 {
 	using namespace UERLPolicyEditorTest;
 	UUERLPolicyArtifactFactory* Factory = NewObject<UUERLPolicyArtifactFactory>(GetTransientPackageAsObject());
-	TestTrue(TEXT("factory accepts .uerlpol"), Factory->FactoryCanImport(TEXT("policy.uerlpol")));
+	TestFalse(TEXT("explicit importer leaves generic ONNX to NNE"), Factory->FactoryCanImport(TEXT("policy.onnx")));
 	TestFalse(TEXT("factory rejects unrelated files"), Factory->FactoryCanImport(TEXT("policy.json")));
 	FString OriginalPath;
 	FString ReplacementPath;
@@ -20,14 +20,14 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("load original CartPole artifact"), ResolveEditorArtifact(OriginalPath)
 		&& FFileHelper::LoadFileToArray(Original, *OriginalPath))
 		|| !TestTrue(TEXT("load valid no-command CartPole replacement"),
-			ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.uerlpol"), ReplacementPath)
+			ResolveParityArtifact(TEXT("controller"), TEXT("cartpole_no_commands.onnx"), ReplacementPath)
 			&& FFileHelper::LoadFileToArray(Replacement, *ReplacementPath))
 		|| !TestTrue(TEXT("replacement bytes differ from the original"), Original != Replacement))
 	{
 		return false;
 	}
 	const FString TempDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
-	const FString SourcePath = FPaths::CreateTempFilename(*TempDirectory, TEXT("UERLPolicyReimport"), TEXT(".uerlpol"));
+	const FString SourcePath = FPaths::CreateTempFilename(*TempDirectory, TEXT("UERLPolicyReimport"), TEXT(".onnx"));
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*SourcePath); };
 	if (!TestTrue(TEXT("write temporary import source"), FFileHelper::SaveArrayToFile(Original, *SourcePath)))
 	{
@@ -37,7 +37,7 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 	UObject* ImportedObject = Factory->FactoryCreateFile(
 		UUERLPolicyAsset::StaticClass(),
 		GetTransientPackageAsObject(),
-		TEXT("TransientPolicyAsset"),
+		NAME_None,
 		RF_Transient,
 		SourcePath,
 		nullptr,
@@ -66,6 +66,14 @@ bool FUERLPolicyEditorFactoryTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("reimport keeps source path"), ReimportPaths[0], SourcePath);
+	const TArray<uint8> MissingMetadata = {0x08, 0x08};
+	if (!TestTrue(TEXT("write metadata-free ONNX"), FFileHelper::SaveArrayToFile(MissingMetadata, *SourcePath)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("metadata-free reimport fails"), Handler.Reimport(Asset), EReimportResult::Failed);
+	TestTrue(TEXT("failed reimport preserves bytes"), Asset->ArtifactBytes == Original);
+	TestFalse(TEXT("failed reimport preserves bindings"), Asset->CustomChannelDefaults.IsEmpty());
 	if (!TestTrue(TEXT("replace temporary source bytes"), FFileHelper::SaveArrayToFile(Replacement, *SourcePath)))
 	{
 		return false;
@@ -188,7 +196,7 @@ bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 	const FString PolicyText = ReadCustomDetailsText(*AssetRows);
 	TestTrue(TEXT("asset details generate a capability summary"), PolicyText.Contains(TEXT("Trained Bounds")));
 	TestTrue(TEXT("asset details generate the Auto-Match button"), PolicyText.Contains(TEXT("Auto-Match TargetMesh")));
-	TestTrue(TEXT("asset details generate the Reimport button"), PolicyText.Contains(TEXT("Reimport .uerlpol")));
+	TestTrue(TEXT("asset details generate the Reimport button"), PolicyText.Contains(TEXT("Reimport .onnx")));
 	View->SetSearchText(NSLOCTEXT("UERL", "LocoRangeWarnFilter", "Speed Warning"));
 	TestEqual(TEXT("in-bounds policy has no speed warning row"), View->CountRows(), 0);
 	TestFalse(TEXT("in-bounds editor rows have no warning text"), PolicyText.Contains(TEXT("Exceeds trained range")));
@@ -241,7 +249,6 @@ bool FUERLPolicyEditorDetailsViewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("registered movement details show the assignment prompt"), MovementText.Contains(TEXT("Assign a DefaultBehavior")));
 	TestTrue(TEXT("registered movement details show the nav button"), MovementText.Contains(TEXT("Estimate Nav Props")));
 
-	// Verify live status banner refresh + EditCondition transition on UUERLRobotMovementComponent speed overrides.
 	const TSharedRef<FScopedDeployPhysicsOverride> PhysicsGuard = MakeShared<FScopedDeployPhysicsOverride>();
 	UUERLRobotMovementComponent* ReadyMovement = NewObject<UUERLRobotMovementComponent>();
 	ReadyMovement->DefaultBehavior = Shipped;
@@ -347,7 +354,6 @@ bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("movement details do not label a runtime fault as ready"), MovementText.Contains(TEXT("[READY]")));
 	TestFalse(TEXT("physical details do not label a runtime fault as ready"), PhysicalText.Contains(TEXT("[READY]")));
 
-	// Verify early missing-TargetMesh activation fault surfaces in Details before Start() runs.
 	UUERLPolicyAsset* NoMeshAsset = DuplicateObject(Asset, GetTransientPackage());
 	NoMeshAsset->TargetMesh = nullptr;
 	Physical->PolicyAsset = NoMeshAsset;
@@ -358,7 +364,6 @@ bool FUERLPolicyEditorDetailsFaultStatusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("details show [FAULTED] for early activation failure"), EarlyFaultText.Contains(TEXT("[FAULTED]")));
 	TestTrue(TEXT("details expose missing-TargetMesh error"), EarlyFaultText.Contains(TEXT("PolicyAsset has no TargetMesh assigned")));
 
-	// Tear down the preview world cleanly before running a full GC purge while row generators still hold status lambdas.
 	Scene.Reset();
 	CollectGarbage(RF_NoFlags, true);
 	const FString DestroyedMovementText = ReadCustomDetailsText(*MovementRows);

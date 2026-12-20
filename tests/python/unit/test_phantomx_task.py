@@ -1,5 +1,3 @@
-"""Verify PhantomX uses the Generic Robot runtime and task-owned locomotion math."""
-
 from __future__ import annotations
 
 import math
@@ -10,18 +8,16 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.assets.robots.phantomx import PHANTOMX_CFG
-from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
-from uerl.core.direct.capabilities import CapabilityStatus
-from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
-from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.plan import ObservationPlan
-from uerl.errors import ConfigError
-from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
-from uerl.tasks.phantomx.config import (
+from kinegen.assets.robots.phantomx import PHANTOMX_CFG
+from kinegen.core.config.robot import ObsType, RobotSpec, merge_robot_spec
+from kinegen.core.direct.capabilities import CapabilityStatus
+from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
+from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+from kinegen.core.mdp.plan import ObservationPlan
+from kinegen.errors import ConfigError
+from kinegen.tasks.phantomx.commands import PhantomXVelocityCommandSource
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_ENVIRONMENT_ID,
     PHANTOMX_JOINTS,
@@ -31,11 +27,12 @@ from uerl.tasks.phantomx.config import (
     load_phantomx_training_config,
     parse_phantomx_training_config,
 )
-from uerl.tasks.phantomx.pursuit import PHANTOMX_PURSUIT_TARGET_FIELD
-from uerl.tasks.phantomx.task import PhantomXTask, create_phantomx_pursuit_direct_task
+from kinegen.tasks.phantomx.task import PhantomXTask
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 ROOT = Path(__file__).resolve().parents[3]
-TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "phantomx" / "flat.yaml"
+TRAINING_PATH = ROOT / "src" / "kinegen" / "configs" / "phantomx" / "flat.yaml"
 SHAPES = generic_robot_observation_shapes()
 TERRAIN_SHAPE = SHAPES.shape_for(ObsType.TERRAIN_HEIGHT)
 
@@ -64,7 +61,6 @@ def _state(
     initial_command: torch.Tensor | None = None,
     heading_command: torch.Tensor | None = None,
     post_turn_command: torch.Tensor | None = None,
-    pursuit_target: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     assert task.robot_spec is not None
     return build_phantomx_state(
@@ -83,7 +79,6 @@ def _state(
         initial_command=initial_command,
         heading_command=heading_command,
         post_turn_command=post_turn_command,
-        pursuit_target=pursuit_target,
     )
 
 
@@ -195,7 +190,6 @@ def test_phantomx_observation_is_body_relative_and_includes_previous_actions() -
     assert torch.allclose(policy[0, :90], policy[1, :90])
     assert torch.allclose(policy[:, 9:12], torch.tensor([[0.4, -0.2, 0.0], [0.4, -0.2, 0.0]]))
     assert torch.equal(policy[:, 90:108], previous_actions)
-    # Direct-call dt fallback is the bootstrap contract: DtMin = 5 ms × scale 100.
     assert torch.equal(policy[:, 108], torch.full((2,), 0.5))
     assert torch.allclose(policy[:, 109:111], torch.tensor([[0.0, 1.0], [0.0, 1.0]]))
 
@@ -232,7 +226,7 @@ def _policy_velocity(task: PhantomXTask, state: dict[str, torch.Tensor]) -> torc
 
 
 def test_player_keys_replace_the_walk_command_in_the_policy_observation() -> None:
-    from uerl.tasks.controllers import PlayerVelocityController
+    from kinegen.tasks.controllers import PlayerVelocityController
 
     task = PhantomXTask(
         PhantomXTaskConfig(),
@@ -276,7 +270,7 @@ def test_align_batch_lets_reset_use_the_session_slot_count() -> None:
 
 
 def test_published_planar_command_is_the_terrain_curriculum_command() -> None:
-    from uerl.core.direct.env import _planar_command
+    from kinegen.core.direct.env import _planar_command
 
     task = _task()
     state = _state(task, initial_command=torch.tensor([[0.6, 0.8]]))
@@ -312,35 +306,6 @@ def test_phantomx_turn_waits_for_progress_then_uses_post_turn_speed() -> None:
     assert torch.allclose(command[0], torch.tensor([0.4, 0.0, 0.0]), atol=1e-6)
     assert torch.allclose(command[1], torch.tensor([0.4, 0.0, 0.5]), atol=1e-6)
     assert torch.allclose(command[2], torch.tensor([0.8, 0.0, 0.0]), atol=1e-6)
-
-
-def test_phantomx_pursuit_preserves_policy_width_and_steers_toward_player() -> None:
-    task = create_phantomx_pursuit_direct_task(
-        PhantomXTaskConfig(),
-        robot_spec=_robot_spec(),
-        observation_shapes=SHAPES,
-        control_dt=0.02,
-        batch_size=3,
-    )
-    state = _state(
-        task,
-        num_envs=3,
-        pursuit_target=torch.tensor(
-            [
-                [2.0, 0.0, 0.0],
-                [0.0, 2.0, 0.0],
-                [1.0, 0.0, 0.0],
-            ]
-        ),
-    )
-
-    policy = task.build_observations(state, torch.ones(3, dtype=torch.bool), torch.zeros(3, 18))["policy"]
-
-    assert policy.shape == (3, 111)
-    assert torch.allclose(policy[0, 9:12], torch.tensor([0.45, 0.0, 0.0]), atol=1e-6)
-    assert torch.allclose(policy[1, 9:12], torch.tensor([0.45, 0.0, torch.pi / 4]), atol=1e-6)
-    assert torch.allclose(policy[2, 9:12], torch.zeros(3), atol=1e-6)
-    assert task.schema.state_requirements[-1]["name"] == PHANTOMX_PURSUIT_TARGET_FIELD
 
 
 def test_phantomx_base_contact_force_terminates() -> None:
@@ -525,6 +490,7 @@ def test_training_noise_spares_the_command_and_keeps_the_critic_clean() -> None:
 
 def test_clean_phantomx_actor_matches_export_plan_and_noise_keeps_export_unknown() -> None:
     assert PhantomXTask().capabilities.export.status is CapabilityStatus.UNKNOWN
+    assert PhantomXTask().clean_export_declarations is None
     task = _task()
     state = _state(task, num_envs=2, linear_velocity=torch.tensor([[0.3, 0.0, 0.0], [0.3, 0.0, 0.0]]))
     previous_action = torch.zeros(2, 18)
@@ -542,14 +508,29 @@ def test_clean_phantomx_actor_matches_export_plan_and_noise_keeps_export_unknown
     torch.testing.assert_close(clean["policy"], planned["policy"], atol=0, rtol=0)
     clean_report = task.capabilities
     assert clean_report.export.status is CapabilityStatus.SUPPORTED
+    declarations = task.clean_export_declarations
+    assert declarations is not None
     task.enable_observation_corruption(torch.Generator().manual_seed(1))
     noisy_report = task.capabilities
     assert noisy_report.export.status is CapabilityStatus.UNKNOWN
+    assert task.clean_export_declarations == declarations
+    assert declarations[0] is task.observation_plan
+    assert declarations[1] is task.action_plan
+    assert declarations[2] is task.control_interface
+
+
+@pytest.mark.parametrize(
+    "name", ["preprocess_actions", "build_observations", "action_plan", "observation_plan", "capabilities"]
+)
+def test_custom_task_overrides_cannot_imply_a_clean_export_plan(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task()
+    task.enable_observation_corruption(torch.Generator().manual_seed(1))
+    monkeypatch.setattr(PhantomXTask, name, lambda *_: None)
+    assert task.clean_export_declarations is None
 
 
 @pytest.mark.parametrize("reverse_actuators", [False, True])
 def test_relative_joint_observations_use_configured_defaults_by_joint_name(reverse_actuators: bool) -> None:
-    """Configured reference poses must drive both actor inputs and zero-action targets."""
     from math import prod
 
     reference = _robot_spec()
@@ -574,7 +555,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
     observations = task.build_observations(state, torch.ones(1, dtype=torch.bool), actions)
     joint_start = 12 + prod(TERRAIN_SHAPE) + 1 + 6
     expected_relative = torch.zeros(1, 18)
-    expected_relative[0, 1] = 0.04  # measured 0.06 rad minus configured 0.02 rad
+    expected_relative[0, 1] = 0.04
     assert torch.allclose(observations["policy"][:, joint_start : joint_start + 18], expected_relative, atol=1e-7)
     exported_plan = ObservationPlan.from_json(task.observation_plan.to_json())
     exported = PlanExecutor(exported_plan, command_channels=task.command_source.channels()).execute(
@@ -595,7 +576,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
 
 
 def test_passive_joint_observation_reference_uses_reflected_default() -> None:
-    from uerl.tasks.phantomx.composed import build_phantomx_observation_cfg
+    from kinegen.tasks.phantomx.composed import build_phantomx_observation_cfg
 
     reference = _robot_spec()
     config = PHANTOMX_CFG.to_robot_config()
@@ -689,7 +670,7 @@ def test_direct_command_mixture_contains_standing_turning_and_forward_rows() -> 
 
 
 def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),
@@ -707,12 +688,11 @@ def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> 
     task.on_reset(torch.ones(2, dtype=torch.bool), state)
     actual = task.published_velocity()
     assert actual is not None
-    # No curriculum promotion is needed: heading error 1 rad gives 0.5 rad/s.
     torch.testing.assert_close(actual, torch.tensor([[-0.4, 0.3, 0.5]] * 2))
 
 
 def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),
@@ -726,12 +706,11 @@ def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
     task.on_reset(torch.ones(2, dtype=torch.bool), _state(task, num_envs=2, pose=pose))
     actual = task.published_velocity()
     assert actual is not None
-    # 6 rad wraps to 6 - 2*pi; the second row is clamped by the task's 1 rad/s cap.
     torch.testing.assert_close(actual[:, 2], torch.tensor([3.0 - math.pi, 1.0]))
 
 
 def test_uniform_velocity_standing_zeros_every_component() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),
@@ -748,7 +727,7 @@ def test_uniform_velocity_standing_zeros_every_component() -> None:
 
 
 def test_uniform_velocity_sampling_distribution_and_sparse_timers() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),

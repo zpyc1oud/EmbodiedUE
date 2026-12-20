@@ -91,6 +91,9 @@ struct FUERLSlotContext
 	FVector TerrainBoundsOriginOffset = FVector::ZeroVector;
 	/** Identify whether this Slot has finite generated-terrain bounds. */
 	bool bTerrainBoundsValid = false;
+	/** Fixed routing for an authored atlas. Other providers leave the column unset. */
+	int32 AtlasColumn = INDEX_NONE;
+	uint16 AtlasInitialLevel = 0;
 	/** Store the immutable collision/query profile compiled for this Slot. */
 	FUERLSlotCollisionProfile CollisionProfile;
 	/** Identify ground primitives that receive Session-mediated friction updates. */
@@ -219,6 +222,8 @@ public:
 		OutError = TEXT("Robot does not support in-place reconfiguration");
 		return false;
 	}
+	/** Return whether all bound Slot components and physics bindings remain live. */
+	virtual bool IsLiveBindingValid() const { return true; }
 	/** Return whether this Robot requires the same command to be applied before every physics frame. */
 	virtual bool RequiresCommandsEveryPhysicsFrame() const { return true; }
 	/** Sample terminal support and the latest completed solver-step force. */
@@ -252,6 +257,13 @@ public:
 	virtual void ClearContactState() {}
 	/** Clear contact and cached terrain samples owned by the Robot. */
 	virtual void ClearObservationCaches() { ClearContactState(); }
+	/** Refresh the cached completed physics state snapshot for the selected Slots. */
+	virtual bool RefreshPhysicsState(const TArray<int32>& Slots, FString& OutError) const
+	{
+		(void)Slots;
+		OutError.Reset();
+		return true;
+	}
 	/** Publish selected Robot State fields into the Worker writer. */
 	virtual void CollectState(const TArray<int32>& Slots, FUERLNamedStateWriter& Writer) const = 0;
 	/**

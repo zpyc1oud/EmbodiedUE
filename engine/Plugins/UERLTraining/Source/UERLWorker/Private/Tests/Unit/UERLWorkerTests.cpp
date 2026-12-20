@@ -271,6 +271,23 @@ bool FUERLSessionCommandLineTest::RunTest(const FString& Parameters)
 			TEXT("-game -uerlport=7779 -uerlpresentation=viewport -uerlattach"), Config, Error),
 		EUERLCommandLineParseResult::Valid);
 	TestEqual(TEXT("attach does not own the host process"), Config.Ownership, EUERLSessionOwnership::Attached);
+	TestFalse(TEXT("ordinary attach does not auto-reattach"), Config.bAutoReattach);
+
+	TestEqual(TEXT("explicit reattach with attach is accepted"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=0 -uerlportfile=C:/run/worker.port -uerlpresentation=none -nullrhi -unattended -nosound -uerlattach -uerlreattach"),
+			Config, Error),
+		EUERLCommandLineParseResult::Valid);
+	TestEqual(TEXT("reattach keeps Attached ownership"), Config.Ownership, EUERLSessionOwnership::Attached);
+	TestTrue(TEXT("reattach flag is retained"), Config.bAutoReattach);
+	TestTrue(TEXT("reattach config is valid"), Config.IsValid());
+
+	TestEqual(TEXT("reattach without attach is rejected"),
+		UUERLSessionSubsystem::ParseCommandLine(
+			TEXT("-game -uerlport=0 -uerlpresentation=none -nullrhi -unattended -nosound -uerlreattach"),
+			Config, Error),
+		EUERLCommandLineParseResult::Invalid);
+	TestFalse(TEXT("process-owned reattach config is invalid"), Config.IsValid());
 
 	TestEqual(TEXT("VIEWPORT rejects NullRHI"),
 		UUERLSessionSubsystem::ParseCommandLine(

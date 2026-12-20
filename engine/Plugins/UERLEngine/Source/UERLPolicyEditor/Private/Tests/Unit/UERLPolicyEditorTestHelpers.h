@@ -57,6 +57,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UERLPhysicalControlComponent.h"
 #include "UERLPolicyArtifactFactory.h"
+#include "UERLPolicyArtifactFixture.h"
 #include "UERLPolicyAsset.h"
 #include "UERLPolicyBehaviorVerifier.h"
 #include "UERLPolicyBlueprintValidator.h"
@@ -76,10 +77,10 @@ namespace UERLPolicyEditorTest
 		const TArray<FString> Candidates = {
 			FPaths::ConvertRelativePathToFull(FPaths::Combine(
 				FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"),
-				TEXT("cartpole_controller.uerlpol"))),
+				TEXT("cartpole_controller.onnx"))),
 			FPaths::ConvertRelativePathToFull(FPaths::Combine(
 				FPaths::ProjectDir(), TEXT("tests"), TEXT("parity"), TEXT("cases"), TEXT("controller"),
-				TEXT("cartpole_controller.uerlpol"))),
+				TEXT("cartpole_controller.onnx"))),
 		};
 		for (const FString& Candidate : Candidates)
 		{
@@ -116,44 +117,15 @@ namespace UERLPolicyEditorTest
 		TFunctionRef<void(const TSharedRef<FJsonObject>& Root)> MutateRoot,
 		TArray<uint8>& OutBytes)
 	{
-		if (Original.Num() < 16)
-		{
-			return false;
-		}
-		uint32 OriginalJsonLen = 0;
-		FMemory::Memcpy(&OriginalJsonLen, Original.GetData() + 12, sizeof(OriginalJsonLen));
-		const int64 OnnxOffset = 16ll + OriginalJsonLen;
-		if (OnnxOffset + 8 > Original.Num())
-		{
-			return false;
-		}
-		const FUTF8ToTCHAR Converted(
-			reinterpret_cast<const ANSICHAR*>(Original.GetData() + 16),
-			static_cast<int32>(OriginalJsonLen));
-		const FString JsonText(Converted.Length(), Converted.Get());
+		FString Error;
 		TSharedPtr<FJsonObject> Root;
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
-		if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+		if (!UERLPolicyArtifactTestsPrivate::ReadArtifactJson(Original, Root, Error))
 		{
 			return false;
 		}
 		MutateRoot(Root.ToSharedRef());
+		return UERLPolicyArtifactTestsPrivate::RewriteArtifactJson(Original, Root.ToSharedRef(), OutBytes, Error);
 
-		FString RewrittenText;
-		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&RewrittenText);
-		if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
-		{
-			return false;
-		}
-		const FTCHARToUTF8 Utf8(*RewrittenText);
-		const uint32 NewJsonLen = static_cast<uint32>(Utf8.Length());
-		OutBytes.Reset(16 + static_cast<int32>(NewJsonLen) + (Original.Num() - static_cast<int32>(OnnxOffset)));
-		OutBytes.Append(Original.GetData(), 12);
-		OutBytes.Append(reinterpret_cast<const uint8*>(&NewJsonLen), sizeof(NewJsonLen));
-		OutBytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), static_cast<int32>(NewJsonLen));
-		OutBytes.Append(Original.GetData() + OnnxOffset, Original.Num() - static_cast<int32>(OnnxOffset));
-		return true;
 	}
 
 	inline bool DetailsShowsProperty(const IDetailsView& View, FName PropertyName)

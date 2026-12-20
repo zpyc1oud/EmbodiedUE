@@ -1,12 +1,10 @@
-"""Check provider contracts with independent, externally defined factories."""
-
 from dataclasses import replace
 
 import pytest
 import yaml
 
-from uerl.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
-from uerl.errors import ConfigError
+from kinegen.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
+from kinegen.errors import ConfigError
 
 
 class ConstantFactory:
@@ -126,7 +124,7 @@ def test_provider_parameter_typo_is_not_silently_ignored() -> None:
 
 
 def test_ray_factory_records_effective_parameters_and_distinct_output_meaning() -> None:
-    from uerl.core.inputs import RayGroundFactory
+    from kinegen.core.inputs import RayGroundFactory
 
     registry = InputRegistry()
     registry.register(RayGroundFactory())
@@ -165,7 +163,7 @@ def test_ray_factory_records_effective_parameters_and_distinct_output_meaning() 
     ],
 )
 def test_ray_factory_rejects_unsupported_parameter_values(parameters: dict[str, object]) -> None:
-    from uerl.core.inputs import RayGroundFactory
+    from kinegen.core.inputs import RayGroundFactory
 
     with pytest.raises(ConfigError):
         RayGroundFactory().validate(InputSpec("scan", "uerl.ray_ground", 1, attachment="root", parameters=parameters))
@@ -174,8 +172,8 @@ def test_ray_factory_rejects_unsupported_parameter_values(parameters: dict[str, 
 def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
     import torch
 
-    from uerl.core.config.entity import RobotEntityCfg
-    from uerl.core.config.robot import (
+    from kinegen.core.config.entity import RobotEntityCfg
+    from kinegen.core.config.robot import (
         ActuatorSpec,
         ConstraintFrame,
         JointTopology,
@@ -184,12 +182,12 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         RobotSpec,
         RobotTopology,
     )
-    from uerl.core.direct.manager_task import ManagerBasedTask
-    from uerl.core.direct.robot_observation import ObservationShapeTable
-    from uerl.core.direct.task import DirectTask, DirectTaskCfg
-    from uerl.core.inputs import RayGroundFactory
-    from uerl.core.mdp import lib as mdp
-    from uerl.core.mdp.terms import (
+    from kinegen.core.direct.manager_task import ManagerBasedTask
+    from kinegen.core.direct.robot_observation import ObservationShapeTable
+    from kinegen.core.direct.task import DirectTask, DirectTaskCfg
+    from kinegen.core.inputs import RayGroundFactory
+    from kinegen.core.mdp import lib as mdp
+    from kinegen.core.mdp.terms import (
         ActionCfg,
         ActionTermCfg,
         DoneTermCfg,
@@ -200,12 +198,18 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         RewTermCfg,
         TerminationCfg,
     )
-    from uerl.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
-    from uerl.training.export_contract import ExportContract, export_contract_from_yaml, export_contract_to_yaml
+    from kinegen.policy.artifact import ArtifactTiming, ControlChannelSpec, ControlInterface, LocomotionMapping
+    from kinegen.training.export import robot_runtime_from_actuators
+    from kinegen.training.export_contract import (
+        ActorRecipe,
+        ExportContract,
+        export_contract_from_yaml,
+        export_contract_to_yaml,
+    )
 
     ray = RayGroundFactory().validate(
         InputSpec(
-            "boss_terrain_scan",
+            "terrain_scan",
             "uerl.ray_ground",
             1,
             attachment="root",
@@ -276,7 +280,7 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
                 "policy": ObsGroupCfg(
                     terms={
                         "jpos": ObsTermCfg(op="select", params={"field": "robot.joint.hip.joint_position"}),
-                        "scan": ObsTermCfg(op="select", params={"field": "input.boss_terrain_scan.height"}),
+                        "scan": ObsTermCfg(op="select", params={"field": "input.terrain_scan.height"}),
                     },
                     members=("jpos", "scan"),
                 )
@@ -309,13 +313,13 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         cfg,
         robot_spec=spec,
         observation_shapes=shapes,
-        extra_field_widths={"input.boss_terrain_scan.height": 3},
+        extra_field_widths={"input.terrain_scan.height": 3},
     )
-    assert "input.boss_terrain_scan.height" in task.observation_plan.state_requirements
+    assert "input.terrain_scan.height" in task.observation_plan.state_requirements
     obs = task.build_observations(
         {
             "robot.joint.hip.joint_position": torch.tensor([[0.25]]),
-            "input.boss_terrain_scan.height": torch.tensor([[0.1, 0.2, 0.3]]),
+            "input.terrain_scan.height": torch.tensor([[0.1, 0.2, 0.3]]),
         },
         torch.tensor([True]),
         torch.zeros((1, 1)),
@@ -325,6 +329,7 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
 
     contract = ExportContract(
         task_id="test-ray-task",
+        actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("policy",)),
         robot_id="test.robot",
         observation_plan=task.observation_plan,
         action_plan=task.action_plan,
@@ -332,8 +337,10 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         observation_group_widths={"policy": 4},
         num_actions=1,
         control_interface=task.control_interface,
+        robot_runtime=robot_runtime_from_actuators(spec.actuators),
+        timing=ArtifactTiming(1 / 60, 1, 1),
     )
     restored = export_contract_from_yaml(export_contract_to_yaml(contract))
     assert restored.observation_plan.state_requirements == task.observation_plan.state_requirements
     assert len(restored.input_requirements) == 1
-    assert restored.input_requirements[0].fields[0].name == "input.boss_terrain_scan.height"
+    assert restored.input_requirements[0].fields[0].name == "input.terrain_scan.height"
