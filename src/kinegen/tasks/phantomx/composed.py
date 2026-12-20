@@ -1,5 +1,3 @@
-"""Assemble the PhantomX flat-walk manager declarations."""
-
 from __future__ import annotations
 
 from dataclasses import replace

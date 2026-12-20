@@ -1,5 +1,3 @@
-"""Pure-Python CLI/config option helpers with zero PyTorch dependency."""
-
 from __future__ import annotations
 
 import re

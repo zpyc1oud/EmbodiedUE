@@ -1,5 +1,3 @@
-"""Inspect continuation state before starting UE; loading remains owned by the runner."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -20,8 +18,6 @@ from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 @dataclass(frozen=True, slots=True)
 class TrainingOptions:
-    """Training semantics previously held only in Python call arguments."""
-
     terrain_level: int | None = None
     freeze_observation_normalization: bool = False
 

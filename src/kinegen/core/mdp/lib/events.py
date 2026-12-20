@@ -1,5 +1,3 @@
-"""Event terms: Session-mediated randomization at startup, reset, and intervals."""
-
 from __future__ import annotations
 
 import math
@@ -14,8 +12,6 @@ from kinegen.core.config.robot import ResetTargetType, RobotConfig, RobotSpec
 
 
 class EventSessionBridge(Protocol):
-    """Session-facing sink for event effects (no direct UE/state writes)."""
-
     def write_robot_reset_values(self, values: torch.Tensor, mask: torch.Tensor) -> None:
         pass
 
@@ -39,8 +35,6 @@ class EventSessionBridge(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class EventEffect:
-    """One immutable, Session-bound event mutation for selected Slots."""
-
     kind: str
     values: torch.Tensor
     mask: torch.Tensor
@@ -48,8 +42,6 @@ class EventEffect:
 
 @dataclass
 class RecordingEventBridge:
-    """Test/production buffer that records Session-mediated event mutations."""
-
     calls: list[tuple[str, torch.Tensor, torch.Tensor]] = field(default_factory=list)
     effects: list[EventEffect] = field(default_factory=list)
     robot_reset_values: torch.Tensor | None = None

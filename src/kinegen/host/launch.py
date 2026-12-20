@@ -1,5 +1,3 @@
-"""Translate a resolved map and host settings into UE Worker launch arguments."""
-
 from __future__ import annotations
 
 from pathlib import Path

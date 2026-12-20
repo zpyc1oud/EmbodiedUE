@@ -1,5 +1,3 @@
-"""Resolve packaged configuration paths with stable logical identity."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,15 +8,11 @@ from ...errors import ConfigError
 
 @dataclass(frozen=True, slots=True)
 class ResolvedConfigPath:
-    """Pair a stable config-root-relative identity with its local read path."""
-
     logical_path: str
     absolute_path: Path
 
 
 class ConfigPathResolver:
-    """Resolve only safe logical paths below one canonical config root."""
-
     def __init__(self, config_root: Path) -> None:
         self._root: Path = config_root.resolve()
 

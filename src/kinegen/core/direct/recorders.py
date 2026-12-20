@@ -1,5 +1,3 @@
-"""Direct-environment recorder terms for policy step traces and training debug capture."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -24,8 +22,6 @@ from .types import PhysicalCommandBatch, StateBatch, TrainingDebugSink, Transiti
 
 @dataclass(frozen=True, slots=True)
 class StepPreRecord:
-    """Snapshot passed to ``RecorderManager.record_pre_step`` before physics stepping."""
-
     num_envs: int
     physics_dt: float
     previous_state: StateBatch
@@ -41,8 +37,6 @@ class StepPreRecord:
 
 @dataclass(frozen=True, slots=True)
 class StepPostRecord:
-    """Snapshot passed to ``RecorderManager.record_post_step`` after transition scoring."""
-
     num_envs: int
     physics_dt: float
     step_decimation: int
@@ -64,8 +58,6 @@ class StepPostRecord:
 
 @dataclass(frozen=True, slots=True)
 class StepEndRecord:
-    """Snapshot passed to ``RecorderManager.record_step_end`` once next observations are ready."""
-
     num_envs: int
     physics_dt: float
     step_decimation: int
@@ -95,8 +87,6 @@ class StepEndRecord:
 
 
 class PolicyStepTraceRecorderTerm(RecorderTerm[StepPreRecord, StepPostRecord, StepEndRecord]):
-    """Record single-Slot deployment step traces via a callback."""
-
     def __init__(self, callback: Callable[[Mapping[str, object]], None]) -> None:
         self._callback = callback
         self._trace_input: dict[str, object] | None = None
@@ -171,8 +161,6 @@ class PolicyStepTraceRecorderTerm(RecorderTerm[StepPreRecord, StepPostRecord, St
 
 
 class TrainingDebugRecorderTerm(RecorderTerm[StepPreRecord, StepPostRecord, StepEndRecord]):
-    """Record bounded all-Slot training debug windows via a :class:`TrainingDebugSink`."""
-
     def __init__(self, sink: TrainingDebugSink) -> None:
         self._sink = sink
         self._control_step = 0

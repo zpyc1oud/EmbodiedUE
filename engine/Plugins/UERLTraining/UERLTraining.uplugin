@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1.0",
 	"FriendlyName": "UERLTraining",
-	"Description": "UE RL Engine training host modules: procedural terrain, local TCP transport, and Chaos Worker runtime.",
+	"Description": "KineGen training host modules: procedural terrain, local TCP transport, and Chaos Worker runtime.",
 	"Category": "RL",
 	"CreatedBy": "",
 	"CreatedByURL": "",

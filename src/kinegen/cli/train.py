@@ -1,5 +1,3 @@
-"""Train one registered Task through the generic UE-RL PPO workflow."""
-
 from __future__ import annotations
 
 import argparse
@@ -19,7 +17,7 @@ if TYPE_CHECKING:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Train one registered UE-RL Task with RSL-RL PPO.",
+        description="Train one registered KineGen Task with RSL-RL PPO.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"

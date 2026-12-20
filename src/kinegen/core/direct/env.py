@@ -1,5 +1,3 @@
-"""Coordinate framework-independent Direct-style environment orchestration."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
@@ -84,14 +82,6 @@ class _FreshBatchSession(Protocol):
 
 
 class KineGenDirectEnv:
-    """Own one typed Session and expose Gymnasium-style five-tuple semantics.
-
-    Keep Task mathematics on valid transition rows, capture terminal data before
-    Reset, and merge only the selected post-reset rows into the next state.
-    Initialization or Ready failure closes the Session before propagating the
-    original exception.
-    """
-
     @property
     def min_control_dt(self) -> float:
         return self._ledger.min_control_dt

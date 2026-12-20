@@ -1,5 +1,3 @@
-"""Declarative building blocks for Python-owned Robot asset configurations."""
-
 from __future__ import annotations
 
 import math
@@ -32,13 +30,6 @@ class _SelectorKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class RobotInitStateCfg:
-    """Declare the calibrated initial pose before topology binding.
-
-    ``joint_pos`` is an ordered regex mapping. If multiple patterns match one
-    joint, the later pattern wins. Every pattern must match at least one
-    declared joint and every declared joint must receive a value.
-    """
-
     root_height_m: float | None = None
     joint_pos: Mapping[str, float] = field(default_factory=dict)
 
@@ -95,8 +86,6 @@ class RobotInitStateCfg:
 
 @dataclass(frozen=True, slots=True)
 class ActuatorGroupCfg:
-    """Declare one actuator group selected by joint names or regex."""
-
     joint_names: NameSelector
     coordinate: str
     target_mode: Literal["position", "effort"]
@@ -158,8 +147,6 @@ class ActuatorGroupCfg:
 
 @dataclass(frozen=True, slots=True)
 class ObsSelectorCfg:
-    """Declare one observation quantity and its target selector."""
-
     type: ObsType
     joint_names: NameSelector | None = None
     body_names: NameSelector | None = None
@@ -168,8 +155,6 @@ class ObsSelectorCfg:
 
 @dataclass(frozen=True, slots=True)
 class ResetTargetCfg:
-    """Declare one reset distribution expanded over selected joints."""
-
     target_type: ResetTargetType
     joint_names: NameSelector | None = None
     distribution_type: Literal["constant", "uniform"] = "constant"
@@ -226,8 +211,6 @@ class ResetTargetCfg:
 
 @dataclass(frozen=True, slots=True)
 class RobotAssetCfg:
-    """Declare a reusable Robot asset and materialise its runtime semantics."""
-
     name: str
     asset_path: str
     joint_names: tuple[str, ...]

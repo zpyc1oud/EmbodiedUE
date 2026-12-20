@@ -1,5 +1,3 @@
-"""Resolve registered defaults or saved Run settings without starting a Worker."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -35,8 +33,6 @@ MANIFEST_FILENAME = "manifest.yaml"
 
 @dataclass(frozen=True, slots=True)
 class RunConfig:
-    """The configuration for one command and the training identity it reproduces."""
-
     config: ResolvedRunConfig
     run_hash: str
     from_run: bool
@@ -45,8 +41,6 @@ class RunConfig:
 
 @dataclass(frozen=True, slots=True)
 class RunConfigSource:
-    """A captured source reused while launch and output settings are assembled."""
-
     registration: TaskRegistration
     recorded: ResolvedRunConfig | None = None
     run_hash: str | None = None

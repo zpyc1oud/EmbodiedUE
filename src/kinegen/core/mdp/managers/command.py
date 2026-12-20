@@ -1,5 +1,3 @@
-"""Command manager, CommandTerm base class, and command-source protocols for MDP tasks."""
-
 from __future__ import annotations
 
 from abc import abstractmethod
@@ -16,8 +14,6 @@ from .base import ManagerBase, ManagerTermBase
 
 
 class CommandTerm(ManagerTermBase):
-    """Abstract base class for stateful command generator terms (aligned with Isaac Lab)."""
-
     @property
     @abstractmethod
     def command(self) -> torch.Tensor:
@@ -40,8 +36,6 @@ class CommandTerm(ManagerTermBase):
 
 
 class CommandSource(Protocol):
-    """Supplies named command channels for observation ``command`` ops."""
-
     def current(self) -> Mapping[str, torch.Tensor]:
         pass
 
@@ -51,40 +45,30 @@ class CommandSource(Protocol):
 
 @runtime_checkable
 class CurriculumBindableCommandSource(Protocol):
-    """CommandSource that consumes curriculum latch channels."""
-
     def bind_curriculum(self, source: CommandSource) -> None:
         pass
 
 
 @runtime_checkable
 class CurriculumManagerBindable(Protocol):
-    """CommandSource that accepts a CurriculumManager reference."""
-
     def bind_curriculum_manager(self, manager: object) -> None:
         pass
 
 
 @runtime_checkable
 class ControlDtAwareCommandSource(Protocol):
-    """CommandSource that records control interval duration before updating."""
-
     def note_control_dt(self, dt: float) -> None:
         pass
 
 
 @runtime_checkable
 class StatefulCommandSource(Protocol):
-    """CommandSource that refreshes its output from current environment state."""
-
     def update(self, raw_state: Mapping[str, torch.Tensor]) -> None:
         pass
 
 
 @runtime_checkable
 class ResettableCommandSource(Protocol):
-    """Legacy CommandSource implementing a two-argument reset hook."""
-
     def reset(self, mask: torch.Tensor, post_reset_state: Mapping[str, torch.Tensor]) -> None:
         pass
 
@@ -110,8 +94,6 @@ def normalize_command_reset_mask(
 
 @dataclass(frozen=True, slots=True)
 class EmptyCommandSource:
-    """CartPole-style empty command source — no channels."""
-
     def current(self) -> Mapping[str, torch.Tensor]:
         return {}
 
@@ -120,8 +102,6 @@ class EmptyCommandSource:
 
 
 class CommandManager(ManagerBase):
-    """Manage one or more named command sources under the shared ``ManagerBase`` contract."""
-
     def __init__(self, terms: Mapping[str, CommandSource] | CommandSource | None = None) -> None:
         if terms is None:
             normalized: dict[str, CommandSource] = {}

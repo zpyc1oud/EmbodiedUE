@@ -1,5 +1,3 @@
-"""Present static CartPole host diagnostics without opening a Session."""
-
 from __future__ import annotations
 
 import argparse

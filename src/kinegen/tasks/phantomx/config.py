@@ -1,5 +1,3 @@
-"""Define the typed PhantomX walking task configuration and configspec loading."""
-
 from __future__ import annotations
 
 import math
@@ -59,8 +57,6 @@ _PHANTOMX_RUNTIME_DEFAULTS: Mapping[str, object] = {
 
 @configspec
 class PhantomXCurriculumConfig:
-    """Configure automatic promotion from straight walking to turning."""
-
     window_episodes: int = spec_field(default=512, gt=0, integral=True)
     minimum_episodes: int = spec_field(default=128, gt=0, integral=True)
     promotion_success_rate: float = spec_field(default=0.6, ge=0.0, le=1.0, finite=True)
@@ -74,8 +70,6 @@ class PhantomXCommandSampling(StrEnum):
 
 @configspec
 class PhantomXCommandConfig:
-    """Configure episode-boundary command sampling owned by Python."""
-
     sampling: PhantomXCommandSampling = spec_field(default=PhantomXCommandSampling.STAGED)
     lateral_speed_min: float = spec_field(default=0.0, finite=True)
     lateral_speed_max: float = spec_field(default=0.0, finite=True)
@@ -96,8 +90,6 @@ class PhantomXCommandConfig:
 
 @configspec
 class PhantomXObservationNoiseConfig:
-    """Training-only Gaussian noise on actor proprioception. Not part of the plan."""
-
     lin_vel_b: float = spec_field(default=0.05, ge=0.0, finite=True)
     ang_vel_b: float = spec_field(default=0.1, ge=0.0, finite=True)
     gravity_b: float = spec_field(default=0.025, ge=0.0, finite=True)
@@ -107,8 +99,6 @@ class PhantomXObservationNoiseConfig:
 
 @configspec
 class PhantomXTrainingEventConfig:
-    """Domain randomization applied by training, not by play or evaluation."""
-
     static_friction_min: float = spec_field(default=0.7, ge=0.0, finite=True)
     static_friction_max: float = spec_field(default=1.1, ge=0.0, finite=True)
     dynamic_friction_min: float = spec_field(default=0.5, ge=0.0, finite=True)
@@ -121,8 +111,6 @@ class PhantomXTrainingEventConfig:
 
 @configspec
 class PhantomXRewardCfg:
-    """Signed Isaac Lab velocity-tracking reward weights under ``task.reward``."""
-
     track_lin_vel_xy: float = spec_field(default=MISSING, finite=True)
     track_ang_vel_z: float = spec_field(default=MISSING, finite=True)
     lin_vel_z_l2: float = spec_field(default=MISSING, finite=True)
@@ -136,8 +124,6 @@ class PhantomXRewardCfg:
 
 @configspec
 class PhantomXTaskConfig(DirectTaskConfig):
-    """Single source of truth for PhantomX walking reward, termination, and action settings."""
-
     state_requirements: tuple[str, ...] = ()
     action_schema: tuple[str, ...] = ()
     max_episode_steps: int = 0
@@ -190,7 +176,7 @@ class PhantomXTaskConfig(DirectTaskConfig):
 
 @dataclass(frozen=True, slots=True)
 class PhantomXTrainingConfig(TaskTrainingConfig[PhantomXTaskConfig]):
-    """Hold the asset-library PhantomX Robot and YAML task partitions."""
+    pass
 
 
 PhantomXTrainingCfg = PhantomXTrainingConfig

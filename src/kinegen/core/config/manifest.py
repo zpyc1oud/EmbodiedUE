@@ -1,5 +1,3 @@
-"""Persist one resolved Run Manifest at the filesystem boundary."""
-
 from __future__ import annotations
 
 import os
@@ -20,18 +18,11 @@ _SOURCE_REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 
 
 class GitIdentityError(RuntimeError):
-    """Report a failed source-checkout identity lookup."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class RunManifest:
-    """Describe the resolved Config and external Worker negotiation for one Run.
-
-    The manifest is an audit snapshot, not a live control object. Mapping
-    fields are recursively frozen during construction so the identity written
-    before Ready cannot drift while the Session is running.
-    """
-
     resolved_config: ResolvedRunConfig
     run_seed: int
     run_directory: Path
@@ -94,8 +85,6 @@ def _git_text(repo_root: Path, *arguments: str) -> str:
 
 
 class RunRecorder:
-    """Write resolved Config and Manifest files before ReadyAck."""
-
     def __init__(self, run_directory: Path) -> None:
         self._run_directory = run_directory
 

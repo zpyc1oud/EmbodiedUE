@@ -1,5 +1,3 @@
-"""Initialize and validate the repository-local .kinegen.toml host configuration."""
-
 from __future__ import annotations
 
 import argparse

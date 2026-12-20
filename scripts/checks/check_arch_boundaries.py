@@ -1,20 +1,4 @@
-"""Static architectural boundary gate for KineGen.
-
-Checks run locally (pre-commit) and in CI without Unreal Engine:
-  - UE_PLUGIN_SPLIT: UERLEngine vs UERLTraining plugin module & plugin boundaries.
-  - UE_BUILD_CLOSURE: Transitive Build.cs dependency direction.
-  - CPP_ROBOT_HARDCODE: Ban robot-specific hardcoding and training back-refs in UERLEngine C++.
-  - PY_PACKAGE_DIRECTION: Enforce Python package dependency direction via AST.
-  - STALE_SURFACE_BAN: Reject retired pre-v0.1 formats, scripts, and flags.
-  - OPERATOR_REGISTRY_PARITY: Enforce Python/C++ plan operator registry and parity-fixture alignment.
-  - CPP_CHAOS_CONFINEMENT: Confine low-level Chaos/BodyInstance APIs to UERLRobot/Private.
-  - PY_ESCAPE_HATCH_BUDGET: Ban bare type:ignore/noqa and ratchet per-file cast()/type:ignore counts.
-  - CPP_HEADER_HYGIENE: Enforce #pragma once and ban 'using namespace' in plugin C++ headers.
-  - UE_BLUEPRINT_ABI_HYGIENE: Require Category= on exposed UFUNCTION/UPROPERTY in UERLEngine headers.
-  - CPP_NNE_CONFINEMENT: Ban UE::NNE / NNERuntime headers & types in UERLEngine Public headers.
-  - CPP_POLICY_CORE_CONFINEMENT: Keep UERLPolicyCore.* free of UWorld/AActor/GameFramework headers.
-  - CPP_TEST_LAYOUT_PARITY: Enforce C++ automation test tier tag vs Private/Tests/{Unit,Integration,E2E}/ parity.
-"""
+"""Static architectural boundary gate for KineGen."""
 
 from __future__ import annotations
 

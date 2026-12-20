@@ -1,5 +1,3 @@
-"""Compile declarative action terms into an ``ActionPlan``."""
-
 from __future__ import annotations
 
 from typing import Literal

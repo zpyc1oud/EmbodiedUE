@@ -1,9 +1,3 @@
-"""Observation manager: compile term declarations once; evaluate the shared plan.
-
-``manager.plan`` is the object export must ship — training and deploy share the
-same ``ObservationPlan`` instance (policy-only, strictly noise-free).
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -30,8 +24,6 @@ _NoiseSlice = tuple[int, int, ObsNoiseCfg]
 
 
 class ObservationManager(ManagerBase):
-    """Compile observation terms into a plan and evaluate it each control step."""
-
     def __init__(
         self,
         cfg: ObservationCfg,

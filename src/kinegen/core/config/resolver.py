@@ -1,5 +1,3 @@
-"""Resolve user configuration at the Python input boundary."""
-
 from __future__ import annotations
 
 import json
@@ -31,13 +29,6 @@ from .terrain_spec import parse_terrain_config
 
 
 class ConfigRegistration(Protocol):
-    """Provide per-Run typed factories consumed by the Resolver.
-
-    Every factory call creates a partition for one immutable
-    ``ResolvedRunConfig``; the Resolver never mutates the registry's
-    registration in place.
-    """
-
     @property
     def task_version(self) -> str: ...
 
@@ -64,15 +55,11 @@ class ConfigRegistration(Protocol):
 
 
 class RegistrationSource(Protocol):
-    """Resolve a registered Task ID into typed configuration defaults."""
-
     def resolve(self, task_id: str) -> ConfigRegistration:
         pass
 
 
 class RunConfigResolver:
-    """Resolve typed defaults and user overrides into one immutable Run config."""
-
     def __init__(self, registry: RegistrationSource) -> None:
         self._registry = registry
 

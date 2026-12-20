@@ -1,5 +1,3 @@
-"""Reward manager: weight × term with per-term episode sums."""
-
 from __future__ import annotations
 
 import math
@@ -42,12 +40,6 @@ class _PreparedRewardTerm:
 
 
 class RewardManager(ManagerBase):
-    """Combine named reward terms as ``weight × value``.
-
-    Transition terms apply once. Rate terms scale from their reference interval
-    to the completed physical control interval in :class:`StepContext`.
-    """
-
     def __init__(
         self,
         cfg: RewardCfg,

@@ -1,5 +1,3 @@
-"""Define typed Task factories, explicit registration, and stable lookup."""
-
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -35,8 +33,6 @@ __all__ = [
 
 
 class TaskFactory(Protocol):
-    """Build a Task and optionally bind its reflected RobotSpec."""
-
     def __call__(self, config: DirectTaskConfig, *, robot_spec: RobotSpec | None = None) -> DirectTask: ...
 
 
@@ -51,21 +47,6 @@ EvaluationFormatter: TypeAlias = Callable[[object], str]
 
 @dataclass(frozen=True, slots=True)
 class TaskRegistration:
-    """Register a stable Task ID with per-Run Task and Config factories.
-
-    Attributes:
-        task_id: Non-empty stable lookup key.
-        task_version: Version used to detect conflicting registrations.
-        environment_id: Authoritative UE Environment identifier for this Task.
-        robot_id: Authoritative UE Robot identifier for this Task.
-        task_factory: Callable that builds a fresh DirectTask for one Config.
-        worker_config_factory: Callable that builds one fresh UE projection.
-        task_config_factory: Callable that builds one fresh DirectTask Config.
-        runner_config_factory: Callable that builds one fresh Python runner Config.
-        session_config: Default process, endpoint, and protocol settings.
-        logging_config: Default Run evidence settings.
-    """
-
     task_id: str
     task_version: str
     environment_id: str
@@ -83,13 +64,6 @@ class TaskRegistration:
 
 
 class TaskRegistry:
-    """Store explicitly registered Tasks without runtime module discovery.
-
-    Registration is keyed by stable Task ID. A second registration is rejected
-    even when the caller supplies a different configuration, so lookup remains
-    deterministic for one process.
-    """
-
     def __init__(self) -> None:
         self._registrations: dict[str, TaskRegistration] = {}
 

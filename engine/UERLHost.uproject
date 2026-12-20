@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.8",
 	"Category": "",
-	"Description": "UE RL Engine host project with the UERLEngine runtime and UERLTraining Worker plugins.",
+	"Description": "KineGen host project with the UERLEngine runtime and UERLTraining Worker plugins.",
 	"Modules": [
 		{
 			"Name": "UERLHost",

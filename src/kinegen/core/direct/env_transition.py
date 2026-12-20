@@ -1,5 +1,3 @@
-"""Transition scoring, terminal snapshot capture, step info, and state transfer helpers."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -19,8 +17,6 @@ _StateBatchT = TypeVar("_StateBatchT", bound=StateBatch)
 
 @dataclass(frozen=True, slots=True)
 class StepTransition:
-    """Immutable bundle of inputs and physical outputs for one step transition."""
-
     step_decimation: int
     transition_dt: float
     episode_elapsed_s: torch.Tensor
@@ -35,8 +31,6 @@ class StepTransition:
 
 @dataclass(frozen=True, slots=True)
 class ScoredStep:
-    """Typed output of scoring one physical transition against a DirectTask."""
-
     task_valid: torch.Tensor
     all_valid: bool
     valid_ids: torch.Tensor
@@ -49,16 +43,12 @@ class ScoredStep:
 
 @dataclass(frozen=True, slots=True)
 class TerminalSnapshot:
-    """Pre-reset terminal raw state and observation snapshot."""
-
     raw_state: dict[str, torch.Tensor]
     observation: dict[str, torch.Tensor]
 
 
 @dataclass(frozen=True, slots=True)
 class StepResetOutcome:
-    """Merged post-reset state produced at the end of one step."""
-
     reset_mask: torch.Tensor
     any_reset: bool
     post_reset: StateBatch | None

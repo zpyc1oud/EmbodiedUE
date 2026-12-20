@@ -1,12 +1,10 @@
-"""Shared YAML boundary loading for human-authored configuration files."""
-
 from __future__ import annotations
 
 import yaml
 
 
 class StrictYamlLoader(yaml.SafeLoader):
-    """Reject duplicate or unhashable mapping keys at the YAML boundary."""
+    pass
 
 
 def _construct_unique_mapping(

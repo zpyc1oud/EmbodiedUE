@@ -1,5 +1,3 @@
-"""Versioned, paired Worker/artifact input contract serialization."""
-
 from collections.abc import Mapping, Sequence
 
 from ...errors import ConfigError

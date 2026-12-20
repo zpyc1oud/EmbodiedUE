@@ -1,5 +1,3 @@
-"""Reconstruct the RSL-RL actor from a saved Run, without a live DirectEnv."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

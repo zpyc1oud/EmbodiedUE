@@ -1,13 +1,3 @@
-"""Parse YAML RobotConfig declarations into immutable Python semantics.
-
-The RobotConfig declares the semantics that UE reflection cannot read: which
-joints are actuators and how they are driven, which observations to collect,
-and how reset randomizes the robot state. Built-in robots declare this YAML in
-their Python asset modules under ``src/kinegen/assets/robots/`` (external or
-standalone packages may also load optional asset-adjacent ``robot.yaml``
-files). Topology comes from UE reflection and is merged in a later step.
-"""
-
 from __future__ import annotations
 
 import math
@@ -84,16 +74,12 @@ _BODY_OBS_UNITS: dict[ObsType, str] = {
 
 @dataclass(frozen=True, slots=True)
 class ConstraintFrame:
-    """Hold one constraint frame in SI position and XYZW quaternion form."""
-
     position_metres: tuple[float, float, float]
     rotation_xyzw: tuple[float, float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
 class JointTopology:
-    """Hold one single-DOF joint reported by UE at initialization."""
-
     name: str
     parent_body_index: int
     child_body_index: int
@@ -267,8 +253,6 @@ def _validate_topology_tree(body_count: int, root_body_index: int, parent_by_chi
 
 @dataclass(frozen=True, slots=True)
 class RobotTopology:
-    """Hold the reflected asset topology reported by UE."""
-
     body_names: tuple[str, ...]
     body_motion_types: tuple[str, ...]
     root_body_index: int
@@ -289,8 +273,6 @@ class RobotTopology:
 
 @dataclass(frozen=True, slots=True)
 class ActuatorSpec:
-    """Bind one declared actuator to one scalar topology joint."""
-
     joint: str
     joint_index: int
     body_index: int
@@ -308,8 +290,6 @@ class ActuatorSpec:
 
 @dataclass(frozen=True, slots=True)
 class ObservationSpec:
-    """Bind one declared observation to an explicit joint or body index."""
-
     type: ObsType
     target: str
     target_kind: str
@@ -321,8 +301,6 @@ class ObservationSpec:
 
 @dataclass(frozen=True, slots=True)
 class BoundResetTarget:
-    """Bind one explicit reset target to topology indices and SI unit."""
-
     target_type: ResetTargetType
     joint: str | None
     joint_index: int | None
@@ -349,8 +327,6 @@ class BoundResetTarget:
 
 @dataclass(frozen=True, slots=True)
 class RobotSpec:
-    """Hold merged semantics and reflected topology indices."""
-
     actuators: tuple[ActuatorSpec, ...]
     observations: tuple[ObservationSpec, ...]
     reset: tuple[BoundResetTarget, ...]

@@ -1,5 +1,3 @@
-"""PhantomX-owned evaluation aggregation and CLI formatting."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -15,8 +13,6 @@ from ..evaluation import EvaluationSummary, TaskEvaluator
 
 @dataclass(frozen=True, slots=True)
 class PhantomXEvaluationResult:
-    """Report time-weighted tracking errors and episode survival separately."""
-
     task_id: str
     checkpoint: Path
     steps: int
@@ -47,8 +43,6 @@ class PhantomXEvaluationResult:
 
 @final
 class PhantomXEvaluator(TaskEvaluator):
-    """Aggregate only the metrics and observation semantics owned by PhantomX."""
-
     def __init__(self, sample_hz: float) -> None:
         self._sample_hz = sample_hz
         self._forward_velocity_sum = 0.0

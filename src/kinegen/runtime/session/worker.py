@@ -1,5 +1,3 @@
-"""Orchestrate Config, Worker ownership, Manifest, and Bridge calls."""
-
 from __future__ import annotations
 
 import math
@@ -24,8 +22,6 @@ from .process import WorkerProcessController
 
 
 class SessionState(StrEnum):
-    """Describe the orchestration state visible to Session callers."""
-
     NEW = "new"
     OPEN = "open"
     INITIALIZED = "initialized"
@@ -35,34 +31,17 @@ class SessionState(StrEnum):
 
 
 class BridgeFactory(Protocol):
-    """Create one Bridge session for resolved connection settings."""
-
     def __call__(self, config: SessionConfig) -> IBridgeSession: ...
 
 
 @dataclass(frozen=True, slots=True)
 class SessionInitialization:
-    """Hold the Initialize result, merged RobotSpec, and Manifest identity.
-
-    Attributes:
-        bridge_result: Raw Initialize response and InitialState frame.
-        robot_spec: Robot semantics bound to the UE asset topology.
-        manifest_hash: Canonical identity written before Ready acknowledgement.
-    """
-
     bridge_result: InitializeResult
     robot_spec: RobotSpec | None
     manifest_hash: str
 
 
 class KineGenSession:
-    """Own one Worker session without implementing task mathematics.
-
-    The Session is the orchestration boundary: it owns Worker launch/attach
-    cleanup, persists Config and Manifest before Ready, and forwards raw typed
-    protocol payloads. Task math and tensor conversion remain outside this class.
-    """
-
     def __init__(
         self,
         config: ResolvedRunConfig,

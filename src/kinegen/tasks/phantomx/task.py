@@ -1,5 +1,3 @@
-"""Flat-ground PhantomX walking with a velocity command and task metrics."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -27,8 +25,6 @@ class _BatchResizableCommandSource(Protocol):
 
 
 class PhantomXTask(ManagerBasedTask):
-    """Manager-based walking task that refreshes the ``velocity`` command channel each step."""
-
     def __init__(
         self,
         params: PhantomXTaskConfig | DirectTaskConfig | None = None,

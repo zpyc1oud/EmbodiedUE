@@ -1,5 +1,3 @@
-"""Expose framework-independent Direct runtime primitives."""
-
 from __future__ import annotations
 
 import importlib

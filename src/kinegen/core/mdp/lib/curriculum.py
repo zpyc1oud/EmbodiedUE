@@ -1,5 +1,3 @@
-"""Curriculum terms shared across tasks (terrain progression & parameter scheduling)."""
-
 from __future__ import annotations
 
 import math
@@ -22,29 +20,15 @@ _STATE_FIELDS = {
 
 
 class RewardWeightMutable(Protocol):
-    """Minimal manager surface needed by :class:`ModifyRewardWeightTerm`."""
-
     def term_weight(self, name: str) -> float: ...
     def set_term_weight(self, name: str, weight: float) -> None: ...
 
 
 class TermParamMutable(Protocol):
-    """Minimal manager surface needed by :class:`ModifyTermCfgTerm`."""
-
     def set_term_param(self, term_name: str, param_name: str, value: Any) -> None: ...
 
 
 class TerrainLevelTerm(CurriculumTerm):
-    """Advance terrain levels from command-direction progress (Isaac Lab ``terrain_levels_vel``).
-
-    Wraps :class:`TerrainCurriculum` so the same promote/demote/cap rules live behind
-    the curriculum-manager seam. Every valid transition adds the root's
-    horizontal displacement projected on the commanded direction, which is the
-    body-frame command rotated by the root heading at the end of the
-    transition. Log keys under a manager name of ``terrain`` match the
-    pre-migration ``Curriculum/terrain/...`` namespace.
-    """
-
     def __init__(
         self,
         *,
@@ -200,8 +184,6 @@ class TerrainLevelTerm(CurriculumTerm):
 
 
 class MapTerrainLevels(TerrainLevelTerm):
-    """Isaac Lab terrain_levels_vel using tile-local root poses and a fixed command horizon."""
-
     def __init__(
         self,
         *,
@@ -251,16 +233,6 @@ class MapTerrainLevels(TerrainLevelTerm):
 
 
 class ModifyRewardWeightTerm(CurriculumTerm):
-    """Schedule a named reward term's weight by step threshold or linear ramp.
-
-    Supports two mutually exclusive modes:
-    - **Step threshold**: pass ``num_steps`` and ``weight``; once the update
-      counter reaches ``num_steps``, the term weight switches to ``weight``.
-    - **Linear interpolation**: pass ``start_step``, ``end_step``,
-      ``start_weight``, and ``end_weight``; linearly interpolates between
-      ``start_weight`` and ``end_weight`` over ``[start_step, end_step]``.
-    """
-
     def __init__(
         self,
         *,
@@ -361,12 +333,6 @@ class ModifyRewardWeightTerm(CurriculumTerm):
 
 
 class ModifyTermCfgTerm(CurriculumTerm):
-    """Generic parameter scheduler for any manager exposing ``set_term_param``.
-
-    Supports step-threshold, linear float interpolation, or a custom callable
-    ``schedule(step_count: int) -> Any``.
-    """
-
     def __init__(
         self,
         *,

@@ -1,5 +1,3 @@
-"""Read-only filesystem checks for the Windows/UE 5.8 KineGen training host."""
-
 from __future__ import annotations
 
 import json
@@ -15,8 +13,6 @@ _REQUIRED_ENGINE_PLUGINS = ("ProceduralMeshComponent", "NNERuntimeORT")
 
 @dataclass(frozen=True, slots=True)
 class HostCheck:
-    """One static observation with a stable code and corrective action."""
-
     code: str
     ok: bool
     path: str
@@ -26,8 +22,6 @@ class HostCheck:
 
 @dataclass(frozen=True, slots=True)
 class HostReport:
-    """Static evidence only; success does not establish runtime readiness."""
-
     checks: tuple[HostCheck, ...]
 
     @property

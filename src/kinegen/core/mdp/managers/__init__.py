@@ -1,5 +1,3 @@
-"""MDP manager implementations."""
-
 from .action import ActionManager
 from .base import ManagerBase, ManagerTermBase
 from .command import (

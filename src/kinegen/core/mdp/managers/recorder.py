@@ -1,5 +1,3 @@
-"""Recorder manager and term base class aligned with Isaac Lab's RecorderManager."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -18,8 +16,6 @@ TEnd = TypeVar("TEnd")
 
 
 class RecorderTerm(ManagerTermBase, Generic[TPre, TPost, TEnd]):
-    """Base class for pluggable environment step/reset recorder terms."""
-
     def record_pre_step(self, data: TPre | None = None) -> None:
         del data
 
@@ -46,8 +42,6 @@ class RecorderTerm(ManagerTermBase, Generic[TPre, TPost, TEnd]):
 
 
 class RecorderManager(ManagerBase, Generic[TPre, TPost, TEnd]):
-    """Coordinate named :class:`RecorderTerm` hooks across environment step/reset lifecycles."""
-
     def __init__(self, terms: Mapping[str, RecorderTerm[TPre, TPost, TEnd]] | None = None) -> None:
         normalized: dict[str, RecorderTerm[TPre, TPost, TEnd]] = {}
         if terms is not None:

@@ -20,9 +20,7 @@ enum class EUERLRobotState : uint8
 UENUM(BlueprintType)
 enum class EUERLRobotInputMode : uint8
 {
-	/** Consumes standard APawn::AddMovementInput, AIController RequestPathMove, and RequestDirectMove. */
 	StandardMovement,
-	/** Accepts direct manual Blueprint/C++ velocity and custom channel commands. */
 	Manual,
 };
 
@@ -30,11 +28,8 @@ enum class EUERLRobotInputMode : uint8
 UENUM(BlueprintType)
 enum class EUERLRobotRotationMode : uint8
 {
-	/** Turns toward the desired world movement direction and prioritizes in-place turning beyond ReverseAngleThreshold. */
 	OrientToMovement,
-	/** Aligns robot heading toward Controller->GetControlRotation() while strafing/moving in body frame. */
 	FaceControllerYaw,
-	/** Leaves yaw rate under direct manual control. */
 	Manual,
 };
 

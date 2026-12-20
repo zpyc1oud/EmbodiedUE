@@ -1,5 +1,3 @@
-"""Define the U4 SocketBridge frame header and its wire constants."""
-
 from __future__ import annotations
 
 import struct
@@ -39,21 +37,6 @@ HEADER = struct.Struct(">IHHHHIQ16sQ")
 
 @dataclass(frozen=True, slots=True)
 class FrameHeader:
-    """Represent one U4 48-byte frame header.
-
-    Attributes:
-        major: Protocol major version encoded in the frame.
-        minor: Protocol minor version encoded in the frame.
-        message: Message kind such as Hello, Step, Reset, or Error.
-        flags: Exactly one request/response direction plus optional error or
-            continuation flags.
-        payload_length: Number of bytes following this header.
-        sequence: Request/response correlation sequence.
-        session: UUID identifying the Bridge session.
-        layout_id: Binary layout identity for data-plane frames, or zero for
-            control frames.
-    """
-
     major: int
     minor: int
     message: int

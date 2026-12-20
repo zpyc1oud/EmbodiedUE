@@ -1,5 +1,3 @@
-"""Declare frozen configuration specs with strict mapping construction."""
-
 from __future__ import annotations
 
 import math

@@ -1,5 +1,3 @@
-"""Play-time command publishers. Training and export do not use this registry."""
-
 from __future__ import annotations
 
 import math
@@ -143,8 +141,6 @@ def poll_held_keys() -> set[str]:
 
 
 class PlayerVelocityController:
-    """Publish trained velocity commands and hold the default pose when idle."""
-
     def __init__(self, *, speed_mps: float, max_yaw_rate: float, batch_size: int) -> None:
         self.speed_mps = speed_mps
         self.max_yaw_rate = max_yaw_rate
@@ -177,8 +173,6 @@ class PlayerVelocityController:
 
 
 class FixedVelocityController:
-    """Publish one explicit velocity command for every step and reset."""
-
     def __init__(self, *, values: Sequence[float], batch_size: int) -> None:
         self._velocity = (
             torch.tensor(tuple(float(value) for value in values), dtype=torch.float32)

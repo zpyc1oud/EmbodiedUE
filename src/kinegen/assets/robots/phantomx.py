@@ -1,5 +1,3 @@
-"""Built-in PhantomX Robot asset declaration."""
-
 from __future__ import annotations
 
 from ...core.config.robot import ObsType, ResetTargetType

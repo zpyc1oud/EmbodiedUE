@@ -4,7 +4,6 @@
 
 class FJsonObject;
 
-/** Persist input meaning independently of concrete World objects. */
 struct FUERLInputSpec
 {
 	FString Name;

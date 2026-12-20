@@ -13,7 +13,6 @@ enum class EUERLControlInterfaceKind : uint8
 	PlanarLocomotion,
 };
 
-/** Declarative specification for one external command input channel in ``control_interface.channels``. */
 struct UERLPOLICY_API FUERLControlChannelSpec
 {
 	FName Name;
@@ -24,7 +23,6 @@ struct UERLPOLICY_API FUERLControlChannelSpec
 	TArray<FName> Units;
 };
 
-/** Index mapping from a planar locomotion control channel to forward/lateral/yaw axes. */
 struct UERLPOLICY_API FUERLLocomotionMapping
 {
 	FName Channel;
@@ -43,7 +41,6 @@ struct UERLPOLICY_API FUERLLocomotionMapping
 	}
 };
 
-/** Game-facing control interface contract carried in the artifact ``control_interface`` segment. */
 struct UERLPOLICY_API FUERLControlInterface
 {
 	EUERLControlInterfaceKind Kind = EUERLControlInterfaceKind::Custom;
@@ -56,10 +53,8 @@ struct UERLPOLICY_API FUERLControlInterface
 	void Reset();
 };
 
-/** Actuator drive parameters carried in the artifact ``robot_runtime`` segment. */
 using FUERLPolicyRobotRuntimeActuator = FUERLSkeletalMeshRuntimeActuator;
 
-/** Deployment robot-runtime segment: actuator parameters only (no topology map). */
 struct UERLPOLICY_API FUERLPolicyRobotRuntime
 {
 	TArray<FUERLPolicyRobotRuntimeActuator> Actuators;
@@ -67,7 +62,6 @@ struct UERLPOLICY_API FUERLPolicyRobotRuntime
 	void Reset() { Actuators.Reset(); }
 };
 
-/** Physics timing contract carried in the artifact ``timing`` segment. */
 struct UERLPOLICY_API FUERLPolicyArtifactTiming
 {
 	double PhysicsDt = 0.0;

@@ -1,5 +1,3 @@
-"""Unitree Go2 velocity tracking on flat ground and the shared rough map."""
-
 from dataclasses import replace
 from functools import partial
 from pathlib import Path

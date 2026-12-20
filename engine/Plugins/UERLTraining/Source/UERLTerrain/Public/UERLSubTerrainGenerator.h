@@ -4,7 +4,6 @@
 #include "Dom/JsonObject.h"
 #include "UERLTerrainTypes.h"
 
-/** One terrain primitive generator. Difficulty is [0,1], resolved by the atlas. */
 class UERLTERRAIN_API IUERLSubTerrainGenerator
 {
 public:

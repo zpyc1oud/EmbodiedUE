@@ -1,5 +1,3 @@
-"""Register the PhantomX walking task in the explicit Python registry."""
-
 from __future__ import annotations
 
 import torch

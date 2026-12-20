@@ -1,5 +1,3 @@
-"""Map everyday training flags onto the typed config paths they set."""
-
 from __future__ import annotations
 
 import argparse

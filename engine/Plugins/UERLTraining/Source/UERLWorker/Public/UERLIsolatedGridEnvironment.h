@@ -12,6 +12,5 @@ namespace UERLIsolatedGrid
 	UERLWORKER_API extern const FName OriginX;
 	UERLWORKER_API extern const FName OriginY;
 
-	/** Create Slot-local grid anchors for procedural terrain and isolated collision. */
 	UERLWORKER_API TSharedRef<IUERLEnvironmentFactory> MakeFactory();
 }

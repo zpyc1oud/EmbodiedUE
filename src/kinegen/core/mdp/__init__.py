@@ -1,5 +1,3 @@
-"""MDP plan data models and lazy-loaded Python plan execution."""
-
 from __future__ import annotations
 
 from importlib import import_module

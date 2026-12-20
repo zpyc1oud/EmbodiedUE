@@ -1,9 +1,3 @@
-"""Compile declarative observation terms into an ``ObservationPlan``.
-
-Term convenience fields expand in fixed order **scale → clip**: first rescale
-into the target unit, then clip in that unit.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence

@@ -1,5 +1,3 @@
-"""Define the typed Cart-Pole task parameters and YAML configspec loading."""
-
 from __future__ import annotations
 
 import math
@@ -55,8 +53,6 @@ _CARTPOLE_RUNTIME_DEFAULTS: Mapping[str, object] = {
 
 @configspec
 class CartPoleRewardCfg:
-    """Reward scale partition under ``task.reward``."""
-
     alive: float = spec_field(default=MISSING, finite=True)
     terminated: float = spec_field(default=MISSING, finite=True)
     pole_position: float = spec_field(default=MISSING, finite=True)
@@ -66,8 +62,6 @@ class CartPoleRewardCfg:
 
 @configspec
 class CartPoleTaskConfig(DirectTaskConfig):
-    """Single source of truth for Cart-Pole action, termination, timeout, and reward settings."""
-
     state_requirements: tuple[str, ...] = ()
     action_schema: tuple[str, ...] = ()
     max_episode_steps: int = spec_field(default=CARTPOLE_MAX_EPISODE_STEPS, gt=0, integral=True)
@@ -94,7 +88,7 @@ class CartPoleTaskConfig(DirectTaskConfig):
 
 @dataclass(frozen=True, slots=True)
 class CartPoleTrainingConfig(TaskTrainingConfig[CartPoleTaskConfig]):
-    """Hold the asset-library Cart-Pole Robot and YAML task partitions."""
+    pass
 
 
 CartPoleTaskCfg = CartPoleTaskConfig

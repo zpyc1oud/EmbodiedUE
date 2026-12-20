@@ -7,11 +7,6 @@
 
 class UWorld;
 
-/**
- * Concrete bound Chaos batch for synchronized robot slots.
- * Owns slot leases, sim callback lifetime, direct target buffers,
- * and the latest published SI physics frame.
- */
 class UERLROBOT_API FUERLBoundRobotBatch final
 {
 public:

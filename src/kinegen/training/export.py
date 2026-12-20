@@ -1,13 +1,3 @@
-"""Bind RSL-RL ONNX export output with a DirectTask into an .onnx artifact.
-
-Uses ``OnPolicyRunner.export_policy_to_onnx`` directly. Does not traverse weights,
-describe topology, or apply observation normalization (normalization is already
-embedded in the exported ONNX graph).
-
-The DirectTask owns the observation/action plans used by both training and
-deployment, so export reads those plans directly from the bound task.
-"""
-
 from __future__ import annotations
 
 import tempfile

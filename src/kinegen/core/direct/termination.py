@@ -1,5 +1,3 @@
-"""Compose named task termination terms with Gymnasium lifecycle semantics."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -14,8 +12,6 @@ TerminationEvaluator = Callable[[StepContext], torch.Tensor]
 
 @dataclass(frozen=True, slots=True)
 class TerminationTerm:
-    """Declare one named boolean termination term."""
-
     name: str
     time_out: bool
     evaluate: TerminationEvaluator

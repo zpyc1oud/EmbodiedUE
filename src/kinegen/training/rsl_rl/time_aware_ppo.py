@@ -1,5 +1,3 @@
-"""PPO rollout targets for PhantomX's variable physical control interval."""
-
 from __future__ import annotations
 
 import math
@@ -13,8 +11,6 @@ from .fast_ppo import FastPPO
 
 
 class TimeAwarePPO(FastPPO):
-    """Use elapsed simulated time for bootstrap discount and GAE traces."""
-
     gamma: float
     lam: float
 

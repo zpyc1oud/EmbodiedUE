@@ -1,5 +1,3 @@
-"""Define the framework-independent DirectTask contract for direct RL tasks."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -36,8 +34,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class DirectTaskCfg:
-    """Declarative managers that assemble one ManagerBasedTask implementation."""
-
     task: DirectTaskConfig
     actions: ActionCfg
     observations: ObservationCfg
@@ -49,17 +45,6 @@ class DirectTaskCfg:
 
 
 class DirectTask:
-    """Base contract for direct Python tasks without owning a Worker or Bridge connection.
-
-    All task methods use batch-first tensors and stable Slot ordering. The Direct
-    environment compacts invalid or faulted rows out of termination, reward, and
-    metric mathematics, while observation building receives the full batch plus
-    its validity mask. Subclasses implement ``preprocess_actions``,
-    ``build_observations``, ``compute_rewards``, and ``compute_terminations``
-    (or ``termination_terms``) directly; manager-driven tasks inherit from
-    :class:`ManagerBasedTask`.
-    """
-
     def __init__(
         self,
         config: DirectTaskConfig | None = None,

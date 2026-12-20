@@ -1,5 +1,3 @@
-"""Observe the pinned PPO implementation without replacing its mathematics."""
-
 from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
@@ -219,8 +217,8 @@ class _DebugMixin:
 
 
 class DebugPPO(_DebugMixin, PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
-    """Bounded tracing of the standard pinned PPO."""
+    pass
 
 
 class DebugTimeAwarePPO(_DebugMixin, TimeAwarePPO):
-    """Bounded tracing of the physical-time PPO."""
+    pass

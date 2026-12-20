@@ -1,5 +1,3 @@
-"""Implement the synchronous, single-request-in-flight U4 Bridge session."""
-
 from __future__ import annotations
 
 import threading
@@ -55,8 +53,6 @@ from .validation import validate_initialize_description, validate_initialize_res
 
 @dataclass(frozen=True, slots=True)
 class StateTransition:
-    """One legal U4 SocketBridgeSession lifecycle transition."""
-
     source: BridgeState
     event: str
     target: BridgeState
@@ -88,13 +84,6 @@ TERMINAL_STATES: frozenset[BridgeState] = frozenset({BridgeState.FAILED, BridgeS
 
 
 class SocketBridgeSession:
-    """Run one synchronous U4 SocketBridge connection.
-
-    Permit only one request in flight, consume one absolute deadline per
-    exchange, and transition to failure on protocol, timeout, or transport
-    ambiguity instead of retrying the request.
-    """
-
     def __init__(
         self,
         host: str,

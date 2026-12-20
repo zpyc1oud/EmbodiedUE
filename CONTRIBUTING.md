@@ -65,7 +65,7 @@ Never commit `runs/` outputs, credentials, private host paths, or unauthorized t
 ## Contribution workflow
 
 1. **Branch**: Target `main` on a short-lived branch, or `integration/<batch>` for shared UE batch validation.
-2. **Draft -> Ready**: Open a Draft PR with the linked Issue and generated evidence block; move to Ready once required checks for your risk boundary pass.
+2. **Draft to Ready**: Open a Draft PR with the linked Issue and generated evidence block; move to Ready once required checks for your risk boundary pass.
 3. **Validation matrix**:
 
 <a id="contribution-workflow-4-select-validation-by-the-changed-behavior"></a>
@@ -75,7 +75,7 @@ Never commit `runs/` outputs, credentials, private host paths, or unauthorized t
 | Python, CLI, config, tooling | `python scripts/dev.py check static` |
 | Protocol, plans, operators, artifact format | Above + parity corpus + UE Editor build & affected native/E2E tests |
 | UE C++, Chaos physics, plugin content | Windows UE 5.8 Editor build, UE Automation, real UE E2E (`python scripts/dev.py test all --fast`) |
-| Training, export, deployment | Real run -> offline export -> in-game/packaged validation |
+| Training, export, deployment | Real run, offline export, and in-game/packaged validation |
 
 GitHub Actions (`.github/workflows/static-checks.yml`) runs the same checks as `python scripts/dev.py check static` on Ubuntu.
 Windows/UE native builds and Chaos checks remain maintainer/host gates.

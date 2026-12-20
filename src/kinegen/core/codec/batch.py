@@ -1,5 +1,3 @@
-"""Validate and map negotiated U4 binary batch layouts and payloads."""
-
 from __future__ import annotations
 
 import math
@@ -20,16 +18,6 @@ _NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_.]*$")
 
 @dataclass(frozen=True, slots=True)
 class Segment:
-    """Describe one named binary batch segment.
-
-    Attributes:
-        name: Stable protocol field name.
-        dtype: Supported little-endian scalar dtype.
-        shape: Positive tensor shape including the negotiated batch dimension.
-        offset: Eight-byte-aligned byte offset within the payload.
-        byte_length: Exact encoded size of the segment.
-    """
-
     name: str
     dtype: str
     shape: tuple[int, ...]
@@ -39,14 +27,6 @@ class Segment:
 
 @dataclass(frozen=True, slots=True)
 class Layout:
-    """Represent a validated binary layout descriptor.
-
-    The segment tuple is ordered as negotiated and the layout identity is
-    derived from the protocol version, batch size, encoding, and raw descriptor
-    order. A validated Layout may be used to map payload memory without
-    re-negotiating its fields.
-    """
-
     kind: str
     payload_length: int
     layout_id: int
@@ -169,12 +149,6 @@ class Layout:
 
 
 class BatchCodec:
-    """Validate one negotiated binary batch before it reaches task code.
-
-    Validation enforces the negotiated payload length, zero padding, and finite
-    float values before returning segment views to higher layers.
-    """
-
     @staticmethod
     def map_trusted(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
         return _map_segments(layout, payload)

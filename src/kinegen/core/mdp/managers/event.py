@@ -1,5 +1,3 @@
-"""Event manager: startup / reset / interval terms via a Session bridge."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -38,13 +36,6 @@ class _PreparedEventTerm:
 
 
 class EventManager(ManagerBase):
-    """Apply named event terms at startup, reset, or per-Slot intervals.
-
-    Terms never write UE or Task state directly. Callers bind an
-    :class:`EventSessionBridge` so every mutation is staged for Session I/O.
-    Interval timers are sampled independently per term and Slot from ``generator``.
-    """
-
     def __init__(
         self,
         cfg: EventCfg,

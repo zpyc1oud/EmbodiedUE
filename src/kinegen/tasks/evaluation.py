@@ -1,5 +1,3 @@
-"""Small Task-owned evaluation interfaces and generic rollout results."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -12,8 +10,6 @@ import torch
 
 @dataclass(frozen=True, slots=True)
 class EvaluationSummary:
-    """Common rollout facts available to every Task evaluator."""
-
     task_id: str
     checkpoint: Path
     steps: int
@@ -23,8 +19,6 @@ class EvaluationSummary:
 
 
 class TaskEvaluator(Protocol):
-    """Consume rollout data and produce one Task-owned evaluation result."""
-
     def observe(
         self,
         observations: Mapping[str, torch.Tensor],

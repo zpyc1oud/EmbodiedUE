@@ -1,5 +1,3 @@
-"""Define typed batches exchanged by the framework-independent Direct runtime."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -34,14 +32,6 @@ def _thaw_schema_value(value: Any) -> Any:
 
 @dataclass(frozen=True, slots=True)
 class PhysicalCommandBatch:
-    """Store named physical commands produced by one DirectTask step.
-
-    Attributes:
-        values: A fixed mapping from negotiated command names to batch-first
-            tensors. The mapping cannot be replaced after construction, while
-            the tensors remain the caller-owned objects.
-    """
-
     values: Mapping[str, torch.Tensor]
 
     def __post_init__(self) -> None:
@@ -53,17 +43,6 @@ class PhysicalCommandBatch:
 
 @dataclass(frozen=True, slots=True)
 class StateBatch:
-    """Store one Worker state batch plus validity, fault, and episode metadata.
-
-    Attributes:
-        values: Fixed named state fields in stable Slot order. Tensor contents
-            are not cloned by this DTO.
-        state_valid: Boolean validity for each Slot row.
-        slot_fault_code: Worker fault code for each Slot row; zero means no
-            reported fault.
-        episode_index: Worker episode index for each Slot row.
-    """
-
     values: Mapping[str, torch.Tensor]
     state_valid: torch.Tensor
     slot_fault_code: torch.Tensor
@@ -78,44 +57,21 @@ class StateBatch:
 
 @dataclass(frozen=True, slots=True)
 class InitialState(StateBatch):
-    """Store the full-batch State returned by the Initialize transaction.
-
-    The rows establish the baseline before the Session enters Ready; no reset
-    or transition has been applied by the Direct environment.
-    """
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class TransitionState(StateBatch):
-    """Store the State returned by one Step before the environment applies Reset.
-
-    Task termination and reward mathematics must use these pre-reset values,
-    including values from rows that will be reset before the next observation.
-    """
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class PostResetState(StateBatch):
-    """Store the State returned after the environment resets selected Slots.
-
-    Values for selected rows describe the new episode, while unselected rows
-    retain their current episode and remain aligned with the full Slot batch.
-    """
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class TerminationResult:
-    """Store task-owned termination and timeout masks for a batch.
-
-    Attributes:
-        terminated: Boolean task termination mask, one value per compact valid
-            context row.
-        truncated: Boolean timeout or external-limit mask in the same row order.
-        reason: Optional metric-like mapping explaining the task decision; it is
-            mapping-immutable after construction but its tensor values are not
-            cloned.
-    """
-
     terminated: torch.Tensor
     truncated: torch.Tensor
     reason: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
@@ -126,26 +82,6 @@ class TerminationResult:
 
 @dataclass(frozen=True, slots=True)
 class StepContext:
-    """Provide transition data to pure, batch-oriented Task methods.
-
-    All tensors use the compact valid-row order selected by the Direct
-    environment. ``transition_state`` is pre-reset data; Task methods must not
-    infer that a row has already been reset.
-
-    Attributes:
-        raw_state: Named state immediately before the Worker step.
-        previous_policy_actions: Policy output used for the preceding transition.
-        policy_actions: Policy output aligned with the compact rows.
-        physical_command: Physical commands generated for those rows.
-        transition_state: Named pre-reset state returned by the Worker step.
-        state_valid: Validity mask for the compact rows.
-        slot_fault_code: Fault metadata retained for diagnostics.
-        episode_steps: Python episode lengths after the transition.
-        transition_dt: Physical seconds completed by this transition.
-        slot_ids: Stable Slot IDs for compact rows, or ``None`` for direct callers.
-        episode_elapsed_s: Per-row simulated seconds including the completed transition.
-    """
-
     raw_state: Mapping[str, torch.Tensor]
     previous_policy_actions: torch.Tensor
     policy_actions: torch.Tensor
@@ -167,15 +103,6 @@ class StepContext:
 
 @dataclass(frozen=True, slots=True)
 class SessionSchema:
-    """Store the schema request sent by a Direct environment during initialization.
-
-    Attributes:
-        state_requirements: Ordered typed descriptors for raw Worker state fields.
-        action_schema: Ordered typed descriptors for physical command fields.
-            Nested mappings and sequences are frozen so the request identity
-            cannot change after negotiation begins.
-    """
-
     state_requirements: tuple[Mapping[str, Any], ...]
     action_schema: tuple[Mapping[str, Any], ...]
 
@@ -197,8 +124,6 @@ class SessionSchema:
 
 
 class TrainingDebugSink(Protocol):
-    """Consume observations without changing the environment or random state."""
-
     def captures(self, step: int) -> bool: ...
 
     def record(self, stage: str, step: int, values: Mapping[str, object]) -> None: ...

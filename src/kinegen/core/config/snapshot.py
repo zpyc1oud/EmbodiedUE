@@ -1,5 +1,3 @@
-"""Versioned YAML serialization for resolved Run configuration snapshots."""
-
 from __future__ import annotations
 
 import math

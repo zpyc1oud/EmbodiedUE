@@ -1,5 +1,3 @@
-"""Resolve and initialize the repository-local Unreal Engine 5.8 host configuration."""
-
 from __future__ import annotations
 
 import json
@@ -69,8 +67,6 @@ def _is_valid_ue_root(ue_root: Path) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class HostProfile:
-    """Selected host paths and their provenance; no runtime readiness is implied."""
-
     ue_root: Path
     ue_executable: Path
     project: Path

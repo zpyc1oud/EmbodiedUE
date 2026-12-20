@@ -1,5 +1,3 @@
-"""Expose Worker process lifecycle primitives."""
-
 from .direct import UEWorkerSession
 from .multi_worker import MultiWorkerDirectSession
 from .process import ProcessHandle, WorkerOwnership, WorkerProcessController

@@ -1,5 +1,3 @@
-"""Unitree Go2 DirectTask, velocity command source, MDP terms, and evaluator."""
-
 from __future__ import annotations
 
 import math
@@ -90,8 +88,6 @@ def _require_base_pose(raw_state: Mapping[str, torch.Tensor]) -> torch.Tensor:
 
 @dataclass(slots=True)
 class Go2VelocityCommandSource:
-    """Isaac-Lab-matched uniform velocity and heading command channel for Go2."""
-
     config: Go2CommandConfig
     batch_size: int
     device: str | torch.device = "cpu"
@@ -196,8 +192,6 @@ class Go2VelocityCommandSource:
 
 @dataclass(slots=True)
 class _Go2StepTrackers:
-    """Mutable per-slot contact air-time and previous joint velocity state."""
-
     batch_size: int
     device: str | torch.device
     num_joints: int = len(GO2_JOINTS)
@@ -330,7 +324,6 @@ def _feet_air_time_reward(
 def build_go2_observation_cfg(
     robot_spec: RobotSpec, noise: Go2ObservationNoiseConfig | None = None, *, rough: bool = False
 ) -> ObservationCfg:
-    """Build Go2's 48-D flat or 235-D rough observation graph."""
 
     defaults_by_joint = {joint.name: joint.default_position for joint in robot_spec.topology.joints}
     defaults_by_joint.update({actuator.joint: actuator.default_pos for actuator in robot_spec.actuators})
@@ -409,7 +402,6 @@ def build_go2_walk_cfg(
     *,
     trackers: _Go2StepTrackers,
 ) -> DirectTaskCfg:
-    """Build Go2's flat-ground velocity-tracking DirectTaskCfg."""
 
     base = RobotEntityCfg(body_names="base")
     rew = params.reward
@@ -534,8 +526,6 @@ def build_go2_walk_cfg(
 
 
 class Go2Task(ManagerBasedTask):
-    """Unitree Go2 locomotion DirectTask with Isaac-Lab-matched commands and metrics."""
-
     def __init__(
         self,
         resolved_params: Go2TaskConfig,
@@ -609,7 +599,6 @@ class Go2Task(ManagerBasedTask):
 
     def compute_rewards(self, context: StepContext, terminations: TerminationResult) -> torch.Tensor:
         rewards = super().compute_rewards(context, terminations)
-        # Update air-time & previous joint velocity after reward evaluation for this step.
         dt = float(context.transition_dt if context.transition_dt is not None else self._control_dt)
         forces = _foot_forces(context.transition_state)
         in_contact = forces > self.go2_config.foot_contact_force_threshold
@@ -678,8 +667,6 @@ class Go2Task(ManagerBasedTask):
 
 @dataclass(frozen=True, slots=True)
 class Go2EvaluationResult:
-    """Summary of Go2 velocity tracking and survival during rollout evaluation."""
-
     task_id: str
     checkpoint: Path
     steps: int
@@ -695,8 +682,6 @@ class Go2EvaluationResult:
 
 @final
 class Go2Evaluator(TaskEvaluator):
-    """Aggregate Go2 tracking errors and stability metrics."""
-
     def __init__(self, sample_hz: float) -> None:
         self._sample_hz = sample_hz
         self._measured_s = 0.0
@@ -758,7 +743,6 @@ class Go2Evaluator(TaskEvaluator):
 
 
 def format_go2_evaluation(result: Any) -> str:
-    """Format a Go2EvaluationResult for CLI verification output."""
 
     typed = cast(Go2EvaluationResult, result)
     return (

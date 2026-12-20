@@ -9,13 +9,6 @@
 #include "UERLPolicyPlanRuntime.h"
 #include "UERLSkeletalMeshRobotRuntime.h"
 
-/**
- * Controller config: artifact + asset + world placement only.
- *
- * Intentionally has no actuator or observation enumeration fields — those are
- * derived from the artifact's plans and ``robot_runtime`` segment so misuse
- * cannot be expressed.
- */
 struct UERLPOLICY_API FUERLPolicyControllerConfig
 {
 	FString ArtifactPath;
@@ -23,26 +16,19 @@ struct UERLPOLICY_API FUERLPolicyControllerConfig
 	FVector GroundOrigin = FVector::ZeroVector;
 	FVector GroundNormal = FVector::UpVector;
 	TArray<TWeakObjectPtr<AActor>> TerrainQueryActors;
-	/** Host actor excluded from deployment pose-reset probes. */
 	TWeakObjectPtr<AActor> GroundQueryIgnoreActor;
 	double InitialRootHeightMeters = 0.0;
-	/** When true, claim an authored SkeletalMesh on the owner. */
 	bool bClaimAuthoredActor = false;
-	/** Direct runtime owner mesh; null preserves provider search behavior. */
 	USkeletalMeshComponent* ClaimedMesh = nullptr;
-	/** Spawn placement supplied by a component owner. */
 	FTransform PlacementTransform = FTransform::Identity;
 	bool bHasPlacementTransform = false;
 	ECollisionChannel GroundTraceChannel = ECC_WorldStatic;
 	bool bPreserveAuthoredCollisionProfile = true;
 };
 
-/** Timing for one completed control window and its last solver sub-step. */
 struct UERLPOLICY_API FUERLControlTiming
 {
-	/** Current completed-window duration, clamped only for policy observation. */
 	double ObservationDtSeconds = 0.0;
-	/** Completed solver dt for contact forces; zero for a pre-physics bootstrap. */
 	double LastSolverStepSeconds = 0.0;
 
 	bool IsValid(bool bBootstrap = false) const
@@ -54,7 +40,6 @@ struct UERLPOLICY_API FUERLControlTiming
 };
 
 #if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
-/** Aligned control-step snapshot emitted to C++ internal trace probes only (not reflected to Blueprint). */
 struct UERLPOLICY_API FUERLPolicyStepTrace
 {
 	double ObservationDtSeconds = 0.0;
@@ -71,10 +56,6 @@ struct UERLPOLICY_API FUERLPolicyStepTrace
 };
 #endif
 
-/**
- * Robot-agnostic UE host adapter bridging FUERLSkeletalMeshRobotRuntime
- * to the UWorld-free FUERLPolicyCore stepping engine.
- */
 class UERLPOLICY_API FUERLPolicyController
 {
 public:
@@ -85,7 +66,6 @@ public:
 	FUERLPolicyController& operator=(const FUERLPolicyController&) = delete;
 
 	bool Initialize(UWorld& World, const FUERLPolicyControllerConfig& Config, FString& OutError);
-	/** Initialize from cooked asset bytes; no source .onnx file is required. */
 	bool InitializeFromBytes(
 		UWorld& World,
 		TConstArrayView<uint8> ArtifactBytes,
@@ -93,7 +73,6 @@ public:
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr);
 
-	/** Atomically hot-swap to a new policy artifact on the live robot without resetting physics pose. */
 	bool HotSwap(
 		UWorld& World,
 		TConstArrayView<uint8> NewArtifactBytes,
@@ -101,7 +80,6 @@ public:
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr);
 
-	/** One control step. Missing command channels error; optionally retain snapshot-only inputs. */
 	bool Step(
 		const FUERLPolicyCommands& Commands,
 		const FUERLControlTiming& Timing,
@@ -110,35 +88,25 @@ public:
 		bool bBootstrap = false,
 		const TFunctionRef<bool(TArray<float>&, FString&)>* TargetModifier = nullptr);
 
-	/** Scale actuator gains/effort limits in [0, 2]; 1.0 bypasses, 0.0 is free ragdoll. */
 	bool SetTorqueScale(float Scale, FString& OutError);
 	float GetTorqueScale() const { return CurrentTorqueScale; }
 
-	/** Clear previous-action / working buffers; robot pose is left to the host. */
 	void Reset();
-	/** Release spawned/claimed robot resources while retaining no running state. */
 	void Shutdown();
-	/** Reset the live robot pose to the runtime reference pose. */
 	bool ResetToReferencePose(FString& OutError);
 
-	/** Current raw robot state for host command math (e.g. pursuit). */
 	bool CollectState(TArray<float>& OutState, FString& OutError) const;
-	/** Live robot Actor transform after Start (spawned Slot owner or claimed owner). */
 	bool GetRobotTransform(FTransform& OutTransform, FString& OutError) const;
-	/** Controlled mesh for explicit physics sync; null for the spawned path. */
 	USkeletalMeshComponent* GetControlledMeshComponent() const
 	{
 		return Robot.GetControlledMeshComponent();
 	}
-	/** Read the World solver clock associated with the initialized Robot. */
 	bool ReadCompletedSolverClock(FUERLSolverClockSnapshot& OutClock, FString& OutError) const
 	{
 		return Robot.ReadCompletedSolverClock(OutClock, OutError);
 	}
 
-	/** Artifact-required command channels and widths for host self-check. */
 	const TArray<FUERLPolicyCommandChannel>& RequiredCommands() const;
-	/** Timing consumed by the most recent successful control step. */
 	const FUERLControlTiming& LastControlTiming() const { return LastTiming; }
 	const FUERLPolicyArtifactTiming& ActiveTiming() const;
 	const FUERLPolicyArtifact& ActiveArtifact() const;
@@ -147,20 +115,16 @@ public:
 	bool IsFixedBase() const { return Robot.IsFixedBase(); }
 	double LastInferenceTimeMs() const { return LastInferenceMilliseconds; }
 
-	/** State field layout matching ``CollectState`` (same order as observation plan requirements). */
 	const TArray<FUERLFieldDescriptor>& GetSelectedStateFields() const;
 	const TArray<float>& LastRawState() const;
 	const TArray<float>& LastObservation() const;
-	/** Empty after steps that did not request diagnostic capture. */
 	const TArray<float>& LastPreviousAction() const { return LastPreviousActionInput; }
 	const TArray<float>& LastAction() const;
 	const TArray<float>& LastActuatorTargets() const;
-	/** Empty after steps that did not request diagnostic capture. */
 	const TMap<FName, TArray<float>>& LastCommands() const { return LastStepCommands; }
 
 #if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
 	using FTraceStepCallback = TFunction<void(const FUERLPolicyStepTrace&)>;
-	/** Attach or clear an internal C++ step trace probe (preserved across Reset, cleared on Shutdown). */
 	void SetTraceStepCallback(FTraceStepCallback InCallback);
 	bool HasTraceStepCallback() const { return static_cast<bool>(TraceStepCallback); }
 #endif

@@ -1,5 +1,3 @@
-"""Resolve policy actions into one indexed generic-robot target field."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

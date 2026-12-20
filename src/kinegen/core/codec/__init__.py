@@ -1,5 +1,3 @@
-"""Expose the generic U4 SocketBridge codec boundary."""
-
 from ...errors import BridgeProtocolError
 from .batch import BatchCodec, Layout, Segment
 from .frames import (

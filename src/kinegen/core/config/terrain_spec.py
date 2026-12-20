@@ -1,5 +1,3 @@
-"""Declarative terrain profiles for the Worker environment."""
-
 from __future__ import annotations
 
 import math
@@ -15,8 +13,6 @@ _PERLIN_KEYS = frozenset({"perlin_scale", "perlin_octaves", "perlin_persistence"
 
 @configspec
 class TerrainHeightfieldParamsCfg:
-    """Heightfield tier params; ``noise_range`` uses configspec ``ordered=True``."""
-
     noise_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
     noise_step: float = spec_field(default=MISSING, gt=0.0, finite=True)
     horizontal_scale: float = spec_field(default=MISSING, gt=0.0, finite=True)
@@ -26,8 +22,6 @@ class TerrainHeightfieldParamsCfg:
 
 @configspec
 class TerrainBoxesRandomGridParamsCfg:
-    """Parameters for box tiers with an explicit random-grid generator."""
-
     grid_width: float = spec_field(default=MISSING, gt=0.0, finite=True)
     grid_height_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
     holes: bool = spec_field(default=MISSING)
@@ -37,8 +31,6 @@ class TerrainBoxesRandomGridParamsCfg:
 
 @configspec
 class TerrainBoxesGridParamsCfg:
-    """Boxes grid params without an explicit generator tag."""
-
     grid_width: float = spec_field(default=MISSING, gt=0.0, finite=True)
     grid_height_range: tuple[float, float] = spec_field(default=MISSING, ordered=True)
     holes: bool = spec_field(default=MISSING)
@@ -46,8 +38,6 @@ class TerrainBoxesGridParamsCfg:
 
 @configspec
 class TerrainPerlinParamsCfg:
-    """Optional continuous Perlin source shared by mesh and box terrain."""
-
     perlin_scale: float = spec_field(default=MISSING, gt=0.0, finite=True)
     perlin_octaves: int = spec_field(default=MISSING, ge=1, le=8, integral=True)
     perlin_persistence: float = spec_field(default=MISSING, gt=0.0, le=1.0, finite=True)
@@ -56,8 +46,6 @@ class TerrainPerlinParamsCfg:
 
 @configspec
 class TerrainTierCfg:
-    """One curriculum tier inside a terrain profile."""
-
     level: int = spec_field(default=MISSING, ge=0, integral=True)
     primitive: Literal["plane", "heightfield", "boxes"] = spec_field(default=MISSING)
     seed: str = spec_field(default=MISSING, min_length=1)
@@ -67,8 +55,6 @@ class TerrainTierCfg:
 
 @configspec
 class TerrainCfg:
-    """Python-owned terrain document validated at the YAML boundary."""
-
     num_levels: int = spec_field(default=MISSING, gt=0, le=65535, integral=True)
     cell_size: tuple[float, float] = spec_field(default=MISSING, item_gt=0.0)
     border_width: float = spec_field(default=MISSING, ge=0.0, finite=True)

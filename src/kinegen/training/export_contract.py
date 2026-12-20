@@ -1,5 +1,3 @@
-"""Persist and reload compiled task export contracts for offline .onnx export."""
-
 from __future__ import annotations
 
 import os
@@ -82,8 +80,6 @@ class ActorRecipe:
 
 @dataclass(frozen=True, slots=True)
 class ExportContract:
-    """Resolved plans, input contract, and tensor widths needed for offline export."""
-
     task_id: str
     robot_id: str
     observation_plan: ObservationPlan

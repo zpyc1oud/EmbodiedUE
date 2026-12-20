@@ -1,5 +1,3 @@
-"""Built-in Unitree Go2 Robot asset declaration."""
-
 from __future__ import annotations
 
 import math

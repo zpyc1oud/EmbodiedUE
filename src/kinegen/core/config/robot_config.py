@@ -1,5 +1,3 @@
-"""Parse YAML RobotConfig declarations into immutable Python semantics."""
-
 from __future__ import annotations
 
 import hashlib
@@ -29,8 +27,6 @@ def actuator_unit(coordinate: str, target_mode: str) -> str:
 
 
 class ObsType(StrEnum):
-    """Enumerate the closed observation-quantity list."""
-
     JOINT_POSITION = "joint_position"
     JOINT_VELOCITY = "joint_velocity"
     BODY_POSE = "body_pose"
@@ -43,8 +39,6 @@ class ObsType(StrEnum):
 
 
 class ResetTargetType(StrEnum):
-    """Enumerate explicit Robot reset targets."""
-
     JOINT_POSITION = "joint_position"
     JOINT_VELOCITY = "joint_velocity"
     ROOT_POSE = "root_pose"
@@ -53,8 +47,6 @@ class ResetTargetType(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ActuatorConfig:
-    """Declare one unified actuator."""
-
     joint: str
     target_mode: str
     coordinate: str
@@ -75,8 +67,6 @@ class ActuatorConfig:
 
 @dataclass(frozen=True, slots=True)
 class ObservationConfig:
-    """Declare one observation with an explicit joint or body target."""
-
     type: ObsType
     target: str
     target_kind: str
@@ -84,13 +74,6 @@ class ObservationConfig:
 
 @dataclass(frozen=True, slots=True)
 class ResetTarget:
-    """Declare one explicit reset target and its SI distribution.
-
-    Joint distributions are offsets from the bound RobotSpec reference. Root
-    pose vectors use ``[x, y, z, qx, qy, qz, qw]`` and root velocity vectors
-    use ``[vx, vy, vz, wx, wy, wz]`` as absolute Slot-local values.
-    """
-
     target_type: ResetTargetType
     joint: str | None
     distribution_type: str
@@ -113,8 +96,6 @@ class ResetTarget:
 
 @dataclass(frozen=True, slots=True)
 class ResetConfig:
-    """Declare explicit Robot reset distributions."""
-
     distributions: tuple[ResetTarget, ...]
 
     def sample(
@@ -154,8 +135,6 @@ def _stable_reset_seed(seed: int, episode_index: int, slot_id: int, stream_id: s
 
 @dataclass(frozen=True, slots=True)
 class RobotConfig:
-    """Hold parsed, validated Robot semantics."""
-
     actuators: tuple[ActuatorConfig, ...]
     observations: tuple[ObservationConfig, ...]
     reset: ResetConfig

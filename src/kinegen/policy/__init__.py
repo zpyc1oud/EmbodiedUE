@@ -1,5 +1,3 @@
-"""Policy artifact and deployment types (independent of training)."""
-
 from .artifact import (
     ARTIFACT_FORMAT_VERSION,
     POLICY_METADATA_KEY,

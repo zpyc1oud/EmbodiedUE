@@ -1,5 +1,3 @@
-"""Resolve continuation from a saved Run and explain permitted changes."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -42,8 +40,6 @@ class ConfigChange:
 
 @dataclass(frozen=True, slots=True)
 class Continuation:
-    """One checkpoint and its captured configuration, independent of host selection."""
-
     directory: Path
     checkpoint: Path
     source: RunConfigSource

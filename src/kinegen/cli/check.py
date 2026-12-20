@@ -1,5 +1,3 @@
-"""Run pure-Python preflight checks for registered Tasks."""
-
 from __future__ import annotations
 
 import argparse
@@ -19,7 +17,7 @@ from .host_check import add_host_arguments, run_host_check
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run UE-RL preflight checks without starting Unreal Engine.")
+    parser = argparse.ArgumentParser(description="Run KineGen preflight checks without starting Unreal Engine.")
     subparsers = parser.add_subparsers(dest="kind", required=True)
     task_parser = subparsers.add_parser("task", help="check one registered Task")
     task_parser.add_argument("task_id", help="Registered Task ID.")

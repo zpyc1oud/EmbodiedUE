@@ -5,12 +5,6 @@
 #include "UERLPolicyNetwork.h"
 #include "UERLPolicyPlanRuntime.h"
 
-/**
- * Host-supplied command channel values for one control step.
- *
- * Channels are declared by the observation plan's ``command`` operators.
- * Missing or wrong-width channels fail ``Evaluate``/``Step`` — never silent zero-fill.
- */
 struct UERLPOLICY_API FUERLPolicyCommands
 {
 	void Set(FName Channel, TConstArrayView<float> Values);
@@ -21,20 +15,12 @@ private:
 	TMap<FName, TArray<float>> Channels;
 };
 
-/** One required host command channel (name + width) derived from the artifact. */
 struct UERLPOLICY_API FUERLPolicyCommandChannel
 {
 	FName Name;
 	int32 Width = 0;
 };
 
-/**
- * Pure, UWorld-free policy execution core:
- * raw state + commands -> observation plan -> NNE -> action plan -> actuation targets.
- *
- * Keeps zero UWorld / AActor / USkeletalMeshComponent dependencies so host
- * controllers and pure in-memory unit tests share the exact same stepping engine.
- */
 struct UERLPOLICY_API FUERLPolicyCore
 {
 	FUERLPolicyCore() = default;
@@ -56,20 +42,14 @@ struct UERLPOLICY_API FUERLPolicyCore
 	TArray<float> Targets;
 	TArray<float> PreviousAction;
 
-	/** Load an ONNX policy directly from memory without touching UE worlds or actors. */
 	bool LoadArtifactFromBytes(TConstArrayView<uint8> ArtifactBytes, FString& OutError);
 
-	/** Compile network, observation plan, and action plan against AvailableStateFields and ActuatorCount. */
 	bool Compile(
 		const TArray<FUERLFieldDescriptor>& AvailableStateFields,
 		int32 ActuatorCount,
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr);
 
-	/**
-	 * Execute observation plan -> network inference -> action plan using current RawState.
-	 * Does not advance PreviousAction (call CommitActionHistory() once targets are accepted).
-	 */
 	bool Evaluate(
 		const FUERLPolicyCommands& Commands,
 		double ObservationDtSeconds,
@@ -79,10 +59,6 @@ struct UERLPOLICY_API FUERLPolicyCore
 		double& InOutInferenceMs,
 		FString& OutError);
 
-	/**
-	 * Pure in-memory one-shot step: validates & copies InRawState, runs Evaluate(),
-	 * and commits PreviousAction = Action on success.
-	 */
 	bool Step(
 		TConstArrayView<float> InRawState,
 		const FUERLPolicyCommands& Commands,
@@ -90,17 +66,12 @@ struct UERLPOLICY_API FUERLPolicyCore
 		double EpisodeElapsedSeconds,
 		FString& OutError);
 
-	/** Commit the latest evaluated Action into PreviousAction for the next control step. */
 	void CommitActionHistory();
 
 	void ClearHistoryBuffers();
 	void Reset();
 };
 
-/**
- * Pure, UWorld-free smoothstep scalar ramp shared by UERLPolicyRuntimeHost
- * for action-blend weight and actuator-strength scaling.
- */
 struct UERLPOLICY_API FUERLScalarBlendRamp
 {
 	void Reset(float InitialValue);
@@ -121,9 +92,6 @@ private:
 	float LastSyncedProperty = 1.0f;
 };
 
-/**
- * Pure, UWorld-free per-channel command age tracker and one-shot timeout detector.
- */
 struct UERLPOLICY_API FUERLCommandTimeoutTracker
 {
 	void Reset();
@@ -131,7 +99,6 @@ struct UERLPOLICY_API FUERLCommandTimeoutTracker
 	void TouchChannel(FName ChannelName);
 	void RemoveChannel(FName ChannelName);
 
-	/** Advance all tracked channel ages and return channels newly exceeding TimeoutSeconds. */
 	TArray<TPair<FName, double>> Advance(double DeltaSeconds, float TimeoutSeconds);
 
 	double GetAge(FName ChannelName) const;
@@ -142,9 +109,6 @@ private:
 	TSet<FName> TimedOutChannels;
 };
 
-/**
- * Pure, UWorld-free solver-clock accumulator and decimation-window gate.
- */
 struct UERLPOLICY_API FUERLControlStepAccumulator
 {
 	enum class EClockAdvanceStatus : uint8
@@ -182,10 +146,8 @@ private:
 	double AccumulatedGameSeconds = 0.0;
 };
 
-/** Convert a UE-unit scalar command value (cm, cm/s, deg, deg/s) into SI units (m, m/s, rad, rad/s). */
 UERLPOLICY_API float ConvertUERLValueUEToSI(float ValueUE, FName SIUnit);
 
-/** Evaluate default tilt-angle and ground-clearance fall conditions without UWorld/UObject dependencies. */
 UERLPOLICY_API bool EvaluateUERLDefaultFallCondition(
 	bool bHasRootPose,
 	bool bHasGroundClearance,
@@ -195,13 +157,11 @@ UERLPOLICY_API bool EvaluateUERLDefaultFallCondition(
 	float MinBodyClearanceCm,
 	FString& OutReason);
 
-/** Validate that every element in Values is finite (neither NaN nor Inf). */
 UERLPOLICY_API bool ValidateUERLFiniteValues(
 	TConstArrayView<float> Values,
 	const TCHAR* Label,
 	FString& OutError);
 
-/** Lerp InOutTargets from Baseline toward InOutTargets by ActionWeight. */
 UERLPOLICY_API void BlendUERLTargetsWithBaseline(
 	TConstArrayView<float> Baseline,
 	TArrayView<float> InOutTargets,

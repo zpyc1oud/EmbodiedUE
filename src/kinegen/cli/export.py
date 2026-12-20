@@ -1,5 +1,3 @@
-"""Export a trained RSL-RL checkpoint offline into an .onnx policy artifact."""
-
 from __future__ import annotations
 
 import argparse

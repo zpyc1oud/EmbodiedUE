@@ -14,6 +14,5 @@ namespace UERLSharedMap
 	UERLWORKER_API extern const FName TraceStartZ;
 	UERLWORKER_API extern const FName TraceDepth;
 
-	/** Create the built-in Environment that places Slots on one loaded World map. */
 	UERLWORKER_API TSharedRef<IUERLEnvironmentFactory> MakeFactory();
 }

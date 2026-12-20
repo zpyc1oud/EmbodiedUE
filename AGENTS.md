@@ -13,7 +13,7 @@ Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`
 
 ## Deterministic verification gates
 
-All architectural boundaries (11 rules: plugin split, Build.cs closure, robot hardcode ban, plugin asset refs, Python package direction, stale-surface ban, operator parity, Chaos confinement, escape-hatch ratchet, C++ header hygiene, Blueprint `Category=`) are enforced mechanically by `python scripts/dev.py check boundaries`.
+All architectural boundaries (11 rules: plugin split, Build.cs closure, robot hardcode ban, plugin asset refs, Python package direction, stale-CLI/format ban, operator parity, Chaos confinement, escape-hatch cap, C++ header hygiene, Blueprint `Category=`) are enforced mechanically by `python scripts/dev.py check boundaries`.
 
 1. **Select minimal impacted tests from `git diff`**:
    ```powershell

@@ -1,5 +1,3 @@
-"""Task-agnostic metric helpers for training logs (not deploy/export)."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

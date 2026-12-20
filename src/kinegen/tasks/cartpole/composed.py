@@ -1,5 +1,3 @@
-"""Build CartPole ``DirectTaskCfg`` from typed task parameters + RobotSpec."""
-
 from __future__ import annotations
 
 from kinegen.core.config.entity import RobotEntityCfg

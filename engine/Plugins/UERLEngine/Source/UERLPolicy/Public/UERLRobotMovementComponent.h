@@ -12,7 +12,6 @@
 class FUERLPolicyRuntimeHost;
 class USkeletalMeshComponent;
 
-/** Inputs for the pure UE-unit locomotion bridge (exposed for deterministic unit testing). */
 struct UERLPOLICY_API FUERLLocomotionBridgeInput
 {
 	FVector DesiredWorldMove = FVector::ZeroVector;
@@ -31,7 +30,6 @@ struct UERLPOLICY_API FUERLLocomotionBridgeInput
 	float ManualYawRateDegPerSec = 0.0f;
 };
 
-/** Output of the locomotion bridge in UE-native units (cm/s, deg/s). */
 struct UERLPOLICY_API FUERLLocomotionCommandUE
 {
 	float ForwardCmPerSec = 0.0f;
@@ -57,11 +55,9 @@ public:
 	UUERLRobotMovementComponent();
 	virtual ~UUERLRobotMovementComponent() override;
 
-
 	/** Policy DataAsset loaded on Activate. With bAutoActivate=true, the robot stands and balances with zero BeginPlay code. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior")
 	TObjectPtr<UUERLPolicyAsset> DefaultBehavior = nullptr;
-
 
 	/** How locomotion commands are sourced (StandardMovement consumes AddMovementInput/AI pathing; Manual uses explicit calls). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion")
@@ -92,7 +88,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion", meta = (Units = "deg", ClampMin = "45.0", ClampMax = "180.0"))
 	float ReverseAngleThreshold = 135.0f;
 
-
 	/** Trace channel used for ground clearance, terrain scan, foot support, and pose reset queries. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground")
 	TEnumAsByte<ETraceTypeQuery> GroundTraceChannel = TraceTypeQuery1;
@@ -100,7 +95,6 @@ public:
 	/** Actuator gain/effort scale in [0, 2]. 1.0 is trained strength; 0.0 releases joints into free ragdoll. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics & Ground", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float ActuatorStrengthScale = 1.0f;
-
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (AdvancedDisplay))
 	bool bEnableFallDetection = false;
@@ -125,7 +119,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Events", meta = (EditCondition = "bEnableContactEvents", AdvancedDisplay))
 	TArray<FName> MonitoredBones;
 
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", meta = (ClampMin = "0.0", ClampMax = "1.0", AdvancedDisplay))
 	float ActionBlendWeight = 1.0f;
 
@@ -138,7 +131,6 @@ public:
 	/** When true, promote physics timing warnings/instability risks to hard activation failures. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", meta = (AdvancedDisplay))
 	bool bStrictPhysicsTimingCheck = false;
-
 
 	UPROPERTY(BlueprintAssignable, Category = "Robot|Events")
 	FUERLRobotFallenSignature OnRobotFallen;
@@ -157,7 +149,6 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Robot|Events")
 	FUERLRobotCommandTimeoutSignature OnCommandTimeout;
-
 
 	/** Hot-swap to another policy targeting the same SkeletalMesh topology. */
 	UFUNCTION(BlueprintCallable, Category = "Robot|Behavior")
@@ -224,16 +215,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Robot|Locomotion")
 	float GetEffectiveMaxTurnRate() const;
 
-	/** Pure UE-unit locomotion bridge helper exposed for direct deterministic testing. */
 	static FUERLLocomotionCommandUE ComputeLocomotionCommandUE(const FUERLLocomotionBridgeInput& Input);
 
-	/** Latest smoothed target locomotion command in UE-native units (cm/s, deg/s). */
 	FUERLLocomotionCommandUE GetCurrentLocomotionCommandUE() const { return SmoothedCommandUE; }
 
-	/** Non-reflected C++ controller access for internal trace hooks and diagnostics. */
 	FUERLPolicyController& GetPolicyController();
 	const FUERLPolicyController& GetPolicyController() const;
-
 
 	virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	virtual void SetComponentTickEnabled(bool bEnabled) override;

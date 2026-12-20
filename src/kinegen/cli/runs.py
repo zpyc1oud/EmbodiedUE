@@ -1,5 +1,3 @@
-"""List training Runs and the checkpoint each one can resume from."""
-
 from __future__ import annotations
 
 import argparse
@@ -8,7 +6,7 @@ from pathlib import Path
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="List UE-RL training Runs without starting Unreal Engine.")
+    parser = argparse.ArgumentParser(description="List KineGen training Runs without starting Unreal Engine.")
     parser.add_argument("--task", help="Keep Runs for this Task ID.")
     parser.add_argument("--root", type=Path, default=Path("runs"), help="Directory that contains Runs.")
     parser.add_argument("--json", action="store_true", help="Print stable JSON instead of a table.")

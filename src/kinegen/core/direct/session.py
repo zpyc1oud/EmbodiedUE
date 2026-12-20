@@ -1,5 +1,3 @@
-"""Define the typed Session seam consumed by the framework-independent Direct environment."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -14,13 +12,6 @@ from .types import InitialState, PhysicalCommandBatch, PostResetState, SessionSc
 
 
 class DirectSession(Protocol):
-    """Define the typed Worker operations required by ``KineGenDirectEnv``.
-
-    Implementations expose one stable batch with ``num_slots`` rows. Lifecycle
-    calls follow Initialize, Ready, initial Reset, Step/Reset, and Close order;
-    the environment owns the decision of which rows to reset.
-    """
-
     num_slots: int
 
     @property

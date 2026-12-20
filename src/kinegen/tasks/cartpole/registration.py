@@ -1,5 +1,3 @@
-"""Provide the explicit Cart-Pole Task registration and per-Run factories."""
-
 from __future__ import annotations
 
 from ...core.config import LoggingConfig, RslRlRunnerConfig, SessionConfig, WorkerConfig

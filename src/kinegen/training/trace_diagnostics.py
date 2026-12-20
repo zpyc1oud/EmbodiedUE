@@ -1,5 +1,3 @@
-"""Compute read-only learning diagnostics from single-Slot Task traces."""
-
 from __future__ import annotations
 
 import math

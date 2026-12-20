@@ -1,5 +1,3 @@
-"""Declarative MDP term configuration used by managers."""
-
 from __future__ import annotations
 
 import math
@@ -13,8 +11,6 @@ from kinegen.errors import ConfigError
 
 @configspec
 class UniformNoiseCfg:
-    """Training-only uniform noise applied to an observation term."""
-
     n_min: float = -1.0
     n_max: float = 1.0
     operation: Literal["add", "scale", "abs"] = "add"
@@ -36,8 +32,6 @@ class UniformNoiseCfg:
 
 @configspec
 class GaussianNoiseCfg:
-    """Training-only Gaussian noise applied to an observation term."""
-
     mean: float = 0.0
     std: float = 1.0
     operation: Literal["add", "scale", "abs"] = "add"
@@ -62,8 +56,6 @@ ObsNoiseCfg = UniformNoiseCfg | GaussianNoiseCfg
 
 @configspec
 class DoneTermCfg:
-    """One named termination term with optional assemble-time params."""
-
     func: Any = MISSING
     time_out: bool = False
     params: dict[str, Any] = field(default_factory=dict)
@@ -71,15 +63,11 @@ class DoneTermCfg:
 
 @configspec
 class TerminationCfg:
-    """Named termination terms consumed by ``TerminationManager``."""
-
     terms: dict[str, DoneTermCfg] = MISSING
 
 
 @configspec
 class RewTermCfg:
-    """One named reward term with weight and assemble-time params."""
-
     func: Any = MISSING
     weight: float = MISSING
     params: dict[str, Any] = field(default_factory=dict)
@@ -89,16 +77,12 @@ class RewTermCfg:
 
 @configspec
 class RewardCfg:
-    """Named reward terms consumed by ``RewardManager``."""
-
     terms: dict[str, RewTermCfg] = MISSING
     reference_dt_s: float | None = None
 
 
 @configspec
 class ActionTermCfg:
-    """One named action term compiled into the shared action plan."""
-
     entity: RobotEntityCfg = MISSING
     target_mode: Literal["position", "effort"] = "position"
     clip: tuple[float, float] | None = (-1.0, 1.0)
@@ -108,21 +92,11 @@ class ActionTermCfg:
 
 @configspec
 class ActionCfg:
-    """Named action terms consumed by ``ActionManager``."""
-
     terms: dict[str, ActionTermCfg] = MISSING
 
 
 @configspec
 class ObsTermCfg:
-    """One named observation term compiled into the shared observation plan.
-
-    Convenience fields ``scale`` then ``clip`` expand to separate plan ops in
-    that fixed order (scale into the target unit, then clip in that unit).
-    ``noise`` is strictly training-only and never enters the compiled
-    ``ObservationPlan`` or exported ``.onnx`` artifacts.
-    """
-
     op: str = MISSING
     params: dict[str, Any] = field(default_factory=dict)
     inputs: tuple[str, ...] = ()
@@ -133,15 +107,6 @@ class ObsTermCfg:
 
 @configspec
 class ObsGroupCfg:
-    """Named observation terms that form one observation group.
-
-    When ``members`` is omitted, every term name joins the group in declaration
-    order. Set ``members`` to select a subset (including terms already produced
-    by earlier groups such as ``policy`` when building a privileged ``critic``
-    group). ``enable_corruption`` activates training-only term ``noise`` when
-    the ``ObservationManager`` has an active noise generator.
-    """
-
     terms: dict[str, ObsTermCfg] = field(default_factory=dict)
     concatenate: bool = True
     members: tuple[str, ...] | None = None
@@ -150,30 +115,22 @@ class ObsGroupCfg:
 
 @configspec
 class ObservationCfg:
-    """Observation groups consumed by ``ObservationManager``."""
-
     groups: dict[str, ObsGroupCfg] = MISSING
 
 
 @configspec
 class CurrTermCfg:
-    """One named curriculum term with assemble-time constructor params."""
-
     term_class: Any = MISSING
     params: dict[str, Any] = field(default_factory=dict)
 
 
 @configspec
 class CurriculumCfg:
-    """Named curriculum terms consumed by ``CurriculumManager``."""
-
     terms: dict[str, CurrTermCfg] = MISSING
 
 
 @configspec
 class EventTermCfg:
-    """One named event term with mode and optional interval range."""
-
     func: Any = MISSING
     mode: Literal["startup", "reset", "interval"] = MISSING
     interval_range_s: tuple[float, float] | None = None
@@ -182,8 +139,6 @@ class EventTermCfg:
 
 @configspec
 class EventCfg:
-    """Named event terms consumed by ``EventManager``."""
-
     terms: dict[str, EventTermCfg] = MISSING
 
 

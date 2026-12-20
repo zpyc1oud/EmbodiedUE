@@ -12,6 +12,5 @@ namespace UERLAuthoredPursuit
 	UERLWORKER_API extern const FName TraceDepth;
 	UERLWORKER_API extern const FName TargetPositionField;
 
-	/** Create the single-Slot authored-map Environment used by interactive pursuit demos. */
 	UERLWORKER_API TSharedRef<IUERLEnvironmentFactory> MakeFactory();
 }

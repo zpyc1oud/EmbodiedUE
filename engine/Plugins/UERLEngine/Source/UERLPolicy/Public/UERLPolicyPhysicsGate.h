@@ -4,7 +4,6 @@
 #include "UERLPhysicsSnapshot.h"
 #include "UERLPolicyArtifact.h"
 
-/** Tiered deployment physics compatibility classification (Option A non-intrusive model). */
 enum class EUERLPhysicsCompatibilityTier : uint8
 {
 	Ready,
@@ -13,7 +12,6 @@ enum class EUERLPhysicsCompatibilityTier : uint8
 	Unsupported,
 };
 
-/** One actionable deployment-physics prerequisite failure, warning, or diagnostic. */
 struct UERLPOLICY_API FUERLPhysicsGateItem
 {
 	FName Item;
@@ -22,7 +20,6 @@ struct UERLPOLICY_API FUERLPhysicsGateItem
 	FString Change;
 };
 
-/** Pure result of checking a deployment World against an artifact timing contract. */
 struct UERLPOLICY_API FUERLPhysicsGateReport
 {
 	bool bPassed = true;
@@ -32,16 +29,12 @@ struct UERLPOLICY_API FUERLPhysicsGateReport
 	TArray<FUERLPhysicsGateItem> Warnings;
 	TArray<FUERLPhysicsGateItem> Diagnostics;
 
-	/** Render tier, failures, warnings, and diagnostics with actual/requirement/change fields. */
 	FString ToString() const;
-	/** Find a failure by its stable item name. */
 	const FUERLPhysicsGateItem* FindFailure(FName Item) const;
-	/** Find a warning by its stable item name. */
 	const FUERLPhysicsGateItem* FindWarning(FName Item) const;
 	static const TCHAR* TierToString(EUERLPhysicsCompatibilityTier InTier);
 };
 
-/** Check the deployment physics contract without changing World settings. */
 UERLPOLICY_API FUERLPhysicsGateReport CheckDeployPhysicsRequirements(
 	const FUERLPhysicsSnapshot& Snapshot,
 	const FUERLPolicyArtifactTiming& Timing,

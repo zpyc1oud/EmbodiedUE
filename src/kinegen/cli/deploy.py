@@ -1,5 +1,3 @@
-"""Install the runtime into a UE project, run diagnostics, or opt-in to host changes."""
-
 from __future__ import annotations
 
 import argparse

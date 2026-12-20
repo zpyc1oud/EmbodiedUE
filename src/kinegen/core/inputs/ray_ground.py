@@ -1,5 +1,3 @@
-"""Declare configurable ground rays independently of a training or game map."""
-
 from __future__ import annotations
 
 import math
@@ -10,8 +8,6 @@ from .contracts import InputField, InputSpec, ResolvedInput
 
 
 class RayGroundFactory:
-    """Validate the native uerl.ray_ground version 1 parameter contract."""
-
     provider_id = "uerl.ray_ground"
     version = 1
 

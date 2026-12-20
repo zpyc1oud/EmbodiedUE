@@ -1,5 +1,3 @@
-"""Play and evaluate one registered UE-RL checkpoint."""
-
 from __future__ import annotations
 
 import argparse
@@ -49,7 +47,7 @@ def _write_record_evidence(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run a trained UE-RL policy deterministically.",
+        description="Run a trained KineGen policy deterministically.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"

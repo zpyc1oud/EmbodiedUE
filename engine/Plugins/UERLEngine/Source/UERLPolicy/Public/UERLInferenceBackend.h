@@ -5,10 +5,6 @@
 class FUERLPolicyArtifact;
 class UNNEModelData;
 
-/**
- * Backend-agnostic inference interface isolating UERLPolicy from concrete runtimes
- * (such as NNERuntimeORT CPU/GPU, TensorRT, or in-memory test mocks).
- */
 class UERLPOLICY_API IUERLInferenceBackend
 {
 public:

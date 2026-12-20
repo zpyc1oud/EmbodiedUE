@@ -1,5 +1,3 @@
-"""Fast strict-fp32 PPO update with flat minibatch slicing and CUDA Graph replay."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,8 +28,6 @@ class _CudaGraphState:
 
 
 class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
-    """Drop-in exact fp32 replacement for upstream ``PPO.update()``."""
-
     optimizer: torch.optim.Optimizer
     learning_rate: float
 

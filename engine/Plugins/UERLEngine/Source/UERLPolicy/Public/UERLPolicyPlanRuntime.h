@@ -5,22 +5,6 @@
 #include "UERLPlan.h"
 #include "UERLPolicyOperators.h"
 
-/**
- * Runtime inputs for source operators.
- *
- * ``RawState`` is one env row packed in ``AvailableState`` order (the layout
- * passed to ``Compile``). ``Commands`` / ``PreviousAction`` / ``PolicyAction``
- * feed the ``command`` / ``previous_action`` / ``policy_action`` source ops.
- * ``ControlFrameDtSeconds`` is the just-completed control interval in seconds
- * for the ``control_frame_dt`` source op.
- *
- * Error timing for ``command``:
- * - **Compile**: plan width vs ``AvailableCommands`` (``channels()``) width.
- * - **Execute**: channel absent from ``Commands`` (no silent zero-fill).
- *
- * Error timing for action ``command_fields``:
- * - **Compile**: produced slot width vs ``AvailableCommands`` physical width.
- */
 struct FUERLPlanInputs
 {
 	TConstArrayView<float> RawState;
@@ -31,26 +15,9 @@ struct FUERLPlanInputs
 	double EpisodeElapsedSeconds = -1.0;
 };
 
-/**
- * Compile an observation or action plan once; evaluate against ``FUERLPlanInputs``.
- *
- * Observation: deployment consumes the ``policy`` group only — ``Execute``
- * writes that group (member slots concatenated in declared order) into
- * ``OutValues``.
- *
- * Action: ``Execute`` concatenates ``command_fields`` slots in declared order
- * into ``OutValues`` (same evaluation loop; only the input channel and output
- * slot list differ).
- */
 class UERLPOLICY_API FUERLPlanRuntime
 {
 public:
-	/**
-	 * Resolve operators, bind slot names to indices, resolve ``select`` field
-	 * offsets from ``AvailableState``, check ``command`` widths against
-	 * ``AvailableCommands``, and allocate the slot buffer. Failure leaves the
-	 * runtime uncompiled (no partial state).
-	 */
 	bool Compile(
 		const FUERLObservationPlan& Plan,
 		const TArray<FUERLFieldDescriptor>& AvailableState,
@@ -62,10 +29,6 @@ public:
 		const TMap<FName, int32>& AvailableCommands,
 		FString& OutError);
 
-	/**
-	 * Compile an action plan. ``AvailableCommands`` is the physical-command
-	 * width map keyed by ``command_fields`` names (empty skips the width check).
-	 */
 	bool Compile(
 		const FUERLActionPlan& Plan,
 		const TMap<FName, int32>& AvailableCommands,
@@ -96,7 +59,6 @@ private:
 		int32 OutputSlot = INDEX_NONE;
 		int32 Width = 0;
 		FUERLPlanParams Params;
-		/** For ``select``: element index into ``RawState``. */
 		int32 StateOffset = INDEX_NONE;
 		bool bIsSource = false;
 		ESourceKind SourceKind = ESourceKind::None;
