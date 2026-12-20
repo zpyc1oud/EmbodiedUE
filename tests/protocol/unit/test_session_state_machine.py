@@ -4,12 +4,12 @@ from collections import deque
 
 import pytest
 
-from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
-from uerl.core.codec.json import canonical_json
-from uerl.core.codec.protocol_types import BridgeState
-from uerl.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, SocketBridgeSession
-from uerl.core.codec.transport import Transport
-from uerl.errors import BridgeProtocolError, SessionError
+from kinegen.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
+from kinegen.core.codec.json import canonical_json
+from kinegen.core.codec.protocol_types import BridgeState
+from kinegen.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, SocketBridgeSession
+from kinegen.core.codec.transport import Transport
+from kinegen.errors import BridgeProtocolError, SessionError
 
 
 def _state(session: SocketBridgeSession) -> BridgeState:

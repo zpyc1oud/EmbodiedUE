@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 import torch
 
+from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+from kinegen.core.mdp.plan import ObservationPlan
+from kinegen.tasks.phantomx import PhantomXTask
 from tests.python.builders import build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.plan import ObservationPlan
-from uerl.tasks.phantomx import PhantomXTask
 
 _CASES = Path(__file__).resolve().parent / "cases" / "phantomx_115"
 _HANDWRITTEN_TOL = 1.0e-6

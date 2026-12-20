@@ -356,7 +356,7 @@ bool UERLPolicyEditorChecks::EvaluatePackagingReadiness(
 	OutMessage = TEXT(
 		"this is a Blueprint-only project and no prebuilt UnrealGame UERL binaries exist; "
 		"packaging with an installed engine will fail at startup with 'UERLInterface could not be found'. "
-		"Add any empty C++ class via Tools > New C++ Class, or run 'uerl deploy --project <dir> --init-cpp-target', "
+		"Add any empty C++ class via Tools > New C++ Class, or run 'kinegen deploy --project <dir> --init-cpp-target', "
 		"so UAT links the plugin into the game target. "
 		"python scripts/dev.py build plugin only distributes editor/static plugin libraries and does not replace a C++ Game Target");
 	return false;

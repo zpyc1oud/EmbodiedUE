@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-import uerl
-from uerl.errors import ConfigError
-from uerl.host import detect_ue_root, init_host_profile, resolve_host_profile
-from uerl.host import profile as host_profile_module
+import kinegen
+from kinegen.errors import ConfigError
+from kinegen.host import detect_ue_root, init_host_profile, resolve_host_profile
+from kinegen.host import profile as host_profile_module
 
 
 def _create_fake_ue_root(root: Path) -> Path:
@@ -66,7 +66,7 @@ def _create_complete_host_tree(root: Path) -> tuple[Path, Path]:
 
 
 def test_config_paths_are_relative_and_explicit_values_win(tmp_path: Path) -> None:
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text("ue_root = 'UE_5.8'\nproject = 'host/UERLHost.uproject'\n", encoding="utf-8")
     selected = resolve_host_profile(config_path=config, project=Path("explicit.uproject"))
     assert selected.ue_root == (tmp_path / "UE_5.8").resolve()
@@ -77,7 +77,7 @@ def test_config_paths_are_relative_and_explicit_values_win(tmp_path: Path) -> No
 
 
 def test_missing_config_raises_host_config_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    missing = tmp_path / ".uerl.toml"
+    missing = tmp_path / ".kinegen.toml"
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", missing)
     with pytest.raises(ConfigError) as error:
         resolve_host_profile()
@@ -98,7 +98,7 @@ def test_missing_config_raises_host_config_missing(tmp_path: Path, monkeypatch: 
     ],
 )
 def test_invalid_configs_fail_even_with_explicit_overrides(tmp_path: Path, content: str) -> None:
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text(content, encoding="utf-8")
     partial = content in {"ue_root = 'UE'", "project = 'host.uproject'"}
     override = None if partial else tmp_path / "override.uproject"
@@ -142,11 +142,11 @@ def test_init_validates_writes_repo_config_and_allows_prebuild_bootstrap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ue_root, project = _create_complete_host_tree(tmp_path)
-    config = tmp_path / "repo/.uerl.toml"
+    config = tmp_path / "repo/.kinegen.toml"
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config)
     monkeypatch.setattr(host_profile_module, "detect_ue_root", lambda: ue_root)
 
-    profile = uerl.init()
+    profile = kinegen.init()
     assert profile.config_path == config.resolve()
     assert profile.ue_root == ue_root.resolve()
     assert profile.project == project.resolve()
@@ -166,7 +166,7 @@ def test_init_validates_writes_repo_config_and_allows_prebuild_bootstrap(
 def test_init_does_not_write_when_validation_fails(tmp_path: Path) -> None:
     ue_root, project = _create_complete_host_tree(tmp_path)
     (ue_root / "Engine/Plugins/Experimental/NNERuntimeORT/NNERuntimeORT.uplugin").unlink()
-    config = tmp_path / "repo/.uerl.toml"
+    config = tmp_path / "repo/.kinegen.toml"
     with pytest.raises(ConfigError, match="Host validation failed"):
         init_host_profile(ue_root=ue_root, project=project, config_path=config)
     assert not config.exists()
@@ -177,9 +177,9 @@ def test_default_config_path_falls_back_to_cwd_when_outside_repo(
 ) -> None:
     with tempfile.TemporaryDirectory() as raw_dir:
         outside = Path(raw_dir)
-        anchor = outside / "site-packages/uerl/host/profile.py"
+        anchor = outside / "site-packages/kinegen/host/profile.py"
         anchor.parent.mkdir(parents=True)
         anchor.write_text("", encoding="utf-8")
         with monkeypatch.context() as scoped:
             scoped.chdir(outside)
-            assert host_profile_module._default_config_path(anchor) == (outside / ".uerl.toml").resolve()
+            assert host_profile_module._default_config_path(anchor) == (outside / ".kinegen.toml").resolve()

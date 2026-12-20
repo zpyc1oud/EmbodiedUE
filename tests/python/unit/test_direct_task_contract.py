@@ -6,9 +6,9 @@ from typing import cast
 import pytest
 import torch
 
-from uerl import DirectTask
-from uerl.core.config import DirectTaskConfig
-from uerl.core.direct import PhysicalCommandBatch, SessionSchema, StepContext, TerminationResult
+from kinegen import DirectTask
+from kinegen.core.config import DirectTaskConfig
+from kinegen.core.direct import PhysicalCommandBatch, SessionSchema, StepContext, TerminationResult
 
 
 class _FakeTask(DirectTask):

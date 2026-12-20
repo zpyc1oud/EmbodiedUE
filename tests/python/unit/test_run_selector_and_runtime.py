@@ -6,16 +6,16 @@ from typing import Any
 import pytest
 import torch
 
+from kinegen import training
+from kinegen.application import run_config
+from kinegen.cli import export, play
+from kinegen.core.config import RunConfigResolver
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.tasks import registry as registry_module
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.tasks.evaluation import EvaluationSummary
+from kinegen.tasks.registry import TaskRegistry, create_default_registry
 from tests.python.run_config_files import write_resolved_config
-from uerl import training
-from uerl.application import run_config
-from uerl.cli import export, play
-from uerl.core.config import RunConfigResolver
-from uerl.core.config.canonical import to_jsonable
-from uerl.tasks import registry as registry_module
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.evaluation import EvaluationSummary
-from uerl.tasks.registry import TaskRegistry, create_default_registry
 
 
 def test_play_run_selector_resolves_model_before_evaluation(

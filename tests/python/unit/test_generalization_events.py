@@ -5,17 +5,17 @@ from typing import Any, cast
 
 import torch
 
-from uerl import UEWorkerSession
-from uerl.core.config.robot import RobotSpec, RobotTopology
-from uerl.core.mdp.lib.events import (
+from kinegen import UEWorkerSession
+from kinegen.core.config.robot import RobotSpec, RobotTopology
+from kinegen.core.mdp.lib.events import (
     EventEffect,
     RecordingEventBridge,
     push_root,
     randomize_ground_friction,
     randomize_terrain_tier_params,
 )
-from uerl.core.mdp.managers.event import EventManager
-from uerl.core.mdp.terms import EventCfg, EventTermCfg
+from kinegen.core.mdp.managers.event import EventManager
+from kinegen.core.mdp.terms import EventCfg, EventTermCfg
 
 
 def _robot_spec() -> RobotSpec:

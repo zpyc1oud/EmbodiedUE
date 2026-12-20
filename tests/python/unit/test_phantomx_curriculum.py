@@ -4,15 +4,15 @@ from collections.abc import Mapping
 
 import torch
 
-from uerl.core.direct import CurriculumStep
-from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
-from uerl.tasks.phantomx.config import (
+from kinegen.core.direct import CurriculumStep
+from kinegen.tasks.phantomx.commands import PhantomXVelocityCommandSource
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PhantomXCommandConfig,
     PhantomXCurriculumConfig,
     PhantomXTaskConfig,
 )
-from uerl.tasks.phantomx.curriculum import PhantomXCommandCurriculum
+from kinegen.tasks.phantomx.curriculum import PhantomXCommandCurriculum
 
 POSE_FIELD = "robot.body.base_link.body_pose"
 

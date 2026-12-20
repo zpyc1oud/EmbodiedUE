@@ -11,11 +11,10 @@ from typing import Any, TypeVar, cast
 import pytest
 import torch
 
-from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
-from uerl import UERLDirectEnv, UEWorkerSession
-from uerl.core.config.models import DirectTaskConfig
-from uerl.core.config.robot import RobotSpec
-from uerl.core.direct import (
+from kinegen import KineGenDirectEnv, UEWorkerSession
+from kinegen.core.config.models import DirectTaskConfig
+from kinegen.core.config.robot import RobotSpec
+from kinegen.core.direct import (
     InitialState,
     PhysicalCommandBatch,
     PostResetState,
@@ -24,18 +23,19 @@ from uerl.core.direct import (
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.direct.capabilities import CapabilityStatus
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.task import DirectTask
-from uerl.core.direct.types import StateBatch
-from uerl.core.mdp.lib.events import EventEffect
-from uerl.tasks.cartpole import (
+from kinegen.core.direct.capabilities import CapabilityStatus
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.task import DirectTask
+from kinegen.core.direct.types import StateBatch
+from kinegen.core.mdp.lib.events import EventEffect
+from kinegen.tasks.cartpole import (
     CartPoleTaskConfig,
     create_cartpole_registration,
 )
-from uerl.tasks.registry import TaskRegistration, create_default_registry
-from uerl.training.rsl_rl import UERLVecEnvWrapper
+from kinegen.tasks.registry import TaskRegistration, create_default_registry
+from kinegen.training.rsl_rl import KineGenVecEnvWrapper
+from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
 
 EXTERNAL_TASK_ID = "Test-CartPole-Minimal"
 EXTERNAL_ENTRY_POINT = "test-minimal-cartpole"
@@ -270,7 +270,7 @@ def _run_scripted_trajectory(task: DirectTask, *, scalar_fields: bool = False) -
         session.initial_state = flatten(session.initial_state)
         session.reset_states = tuple(flatten(batch) for batch in session.reset_states)
         session.transitions = tuple(flatten(batch) for batch in session.transitions)
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
     try:
         initial = dict(env.get_observations())
         actions = (
@@ -388,7 +388,7 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
                     "tests.python.integration.test_direct_task_entrypoint_equivalence:"
                     "create_external_minimal_registration"
                 ),
-                group="uerl.tasks",
+                group="kinegen.tasks",
             ),
             EntryPoint(
                 name=EXTERNAL_MANAGER_ENTRY_POINT,
@@ -396,7 +396,7 @@ def test_external_minimal_and_manager_entrypoints_match_behavior_and_reward_edit
                     "tests.python.integration.test_direct_task_entrypoint_equivalence:"
                     "create_external_manager_registration"
                 ),
-                group="uerl.tasks",
+                group="kinegen.tasks",
             ),
         ]
     )
@@ -450,7 +450,7 @@ def test_cartpole_rejects_malformed_policy_batches_before_session(register: Call
 
     session = _ScriptedCartPoleSession()
     task = register().task_factory(_external_config())
-    wrapper = UERLVecEnvWrapper(UERLDirectEnv(session, task))
+    wrapper = KineGenVecEnvWrapper(KineGenDirectEnv(session, task))
     try:
         for shape in [(_SLOT_COUNT,), (_SLOT_COUNT, 1, 1), (_SLOT_COUNT, 2)]:
             with pytest.raises(ValueError, match="num_actions"):
@@ -471,11 +471,11 @@ def test_training_records_the_single_bound_managers_clean_policy(
 ) -> None:
     from unittest.mock import Mock
 
-    import uerl.training.runner as module
-    from uerl.core.inputs import InputField, InputSpec, ResolvedInput
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.training import build_run_config, run_training
-    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
+    import kinegen.training.runner as module
+    from kinegen.core.inputs import InputField, InputSpec, ResolvedInput
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.training import build_run_config, run_training
+    from kinegen.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract
 
     session = _ScriptedCartPoleSession()
     resolved = ResolvedInput(
@@ -489,7 +489,7 @@ def test_training_records_the_single_bound_managers_clean_policy(
     runner = Mock()
     monkeypatch.setattr(module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=session))
-    monkeypatch.setattr(module, "UERLOnPolicyRunner", runner)
+    monkeypatch.setattr(module, "KineGenOnPolicyRunner", runner)
     config = build_run_config(
         CARTPOLE_TASK_ID,
         overrides={"worker.slot_count": str(_SLOT_COUNT), "logging.run_directory": str(tmp_path)},
@@ -519,12 +519,12 @@ def test_manager_training_does_not_require_a_game_control_interface(
 ) -> None:
     from unittest.mock import Mock
 
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID, build_cartpole_composed_cfg
-    from uerl.training import build_run_config, run_training
-    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID, build_cartpole_composed_cfg
+    from kinegen.training import build_run_config, run_training
+    from kinegen.training.export_contract import EXPORT_CONTRACT_FILENAME
 
     monkeypatch.setattr(
-        "uerl.tasks.cartpole.registration.build_cartpole_composed_cfg",
+        "kinegen.tasks.cartpole.registration.build_cartpole_composed_cfg",
         lambda params, spec: replace(build_cartpole_composed_cfg(params, spec), control_interface=None),
     )
     config = build_run_config(
@@ -547,7 +547,7 @@ def test_manager_training_does_not_require_a_game_control_interface(
     assert session.close_calls == 1
     assert not (tmp_path / EXPORT_CONTRACT_FILENAME).exists()
     assert (
-        "uerl_export_binding_sha256"
+        "kinegen_export_binding_sha256"
         not in torch.load(result.checkpoint, map_location="cpu", weights_only=True)["infos"]
     )
 
@@ -558,11 +558,11 @@ def test_programmatic_training_never_pairs_a_stale_contract_with_a_checkpoint(
 ) -> None:
     from unittest.mock import Mock
 
-    import uerl.training.runner as module
-    from uerl.errors import ConfigError
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.training import build_run_config, run_training
-    from uerl.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract, write_export_contract
+    import kinegen.training.runner as module
+    from kinegen.errors import ConfigError
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.training import build_run_config, run_training
+    from kinegen.training.export_contract import EXPORT_CONTRACT_FILENAME, load_export_contract, write_export_contract
 
     first, second = _ScriptedCartPoleSession(), _ScriptedCartPoleSession()
     if case != "checkpoint_only":
@@ -571,7 +571,7 @@ def test_programmatic_training_never_pairs_a_stale_contract_with_a_checkpoint(
         monkeypatch.setattr(second, "input_requirements", (), raising=False)
     monkeypatch.setattr(UEWorkerSession, "open", Mock(side_effect=[first, second]))
     runner = Mock()
-    monkeypatch.setattr(module, "UERLOnPolicyRunner", runner)
+    monkeypatch.setattr(module, "KineGenOnPolicyRunner", runner)
     config = build_run_config(
         CARTPOLE_TASK_ID,
         overrides={"worker.slot_count": str(_SLOT_COUNT), "logging.run_directory": str(tmp_path)},
@@ -602,9 +602,9 @@ def test_programmatic_training_never_pairs_a_stale_contract_with_a_checkpoint(
 def export_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     from unittest.mock import Mock
 
-    from uerl.core.config.snapshot import resolved_config_to_yaml
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.training import build_run_config, run_training
+    from kinegen.core.config.snapshot import resolved_config_to_yaml
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.training import build_run_config, run_training
 
     config = build_run_config(
         CARTPOLE_TASK_ID,
@@ -630,9 +630,9 @@ def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
 ) -> None:
     import yaml
 
-    from uerl.cli import export as cli
-    from uerl.core.codec import sha256_json
-    from uerl.policy.artifact import PolicyArtifact
+    from kinegen.cli import export as cli
+    from kinegen.core.codec import sha256_json
+    from kinegen.policy.artifact import PolicyArtifact
 
     checkpoint = export_checkpoint
     output = tmp_path / "bound.onnx"
@@ -647,7 +647,7 @@ def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
     def unexpected_export(**kwargs: object) -> None:
         pytest.fail("an unbound checkpoint must never reach ONNX generation")
 
-    monkeypatch.setattr("uerl.training.export._export_policy_artifact", unexpected_export)
+    monkeypatch.setattr("kinegen.training.export._export_policy_artifact", unexpected_export)
     for modification in ("scale", "nonfinite", "rehashed_scale", "rehashed_order"):
         payload = yaml.safe_load(original)
         if modification == "rehashed_order":
@@ -663,7 +663,7 @@ def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
         assert cli.main(args) == 1
         message = capsys.readouterr().out
         assert "binding" in message
-        assert ("infos.uerl_export_binding_sha256" in message) == modification.startswith("rehashed")
+        assert ("infos.kinegen_export_binding_sha256" in message) == modification.startswith("rehashed")
         assert output.read_bytes() == before
 
     sidecar.write_text(original, encoding="utf-8")
@@ -678,9 +678,9 @@ def test_offline_export_rejects_another_bindings_plan_before_replacing_output(
     binding = yaml.safe_load(original)["binding_sha256"]
     for saved in (checkpoint, tmp_path / "rsl_rl" / "model_0.pt"):
         infos = torch.load(saved, map_location="cpu", weights_only=True)["infos"]
-        assert infos["uerl_export_binding_sha256"] == binding
+        assert infos["kinegen_export_binding_sha256"] == binding
     unsigned = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    del unsigned["infos"]["uerl_export_binding_sha256"]
+    del unsigned["infos"]["kinegen_export_binding_sha256"]
     torch.save(unsigned, checkpoint)
     assert cli.main(args) == 1
     assert "binding" in capsys.readouterr().out
@@ -692,13 +692,13 @@ def test_slim_checkpoint_checks_actor_before_construction(
 ) -> None:
     from unittest.mock import Mock
 
-    from uerl.application.run_config import resolve_run_config
-    from uerl.cli import export as cli
-    from uerl.core.config.snapshot import resolved_config_to_yaml
-    from uerl.errors import ConfigError
-    from uerl.policy.artifact import PolicyArtifact
-    from uerl.training import export_policy_offline
-    from uerl.training.export_contract import EXPORT_BINDING_KEY, load_export_contract, write_export_contract
+    from kinegen.application.run_config import resolve_run_config
+    from kinegen.cli import export as cli
+    from kinegen.core.config.snapshot import resolved_config_to_yaml
+    from kinegen.errors import ConfigError
+    from kinegen.policy.artifact import PolicyArtifact
+    from kinegen.training import export_policy_offline
+    from kinegen.training.export_contract import EXPORT_BINDING_KEY, load_export_contract, write_export_contract
 
     sidecar = tmp_path / "export_contract.yaml"
     contract = load_export_contract(sidecar)
@@ -717,7 +717,7 @@ def test_slim_checkpoint_checks_actor_before_construction(
     capsys.readouterr()
 
     constructor = Mock(side_effect=AssertionError("mismatched weights must not construct the actor"))
-    monkeypatch.setattr("uerl.training.rsl_rl.offline_vecenv.OnPolicyRunner", constructor)
+    monkeypatch.setattr("kinegen.training.rsl_rl.offline_vecenv.OnPolicyRunner", constructor)
     for key, value in (
         ("activation", "relu"),
         ("actor_class_name", "no.such:Model"),
@@ -762,9 +762,14 @@ def test_train_cli_resume_applies_saved_normalization_on_first_update(
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
     from torch.utils import tensorboard
 
-    from uerl.cli.main import main
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
+    from kinegen.cli.main import main
+    from kinegen.host import profile as host_profile_module
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
 
     class BufferedWriter(tensorboard.SummaryWriter):
         def __init__(self, *args: Any, **kwargs: Any) -> None:

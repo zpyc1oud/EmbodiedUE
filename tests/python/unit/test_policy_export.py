@@ -12,6 +12,37 @@ import yaml
 from rsl_rl.models.mlp_model import MLPModel
 from tensordict import TensorDict
 
+from kinegen.application.run_config import build_run_config
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.task import DirectTask
+from kinegen.core.inputs import InputField, InputSpec, ResolvedInput
+from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+from kinegen.core.mdp.terms import ObservationCfg
+from kinegen.errors import ConfigError
+from kinegen.policy.artifact import (
+    ARTIFACT_FORMAT_VERSION,
+    ArtifactTiming,
+    ControlChannelSpec,
+    ControlInterface,
+    LocomotionMapping,
+    PolicyArtifact,
+)
+from kinegen.training.export import (
+    _export_policy_artifact,
+    export_policy,
+    export_policy_offline,
+    robot_runtime_from_actuators,
+)
+from kinegen.training.export_contract import (
+    EXPORT_CONTRACT_SCHEMA_VERSION,
+    ActorRecipe,
+    ExportContract,
+    export_contract_from_yaml,
+    load_export_contract,
+    write_export_contract,
+)
+from kinegen.training.rsl_rl import KineGenOnPolicyRunner
+from kinegen.training.rsl_rl.config import build_rsl_rl_train_config
 from tests.python.builders import (
     CARTPOLE_SHAPES,
     build_cartpole_robot_spec,
@@ -29,37 +60,6 @@ from tests.python.builders import (
 from tests.python.builders import (
     build_sample_robot_runtime as _robot_runtime,
 )
-from uerl.application.run_config import build_run_config
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.task import DirectTask
-from uerl.core.inputs import InputField, InputSpec, ResolvedInput
-from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.terms import ObservationCfg
-from uerl.errors import ConfigError
-from uerl.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
-    ArtifactTiming,
-    ControlChannelSpec,
-    ControlInterface,
-    LocomotionMapping,
-    PolicyArtifact,
-)
-from uerl.training.export import (
-    _export_policy_artifact,
-    export_policy,
-    export_policy_offline,
-    robot_runtime_from_actuators,
-)
-from uerl.training.export_contract import (
-    EXPORT_CONTRACT_SCHEMA_VERSION,
-    ActorRecipe,
-    ExportContract,
-    export_contract_from_yaml,
-    load_export_contract,
-    write_export_contract,
-)
-from uerl.training.rsl_rl import UERLOnPolicyRunner
-from uerl.training.rsl_rl.config import build_rsl_rl_train_config
 
 
 def _make_rsl_deterministic_export(
@@ -173,7 +173,7 @@ def _timing() -> ArtifactTiming:
 
 def _bound_manager_task() -> ManagerBasedTask:
 
-    from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
+    from kinegen.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
 
     task = create_cartpole_task(CartPoleTaskConfig())
     task.bind_robot_spec(build_cartpole_robot_spec(), observation_shapes=CARTPOLE_SHAPES)
@@ -258,7 +258,7 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
 
 def test_takes_direct_task_objects_not_rebuild(tmp_path: Path) -> None:
 
-    from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
+    from kinegen.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
     spec = build_cartpole_robot_spec()
     cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), spec)
@@ -464,7 +464,7 @@ def test_export_capability_rejects_unknown_before_onnx_export(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
 
-    from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
+    from kinegen.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
 
     task = create_cartpole_task(CartPoleTaskConfig())
     runner = _FakeOnnxRunner(b"not reached")
@@ -494,7 +494,7 @@ def test_export_contract_yaml_round_trip_and_tamper_rejection(tmp_path: Path) ->
     obs_plan = _observation_plan(4)
     action_plan = _action_plan(2)
     contract = ExportContract(
-        task_id="UERL-CartPole-Direct",
+        task_id="KineGen-CartPole-Direct",
         robot_id="uerl.robot.cartpole",
         actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("left", "right")),
         observation_plan=obs_plan,
@@ -579,7 +579,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
     from rsl_rl.env import VecEnv
 
-    from uerl.training.export import robot_runtime_from_config
+    from kinegen.training.export import robot_runtime_from_config
 
     class _TrainDirectEnvStub:
         def curriculum_state_dict(self) -> dict[str, object]:
@@ -607,7 +607,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
     torch.manual_seed(20260912)
     base_cfg = build_run_config(
-        "UERL-CartPole-Direct",
+        "KineGen-CartPole-Direct",
         overrides={
             "worker.slot_count": "2",
             "runner.device": "cpu",
@@ -620,7 +620,7 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
     train_cfg = replace(base_cfg, runner=replace(base_cfg.runner, parameters=params))
     train_config = build_rsl_rl_train_config(train_cfg)
     recipe = ActorRecipe.from_train_config(train_config)
-    runner = UERLOnPolicyRunner(
+    runner = KineGenOnPolicyRunner(
         _TrainVecEnvStub(),
         train_config,
         log_dir=None,
@@ -646,14 +646,14 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
         control_interface=ControlInterface(kind="custom", channels=()),
     )
     runner.export_binding_sha256 = contract.binding_sha256
-    runner.save(str(checkpoint), infos={"uerl_direct_env_random": {"seed": 7}})
+    runner.save(str(checkpoint), infos={"kinegen_direct_env_random": {"seed": 7}})
     if keep_keys is not None:
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
         torch.save({name: payload[name] for name in keep_keys}, checkpoint)
 
     output = tmp_path / "offline.onnx"
     export_cfg = build_run_config(
-        "UERL-CartPole-Direct",
+        "KineGen-CartPole-Direct",
         overrides={
             "worker.slot_count": "1",
             "runner.device": "cpu",
@@ -704,9 +704,9 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
 def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() -> None:
 
+    from kinegen.tasks.phantomx.composed import build_phantomx_walk_cfg
+    from kinegen.tasks.phantomx.config import PhantomXCommandConfig, PhantomXTaskConfig
     from tests.python.builders import build_phantomx_robot_spec
-    from uerl.tasks.phantomx.composed import build_phantomx_walk_cfg
-    from uerl.tasks.phantomx.config import PhantomXCommandConfig, PhantomXTaskConfig
 
     spec = build_phantomx_robot_spec()
     default_cfg = build_phantomx_walk_cfg(PhantomXTaskConfig(), spec)
@@ -750,7 +750,7 @@ def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() ->
 
 def test_cartpole_composed_cfg_declares_custom_empty_control_interface() -> None:
 
-    from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
+    from kinegen.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
     cfg = build_cartpole_composed_cfg(CartPoleTaskConfig(), build_cartpole_robot_spec())
     assert cfg.control_interface == ControlInterface(kind="custom", channels=())
@@ -779,7 +779,7 @@ def test_export_contract_round_trips_control_interface_v4(tmp_path: Path) -> Non
         ),
     )
     contract = ExportContract(
-        task_id="UERL-PhantomX-Walk",
+        task_id="KineGen-PhantomX-Walk",
         robot_id="uerl.robot.skeletal_mesh",
         actor=ActorRecipe("test:Actor", (8, 8), "elu", True, ("policy",)),
         observation_plan=_observation_plan(4),
@@ -811,7 +811,7 @@ def test_export_contract_round_trips_control_interface_v4(tmp_path: Path) -> Non
 
 def test_export_policy_requires_declared_control_interface_on_task(tmp_path: Path) -> None:
 
-    from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
+    from kinegen.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg
 
     spec = build_cartpole_robot_spec()
     cfg = replace(build_cartpole_composed_cfg(CartPoleTaskConfig(), spec), control_interface=None)

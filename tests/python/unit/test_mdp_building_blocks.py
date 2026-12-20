@@ -5,8 +5,8 @@ import math
 import pytest
 import torch
 
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import (
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import (
     ConstraintFrame,
     JointTopology,
     ObsType,
@@ -15,20 +15,20 @@ from uerl.core.config.robot import (
     merge_robot_spec,
     parse_robot_config,
 )
-from uerl.core.direct.curriculum import CurriculumManager, CurriculumStep
-from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
-from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.lib import commands as cmd_lib
-from uerl.core.mdp.lib import curriculum as curr_lib
-from uerl.core.mdp.lib import events as event_lib
-from uerl.core.mdp.lib import rewards as rew_lib
-from uerl.core.mdp.lib import terminations as term_lib
-from uerl.core.mdp.managers.observation import ObservationManager
-from uerl.core.mdp.managers.reward import RewardManager
-from uerl.core.mdp.managers.termination import TerminationManager
-from uerl.core.mdp.terms import (
+from kinegen.core.direct.curriculum import CurriculumManager, CurriculumStep
+from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
+from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+from kinegen.core.mdp.lib import commands as cmd_lib
+from kinegen.core.mdp.lib import curriculum as curr_lib
+from kinegen.core.mdp.lib import events as event_lib
+from kinegen.core.mdp.lib import rewards as rew_lib
+from kinegen.core.mdp.lib import terminations as term_lib
+from kinegen.core.mdp.managers.observation import ObservationManager
+from kinegen.core.mdp.managers.reward import RewardManager
+from kinegen.core.mdp.managers.termination import TerminationManager
+from kinegen.core.mdp.terms import (
     DoneTermCfg,
     GaussianNoiseCfg,
     ObservationCfg,
@@ -39,7 +39,7 @@ from uerl.core.mdp.terms import (
     TerminationCfg,
     UniformNoiseCfg,
 )
-from uerl.errors import ConfigError
+from kinegen.errors import ConfigError
 
 
 def _biped_spec() -> RobotSpec:
@@ -565,7 +565,7 @@ def test_declarative_reset_events_pack_and_chain_robot_spec_reset() -> None:
 
 
 def test_command_lib_terms_inherit_command_term_and_resize() -> None:
-    from uerl.core.mdp.managers.command import CommandTerm
+    from kinegen.core.mdp.managers.command import CommandTerm
 
     vel_cmd = cmd_lib.UniformVelocityCommand(cfg=cmd_lib.UniformVelocityCommandCfg(), batch_size=2)
     pose_cmd = cmd_lib.Pose2dCommand(cfg=cmd_lib.Pose2dCommandCfg(), batch_size=2)
@@ -589,8 +589,8 @@ def test_command_lib_terms_inherit_command_term_and_resize() -> None:
 
 
 def test_observation_lib_fragments_compose_and_reject_duplicates() -> None:
-    from uerl.core.mdp.lib import observations as obs_lib
-    from uerl.errors import ConfigError
+    from kinegen.core.mdp.lib import observations as obs_lib
+    from kinegen.errors import ConfigError
 
     terms = obs_lib.compose_obs_terms(
         obs_lib.body_pose("base_link"),

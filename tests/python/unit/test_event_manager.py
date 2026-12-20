@@ -6,15 +6,15 @@ from typing import Any
 import pytest
 import torch
 
-from uerl.core.config.robot import RobotTopology, merge_robot_spec, parse_robot_config
-from uerl.core.mdp.lib.events import (
+from kinegen.core.config.robot import RobotTopology, merge_robot_spec, parse_robot_config
+from kinegen.core.mdp.lib.events import (
     RecordingEventBridge,
     sample_robot_reset_distributions,
     sample_robot_reset_event,
 )
-from uerl.core.mdp.managers.event import EventManager
-from uerl.core.mdp.terms import EventCfg, EventTermCfg
-from uerl.errors import ConfigError
+from kinegen.core.mdp.managers.event import EventManager
+from kinegen.core.mdp.terms import EventCfg, EventTermCfg
+from kinegen.errors import ConfigError
 
 _CARTPOLE_YAML = """
 actuators:
@@ -48,7 +48,7 @@ def _seeded_generator(seed: int) -> torch.Generator:
 
 
 def _cartpole_bundle() -> tuple[Any, Any]:
-    from uerl.core.config.robot import ConstraintFrame, JointTopology
+    from kinegen.core.config.robot import ConstraintFrame, JointTopology
 
     frame = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 

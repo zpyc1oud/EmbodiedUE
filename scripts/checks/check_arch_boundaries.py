@@ -186,11 +186,11 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
 _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 0
 _LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
-    "src/uerl/training/rsl_rl/debug_ppo.py": (4, 1),
-    "src/uerl/training/rsl_rl/fast_ppo.py": (4, 1),
-    "src/uerl/training/rsl_rl/offline_vecenv.py": (4, 1),
-    "src/uerl/training/rsl_rl/runner.py": (4, 1),
-    "src/uerl/training/rsl_rl/vecenv.py": (4, 1),
+    "src/kinegen/training/rsl_rl/debug_ppo.py": (4, 1),
+    "src/kinegen/training/rsl_rl/fast_ppo.py": (4, 1),
+    "src/kinegen/training/rsl_rl/offline_vecenv.py": (4, 1),
+    "src/kinegen/training/rsl_rl/runner.py": (4, 1),
+    "src/kinegen/training/rsl_rl/vecenv.py": (4, 1),
 }
 
 
@@ -483,9 +483,9 @@ def _imported_modules(path: Path) -> list[tuple[int, str]]:
             module = node.module or ""
             if module:
                 imports.append((node.lineno, module))
-            if module == "uerl":
+            if module == "kinegen":
                 for alias in node.names:
-                    imports.append((node.lineno, f"uerl.{alias.name}"))
+                    imports.append((node.lineno, f"kinegen.{alias.name}"))
     return imports
 
 
@@ -493,19 +493,19 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
     rules: tuple[tuple[Path, tuple[str, ...], str], ...] = (
         (
-            repo_root / "src/uerl/policy",
-            ("uerl.training",),
-            "uerl.policy must not import uerl.training.",
+            repo_root / "src/kinegen/policy",
+            ("kinegen.training",),
+            "kinegen.policy must not import kinegen.training.",
         ),
         (
-            repo_root / "src/uerl/core/mdp",
-            ("uerl.tasks",),
-            "uerl.core.mdp must not import concrete uerl.tasks.",
+            repo_root / "src/kinegen/core/mdp",
+            ("kinegen.tasks",),
+            "kinegen.core.mdp must not import concrete kinegen.tasks.",
         ),
         (
-            repo_root / "src/uerl/core",
-            ("uerl.cli",),
-            "uerl.core must not import uerl.cli.",
+            repo_root / "src/kinegen/core",
+            ("kinegen.cli",),
+            "kinegen.core must not import kinegen.cli.",
         ),
     )
     for package_root, forbidden_prefixes, remediation in rules:
@@ -524,11 +524,11 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
                             remediation,
                         )
                     )
-    uerl_root = repo_root / "src/uerl"
-    if uerl_root.is_dir():
-        for py_file in sorted(uerl_root.rglob("*.py")):
+    kinegen_root = repo_root / "src/kinegen"
+    if kinegen_root.is_dir():
+        for py_file in sorted(kinegen_root.rglob("*.py")):
             rel = _rel(repo_root, py_file)
-            if rel.startswith("src/uerl/training/rsl_rl/"):
+            if rel.startswith("src/kinegen/training/rsl_rl/"):
                 continue
             for line_no, imported in _imported_modules(py_file):
                 if imported == "rsl_rl" or imported.startswith("rsl_rl."):
@@ -539,7 +539,7 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
                             rel,
                             line_no,
                             f"Forbidden direct rsl_rl import '{imported}'.",
-                            "Confine direct rsl_rl imports to src/uerl/training/rsl_rl/.",
+                            "Confine direct rsl_rl imports to src/kinegen/training/rsl_rl/.",
                         )
                     )
     return violations
@@ -569,7 +569,7 @@ def _check_stale_surface_ban(repo_root: Path) -> list[BoundaryViolation]:
                         rel,
                         line_no,
                         f"Retired pre-v0.1 surface token '{match.group(0)}' found.",
-                        "Use current v0.1 interfaces (.onnx, uerl deploy, uerl diagnose) and remove legacy references.",
+                        "Use current interfaces (.onnx, kinegen deploy/diagnose); remove legacy references.",
                     )
                 )
     return violations
@@ -640,7 +640,7 @@ def _parity_covered_operators(cases_root: Path) -> set[str]:
 
 def _check_operator_registry_parity(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
-    py_path = repo_root / "src/uerl/core/mdp/operators.py"
+    py_path = repo_root / "src/kinegen/core/mdp/operators.py"
     cpp_path = repo_root / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
     cases_root = repo_root / "tests/parity/cases"
 
@@ -654,7 +654,7 @@ def _check_operator_registry_parity(repo_root: Path) -> list[BoundaryViolation]:
                 _rel(repo_root, py_path),
                 None,
                 "Missing Python operator registry while C++ UERLPolicyOperators.cpp exists.",
-                "Restore src/uerl/core/mdp/operators.py or keep Python/C++ operator sets aligned.",
+                "Restore src/kinegen/core/mdp/operators.py or keep Python/C++ operator sets aligned.",
             )
         )
         return violations
@@ -692,7 +692,7 @@ def _check_operator_registry_parity(repo_root: Path) -> list[BoundaryViolation]:
                 _rel(repo_root, py_path),
                 None,
                 f"Operator '{op}' is registered in C++ but missing in Python operators.py.",
-                f"Register '{op}' via register_operator in src/uerl/core/mdp/operators.py.",
+                f"Register '{op}' via register_operator in src/kinegen/core/mdp/operators.py.",
             )
         )
 

@@ -7,15 +7,15 @@ from typing import Any, cast
 import pytest
 import torch
 
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
+from kinegen.core.mdp.lib import rewards as reward_lib
+from kinegen.core.mdp.managers import RewardManager
+from kinegen.core.mdp.terms import RewardCfg, RewTermCfg
+from kinegen.errors import ConfigError
+from kinegen.tasks.phantomx.config import load_phantomx_training_config
 from tests.python.builders import build_step_context, build_tiny_robot_spec
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
-from uerl.core.mdp.lib import rewards as reward_lib
-from uerl.core.mdp.managers import RewardManager
-from uerl.core.mdp.terms import RewardCfg, RewTermCfg
-from uerl.errors import ConfigError
-from uerl.tasks.phantomx.config import load_phantomx_training_config
 
 _EXPECTED_EPISODE_KEYS = {
     "Episode_Reward/track",

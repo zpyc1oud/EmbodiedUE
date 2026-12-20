@@ -65,7 +65,7 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
         ("scripts.testing.run_e2e", ["--suite", "worker"]),
         ("scripts.reports.generate_pr_evidence", ["--summary", "summary.yaml"]),
         ("scripts.reports.make_contact_sheet", ["walk.mp4"]),
-        ("uerl.cli.init", ["--no-check"]),
+        ("kinegen.cli.init", ["--no-check"]),
     ]
 
 
@@ -207,7 +207,7 @@ def test_build_editor_dry_run_reads_repo_config(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from uerl.host import profile as host_profile_module
+    from kinegen.host import profile as host_profile_module
 
     ue_root = tmp_path / "UE_5.8"
     build_bat = ue_root / "Engine/Build/BatchFiles/Build.bat"
@@ -215,7 +215,7 @@ def test_build_editor_dry_run_reads_repo_config(
     build_bat.write_text("@echo off\n", encoding="utf-8")
     project = tmp_path / "UERLHost.uproject"
     project.write_text("{}", encoding="utf-8")
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text(f"ue_root = '{ue_root.as_posix()}'\nproject = '{project.as_posix()}'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config)
 

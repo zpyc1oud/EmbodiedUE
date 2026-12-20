@@ -13,7 +13,7 @@ if str(_REPO_ROOT / "src") not in sys.path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from uerl.host import resolve_host_profile
+    from kinegen.host import resolve_host_profile
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ue-root", type=Path, default=None, help="Override the configured UE 5.8 root directory.")

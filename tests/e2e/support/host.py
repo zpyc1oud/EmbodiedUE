@@ -4,11 +4,11 @@ import os
 import tempfile
 from pathlib import Path
 
-from uerl.host import HostProfile, resolve_host_profile
+from kinegen.host import HostProfile, resolve_host_profile
 
-_UE_ROOT_ENV = "UERL_TEST_UE_ROOT"
-_UE_EXECUTABLE_ENV = "UERL_TEST_UE_EXECUTABLE"
-_PROJECT_ENV = "UERL_TEST_PROJECT"
+_UE_ROOT_ENV = "KINEGEN_TEST_UE_ROOT"
+_UE_EXECUTABLE_ENV = "KINEGEN_TEST_UE_EXECUTABLE"
+_PROJECT_ENV = "KINEGEN_TEST_PROJECT"
 
 
 def resolve_test_host(
@@ -41,12 +41,12 @@ def host_environment(profile: HostProfile, output_directory: Path) -> dict[str, 
         _UE_ROOT_ENV: str(profile.ue_root),
         _UE_EXECUTABLE_ENV: str(profile.ue_executable),
         _PROJECT_ENV: str(profile.project),
-        "UERL_TEST_OUTPUT_DIR": str(output_directory),
+        "KINEGEN_TEST_OUTPUT_DIR": str(output_directory),
     }
 
 
 def worker_log_path(name: str) -> str:
-    directory = Path(os.environ.get("UERL_TEST_OUTPUT_DIR", tempfile.gettempdir()))
+    directory = Path(os.environ.get("KINEGEN_TEST_OUTPUT_DIR", tempfile.gettempdir()))
     directory.mkdir(parents=True, exist_ok=True)
     descriptor, path = tempfile.mkstemp(prefix=name + "-", suffix=".log", dir=directory)
     os.close(descriptor)

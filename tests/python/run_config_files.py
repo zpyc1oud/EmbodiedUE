@@ -6,9 +6,9 @@ from typing import Any
 
 import yaml
 
-from uerl import ResolvedRunConfig, SessionConfig
-from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
-from uerl.core.config.snapshot import RESOLVED_CONFIG_SCHEMA_VERSION
+from kinegen import ResolvedRunConfig, SessionConfig
+from kinegen.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
+from kinegen.core.config.snapshot import RESOLVED_CONFIG_SCHEMA_VERSION
 
 
 def write_resolved_config(run_directory: Path, payload: Mapping[str, object]) -> Path:

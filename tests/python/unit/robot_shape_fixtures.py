@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from uerl.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.robot_observation import ObservationShapeTable
 
 
 def scalar_robot_observation_shapes() -> ObservationShapeTable:

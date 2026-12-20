@@ -9,22 +9,22 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.config.robot import RobotSpec, merge_robot_spec
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext
-from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
-from uerl.tasks.phantomx.config import (
+from kinegen.core.config.robot import RobotSpec, merge_robot_spec
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext
+from kinegen.tasks.phantomx.commands import PhantomXVelocityCommandSource
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PhantomXTaskConfig,
     load_phantomx_training_config,
 )
-from uerl.tasks.phantomx.mdp_terms import PHANTOMX_METRIC_OWNERSHIP, collect_phantomx_metrics
-from uerl.tasks.phantomx.registration import create_phantomx_task
-from uerl.tasks.phantomx.task import PhantomXTask
+from kinegen.tasks.phantomx.mdp_terms import PHANTOMX_METRIC_OWNERSHIP, collect_phantomx_metrics
+from kinegen.tasks.phantomx.registration import create_phantomx_task
+from kinegen.tasks.phantomx.task import PhantomXTask
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 ROOT = Path(__file__).resolve().parents[3]
-TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "phantomx" / "flat.yaml"
+TRAINING_PATH = ROOT / "src" / "kinegen" / "configs" / "phantomx" / "flat.yaml"
 PARITY_DIR = ROOT / "tests" / "parity" / "cases" / "phantomx_variants"
 CONTROL_DT = 0.005 * 4
 SHAPES = generic_robot_observation_shapes()
@@ -85,7 +85,7 @@ def _state_from_case(case: Mapping[str, object]) -> dict[str, torch.Tensor]:
 
 def test_obs_reward_termination_parity() -> None:
 
-    from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+    from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 
     case = json.loads((PARITY_DIR / "walk_flat.expected.json").read_text(encoding="utf-8"))
     tol = float(cast(float, case["tolerance"]))
@@ -158,7 +158,7 @@ def test_phantomx_effort_and_reset_metrics_use_actuator_joint_order(
     reverse_topology: bool,
     overload: bool,
 ) -> None:
-    from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+    from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 
     params = PhantomXTaskConfig()
     original = _robot_spec()
@@ -212,7 +212,7 @@ def test_registered_walk_declares_only_the_command_curriculum() -> None:
 
 
 def test_walk_command_source_resizes_to_the_session() -> None:
-    from uerl.core.mdp.managers.command import CommandTerm
+    from kinegen.core.mdp.managers.command import CommandTerm
 
     walk = create_phantomx_task(PhantomXTaskConfig())
     assert isinstance(walk.command_source, CommandTerm)

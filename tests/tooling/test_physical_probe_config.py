@@ -8,9 +8,9 @@ from typing import cast
 import numpy as np
 import pytest
 
+from kinegen.core.codec.batch import Layout, Segment
+from kinegen.core.config import LaunchMode
 from tests.e2e.support.physical_probe import JOINTS, assert_native_exchange, build_probe_config, decode_wire_state
-from uerl.core.codec.batch import Layout, Segment
-from uerl.core.config import LaunchMode
 
 
 @pytest.mark.parametrize("slots", [1, 2])
@@ -18,10 +18,16 @@ from uerl.core.config import LaunchMode
 @pytest.mark.parametrize("generated", [False, True])
 def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     slots: int,
     decimation: int,
     generated: bool,
 ) -> None:
+    from kinegen.host import profile as host_profile_module
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     config = build_probe_config(tmp_path / "run", slots, decimation, generated_flat=generated)
     assert config.session.mode == LaunchMode.LAUNCH
     assert config.worker.slot_count == slots
@@ -48,7 +54,16 @@ def test_physical_probe_resolves_a_supported_ground_and_fixed_clock(
 
 
 @pytest.mark.parametrize("generated", [False, True])
-def test_physical_probe_attaches_to_the_port_selected_by_the_shared_host(tmp_path: Path, generated: bool) -> None:
+def test_physical_probe_attaches_to_the_port_selected_by_the_shared_host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    generated: bool,
+) -> None:
+    from kinegen.host import profile as host_profile_module
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     config = build_probe_config(tmp_path, 1, 4, generated_flat=generated, attach_port=45454)
     assert config.session.mode == LaunchMode.ATTACH
     assert config.session.port == 45454

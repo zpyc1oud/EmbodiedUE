@@ -14,6 +14,18 @@ import pytest
 import torch
 import yaml
 
+from kinegen import KineGenDirectEnv, KineGenSession, UEWorkerSession
+from kinegen.core.codec import Layout
+from kinegen.core.direct import (
+    ObservationShapeTable,
+    SessionSchema,
+    robot_actuator_action_schema,
+    robot_observation_schema,
+)
+from kinegen.core.inputs import InputSpec, RayGroundFactory
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training import build_run_config
 from tests.e2e.support.physical_oracles import joint_consistency
 from tests.e2e.support.physical_probe import (
     DEFAULTS,
@@ -23,18 +35,6 @@ from tests.e2e.support.physical_probe import (
     decode_wire_state,
 )
 from tests.e2e.support.shared_host import SharedWorkerPool
-from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.core.codec import Layout
-from uerl.core.direct import (
-    ObservationShapeTable,
-    SessionSchema,
-    robot_actuator_action_schema,
-    robot_observation_schema,
-)
-from uerl.core.inputs import InputSpec, RayGroundFactory
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.registry import create_default_registry
-from uerl.training import build_run_config
 
 
 def _direct_trace(
@@ -44,25 +44,25 @@ def _direct_trace(
     generated_flat: bool = False,
     shared_host: SharedWorkerPool,
 ) -> dict[str, np.ndarray[Any, Any]]:
-    map_name = "/Engine/Maps/Entry" if generated_flat else build_run_config("UERL-PhantomX-Walk").session.map_path
+    map_name = "/Engine/Maps/Entry" if generated_flat else build_run_config("KineGen-PhantomX-Walk").session.map_path
     with shared_host.session(map_name) as port:
         config = build_probe_config(directory, 1, decimation, generated_flat=generated_flat, attach_port=port)
         registry = create_default_registry()
         task = registry.create_task(config.task_id, config.task)
         curriculum = registry.create_curriculum(config.task_id, config.task, num_envs=1, device="cpu", run_seed=0)
-        session = UERLSession.open(config, process_controller=WorkerProcessController())
-        env: UERLDirectEnv | None = None
-        original_step = UERLSession.step
+        session = KineGenSession.open(config, process_controller=WorkerProcessController())
+        env: KineGenDirectEnv | None = None
+        original_step = KineGenSession.step
         wire: list[bytes] = []
         rows: list[Mapping[str, Any]] = []
 
-        def capture_step(self: UERLSession, layout_id: int, payload: bytes) -> Any:
+        def capture_step(self: KineGenSession, layout_id: int, payload: bytes) -> Any:
             response, state = original_step(self, layout_id, payload)
             wire.append(bytes(state))
             return response, state
 
         try:
-            env = UERLDirectEnv(
+            env = KineGenDirectEnv(
                 UEWorkerSession(session, device="cpu"),
                 task,
                 resolved_config=config,
@@ -88,7 +88,7 @@ def _direct_trace(
             expected_targets = [q + 0.45 * float(a) for q, a in zip(DEFAULTS, action[0], strict=True)]
             assert config.worker.physics_dt == pytest.approx(0.005)
             steps = 1600 // decimation
-            with patch.object(UERLSession, "step", capture_step):
+            with patch.object(KineGenSession, "step", capture_step):
                 for _ in range(steps):
                     _, _, terminated, truncated, _ = env.step(action)
                     assert not bool((terminated | truncated).any()), "physical trace ended or reset before its horizon"
@@ -171,10 +171,10 @@ def _sparse_sequence(
     *,
     shared_host: SharedWorkerPool,
 ) -> list[dict[str, np.ndarray[Any, Any]]]:
-    map_name = build_run_config("UERL-PhantomX-Walk").session.map_path
+    map_name = build_run_config("KineGen-PhantomX-Walk").session.map_path
     with shared_host.session(map_name) as port:
         config = build_probe_config(directory, 2, 1, attach_port=port)
-        session = UERLSession.open(config, process_controller=WorkerProcessController())
+        session = KineGenSession.open(config, process_controller=WorkerProcessController())
         try:
             session.describe(SessionSchema((), ()).as_request())
             spec = session.described_robot_spec
@@ -310,7 +310,7 @@ def test_phantomx_native_completed_state_matches_same_session_exchange(tmp_path:
             ),
         ),
     )
-    session = UERLSession.open(config, process_controller=WorkerProcessController())
+    session = KineGenSession.open(config, process_controller=WorkerProcessController())
     exchanges = []
     try:
         session.describe(SessionSchema((), ()).as_request())
@@ -383,7 +383,7 @@ def test_declared_rays_refresh_after_step_and_sparse_height_reset(
     with shared_ue_host.session("/Engine/Maps/Entry") as port:
         config = build_probe_config(tmp_path / "ray-height", 2, 1, generated_flat=True, attach_port=port)
         config = replace(config, worker=replace(config.worker, inputs=(ray.spec,)))
-        session = UERLSession.open(config, process_controller=WorkerProcessController())
+        session = KineGenSession.open(config, process_controller=WorkerProcessController())
         try:
             session.describe(SessionSchema((), ()).as_request())
             spec = session.described_robot_spec

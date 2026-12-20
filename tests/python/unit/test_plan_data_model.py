@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-from uerl.errors import ConfigError
+from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
+from kinegen.errors import ConfigError
 
 
 def _valid_observation_payload() -> dict[str, Any]:

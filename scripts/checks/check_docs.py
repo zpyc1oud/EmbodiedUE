@@ -1,4 +1,4 @@
-"""Check project Markdown links and parse documented uerl commands without running them."""
+"""Check project Markdown links and parse documented kinegen commands without running them."""
 
 from __future__ import annotations
 
@@ -142,12 +142,12 @@ def documented_commands(blocks: list[tuple[int, str, list[str]]]) -> list[tuple[
             pending += text[:-1] + " " if continuing else text
             if continuing:
                 continue
-            match = re.match(r"^(?:uv run )?uerl(?:\s+(.+))?$", pending)
+            match = re.match(r"^(?:uv run )?kinegen(?:\s+(.+))?$", pending)
             if match:
                 tokens = shlex.split(match.group(1) or "", comments=True)
                 commands.append((command_line, tokens))
             pending = ""
-        if pending and re.match(r"^(?:uv run )?uerl\s+", pending):
+        if pending and re.match(r"^(?:uv run )?kinegen\s+", pending):
             raise ValueError(f"line {command_line}: unfinished command continuation")
     return commands
 
@@ -177,14 +177,14 @@ def _placeholder_values(parser: argparse.ArgumentParser, tokens: list[str]) -> l
 
 
 def check_command(tokens: list[str]) -> str | None:
-    from uerl.cli.main import _COMMANDS
+    from kinegen.cli.main import _COMMANDS
 
     if tokens in ([], ["-h"], ["--help"]):
         return None
     if tokens[0] not in _COMMANDS:
-        return "unknown uerl command: " + " ".join(tokens)
+        return "unknown kinegen command: " + " ".join(tokens)
     command, *arguments = tokens
-    module = importlib.import_module(f"uerl.cli.{command}")
+    module = importlib.import_module(f"kinegen.cli.{command}")
     factory = cast(Callable[[], argparse.ArgumentParser], module._parser)
     parser = factory()
     arguments = _placeholder_values(parser, arguments)
@@ -192,7 +192,7 @@ def check_command(tokens: list[str]) -> str | None:
     try:
         with contextlib.redirect_stderr(diagnostic), contextlib.redirect_stdout(diagnostic):
             if command in {"train", "play", "export", "config"} or (command == "check" and arguments[:1] == ["task"]):
-                from uerl.cli.boundary import parse_overrides
+                from kinegen.cli.boundary import parse_overrides
 
                 _, remaining = parser.parse_known_args(arguments)
                 if remaining and any(token.startswith("--") and "." not in token for token in remaining):
@@ -290,5 +290,5 @@ def main(argv: list[str] | None = None) -> int:
         commands += count
     for error in errors:
         print(error)
-    print(f"Checked {len(paths)} project Markdown files and {commands} uerl examples; {len(errors)} findings.")
+    print(f"Checked {len(paths)} project Markdown files and {commands} kinegen examples; {len(errors)} findings.")
     return 1 if errors else 0

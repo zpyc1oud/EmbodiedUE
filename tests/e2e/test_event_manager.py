@@ -8,17 +8,17 @@ import numpy as np
 import pytest
 import torch
 
+from kinegen import KineGenDirectEnv, KineGenSession, UEWorkerSession
+from kinegen.core.codec import Layout
+from kinegen.core.config.robot import RobotSpec, RobotTopology
+from kinegen.core.mdp.lib.events import randomize_initial_terrain_levels
+from kinegen.core.mdp.managers.event import EventManager
+from kinegen.core.mdp.terms import EventCfg, EventTermCfg
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training.configuration import ENVIRONMENT_DEVICE
 from tests.e2e.support.shared_host import SharedWorkerPool, map_overrides
 from tests.terrain import isolated_terrain_run
-from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.core.codec import Layout
-from uerl.core.config.robot import RobotSpec, RobotTopology
-from uerl.core.mdp.lib.events import randomize_initial_terrain_levels
-from uerl.core.mdp.managers.event import EventManager
-from uerl.core.mdp.terms import EventCfg, EventTermCfg
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.registry import create_default_registry
-from uerl.training.configuration import ENVIRONMENT_DEVICE
 
 pytestmark = pytest.mark.heavy_memory
 
@@ -85,14 +85,14 @@ def test_startup_terrain_level_event_reaches_session(
             device=ENVIRONMENT_DEVICE,
             generator=generator,
         )
-        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-        env: UERLDirectEnv | None = None
+        raw_session = KineGenSession.open(config, process_controller=WorkerProcessController())
+        env: KineGenDirectEnv | None = None
         try:
             adapter = UEWorkerSession(raw_session, device=ENVIRONMENT_DEVICE)
             recorded_levels: list[list[int]] = []
-            original_reset = UERLSession.reset
+            original_reset = KineGenSession.reset
 
-            def record_reset(session: UERLSession, layout_id: int, payload: bytes) -> tuple[Any, bytes]:
+            def record_reset(session: KineGenSession, layout_id: int, payload: bytes) -> tuple[Any, bytes]:
                 assert session.initialization is not None
                 definition = next(
                     item
@@ -105,8 +105,8 @@ def test_startup_terrain_level_event_reaches_session(
                 )
                 return original_reset(session, layout_id, payload)
 
-            with patch.object(UERLSession, "reset", record_reset):
-                env = UERLDirectEnv(
+            with patch.object(KineGenSession, "reset", record_reset):
+                env = KineGenDirectEnv(
                     adapter,
                     task,
                     resolved_config=config,

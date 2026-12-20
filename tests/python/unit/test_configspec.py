@@ -7,8 +7,8 @@ from typing import Any, Literal
 
 import pytest
 
-from uerl.core.config.canonical import canonical_json, sha256_hex, to_jsonable
-from uerl.core.config.configspec import (
+from kinegen.core.config.canonical import canonical_json, sha256_hex, to_jsonable
+from kinegen.core.config.configspec import (
     MISSING,
     configspec,
     from_mapping,
@@ -16,7 +16,7 @@ from uerl.core.config.configspec import (
     spec_field,
     to_dict,
 )
-from uerl.errors import ConfigError
+from kinegen.errors import ConfigError
 
 
 @configspec

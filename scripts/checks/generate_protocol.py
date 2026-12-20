@@ -8,7 +8,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SCHEMA_PATH = REPO_ROOT / "protocol" / "bridge_protocol.json"
-PY_OUTPUT_REL = Path("src/uerl/core/codec/_protocol_generated.py")
+PY_OUTPUT_REL = Path("src/kinegen/core/codec/_protocol_generated.py")
 CPP_OUTPUT_REL = Path("engine/Plugins/UERLTraining/Source/UERLTransport/Public/UERLProtocolGenerated.h")
 
 

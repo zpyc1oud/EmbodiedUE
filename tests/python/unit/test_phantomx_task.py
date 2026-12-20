@@ -8,18 +8,16 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.assets.robots.phantomx import PHANTOMX_CFG
-from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec
-from uerl.core.direct.capabilities import CapabilityStatus
-from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
-from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.plan import ObservationPlan
-from uerl.errors import ConfigError
-from uerl.tasks.phantomx.commands import PhantomXVelocityCommandSource
-from uerl.tasks.phantomx.config import (
+from kinegen.assets.robots.phantomx import PHANTOMX_CFG
+from kinegen.core.config.robot import ObsType, RobotSpec, merge_robot_spec
+from kinegen.core.direct.capabilities import CapabilityStatus
+from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
+from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+from kinegen.core.mdp.plan import ObservationPlan
+from kinegen.errors import ConfigError
+from kinegen.tasks.phantomx.commands import PhantomXVelocityCommandSource
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_ENVIRONMENT_ID,
     PHANTOMX_JOINTS,
@@ -29,10 +27,12 @@ from uerl.tasks.phantomx.config import (
     load_phantomx_training_config,
     parse_phantomx_training_config,
 )
-from uerl.tasks.phantomx.task import PhantomXTask
+from kinegen.tasks.phantomx.task import PhantomXTask
+from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 ROOT = Path(__file__).resolve().parents[3]
-TRAINING_PATH = ROOT / "src" / "uerl" / "configs" / "phantomx" / "flat.yaml"
+TRAINING_PATH = ROOT / "src" / "kinegen" / "configs" / "phantomx" / "flat.yaml"
 SHAPES = generic_robot_observation_shapes()
 TERRAIN_SHAPE = SHAPES.shape_for(ObsType.TERRAIN_HEIGHT)
 
@@ -226,7 +226,7 @@ def _policy_velocity(task: PhantomXTask, state: dict[str, torch.Tensor]) -> torc
 
 
 def test_player_keys_replace_the_walk_command_in_the_policy_observation() -> None:
-    from uerl.tasks.controllers import PlayerVelocityController
+    from kinegen.tasks.controllers import PlayerVelocityController
 
     task = PhantomXTask(
         PhantomXTaskConfig(),
@@ -270,7 +270,7 @@ def test_align_batch_lets_reset_use_the_session_slot_count() -> None:
 
 
 def test_published_planar_command_is_the_terrain_curriculum_command() -> None:
-    from uerl.core.direct.env import _planar_command
+    from kinegen.core.direct.env import _planar_command
 
     task = _task()
     state = _state(task, initial_command=torch.tensor([[0.6, 0.8]]))
@@ -576,7 +576,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
 
 
 def test_passive_joint_observation_reference_uses_reflected_default() -> None:
-    from uerl.tasks.phantomx.composed import build_phantomx_observation_cfg
+    from kinegen.tasks.phantomx.composed import build_phantomx_observation_cfg
 
     reference = _robot_spec()
     config = PHANTOMX_CFG.to_robot_config()
@@ -670,7 +670,7 @@ def test_direct_command_mixture_contains_standing_turning_and_forward_rows() -> 
 
 
 def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),
@@ -692,7 +692,7 @@ def test_uniform_velocity_commands_move_sideways_and_turn_from_first_reset() -> 
 
 
 def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),
@@ -710,7 +710,7 @@ def test_uniform_heading_is_absolute_and_uses_wrapped_error() -> None:
 
 
 def test_uniform_velocity_standing_zeros_every_component() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),
@@ -727,7 +727,7 @@ def test_uniform_velocity_standing_zeros_every_component() -> None:
 
 
 def test_uniform_velocity_sampling_distribution_and_sparse_timers() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     command = replace(
         PhantomXCommandConfig(),

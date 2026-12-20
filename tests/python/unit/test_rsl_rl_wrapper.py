@@ -4,8 +4,8 @@ from typing import Any, cast
 
 import torch
 
-from uerl.core.direct.env import UERLDirectEnv
-from uerl.training.rsl_rl import UERLVecEnvWrapper
+from kinegen.core.direct.env import KineGenDirectEnv
+from kinegen.training.rsl_rl import KineGenVecEnvWrapper
 
 
 class _FakeTask:
@@ -59,7 +59,7 @@ class _FakeDirectEnv:
 def test_wrapper_maps_observations_done_and_timeout_without_resetting() -> None:
 
     fake = _FakeDirectEnv()
-    wrapper = UERLVecEnvWrapper(cast(UERLDirectEnv, fake), cfg={"name": "test"})
+    wrapper = KineGenVecEnvWrapper(cast(KineGenDirectEnv, fake), cfg={"name": "test"})
 
     observations = wrapper.get_observations()
     next_observations, rewards, dones, extras = wrapper.step(torch.tensor([[0.25], [-0.5]]))
@@ -79,7 +79,7 @@ def test_wrapper_maps_observations_done_and_timeout_without_resetting() -> None:
 def test_wrapper_forwards_episode_buffer_explicit_reset_and_close() -> None:
 
     fake = _FakeDirectEnv()
-    wrapper = UERLVecEnvWrapper(cast(UERLDirectEnv, fake))
+    wrapper = KineGenVecEnvWrapper(cast(KineGenDirectEnv, fake))
     replacement = torch.tensor([3, 4], dtype=torch.long)
 
     wrapper.episode_length_buf = replacement
@@ -102,7 +102,7 @@ def test_wrapper_bootstraps_only_timeouts_without_physical_termination() -> None
             observations, rewards, terminated, _truncated, info = super().step(actions)
             return observations, rewards, terminated, torch.tensor([True, True]), info
 
-    wrapper = UERLVecEnvWrapper(cast(UERLDirectEnv, _OverlappingTerminationEnv()))
+    wrapper = KineGenVecEnvWrapper(cast(KineGenDirectEnv, _OverlappingTerminationEnv()))
     _observations, _rewards, dones, extras = wrapper.step(torch.zeros(2, 1))
 
     assert dones.tolist() == [True, True]

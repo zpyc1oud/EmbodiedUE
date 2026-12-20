@@ -7,14 +7,14 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
-from uerl.application.run_config import CHECKPOINT_CONFIG_KEY, load_run_config_source
-from uerl.core.config.snapshot import resolved_config_from_yaml
-from uerl.core.direct.curriculum import CurriculumManager
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_rsl_rl_train_config, build_run_config
-from uerl.training.checkpoint import TrainingOptions
-from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY, UERLOnPolicyRunner
+from kinegen.application.run_config import CHECKPOINT_CONFIG_KEY, load_run_config_source
+from kinegen.core.config.snapshot import resolved_config_from_yaml
+from kinegen.core.direct.curriculum import CurriculumManager
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_rsl_rl_train_config, build_run_config
+from kinegen.training.checkpoint import TrainingOptions
+from kinegen.training.rsl_rl.runner import TRAINING_OPTIONS_KEY, KineGenOnPolicyRunner
 
 
 class _CPUEnv:
@@ -47,7 +47,7 @@ class _CPUEnv:
         self.generator.set_state(state["step_decimation_generator"])
 
 
-def _runner(env: _CPUEnv) -> UERLOnPolicyRunner:
+def _runner(env: _CPUEnv) -> KineGenOnPolicyRunner:
     config = build_run_config(
         CARTPOLE_TASK_ID,
         overrides={
@@ -57,7 +57,7 @@ def _runner(env: _CPUEnv) -> UERLOnPolicyRunner:
             "runner.parameters.obs_normalization": "true",
         },
     )
-    runner = UERLOnPolicyRunner(env, build_rsl_rl_train_config(config), log_dir=None, device="cpu")
+    runner = KineGenOnPolicyRunner(env, build_rsl_rl_train_config(config), log_dir=None, device="cpu")
     runner.resolved_config = config
     return runner
 

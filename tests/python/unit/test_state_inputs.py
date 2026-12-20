@@ -3,8 +3,8 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from uerl.core.inputs import InputField, InputRegistry, InputSpec, StateInputFactory
-from uerl.errors import ConfigError
+from kinegen.core.inputs import InputField, InputRegistry, InputSpec, StateInputFactory
+from kinegen.errors import ConfigError
 
 
 def catalog() -> list[InputField]:

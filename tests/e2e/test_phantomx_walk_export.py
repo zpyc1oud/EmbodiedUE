@@ -3,9 +3,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from kinegen.policy.artifact import PolicyArtifact
+from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
 from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
-from uerl.policy.artifact import PolicyArtifact
-from uerl.tasks.phantomx import PHANTOMX_TASK_ID
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,7 +17,7 @@ def test_phantomx_walk_export_produces_valid_onnx(tmp_path: Path) -> None:
         [
             sys.executable,
             "-m",
-            "uerl.cli.train",
+            "kinegen.cli.train",
             "--ue-executable",
             ue_cmd(),
             "--project",
@@ -48,7 +48,7 @@ def test_phantomx_walk_export_produces_valid_onnx(tmp_path: Path) -> None:
         [
             sys.executable,
             "-m",
-            "uerl.cli.export",
+            "kinegen.cli.export",
             "--task",
             PHANTOMX_TASK_ID,
             "--checkpoint",

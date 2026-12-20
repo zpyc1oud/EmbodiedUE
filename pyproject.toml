@@ -9,7 +9,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ue-rl-engine"
+name = "kinegen"
 version = "0.1.0"
 description = "KineGen tools to train robot policies in Unreal Engine Chaos and deploy them in games."
 license = "Apache-2.0"
@@ -42,7 +42,7 @@ cu128 = [
 ]
 
 [project.scripts]
-uerl = "uerl.cli.main:main"
+kinegen = "kinegen.cli.main:main"
 
 [dependency-groups]
 dev = [
@@ -86,7 +86,7 @@ explicit = true
 package-dir = {"" = "src"}
 
 [tool.setuptools.package-data]
-"uerl.configs" = ["**/*.yaml"]
+"kinegen.configs" = ["**/*.yaml"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

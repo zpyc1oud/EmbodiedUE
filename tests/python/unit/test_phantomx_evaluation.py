@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from uerl.tasks.evaluation import EvaluationSummary
-from uerl.tasks.phantomx.evaluation import PhantomXEvaluator, format_phantomx_evaluation
+from kinegen.tasks.evaluation import EvaluationSummary
+from kinegen.tasks.phantomx.evaluation import PhantomXEvaluator, format_phantomx_evaluation
 
 
 def _observe(
@@ -50,7 +50,7 @@ def _observe(
 
 
 def _summary(steps: int, episodes: int) -> EvaluationSummary:
-    return EvaluationSummary("UERL-PhantomX-Walk", Path("model.pt"), steps, episodes, 20.0, 0.0)
+    return EvaluationSummary("KineGen-PhantomX-Walk", Path("model.pt"), steps, episodes, 20.0, 0.0)
 
 
 def test_stationary_timeout_reports_survival_without_claiming_tracking_success() -> None:

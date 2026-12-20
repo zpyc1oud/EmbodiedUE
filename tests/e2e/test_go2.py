@@ -3,13 +3,13 @@ from pathlib import Path
 import pytest
 import torch
 
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training import build_run_config
+from kinegen.training.runner import _prepare_training_task, _run_environment
 from tests.e2e.support.shared_host import map_overrides
-from uerl.tasks.registry import create_default_registry
-from uerl.training import build_run_config
-from uerl.training.runner import _prepare_training_task, _run_environment
 
 
-@pytest.mark.parametrize(("task_id", "width"), [("UERL-Go2-Flat", 48), ("UERL-Go2-Rough", 235)])
+@pytest.mark.parametrize(("task_id", "width"), [("KineGen-Go2-Flat", 48), ("KineGen-Go2-Rough", 235)])
 def test_go2_chaos(tmp_path: Path, task_id: str, width: int) -> None:
     registry = create_default_registry()
     with map_overrides(None, registry.resolve(task_id).session_config.map_path) as launch:

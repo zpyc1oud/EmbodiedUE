@@ -57,7 +57,7 @@ def _print_root_help() -> None:
     for group, subcommands in _ROUTES.items():
         names = ", ".join(subcommands)
         print(f"  {group:<10} {names}")
-    print(f"  {'init':<10} Detect, validate, and write local .uerl.toml host config.")
+    print(f"  {'init':<10} Detect, validate, and write local .kinegen.toml host config.")
     print(f"  {'fix':<10} Format, auto-fix lint, and regenerate protocol.")
     print("\nRun 'python scripts/dev.py <group> --help' for subcommand descriptions.")
 
@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
 
     group = args[0]
     if group == "init":
-        return _dispatch("uerl.cli.init", args[1:])
+        return _dispatch("kinegen.cli.init", args[1:])
     if group == "fix":
         return _run_fix(args[1:])
 

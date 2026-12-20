@@ -19,7 +19,7 @@ repos:
         entry: uv run python scripts/dev.py check docs
         language: system
         pass_filenames: false
-        files: \.md$|^scripts/(dev|checks/check_docs)\.py$|^src/uerl/cli/
+        files: \.md$|^scripts/(dev|checks/check_docs)\.py$|^src/kinegen/cli/
         exclude: ^\.agents/skills/(?!embodied-)
         stages: [pre-commit]
       - id: arch-boundaries

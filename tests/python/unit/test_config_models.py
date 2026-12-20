@@ -6,19 +6,19 @@ from pathlib import Path
 import pytest
 import yaml
 
-from uerl import ConfigError, ResolvedRunConfig, SessionConfig
-from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.config.paths import ConfigPathResolver
-from uerl.core.config.snapshot import (
+from kinegen import ConfigError, ResolvedRunConfig, SessionConfig
+from kinegen.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.config.paths import ConfigPathResolver
+from kinegen.core.config.snapshot import (
     RESOLVED_CONFIG_SCHEMA_VERSION,
     decode_worker_args,
     encode_worker_args,
     resolved_config_from_yaml,
     resolved_config_to_yaml,
 )
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_run_config
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 
 
 def _resolved_config() -> ResolvedRunConfig:

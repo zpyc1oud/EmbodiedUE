@@ -1,10 +1,10 @@
 import torch
 
-from uerl.core.config.atlas import AtlasRoutes
-from uerl.core.mdp.lib.curriculum import MapTerrainLevels
-from uerl.core.mdp.managers.curriculum import CurriculumStep
-from uerl.tasks.phantomx import PHANTOMX_ROUGH_TASK_ID
-from uerl.tasks.registry import create_default_registry
+from kinegen.core.config.atlas import AtlasRoutes
+from kinegen.core.mdp.lib.curriculum import MapTerrainLevels
+from kinegen.core.mdp.managers.curriculum import CurriculumStep
+from kinegen.tasks.phantomx import PHANTOMX_ROUGH_TASK_ID
+from kinegen.tasks.registry import create_default_registry
 
 
 def test_rough_uses_full_atlas() -> None:
@@ -55,7 +55,7 @@ def test_rough_progression_and_resume() -> None:
 
 
 def test_height_map_grid_order_and_units() -> None:
-    from uerl.core.inputs import HeightMap
+    from kinegen.core.inputs import HeightMap
 
     grid = HeightMap()
     xy = grid.offsets()
@@ -72,7 +72,7 @@ def test_height_map_grid_order_and_units() -> None:
 def test_static_height_map_matches_yaw_and_preserves_misses() -> None:
     import numpy as np
 
-    from uerl.core.inputs import HeightMap
+    from kinegen.core.inputs import HeightMap
 
     raster = np.zeros((2, 5, 5), dtype=np.float32)
     raster[1, :, 2] = np.arange(5) * 0.1

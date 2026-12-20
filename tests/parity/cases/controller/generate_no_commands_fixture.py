@@ -1,8 +1,8 @@
 from dataclasses import replace
 from pathlib import Path
 
-from uerl.core.mdp.plan import PlanOp
-from uerl.policy.artifact import ControlInterface, PolicyArtifact
+from kinegen.core.mdp.plan import PlanOp
+from kinegen.policy.artifact import ControlInterface, PolicyArtifact
 
 
 def main() -> None:

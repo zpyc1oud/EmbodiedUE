@@ -1,14 +1,14 @@
 import pytest
 
-from uerl.tasks.go2.config import Go2TaskConfig
-from uerl.tasks.registry import create_default_registry
+from kinegen.tasks.go2.config import Go2TaskConfig
+from kinegen.tasks.registry import create_default_registry
 
 
 @pytest.mark.parametrize(
     ("task_id", "iterations", "air", "orientation", "hidden"),
     [
-        ("UERL-Go2-Flat", 300, 0.25, -2.5, [128] * 3),
-        ("UERL-Go2-Rough", 1500, 0.01, 0.0, [512, 256, 128]),
+        ("KineGen-Go2-Flat", 300, 0.25, -2.5, [128] * 3),
+        ("KineGen-Go2-Rough", 1500, 0.01, 0.0, [512, 256, 128]),
     ],
 )
 def test_go2_recipe(task_id: str, iterations: int, air: float, orientation: float, hidden: list[int]) -> None:

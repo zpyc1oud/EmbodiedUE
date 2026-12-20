@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from uerl import ResolvedRunConfig, SessionConfig
-from uerl.core.config import (
+from kinegen import ResolvedRunConfig, SessionConfig
+from kinegen.core.config import (
     DirectTaskConfig,
     LoggingConfig,
     RslRlRunnerConfig,
@@ -11,10 +11,10 @@ from uerl.core.config import (
     RunRecorder,
     WorkerConfig,
 )
-from uerl.core.config import manifest as manifest_module
-from uerl.core.config.manifest import capture_git_identity
-from uerl.core.config.snapshot import resolved_config_from_yaml
-from uerl.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.config import manifest as manifest_module
+from kinegen.core.config.manifest import capture_git_identity
+from kinegen.core.config.snapshot import resolved_config_from_yaml
+from kinegen.core.config.yaml_loader import load_unique_yaml
 
 
 def _config() -> ResolvedRunConfig:
@@ -112,8 +112,8 @@ def test_installed_framework_records_package_identity_without_using_enclosing_gi
 ) -> None:
     root = Path(__file__).resolve().parents[3] if enclosing_checkout else tmp_path
     monkeypatch.setattr(manifest_module, "_SOURCE_REPOSITORY_ROOT", root)
-    monkeypatch.setattr(manifest_module, "__file__", str(root / "installed/uerl/core/config/manifest.py"))
+    monkeypatch.setattr(manifest_module, "__file__", str(root / "installed/kinegen/core/config/manifest.py"))
 
     identity = capture_git_identity()
 
-    assert identity == {"commit": "unavailable", "ref": "package:ue-rl-engine==0.1.0", "dirty": False}
+    assert identity == {"commit": "unavailable", "ref": "package:kinegen==0.1.0", "dirty": False}

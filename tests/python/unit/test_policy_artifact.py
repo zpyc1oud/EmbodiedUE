@@ -6,10 +6,9 @@ from pathlib import Path
 import onnx
 import pytest
 
-from tests.python.builders import build_sample_observation_plan, build_sample_policy_artifact, build_tiny_mlp_onnx
-from uerl.core.mdp.plan import PLAN_VERSION, ObservationPlan, PlanOp
-from uerl.errors import ConfigError
-from uerl.policy.artifact import (
+from kinegen.core.mdp.plan import PLAN_VERSION, ObservationPlan, PlanOp
+from kinegen.errors import ConfigError
+from kinegen.policy.artifact import (
     CONTROL_COORDINATE_FRAME,
     SUPPORTED_CONTROL_UNITS,
     ArtifactTiming,
@@ -19,6 +18,7 @@ from uerl.policy.artifact import (
     PolicyArtifact,
     RobotRuntime,
 )
+from tests.python.builders import build_sample_observation_plan, build_sample_policy_artifact, build_tiny_mlp_onnx
 
 _PARITY_DIR = Path(__file__).resolve().parents[2] / "parity" / "cases" / "artifact"
 _CORPUS_PATH = _PARITY_DIR / "tiny_mlp.onnx"

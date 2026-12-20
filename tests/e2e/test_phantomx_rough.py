@@ -2,11 +2,11 @@ from pathlib import Path
 
 import torch
 
+from kinegen.tasks.phantomx import PHANTOMX_ROUGH_TASK_ID
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training import build_run_config
+from kinegen.training.runner import _prepare_training_task, _run_environment
 from tests.e2e.support.shared_host import map_overrides
-from uerl.tasks.phantomx import PHANTOMX_ROUGH_TASK_ID
-from uerl.tasks.registry import create_default_registry
-from uerl.training import build_run_config
-from uerl.training.runner import _prepare_training_task, _run_environment
 
 
 def test_phantomx_rough_map_reset(tmp_path: Path) -> None:

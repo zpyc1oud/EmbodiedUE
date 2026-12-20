@@ -3,14 +3,14 @@ from __future__ import annotations
 import pytest
 import torch
 
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import RobotSpec
+from kinegen.core.direct.types import StepContext
+from kinegen.core.mdp.lib import terminations as term_lib
+from kinegen.core.mdp.managers import TerminationManager
+from kinegen.core.mdp.terms import DoneTermCfg, TerminationCfg
+from kinegen.errors import ConfigError
 from tests.python.builders import build_step_context, build_tiny_robot_spec
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec
-from uerl.core.direct.types import StepContext
-from uerl.core.mdp.lib import terminations as term_lib
-from uerl.core.mdp.managers import TerminationManager
-from uerl.core.mdp.terms import DoneTermCfg, TerminationCfg
-from uerl.errors import ConfigError
 
 
 def _context(
@@ -117,7 +117,7 @@ def test_shape_check_still_enforced() -> None:
 
 
 def test_duplicate_name_still_enforced() -> None:
-    from uerl.core.direct.termination import TerminationTerm, combine_termination_terms
+    from kinegen.core.direct.termination import TerminationTerm, combine_termination_terms
 
     def timeout(context: StepContext) -> torch.Tensor:
         return term_lib.time_out(context, max_steps=1)

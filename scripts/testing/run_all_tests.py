@@ -94,7 +94,7 @@ def _default_python_jobs() -> int:
 
 
 def _shard_basetemp(run_dir: Path, label: str) -> Path:
-    root = Path(tempfile.gettempdir()) / "uerl-pytest"
+    root = Path(tempfile.gettempdir()) / "kinegen-pytest"
     root.mkdir(parents=True, exist_ok=True)
     return root / f"{run_dir.name}-{label}"
 

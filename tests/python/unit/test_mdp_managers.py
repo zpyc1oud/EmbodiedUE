@@ -5,9 +5,9 @@ from collections.abc import Mapping
 import pytest
 import torch
 
-from uerl.core.direct import curriculum as direct_curriculum
-from uerl.core.direct import task as direct_task
-from uerl.core.mdp.managers import (
+from kinegen.core.direct import curriculum as direct_curriculum
+from kinegen.core.direct import task as direct_task
+from kinegen.core.mdp.managers import (
     ActionManager,
     CommandManager,
     CommandSource,
@@ -27,7 +27,7 @@ from uerl.core.mdp.managers import (
     TerminationManager,
     TerrainCurriculum,
 )
-from uerl.errors import ConfigError
+from kinegen.errors import ConfigError
 
 
 class _FakeBindableCommandSource:

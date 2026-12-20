@@ -102,38 +102,38 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
                 run_ue_automation = True
             if path in {"scripts/dev.py", "scripts/testing/run_e2e.py", "scripts/testing/test_runner_support.py"}:
                 run_e2e_smoke = True
-        elif path.startswith("src/uerl/core/codec/"):
+        elif path.startswith("src/kinegen/core/codec/"):
             run_boundary_check = True
             run_ue_automation = True
             run_e2e_smoke = True
             pytest_targets.update(_PROTOCOL_TARGETS)
         elif path == "protocol/bridge_protocol.json":
             pytest_targets.update(_PROTOCOL_TARGETS)
-        elif path.startswith("src/uerl/cli/"):
+        elif path.startswith("src/kinegen/cli/"):
             run_docs_check = True
             run_boundary_check = True
             pytest_targets.update({"tests/python/unit/test_cli_main.py", "tests/tooling/test_import_isolation.py"})
             pytest_targets.update(_PYTHON_SUITES)
-            if path == "src/uerl/cli/export.py":
+            if path == "src/kinegen/cli/export.py":
                 pytest_targets.add("tests/parity")
-        elif path.startswith("src/uerl/core/mdp/"):
+        elif path.startswith("src/kinegen/core/mdp/"):
             run_boundary_check = True
             run_ue_automation = True
             pytest_targets.add("tests/parity")
             pytest_targets.update(_PYTHON_SUITES)
-        elif path.startswith("src/uerl/policy/"):
+        elif path.startswith("src/kinegen/policy/"):
             run_boundary_check = True
             run_ue_automation = True
             pytest_targets.add("tests/python/unit/test_policy_artifact.py")
             pytest_targets.add(
                 "tests/parity" if path.endswith("/reference.py") else "tests/parity/test_artifact_parity.py"
             )
-        elif path.startswith("src/uerl/"):
+        elif path.startswith("src/kinegen/"):
             run_boundary_check = True
             pytest_targets.update(_PYTHON_SUITES)
-            if path.startswith("src/uerl/training/"):
+            if path.startswith("src/kinegen/training/"):
                 pytest_targets.add("tests/parity")
-            if path.startswith("src/uerl/runtime/session/"):
+            if path.startswith("src/kinegen/runtime/session/"):
                 pytest_targets.add("tests/protocol")
         elif path == "tests/terrain.py":
             pytest_targets.update(

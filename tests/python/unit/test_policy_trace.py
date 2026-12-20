@@ -8,14 +8,14 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+from kinegen.tasks.phantomx.config import load_phantomx_training_config
+from kinegen.tasks.phantomx.task import PhantomXTask
+from kinegen.training.policy_trace import TaskPolicyTraceRecorder, compare_policy_traces
 from tests.python.builders import build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 from tests.python.unit.task_fixtures import PythonOnlyTask
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
-from uerl.tasks.phantomx.config import load_phantomx_training_config
-from uerl.tasks.phantomx.task import PhantomXTask
-from uerl.training.policy_trace import TaskPolicyTraceRecorder, compare_policy_traces
 
 
 def _task_row(*, episode_step: int, phase: str, time_s: float = 0.01) -> dict[str, object]:
@@ -576,11 +576,11 @@ def test_python_only_task_trace_rejects_before_worker_launch(
 ) -> None:
     from types import SimpleNamespace
 
-    from uerl.errors import ConfigError
-    from uerl.runtime.session import UERLSession
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.training import build_run_config
-    from uerl.training import runner as runner_module
+    from kinegen.errors import ConfigError
+    from kinegen.runtime.session import KineGenSession
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.training import build_run_config
+    from kinegen.training import runner as runner_module
 
     config = build_run_config(CARTPOLE_TASK_ID, overrides={"worker.slot_count": "1"})
     checkpoint = tmp_path / "model.pt"
@@ -594,6 +594,6 @@ def test_python_only_task_trace_rejects_before_worker_launch(
     def unexpected_session(*args: object, **kwargs: object) -> None:
         pytest.fail("unsupported trace reached Worker Session launch")
 
-    monkeypatch.setattr(UERLSession, "open", unexpected_session)
+    monkeypatch.setattr(KineGenSession, "open", unexpected_session)
     with pytest.raises(ConfigError, match="Task export capability is unsupported"):
         runner_module.run_evaluation(config, checkpoint=checkpoint, steps=1, trace_path=tmp_path / "trace.yaml")

@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 
-from uerl.application.run_config import load_run_config_source
-from uerl.core.config import ResolvedRunConfig
-from uerl.tasks.phantomx import PHANTOMX_TASK_ID
+from kinegen.application.run_config import load_run_config_source
+from kinegen.core.config import ResolvedRunConfig
+from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
 
 
 def terrain_config() -> dict[str, object]:

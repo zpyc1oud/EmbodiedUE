@@ -2,7 +2,7 @@ from uuid import UUID
 
 import pytest
 
-from uerl.core.codec import (
+from kinegen.core.codec import (
     HEADER_SIZE,
     REQUEST,
     STEP,

@@ -13,13 +13,13 @@ from time import perf_counter
 import torch
 import yaml
 
-from uerl import UERLDirectEnv, UEWorkerSession
-from uerl.cli.flags import add_host_flags, resolve_host_flags
-from uerl.core.config.manifest import capture_git_identity
-from uerl.core.direct.profiling import StageProfiler
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.registry import create_default_registry
-from uerl.training import build_launch_overrides, build_run_config
+from kinegen import KineGenDirectEnv, UEWorkerSession
+from kinegen.cli.flags import add_host_flags, resolve_host_flags
+from kinegen.core.config.manifest import capture_git_identity
+from kinegen.core.direct.profiling import StageProfiler
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training import build_launch_overrides, build_run_config
 
 
 def summarize(
@@ -55,7 +55,7 @@ def summarize(
 
 
 def measure(
-    env: UERLDirectEnv,
+    env: KineGenDirectEnv,
     *,
     steps: int,
     warmup_steps: int,
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         registry = create_default_registry()
         task = registry.create_task(config.task_id, config.task)
         session = UEWorkerSession.open(config, process_controller=controller)
-        env = UERLDirectEnv(
+        env = KineGenDirectEnv(
             session,
             task,
             resolved_config=config,

@@ -7,12 +7,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import DirectTask
-from uerl.application.run_config import RunConfigSource
-from uerl.cli import export as export_cli
-from uerl.runtime import session as session_module
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_registration
-from uerl.training import build_run_config
+from kinegen import DirectTask
+from kinegen.application.run_config import RunConfigSource
+from kinegen.cli import export as export_cli
+from kinegen.runtime import session as session_module
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_registration
+from kinegen.training import build_run_config
 
 
 def _prepare_saved_run_with_contract(
@@ -23,10 +23,10 @@ def _prepare_saved_run_with_contract(
     task: DirectTask | None = None,
     write_contract: bool = True,
 ) -> tuple[Path, Path, Path]:
-    from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-    from uerl.policy.artifact import ArtifactTiming, ControlInterface
-    from uerl.training import build_rsl_rl_train_config, robot_runtime_from_config
-    from uerl.training.export_contract import (
+    from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
+    from kinegen.policy.artifact import ArtifactTiming, ControlInterface
+    from kinegen.training import build_rsl_rl_train_config, robot_runtime_from_config
+    from kinegen.training.export_contract import (
         EXPORT_CONTRACT_FILENAME,
         ActorRecipe,
         ExportContract,
@@ -86,8 +86,8 @@ def _prepare_saved_run_with_contract(
     if task is not None:
         registration = replace(registration, task_factory=Mock(return_value=task))
     source = RunConfigSource(registration)
-    monkeypatch.setattr("uerl.application.run_config.find_run_directory_for_checkpoint", lambda _: run_dir)
-    monkeypatch.setattr("uerl.application.run_config.load_run_config_source", lambda *args, **kwargs: source)
+    monkeypatch.setattr("kinegen.application.run_config.find_run_directory_for_checkpoint", lambda _: run_dir)
+    monkeypatch.setattr("kinegen.application.run_config.load_run_config_source", lambda *args, **kwargs: source)
     return run_dir, checkpoint, output
 
 
@@ -102,7 +102,7 @@ def test_known_unsupported_export_fails_before_offline_exporter(
         del kwargs
         pytest.fail("known unsupported export reached export_policy_offline")
 
-    monkeypatch.setattr("uerl.training.export.export_policy_offline", unexpected_export)
+    monkeypatch.setattr("kinegen.training.export.export_policy_offline", unexpected_export)
 
     assert export_cli.main(["--checkpoint", str(checkpoint), "--output", str(output)]) == 1
 
@@ -121,9 +121,9 @@ def test_missing_export_contract_fails_without_opening_ue(
 
     def unexpected_open(*args: object, **kwargs: object) -> None:
         del args, kwargs
-        pytest.fail("export must never open UERLSession")
+        pytest.fail("export must never open KineGenSession")
 
-    monkeypatch.setattr(session_module.UERLSession, "open", classmethod(unexpected_open))
+    monkeypatch.setattr(session_module.KineGenSession, "open", classmethod(unexpected_open))
 
     assert export_cli.main(["--checkpoint", str(checkpoint), "--output", str(output)]) == 1
     assert "export_contract.yaml" in capsys.readouterr().out
@@ -140,7 +140,7 @@ def test_offline_export_skips_session_open_and_defaults_to_onnx(
 
     def unexpected_open(*args: object, **kwargs: object) -> None:
         del args, kwargs
-        pytest.fail("offline export must not open UERLSession")
+        pytest.fail("offline export must not open KineGenSession")
 
     fake_artifact = SimpleNamespace(
         task_id=CARTPOLE_TASK_ID,
@@ -153,8 +153,8 @@ def test_offline_export_skips_session_open_and_defaults_to_onnx(
         captured.update(kwargs)
         return fake_artifact
 
-    monkeypatch.setattr(session_module.UERLSession, "open", classmethod(unexpected_open))
-    monkeypatch.setattr("uerl.training.export.export_policy_offline", fake_offline_export)
+    monkeypatch.setattr(session_module.KineGenSession, "open", classmethod(unexpected_open))
+    monkeypatch.setattr("kinegen.training.export.export_policy_offline", fake_offline_export)
 
     result = export_cli.main(["--checkpoint", str(checkpoint)])
 

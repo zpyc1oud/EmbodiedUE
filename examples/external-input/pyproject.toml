@@ -3,11 +3,11 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "uerl-example-input"
+name = "kinegen-example-input"
 version = "0.1.0"
 description = "Independent numeric input declaration example for KineGen"
 requires-python = ">=3.11,<3.12"
-dependencies = ["ue-rl-engine==0.1.0"]
+dependencies = ["kinegen==0.1.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

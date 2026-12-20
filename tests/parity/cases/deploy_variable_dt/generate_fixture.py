@@ -8,15 +8,15 @@ from typing import cast
 import torch
 from torch import nn
 
-from uerl.core.mdp.plan import ActionPlan, PlanOp
-from uerl.policy.artifact import (
+from kinegen.core.mdp.plan import ActionPlan, PlanOp
+from kinegen.policy.artifact import (
     ArtifactMetadata,
     ControlChannelSpec,
     ControlInterface,
     LocomotionMapping,
     PolicyArtifact,
 )
-from uerl.policy.reference import ReferencePolicyRunner
+from kinegen.policy.reference import ReferencePolicyRunner
 
 ROOT = Path(__file__).resolve().parents[4]
 OLD_CASE = ROOT / "tests" / "parity" / "cases" / "deploy" / "phantomx" / "multistep_walk.json"
@@ -70,7 +70,7 @@ def main() -> None:
     )
     artifact = PolicyArtifact(
         format_version=old.format_version,
-        task_id="UERL-PhantomX-VariableDt-ContractFixture",
+        task_id="KineGen-PhantomX-VariableDt-ContractFixture",
         robot_id=old.robot_id,
         observation_plan=plan,
         action_plan=ActionPlan.from_json(old.action_plan.to_json()),

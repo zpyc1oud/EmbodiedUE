@@ -9,8 +9,8 @@ from uuid import UUID
 
 import pytest
 
-from uerl import SessionError
-from uerl.core.codec import (
+from kinegen import SessionError
+from kinegen.core.codec import (
     ERROR,
     ERROR_FLAG,
     EVENT,
@@ -30,7 +30,7 @@ from uerl.core.codec import (
     canonical_json,
     sha256_json,
 )
-from uerl.core.codec.transport import SocketTransport, connect_socket_with_deadline
+from kinegen.core.codec.transport import SocketTransport, connect_socket_with_deadline
 
 SESSION_ID = UUID("00112233-4455-4677-8899-aabbccddeeff")
 
@@ -535,9 +535,9 @@ def test_startup_connect_allows_os_handshake_until_shared_deadline(
     def sleep(duration: float) -> None:
         now[0] += duration
 
-    monkeypatch.setattr("uerl.core.codec.transport.time.monotonic", lambda: now[0])
-    monkeypatch.setattr("uerl.core.codec.transport.time.sleep", sleep)
-    monkeypatch.setattr("uerl.core.codec.transport.socket.create_connection", connect)
+    monkeypatch.setattr("kinegen.core.codec.transport.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("kinegen.core.codec.transport.time.sleep", sleep)
+    monkeypatch.setattr("kinegen.core.codec.transport.socket.create_connection", connect)
 
     transport = connect_socket_with_deadline("127.0.0.1", 12345, 10.0, 7.0)
 
@@ -565,9 +565,9 @@ def test_startup_connect_stops_at_deadline_after_os_timeout(
     def sleep(duration: float) -> None:
         now[0] += duration
 
-    monkeypatch.setattr("uerl.core.codec.transport.time.monotonic", lambda: now[0])
-    monkeypatch.setattr("uerl.core.codec.transport.time.sleep", sleep)
-    monkeypatch.setattr("uerl.core.codec.transport.socket.create_connection", connect)
+    monkeypatch.setattr("kinegen.core.codec.transport.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("kinegen.core.codec.transport.time.sleep", sleep)
+    monkeypatch.setattr("kinegen.core.codec.transport.socket.create_connection", connect)
 
     with pytest.raises(TimeoutError) as caught:
         connect_socket_with_deadline("127.0.0.1", 12345, 3.0, 7.0)

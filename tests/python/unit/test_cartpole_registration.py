@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from uerl.core.config import RunConfigResolver
-from uerl.core.direct.task import DirectTask
-from uerl.tasks.cartpole import (
+from kinegen.core.config import RunConfigResolver
+from kinegen.core.direct.task import DirectTask
+from kinegen.tasks.cartpole import (
     CARTPOLE_ENVIRONMENT_ID,
     CARTPOLE_ROBOT_ID,
     CARTPOLE_TASK_ID,
     CartPoleTaskConfig,
 )
-from uerl.tasks.registry import create_default_registry
+from kinegen.tasks.registry import create_default_registry
 
 
 def test_default_registry_resolves_cartpole_factories_per_run() -> None:

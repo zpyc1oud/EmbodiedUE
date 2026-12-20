@@ -3,14 +3,14 @@ from __future__ import annotations
 import pytest
 import torch
 
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
+from kinegen.core.direct.types import PhysicalCommandBatch
+from kinegen.core.mdp.executor import ActionPlanExecutor
+from kinegen.core.mdp.managers import ActionManager
+from kinegen.core.mdp.terms import ActionCfg, ActionTermCfg
+from kinegen.errors import ConfigError
 from tests.python.builders import build_chain_topology
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
-from uerl.core.direct.types import PhysicalCommandBatch
-from uerl.core.mdp.executor import ActionPlanExecutor
-from uerl.core.mdp.managers import ActionManager
-from uerl.core.mdp.terms import ActionCfg, ActionTermCfg
-from uerl.errors import ConfigError
 
 
 def _two_joint_spec() -> RobotSpec:

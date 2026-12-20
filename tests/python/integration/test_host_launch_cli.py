@@ -6,12 +6,12 @@ from typing import NoReturn
 import pytest
 import torch
 
+from kinegen.cli import play, train
+from kinegen.core.config import ResolvedRunConfig
+from kinegen.host import profile as host_profile_module
+from kinegen.runtime.session import KineGenSession
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
 from tests.python.run_config_files import write_resolved_config
-from uerl.cli import play, train
-from uerl.core.config import ResolvedRunConfig
-from uerl.host import profile as host_profile_module
-from uerl.runtime.session import UERLSession
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
 
 COMMANDS = {"train": train.main, "play": play.main}
 
@@ -30,8 +30,8 @@ def command_args(command: str, root: Path) -> list[str]:
     args = ["--task", CARTPOLE_TASK_ID, "--device", "cpu", "--session.port", "44555"]
     if command == "train":
         return args + ["--run-dir", str(root / "output"), "--num-envs", "1"]
-    from uerl.core.config.canonical import to_jsonable
-    from uerl.training import build_run_config
+    from kinegen.core.config.canonical import to_jsonable
+    from kinegen.training import build_run_config
 
     payload = to_jsonable(build_run_config(CARTPOLE_TASK_ID))
     payload["worker"]["decimation"] = [3, 3]
@@ -49,7 +49,7 @@ def capture_session(monkeypatch: pytest.MonkeyPatch) -> list[ResolvedRunConfig]:
         captured.append(config)
         raise SessionBoundaryReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     return captured
 
 
@@ -59,7 +59,7 @@ def test_runtime_commands_use_repo_config(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     captured = capture_session(monkeypatch)
@@ -79,7 +79,7 @@ def test_config_and_flag_precedence_reaches_session(
     command: str,
     explicit_paths: str,
 ) -> None:
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     config_file.write_text("ue_root = 'configured_ue'\nproject = 'configured.uproject'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     args = command_args(command, tmp_path)
@@ -110,7 +110,7 @@ def test_dotted_launch_overrides_still_win_over_config_and_flags(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     config_file.write_text("ue_root = 'profile_ue'\nproject = 'profile.uproject'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     captured = capture_session(monkeypatch)
@@ -141,14 +141,14 @@ def test_attach_ignores_host_config_and_never_launches_a_worker(
     command: str,
     bad_config: str,
 ) -> None:
-    from uerl.core.config import LaunchMode, SessionConfig
-    from uerl.runtime.session import WorkerOwnership, WorkerProcessController
+    from kinegen.core.config import LaunchMode, SessionConfig
+    from kinegen.runtime.session import WorkerOwnership, WorkerProcessController
 
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     if bad_config == "malformed":
         config_file.write_text("invalid = [", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
-    real_open = UERLSession.open
+    real_open = KineGenSession.open
     captured: list[ResolvedRunConfig] = []
 
     def forbidden_process(*args: object, **kwargs: object) -> NoReturn:
@@ -163,11 +163,11 @@ def test_attach_ignores_host_config_and_never_launches_a_worker(
         assert controller.handle.process is None
         raise SessionBoundaryReached
 
-    def open_at_bridge(config: ResolvedRunConfig, **kwargs: object) -> UERLSession:
+    def open_at_bridge(config: ResolvedRunConfig, **kwargs: object) -> KineGenSession:
         captured.append(config)
         return real_open(config, process_controller=controller, bridge_factory=stop_before_connect)
 
-    monkeypatch.setattr(UERLSession, "open", open_at_bridge)
+    monkeypatch.setattr(KineGenSession, "open", open_at_bridge)
     args = command_args(command, tmp_path) + [
         "--session.mode",
         "attach",
@@ -207,8 +207,8 @@ def test_machine_paths_do_not_replace_saved_task_semantics(
     command: str,
 ) -> None:
 
-    from uerl.core.config.canonical import to_jsonable
-    from uerl.training import build_run_config
+    from kinegen.core.config.canonical import to_jsonable
+    from kinegen.training import build_run_config
 
     source = tmp_path / "saved-run"
     source.mkdir()
@@ -221,7 +221,7 @@ def test_machine_paths_do_not_replace_saved_task_semantics(
     payload["session"]["worker_args"] = ["old-machine.uproject"]
     snapshot = write_resolved_config(source, payload)
     before = snapshot.read_bytes()
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     config_file.write_text("ue_root = 'new_ue'\nproject = 'new-machine.uproject'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     captured = capture_session(monkeypatch)
@@ -244,7 +244,7 @@ def test_changing_host_config_changes_only_session_settings(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
-    from uerl.core.config.canonical import to_jsonable
+    from kinegen.core.config.canonical import to_jsonable
 
     captured = capture_session(monkeypatch)
     for machine in ("first", "second"):

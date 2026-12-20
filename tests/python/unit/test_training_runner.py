@@ -8,18 +8,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from tests.python.builders import build_phantomx_robot_spec
-from tests.python.run_config_files import build_training_config
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl import ConfigError, DirectTask, UEWorkerSession
-from uerl.core.config import (
+from kinegen import ConfigError, DirectTask, UEWorkerSession
+from kinegen.core.config import (
     PresentationMode,
 )
-from uerl.core.config.snapshot import decode_worker_args
-from uerl.core.direct.curriculum import CurriculumManager, CurriculumTerm
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.phantomx.evaluation import PhantomXEvaluationResult
-from uerl.training import (
+from kinegen.core.config.snapshot import decode_worker_args
+from kinegen.core.direct.curriculum import CurriculumManager, CurriculumTerm
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.tasks.phantomx.evaluation import PhantomXEvaluationResult
+from kinegen.training import (
     build_launch_overrides,
     build_rsl_rl_train_config,
     build_run_config,
@@ -27,6 +24,9 @@ from uerl.training import (
     run_evaluation,
     run_training,
 )
+from tests.python.builders import build_phantomx_robot_spec
+from tests.python.run_config_files import build_training_config
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 
 @pytest.mark.parametrize("case", ["dual-failure", "close-only", "caller-handling-outer-error"])
@@ -35,7 +35,7 @@ def test_tensorboard_close_preserves_the_primary_error(
 ) -> None:
     from rsl_rl.runners import OnPolicyRunner
 
-    from uerl.training.rsl_rl.runner import UERLOnPolicyRunner
+    from kinegen.training.rsl_rl.runner import KineGenOnPolicyRunner
 
     primary = ConfigError("training failed")
     secondary = OSError("TensorBoard log disk full")
@@ -43,7 +43,7 @@ def test_tensorboard_close_preserves_the_primary_error(
     writer = Mock()
     writer.close.side_effect = secondary
     monkeypatch.setattr(OnPolicyRunner, "learn", learn)
-    runner = UERLOnPolicyRunner.__new__(UERLOnPolicyRunner)
+    runner = KineGenOnPolicyRunner.__new__(KineGenOnPolicyRunner)
     runner.logger = SimpleNamespace(writer=writer, logger_type="tensorboard")
 
     def invoke() -> None:
@@ -248,13 +248,13 @@ def _patch_training_stack(
     session_open: object | None = None,
     direct_env_factory: object | None = None,
 ) -> None:
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(UEWorkerSession, "open", session_open or Mock(return_value=raw_session))
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_factory or Mock(return_value=Mock()))
-    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", runner_cls)
+    monkeypatch.setattr(runner_module, "KineGenDirectEnv", direct_env_factory or Mock(return_value=Mock()))
+    monkeypatch.setattr(runner_module, "KineGenVecEnvWrapper", Mock(return_value=vec_env))
+    monkeypatch.setattr(runner_module, "KineGenOnPolicyRunner", runner_cls)
 
 
 def test_run_training_uses_config_iterations_and_closes_wrapper(
@@ -315,7 +315,7 @@ def test_run_training_preflights_missing_task_methods_before_opening_session(
     tmp_path: Path,
 ) -> None:
 
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     registry = Mock()
     registry.create_task.return_value = DirectTask()
@@ -338,7 +338,7 @@ def test_run_evaluation_preflights_missing_task_methods_before_opening_session(
     tmp_path: Path,
 ) -> None:
 
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     checkpoint = tmp_path / "checkpoint.pt"
     checkpoint.write_bytes(b"checkpoint")
@@ -395,7 +395,7 @@ def test_resolve_runner_device_handles_auto_and_explicit(monkeypatch: pytest.Mon
 
     import torch
 
-    from uerl.training.rsl_rl.config import resolve_runner_device
+    from kinegen.training.rsl_rl.config import resolve_runner_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     assert resolve_runner_device("auto") == "cuda:0"
@@ -452,7 +452,7 @@ def test_run_training_can_fix_all_slots_to_one_terrain_level(
 def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
     operation: str, terrain_level: int | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import uerl.training.runner as module
+    import kinegen.training.runner as module
     from tests.terrain import isolated_terrain_run
 
     def bind_task(session: object, task: DirectTask, **kwargs: object) -> Mock:
@@ -469,9 +469,9 @@ def test_run_assembles_task_and_terrain_curriculum_before_checkpoint_load(
     vec_env = Mock()
     runner = Mock()
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=Mock()))
-    monkeypatch.setattr(module, "UERLDirectEnv", env)
-    monkeypatch.setattr(module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(module, "UERLOnPolicyRunner", Mock(return_value=runner))
+    monkeypatch.setattr(module, "KineGenDirectEnv", env)
+    monkeypatch.setattr(module, "KineGenVecEnvWrapper", Mock(return_value=vec_env))
+    monkeypatch.setattr(module, "KineGenOnPolicyRunner", Mock(return_value=runner))
     monkeypatch.setattr(module, "_run_evaluation_loop", Mock(return_value=(0, 0, 0.0)))
     if operation == "train":
         run_training(config, terrain_level=terrain_level)
@@ -495,7 +495,7 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
     tmp_path: Path,
 ) -> None:
 
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     raw_session = Mock()
     registry = Mock()
@@ -503,7 +503,7 @@ def test_run_training_closes_raw_session_when_env_setup_fails(
 
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", Mock(side_effect=RuntimeError("env setup")))
+    monkeypatch.setattr(runner_module, "KineGenDirectEnv", Mock(side_effect=RuntimeError("env setup")))
 
     config = build_training_config(tmp_path / "run")
     with pytest.raises(RuntimeError, match="env setup"):
@@ -521,14 +521,14 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
     import torch
     from tensordict import TensorDict
 
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     checkpoint = tmp_path / "model.pt"
     checkpoint.write_bytes(b"checkpoint")
     raw_session = Mock()
     registry = Mock()
     registry.create_task.return_value = Mock()
-    from uerl.tasks.phantomx.evaluation import PhantomXEvaluator
+    from kinegen.tasks.phantomx.evaluation import PhantomXEvaluator
 
     registry.create_evaluator.return_value = PhantomXEvaluator(sample_hz=50.0)
     direct_env = Mock()
@@ -620,9 +620,9 @@ def test_run_evaluation_loads_checkpoint_and_aggregates_completed_episodes(
     direct_env_type = Mock(return_value=direct_env)
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=raw_session))
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_type)
-    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=vec_env))
-    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
+    monkeypatch.setattr(runner_module, "KineGenDirectEnv", direct_env_type)
+    monkeypatch.setattr(runner_module, "KineGenVecEnvWrapper", Mock(return_value=vec_env))
+    monkeypatch.setattr(runner_module, "KineGenOnPolicyRunner", _Runner)
 
     result = cast(
         PhantomXEvaluationResult,
@@ -675,7 +675,7 @@ def test_run_evaluation_marks_task_trace_incomplete_if_session_open_fails(
 
     import yaml
 
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     checkpoint = tmp_path / "model.pt"
     checkpoint.write_bytes(b"checkpoint")
@@ -706,7 +706,7 @@ def test_run_evaluation_marks_task_trace_incomplete_if_task_setup_fails(
 
     import yaml
 
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     checkpoint = tmp_path / "model.pt"
     checkpoint.write_bytes(b"checkpoint")
@@ -731,7 +731,7 @@ def test_dominant_frequency_ignores_constant_signal_and_finds_peak() -> None:
 
     import math
 
-    from uerl.tasks.phantomx.evaluation import _dominant_frequency_hz
+    from kinegen.tasks.phantomx.evaluation import _dominant_frequency_hz
 
     sample_hz = 50.0
     values = [math.sin(2.0 * math.pi * 5.0 * index / sample_hz) for index in range(100)]
@@ -743,7 +743,7 @@ def test_gait_frequency_uses_actual_variable_sample_times() -> None:
 
     import math
 
-    from uerl.tasks.phantomx.evaluation import _dominant_frequency_hz
+    from kinegen.tasks.phantomx.evaluation import _dominant_frequency_hz
 
     durations = [0.005, 0.035] * 50
     elapsed = 0.0
@@ -833,7 +833,7 @@ def test_training_failure_closes_only_the_last_owner_and_marks_trace_incomplete(
 ) -> None:
     import yaml
 
-    import uerl.training.runner as module
+    import kinegen.training.runner as module
 
     config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))
@@ -845,9 +845,9 @@ def test_training_failure_closes_only_the_last_owner_and_marks_trace_incomplete(
     monkeypatch.setattr(module, "create_default_registry", lambda: registry)
     for name, target, method, result in (
         ("open", UEWorkerSession, "open", raw),
-        ("bind", module, "UERLDirectEnv", env),
-        ("wrap", module, "UERLVecEnvWrapper", vec),
-        ("runner", module, "UERLOnPolicyRunner", Mock()),
+        ("bind", module, "KineGenDirectEnv", env),
+        ("wrap", module, "KineGenVecEnvWrapper", vec),
+        ("runner", module, "KineGenOnPolicyRunner", Mock()),
     ):
         fn = Mock(return_value=result)
         if stage == name:

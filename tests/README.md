@@ -16,7 +16,7 @@
 ## Tests
 
 This directory contains tests, mocks, fixtures, and E2E orchestration.
-Product interfaces and Tasks belong in `src/uerl`.
+Product interfaces and Tasks belong in `src/kinegen`.
 Use [Write tests](README.md#write-tests) for examples, fixture rules, independent assertions, and review steps.
 
 For several reviewed features, follow [batch validation](../CONTRIBUTING.md#batch-validation).
@@ -100,10 +100,10 @@ These cases do not establish physical behavior or the real UE training procedure
 <a id="test-suites-windows-and-ue-checks"></a>
 ### Windows and UE checks
 
-These commands require a UE 5.8 Windows host initialized once via `uv run uerl init` (or `uv run python scripts/dev.py init`) and a built `UERLHostEditor`.
-Both runners read `<repo>/.uerl.toml` (`ue_root` and `project`).
+These commands require a UE 5.8 Windows host initialized once via `uv run kinegen init` (or `uv run python scripts/dev.py init`) and a built `UERLHostEditor`.
+Both runners read `<repo>/.kinegen.toml` (`ue_root` and `project`).
 Explicit `--ue-root`, `--ue-executable`, and `--project` flags override the configured fields for a single run.
-Relative paths in `.uerl.toml` start at the repository root.
+Relative paths in `.kinegen.toml` start at the repository root.
 The runner prints the selected paths and their sources.
 
 ```powershell
@@ -123,7 +123,7 @@ uv run python scripts/dev.py test e2e --suite direct-env
 uv run python scripts/dev.py test e2e --suite session
 
 # One-iteration CartPole training smoke test; this starts UE and trains.
-uv run uerl train --task UERL-CartPole-Direct --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
+uv run kinegen train --task KineGen-CartPole-Direct --num-envs 2 --max-iterations 1 --run-dir runs/cartpole_smoke
 
 # CartPole: 200 steps on the shared pytest host, or a fresh Worker process.
 uv run python scripts/dev.py test e2e --suite worker -k normal_worker_step_reset_chain
@@ -146,11 +146,11 @@ post-reset observation, not the terminal observation or the termination cause.
 For each slot and channel, divide the largest per-frame spread by its peak absolute
 value over all frames and runs (floored at `1e-9`); the ratio must not exceed 1%.
 
-To override `.uerl.toml` for one command, pass the same host flags as the product CLI:
+To override `.kinegen.toml` for one command, pass the same host flags as the product CLI:
 
 ```powershell
 uv run python scripts/dev.py test e2e --suite worker --ue-root "E:/Epic Games/UE_5.8"
-uv run python scripts/dev.py test all --ue-root "E:/Epic Games/UE_5.8" --timeout 2400 --output-dir E:/uerl/test-results
+uv run python scripts/dev.py test all --ue-root "E:/Epic Games/UE_5.8" --timeout 2400 --output-dir E:/kinegen/test-results
 
 # Live progress is enabled by default; add --fast to run E2E across 2 shards.
 uv run python scripts/dev.py test all --fast
@@ -414,7 +414,7 @@ state; verification output is limited to the behavior the test actually asserts.
 <a id="test-suites-import-boundary"></a>
 ### Import boundary
 
-Pytest imports product code from `src/uerl` through the paths in `pyproject.toml`.
+Pytest imports product code from `src/kinegen` through the paths in `pyproject.toml`.
 The directory `tests/protocol/support/` contains an independent test-only oracle.
 Product code must not import it.
 It is not a training entry point.
@@ -739,7 +739,7 @@ Use only the commands needed for the selected scope.
 The full runner already includes Python, UE Automation, and E2E.
 Do not repeat an unchanged successful suite without a specific reason.
 
-Configure the UE 5.8 root once via `uv run uerl init` (writes `<repo>/.uerl.toml`), or pass `--ue-root` / `--ue-executable` explicitly.
+Configure the UE 5.8 root once via `uv run kinegen init` (writes `<repo>/.kinegen.toml`), or pass `--ue-root` / `--ue-executable` explicitly.
 See the [test guide](README.md#test-suites) for native filters and commands.
 
 <a id="write-tests-prove-a-regression-repair"></a>
@@ -845,7 +845,7 @@ Build the matching UE host first. Select the same source revision for Python and
 UE. Use a new output path for each case:
 
 ```powershell
-uv run python scripts/dev.py bench runtime --task UERL-PhantomX-Walk --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
+uv run python scripts/dev.py bench runtime --task KineGen-PhantomX-Walk --num-envs 1 --decimation 4 --warmup-steps 20 --steps 200 --output artifacts/runtime/phantomx-1.yaml
 ```
 
 The usual `--ue-root`, `--ue-executable`, and `--project` options select the

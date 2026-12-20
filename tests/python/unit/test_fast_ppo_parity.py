@@ -11,9 +11,9 @@ from rsl_rl.models import MLPModel
 from rsl_rl.storage import RolloutStorage
 from tensordict import TensorDict
 
-from uerl.training.rsl_rl.fast_ppo import FastPPO
-from uerl.training.rsl_rl.runner import aggregate_episode_extras
-from uerl.training.rsl_rl.time_aware_ppo import TimeAwarePPO
+from kinegen.training.rsl_rl.fast_ppo import FastPPO
+from kinegen.training.rsl_rl.runner import aggregate_episode_extras
+from kinegen.training.rsl_rl.time_aware_ppo import TimeAwarePPO
 
 
 def _build_models_and_storage(

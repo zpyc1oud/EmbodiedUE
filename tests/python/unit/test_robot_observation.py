@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.config.robot import ConstraintFrame, JointTopology, ObservationSpec, ObsType, RobotSpec, RobotTopology
-from uerl.core.direct.robot_observation import (
+from kinegen.core.config.robot import ConstraintFrame, JointTopology, ObservationSpec, ObsType, RobotSpec, RobotTopology
+from kinegen.core.direct.robot_observation import (
     robot_observation_schema,
     validate_robot_observation_groups,
     validate_robot_observation_schema,
 )
-from uerl.errors import ConfigError
+from kinegen.errors import ConfigError
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 

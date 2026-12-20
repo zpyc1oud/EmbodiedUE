@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from uerl.cli import deploy
-from uerl.host import profile as host_profile_module
-from uerl.tasks.phantomx import PHANTOMX_TASK_ID
+from kinegen.cli import deploy
+from kinegen.host import profile as host_profile_module
+from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
 
 
 def _artifact_tree(root: Path) -> tuple[Path, Path]:
@@ -28,7 +28,7 @@ def test_deploy_check_prints_the_import_command_without_installing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     config_file.write_text('ue_root = "UE_5.8"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, artifact = _artifact_tree(tmp_path)
@@ -107,7 +107,7 @@ def test_deploy_apply_physics_dry_run_and_apply(
 def test_deploy_rejects_explicit_invalid_physics_policy_before_planning(
     failure: str, mode: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from uerl.policy.artifact import PolicyArtifact
+    from kinegen.policy.artifact import PolicyArtifact
 
     project, artifact = _artifact_tree(tmp_path)
     ini = project.parent / "Config" / "DefaultEngine.ini"
@@ -173,7 +173,7 @@ def test_deploy_uses_repo_config_and_allows_explicit_override(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    config_file = tmp_path / ".uerl.toml"
+    config_file = tmp_path / ".kinegen.toml"
     config_file.write_text('ue_root = "ConfiguredUE"\nproject = "Game/Game.uproject"\n', encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     project, _artifact = _artifact_tree(tmp_path)

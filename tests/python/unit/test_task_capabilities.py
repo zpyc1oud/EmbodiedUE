@@ -5,11 +5,11 @@ from collections.abc import Mapping
 import pytest
 import torch
 
+from kinegen import ConfigError, DirectTask, ManagerBasedTask
+from kinegen.core.direct.capabilities import CapabilityStatus
+from kinegen.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg, create_cartpole_task
 from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
 from tests.python.unit.task_fixtures import PythonOnlyTask
-from uerl import ConfigError, DirectTask, ManagerBasedTask
-from uerl.core.direct.capabilities import CapabilityStatus
-from uerl.tasks.cartpole import CartPoleTaskConfig, build_cartpole_composed_cfg, create_cartpole_task
 
 
 class _ManagerTaskWithPythonObservation(ManagerBasedTask):

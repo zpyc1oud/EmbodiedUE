@@ -15,21 +15,21 @@ from typing import NoReturn, cast
 import pytest
 import yaml
 
+from kinegen.errors import ConfigError
+from kinegen.host import profile as host_profile_module
 from scripts.testing.test_runner_support import TestRun, add_runner_flags
 from tests.e2e.support.host import host_environment, resolve_test_host, worker_log_path
-from uerl.errors import ConfigError
-from uerl.host import profile as host_profile_module
 
 
 @pytest.fixture(autouse=True)
 def clean_host_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", tmp_path / ".uerl.toml")
-    for name in ("UERL_TEST_UE_ROOT", "UERL_TEST_UE_EXECUTABLE", "UERL_TEST_PROJECT"):
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", tmp_path / ".kinegen.toml")
+    for name in ("KINEGEN_TEST_UE_ROOT", "KINEGEN_TEST_UE_EXECUTABLE", "KINEGEN_TEST_PROJECT"):
         monkeypatch.delenv(name, raising=False)
 
 
 def config_file(tmp_path: Path) -> Path:
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text('ue_root = "Custom Engine"\nproject = "Custom Project/host.uproject"\n', encoding="utf-8")
     return config
 
@@ -57,7 +57,7 @@ def test_explicit_paths_beat_config_and_output_env_passes_to_child(
     assert host.ue_executable == (tmp_path / "selected.exe").resolve()
     assert host.project == (tmp_path / "selected.uproject").resolve()
     environment = host_environment(host, tmp_path / "reports")
-    assert environment["UERL_TEST_OUTPUT_DIR"] == str(tmp_path / "reports")
+    assert environment["KINEGEN_TEST_OUTPUT_DIR"] == str(tmp_path / "reports")
     child = resolve_test_host()
     assert child.config_path == config.resolve()
     assert child.ue_executable == (tmp_path / "Custom Engine/Engine/Binaries/Win64/UnrealEditor-Cmd.exe").resolve()
@@ -67,16 +67,16 @@ def test_explicit_paths_beat_config_and_output_env_passes_to_child(
 def test_runner_passes_the_selected_host_to_a_real_e2e_subprocess(
     stale_config: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = config_file(tmp_path) if stale_config else tmp_path / ".uerl.toml"
+    config = config_file(tmp_path) if stale_config else tmp_path / ".kinegen.toml"
     root = tmp_path / "Selected Engine"
     exe = root / "Engine/Binaries/Win64/Custom Cmd.exe"
     project = tmp_path / "Selected project.uproject"
     exe.parent.mkdir(parents=True)
     exe.touch()
     project.touch()
-    monkeypatch.setenv("UERL_TEST_UE_ROOT", "stale root")
-    monkeypatch.setenv("UERL_TEST_UE_EXECUTABLE", "stale executable")
-    monkeypatch.setenv("UERL_TEST_PROJECT", "stale project")
+    monkeypatch.setenv("KINEGEN_TEST_UE_ROOT", "stale root")
+    monkeypatch.setenv("KINEGEN_TEST_UE_EXECUTABLE", "stale executable")
+    monkeypatch.setenv("KINEGEN_TEST_PROJECT", "stale project")
     parser = argparse.ArgumentParser()
     add_runner_flags(parser)
     args = parser.parse_args(["--ue-root", str(root), "--ue-executable", str(exe), "--project", str(project)])
@@ -123,7 +123,7 @@ def test_windows_workflow_initializes_checkout_host_before_build(
     scripts = work / "scripts"
     scripts.mkdir(parents=True)
     shutil.copy2(repo / "scripts/dev.py", scripts)
-    shutil.copytree(repo / "src/uerl", work / "src/uerl", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(repo / "src/kinegen", work / "src/kinegen", ignore=shutil.ignore_patterns("__pycache__"))
     project = work / "engine/UERLHost.uproject"
     project.parent.mkdir()
     project.write_text("{}", encoding="utf-8")
@@ -132,7 +132,7 @@ def test_windows_workflow_initializes_checkout_host_before_build(
         path = root / part
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
-    config = work / ".uerl.toml"
+    config = work / ".kinegen.toml"
     if stale_config:
         config.write_text('ue_root = "old engine"\nproject = "old project"\n', encoding="utf-8")
     proc = subprocess.run(
@@ -228,7 +228,7 @@ def test_missing_host_is_blocked_without_running_stage(tmp_path: Path) -> None:
 
 
 def test_worker_logs_are_unique_in_selected_output_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UERL_TEST_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("KINEGEN_TEST_OUTPUT_DIR", str(tmp_path))
     first = Path(worker_log_path("worker"))
     first.write_text("previous evidence")
     second = Path(worker_log_path("worker"))
@@ -256,8 +256,8 @@ def test_e2e_session_launch_uses_selected_host(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from kinegen import KineGenSession, ResolvedRunConfig
     from tests.e2e.support import worker_runner
-    from uerl import ResolvedRunConfig, UERLSession
 
     executable = tmp_path / "selected-engine.exe"
     project = tmp_path / "selected-host.uproject"
@@ -272,7 +272,7 @@ def test_e2e_session_launch_uses_selected_host(
         assert Path(config.session.worker_args[0]) == project
         raise _LaunchBoundaryReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     callback = cast(Callable[..., None], settings[case])
 
     def _invoke() -> None:

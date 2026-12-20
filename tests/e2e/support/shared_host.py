@@ -9,12 +9,12 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from kinegen.core.config import PresentationMode
+from kinegen.core.config.snapshot import decode_worker_args
+from kinegen.training import build_launch_overrides
 from tests.e2e.support import worker_runner
 from tests.e2e.support.host import worker_log_path
 from tests.e2e.support.worker_runner import REPO_ROOT, _stop_process
-from uerl.core.config import PresentationMode
-from uerl.core.config.snapshot import decode_worker_args
-from uerl.training import build_launch_overrides
 
 
 def _map_slug(map_name: str) -> str:

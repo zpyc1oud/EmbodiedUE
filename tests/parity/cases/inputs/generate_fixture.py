@@ -2,9 +2,9 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from uerl.core.inputs.serialization import parse_input_contract
-from uerl.core.mdp.plan import ObservationPlan, PlanOp
-from uerl.policy.artifact import PolicyArtifact
+from kinegen.core.inputs.serialization import parse_input_contract
+from kinegen.core.mdp.plan import ObservationPlan, PlanOp
+from kinegen.policy.artifact import PolicyArtifact
 
 
 def generate(directory: Path) -> None:

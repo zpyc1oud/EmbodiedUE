@@ -5,8 +5,8 @@ import math
 import pytest
 import torch
 
-from uerl.core.direct import CurriculumManager, CurriculumStep, TerrainCurriculum
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.core.direct import CurriculumManager, CurriculumStep, TerrainCurriculum
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
 
 POSE_FIELD = "robot.body.base_link.body_pose"
 

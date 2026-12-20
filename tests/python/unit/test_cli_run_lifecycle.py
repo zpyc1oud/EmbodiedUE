@@ -7,14 +7,14 @@ from typing import Any
 import pytest
 import torch
 
+from kinegen import training
+from kinegen.cli import train
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training.checkpoint import TrainingOptions
+from kinegen.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
 from tests.python.run_config_files import write_resolved_config
-from uerl import training
-from uerl.cli import train
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training.checkpoint import TrainingOptions
-from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
 
 
 def test_train_resume_resolves_source_and_writes_new_run_command(
@@ -40,7 +40,7 @@ def test_train_resume_resolves_source_and_writes_new_run_command(
             "optimizer_state_dict": {"state": {}, "param_groups": [{"params": [0], "lr": 0.001}]},
             "iter": 4,
             "infos": {
-                "uerl_curriculum": {"terrain": dict(terrain.state_dict())},
+                "kinegen_curriculum": {"terrain": dict(terrain.state_dict())},
                 TRAINING_OPTIONS_KEY: TrainingOptions().to_dict(),
             },
         },

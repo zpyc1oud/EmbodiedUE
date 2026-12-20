@@ -6,10 +6,10 @@ from typing import cast
 
 import pytest
 
-from uerl.core.config import LaunchMode, SessionConfig
-from uerl.errors import SessionError
-from uerl.runtime.session import WorkerOwnership, WorkerProcessController
-from uerl.runtime.session.process import PopenFactory
+from kinegen.core.config import LaunchMode, SessionConfig
+from kinegen.errors import SessionError
+from kinegen.runtime.session import WorkerOwnership, WorkerProcessController
+from kinegen.runtime.session.process import PopenFactory
 
 
 class _FakeProcess:

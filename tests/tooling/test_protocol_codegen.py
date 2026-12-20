@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from kinegen.core.codec import frames
+from kinegen.core.codec import json as codec_json
 from scripts.checks import generate_protocol
-from uerl.core.codec import frames
-from uerl.core.codec import json as codec_json
 
 
 def test_python_runtime_constants_match_protocol_schema() -> None:

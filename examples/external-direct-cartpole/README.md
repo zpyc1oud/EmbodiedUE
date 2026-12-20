@@ -1,6 +1,6 @@
 # Direct CartPole package
 
-This installable package registers `UERL-DirectCartPole` with the `uerl.tasks`
+This installable package registers `KineGen-DirectCartPole` with the `kinegen.tasks`
 entry-point group. Its Task implements the public `DirectTask` hooks for
 actions, observations, rewards, and termination. It uses the existing
 DirectEnv, Session, reset, and valid-Slot lifecycle; it does not add a
@@ -13,9 +13,9 @@ checks do not start UE:
 
 ```powershell
 uv pip install -e . --no-deps
-$env:UERL_TASK_PLUGINS = 'example-direct-cartpole'
-uerl tasks --filter UERL-DirectCartPole
-uerl check task UERL-DirectCartPole --json
+$env:KINEGEN_TASK_PLUGINS = 'example-direct-cartpole'
+kinegen tasks --filter KineGen-DirectCartPole
+kinegen check task KineGen-DirectCartPole --json
 ```
 
 The check output is a machine-readable preflight report, not a Task config.
@@ -29,7 +29,7 @@ After configuring the host project and CartPole assets, train a short
 smoke Run with:
 
 ```powershell
-uerl train --task UERL-DirectCartPole --num-envs 2 --max-iterations 1 --device cpu
+kinegen train --task KineGen-DirectCartPole --num-envs 2 --max-iterations 1 --device cpu
 ```
 
 The training smoke verifies Task integration, not learning quality. The

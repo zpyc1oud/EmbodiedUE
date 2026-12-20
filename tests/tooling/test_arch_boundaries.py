@@ -86,12 +86,12 @@ def test_cpp_hardcode_gate_catches_robot_names_and_training_refs_but_ignores_com
 
 
 def test_python_package_direction_rejects_reverse_imports(tmp_path: Path) -> None:
-    policy_file = tmp_path / "src/uerl/policy/leak.py"
-    mdp_file = tmp_path / "src/uerl/core/mdp/leak.py"
+    policy_file = tmp_path / "src/kinegen/policy/leak.py"
+    mdp_file = tmp_path / "src/kinegen/core/mdp/leak.py"
     policy_file.parent.mkdir(parents=True)
     mdp_file.parent.mkdir(parents=True)
-    policy_file.write_text("from uerl.training import export\n", encoding="utf-8")
-    mdp_file.write_text("import uerl.tasks.phantomx\n", encoding="utf-8")
+    policy_file.write_text("from kinegen.training import export\n", encoding="utf-8")
+    mdp_file.write_text("import kinegen.tasks.phantomx\n", encoding="utf-8")
 
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_PACKAGE_DIRECTION}))
     assert not report.ok
@@ -136,7 +136,7 @@ def test_plugin_game_ref_catches_ascii_utf16_and_lfs_pointers_but_allows_plugin_
 
 
 def test_operator_registry_parity_catches_drift_and_missing_fixture(tmp_path: Path) -> None:
-    py_ops = tmp_path / "src/uerl/core/mdp/operators.py"
+    py_ops = tmp_path / "src/kinegen/core/mdp/operators.py"
     cpp_ops = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
     cases = tmp_path / "tests/parity/cases/scale"
     py_ops.parent.mkdir(parents=True)
@@ -194,7 +194,7 @@ def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot
 
 
 def test_py_escape_hatch_budget_rejects_noqa_unexplained_ignores_and_cast_growth(tmp_path: Path) -> None:
-    sample = tmp_path / "src/uerl/sample_slop.py"
+    sample = tmp_path / "src/kinegen/sample_slop.py"
     sample.parent.mkdir(parents=True)
     sample.write_text(
         "from typing import cast\n"
@@ -222,7 +222,7 @@ def test_py_escape_hatch_budget_rejects_noqa_unexplained_ignores_and_cast_growth
 
 
 def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_adapter(tmp_path: Path) -> None:
-    new_file = tmp_path / "src/uerl/new_module.py"
+    new_file = tmp_path / "src/kinegen/new_module.py"
     new_file.parent.mkdir(parents=True)
     new_file.write_text(
         "class NewAdapter(Base):  # type: ignore[misc]  # justified reason\n    pass\n",
@@ -233,10 +233,10 @@ def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_a
     assert any("1 '# type: ignore' comments (budget: 0)" in v.message for v in blocked.violations)
     new_file.unlink()
 
-    allowlisted = tmp_path / "src/uerl/training/rsl_rl/vecenv.py"
+    allowlisted = tmp_path / "src/kinegen/training/rsl_rl/vecenv.py"
     allowlisted.parent.mkdir(parents=True)
     allowlisted.write_text(
-        "class UERLVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n    pass\n",
+        "class KineGenVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n    pass\n",
         encoding="utf-8",
     )
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))

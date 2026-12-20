@@ -10,12 +10,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from kinegen import ResolvedRunConfig
+from kinegen.application.run_config import load_run_config_source
+from kinegen.core.codec import Layout
+from kinegen.core.config import PresentationMode
+from kinegen.training import build_launch_overrides, build_run_config
 from tests.e2e.support.worker_runner import ue_cmd, uproject
-from uerl import ResolvedRunConfig
-from uerl.application.run_config import load_run_config_source
-from uerl.core.codec import Layout
-from uerl.core.config import PresentationMode
-from uerl.training import build_launch_overrides, build_run_config
 
 JOINTS = tuple(
     f"{segment}_{leg}" for leg in ("rf", "rm", "rr", "lf", "lm", "lr") for segment in ("c1", "thigh", "tibia")
@@ -31,7 +31,7 @@ def build_probe_config(
     generated_flat: bool = False,
     attach_port: int | None = None,
 ) -> ResolvedRunConfig:
-    base = build_run_config("UERL-PhantomX-Walk")
+    base = build_run_config("KineGen-PhantomX-Walk")
     overrides = {
         **build_launch_overrides(
             ue_executable=Path(ue_cmd()),
@@ -47,7 +47,7 @@ def build_probe_config(
         "task.max_episode_duration_s": "20",
         "logging.run_directory": str(directory),
     }
-    source = load_run_config_source("UERL-PhantomX-Walk", None)
+    source = load_run_config_source("KineGen-PhantomX-Walk", None)
     if generated_flat:
         worker = source.registration.worker_config_factory()
         flat = {

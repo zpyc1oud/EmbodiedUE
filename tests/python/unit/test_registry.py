@@ -5,11 +5,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import SessionConfig
-from uerl.core.config import DirectTaskConfig, LoggingConfig, RslRlRunnerConfig, WorkerConfig
-from uerl.errors import RegistryError
-from uerl.tasks.evaluation import EvaluationSummary, format_generic_evaluation
-from uerl.tasks.registry import CurriculumFactory, TaskFactory, TaskRegistration, TaskRegistry, create_default_registry
+from kinegen import SessionConfig
+from kinegen.core.config import DirectTaskConfig, LoggingConfig, RslRlRunnerConfig, WorkerConfig
+from kinegen.errors import RegistryError
+from kinegen.tasks.evaluation import EvaluationSummary, format_generic_evaluation
+from kinegen.tasks.registry import (
+    CurriculumFactory,
+    TaskFactory,
+    TaskRegistration,
+    TaskRegistry,
+    create_default_registry,
+)
 
 
 def _registration(task_id: str, version: str = "1.0") -> TaskRegistration:
@@ -90,8 +96,8 @@ def test_unknown_task_id_is_rejected() -> None:
 
 def test_default_registry_assigns_evaluator_only_to_locomotion_task() -> None:
 
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.tasks.phantomx import PHANTOMX_TASK_ID
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
 
     registry = create_default_registry()
     assert registry.create_evaluator(CARTPOLE_TASK_ID, sample_hz=50.0) is None
@@ -101,7 +107,7 @@ def test_default_registry_assigns_evaluator_only_to_locomotion_task() -> None:
 def test_cartpole_uses_generic_evaluation_summary() -> None:
 
     result = EvaluationSummary(
-        task_id="uerl.task.cartpole.v1",
+        task_id="kinegen.task.cartpole.v1",
         checkpoint=Path("model.pt"),
         steps=10,
         completed_episodes=2,

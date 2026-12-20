@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from uerl import ConfigError
-from uerl.tasks.cartpole.config import (
+from kinegen import ConfigError
+from kinegen.tasks.cartpole.config import (
     DEFAULT_CARTPOLE_TRAINING_CONFIG,
     parse_cartpole_training_config,
 )
-from uerl.tasks.phantomx.config import (
+from kinegen.tasks.phantomx.config import (
     DEFAULT_PHANTOMX_TRAINING_CONFIG,
     parse_phantomx_training_config,
 )

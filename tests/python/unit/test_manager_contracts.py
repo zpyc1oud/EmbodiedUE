@@ -5,12 +5,10 @@ from collections.abc import Callable, Mapping
 import pytest
 import torch
 
-from tests.python.builders import build_step_context, build_tiny_robot_spec
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.direct.types import StepContext, TerminationResult
-from uerl.core.mdp.lib import terminations as term_lib
-from uerl.core.mdp.managers import (
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.direct.types import StepContext, TerminationResult
+from kinegen.core.mdp.lib import terminations as term_lib
+from kinegen.core.mdp.managers import (
     ActionManager,
     CommandManager,
     CurriculumManager,
@@ -25,7 +23,7 @@ from uerl.core.mdp.managers import (
     RewardManager,
     TerminationManager,
 )
-from uerl.core.mdp.terms import (
+from kinegen.core.mdp.terms import (
     ActionCfg,
     ActionTermCfg,
     DoneTermCfg,
@@ -38,7 +36,9 @@ from uerl.core.mdp.terms import (
     RewTermCfg,
     TerminationCfg,
 )
-from uerl.errors import ConfigError
+from kinegen.errors import ConfigError
+from tests.python.builders import build_step_context, build_tiny_robot_spec
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 
 class _StatefulDoneTerm:

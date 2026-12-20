@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from uerl import ConfigError
-from uerl.runtime.session.worker import _build_initialize_request
-from uerl.tasks.cartpole import (
+from kinegen import ConfigError
+from kinegen.runtime.session.worker import _build_initialize_request
+from kinegen.tasks.cartpole import (
     CARTPOLE_ENVIRONMENT_ID,
     CARTPOLE_ROBOT_ID,
     CARTPOLE_TASK_ID,
@@ -14,14 +14,14 @@ from uerl.tasks.cartpole import (
     load_cartpole_training_config,
     parse_cartpole_training_config,
 )
-from uerl.training import build_rsl_rl_train_config, build_run_config
+from kinegen.training import build_rsl_rl_train_config, build_run_config
 
 
 def test_default_cartpole_config_is_in_dedicated_task_folder() -> None:
 
     config = load_cartpole_training_config()
 
-    assert DEFAULT_CARTPOLE_TRAINING_CONFIG == Path("src/uerl/configs/cartpole/flat.yaml").resolve()
+    assert DEFAULT_CARTPOLE_TRAINING_CONFIG == Path("src/kinegen/configs/cartpole/flat.yaml").resolve()
     assert config.worker.environment_id == CARTPOLE_ENVIRONMENT_ID
     assert config.worker.robot_id == CARTPOLE_ROBOT_ID
     assert config.worker.robot_asset_path == "/Game/Robots/CartPole/SKM_CartPole"

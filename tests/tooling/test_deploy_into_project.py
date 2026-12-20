@@ -8,8 +8,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from uerl.application import project_installer
-from uerl.cli import deploy
+from kinegen.application import project_installer
+from kinegen.cli import deploy
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -227,7 +227,7 @@ def test_force_install_keeps_previous_plugin_when_replacement_fails(
     else:
         assert markers == [destination / "old.txt"]
         assert sorted(item.name for item in destination.parent.iterdir()) == ["UERLEngine"]
-        assert not list(game.glob(".uerl-install-*"))
+        assert not list(game.glob(".kinegen-install-*"))
 
 
 def test_from_package_copies_the_given_directory(tmp_path: Path) -> None:
@@ -401,7 +401,7 @@ def test_preflight_and_opt_in_apply_honor_artifact_timing(
 ) -> None:
     from dataclasses import replace
 
-    from uerl.policy.artifact import ArtifactTiming, PolicyArtifact
+    from kinegen.policy.artifact import ArtifactTiming, PolicyArtifact
 
     installer = _load()
     repo, game = _layout(tmp_path)
@@ -476,7 +476,7 @@ def test_existing_third_person_project_non_invasive_acceptance(tmp_path: Path) -
 
 
 def test_application_project_installer_is_importable_directly(tmp_path: Path) -> None:
-    from uerl.application import project_installer
+    from kinegen.application import project_installer
 
     repo, game = _layout(tmp_path)
     project_installer.install(project_dir=game, repo_root=repo)

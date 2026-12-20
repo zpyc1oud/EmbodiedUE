@@ -5,21 +5,21 @@ from typing import Any
 
 import numpy as np
 
-from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
-from tests.e2e.support.worker_runner import free_port as _free_port
-from uerl import ResolvedRunConfig, UERLSession
-from uerl.core.codec import Layout, sha256_json
-from uerl.core.config.canonical import canonical_json, sha256_hex
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.direct import (
+from kinegen import KineGenSession, ResolvedRunConfig
+from kinegen.core.codec import Layout, sha256_json
+from kinegen.core.config.canonical import canonical_json, sha256_hex
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.direct import (
     ObservationShapeTable,
     SessionSchema,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_launch_overrides, build_run_config
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_launch_overrides, build_run_config
+from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
+from tests.e2e.support.worker_runner import free_port as _free_port
 
 
 def _resolved_config(
@@ -72,7 +72,7 @@ def _drive_formal_session(
     perform_reset: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, np.ndarray[Any, np.dtype[np.float32]]]]:
 
-    session = UERLSession.open(
+    session = KineGenSession.open(
         config,
         process_controller=WorkerProcessController(),
     )

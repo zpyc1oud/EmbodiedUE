@@ -8,23 +8,23 @@ from pathlib import Path
 import pytest
 import torch
 
-from tests.e2e.support.shared_host import SharedWorkerPool
-from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
-from uerl import ResolvedRunConfig, UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.core.config.robot import ObservationConfig, ObsType
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.direct import StepContext, TerminationResult
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.types import SessionSchema
-from uerl.core.inputs import InputSpec, RayGroundFactory
-from uerl.runtime.session import SessionState, WorkerProcessController
-from uerl.tasks.cartpole import (
+from kinegen import KineGenDirectEnv, KineGenSession, ResolvedRunConfig, UEWorkerSession
+from kinegen.core.config.robot import ObservationConfig, ObsType
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.direct import StepContext, TerminationResult
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.types import SessionSchema
+from kinegen.core.inputs import InputSpec, RayGroundFactory
+from kinegen.runtime.session import SessionState, WorkerProcessController
+from kinegen.tasks.cartpole import (
     CARTPOLE_CONTROL_DT,
     CARTPOLE_TASK_ID,
     CartPoleTaskConfig,
     build_cartpole_composed_cfg,
 )
-from uerl.training import build_launch_overrides, build_run_config
+from kinegen.training import build_launch_overrides, build_run_config
+from tests.e2e.support.shared_host import SharedWorkerPool
+from tests.e2e.support.worker_runner import TRAIN_MAP, ue_cmd, uproject
 
 SLOT_COUNT = 64
 RAY = RayGroundFactory().validate(
@@ -161,9 +161,9 @@ def test_cartpole_completes_real_ue_lifecycle(
 
     with shared_ue_host.session(TRAIN_MAP) as port:
         config = _config(tmp_path / "run", declared_inputs, attach_port=port)
-        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
+        raw_session = KineGenSession.open(config, process_controller=WorkerProcessController())
         task = _SparseResetCartPoleTask(config.task, declared_inputs)
-        env = UERLDirectEnv(
+        env = KineGenDirectEnv(
             UEWorkerSession(raw_session),
             task,
             resolved_config=config,

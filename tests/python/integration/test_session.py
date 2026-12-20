@@ -11,13 +11,13 @@ from uuid import UUID
 
 import pytest
 
-from uerl import ConfigError, ProtocolError, ResolvedRunConfig, SessionConfig, SessionError, UERLSession
-from uerl.core.codec import FrameHeader, IBridgeSession, InitializeDescription, InitializeResult
-from uerl.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
-from uerl.core.config.robot import parse_robot_config
-from uerl.core.inputs.serialization import input_contract, parse_input_contract
-from uerl.runtime.session import SessionState, WorkerProcessController
-from uerl.runtime.session.process import PopenFactory
+from kinegen import ConfigError, KineGenSession, ProtocolError, ResolvedRunConfig, SessionConfig, SessionError
+from kinegen.core.codec import FrameHeader, IBridgeSession, InitializeDescription, InitializeResult
+from kinegen.core.config import DirectTaskConfig, LaunchMode, LoggingConfig, RslRlRunnerConfig, WorkerConfig
+from kinegen.core.config.robot import parse_robot_config
+from kinegen.core.inputs.serialization import input_contract, parse_input_contract
+from kinegen.runtime.session import SessionState, WorkerProcessController
+from kinegen.runtime.session.process import PopenFactory
 
 
 @pytest.mark.parametrize("failure", [None, "missing", "identity", "commit"])
@@ -35,7 +35,7 @@ def test_session_input_contract_commit_and_failure_cleanup(tmp_path: Path, failu
         bridge.effective_worker_config["input_contract"] = copy.deepcopy(contract)
     config = _config(tmp_path / "run")
     config = replace(config, worker=replace(config.worker, inputs=tuple(item.spec for item in requirements)))
-    session = UERLSession.open(config, process_controller=WorkerProcessController(), bridge_factory=lambda _: bridge)
+    session = KineGenSession.open(config, process_controller=WorkerProcessController(), bridge_factory=lambda _: bridge)
     schema: dict[str, object] = {"state_requirements": [], "action_schema": []}
     if failure == "identity":
         bridge.effective_worker_config["input_contract"]["requirements"][0]["spec"]["name"] = "changed"  # type: ignore[index]
@@ -189,7 +189,7 @@ def _config(
     )
 
 
-def _initialize(session: UERLSession, request: dict[str, object]) -> InitializeResult:
+def _initialize(session: KineGenSession, request: dict[str, object]) -> InitializeResult:
 
     session.describe(request)
     return session.initialize(request)
@@ -232,7 +232,7 @@ reset: {distributions: []}
         normalized_hash=config.normalized_hash,
     )
 
-    session = UERLSession.open(
+    session = KineGenSession.open(
         config,
         process_controller=WorkerProcessController(),
         bridge_factory=lambda _config: bridge,
@@ -250,7 +250,7 @@ reset: {distributions: []}
 def test_session_projects_robot_asset_path_into_initialize(tmp_path: Path) -> None:
 
     bridge = _FakeBridge()
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(tmp_path / "run", robot_asset_path="/Game/Robots/CartPole/SKM_CartPole"),
         process_controller=WorkerProcessController(),
         bridge_factory=lambda _config: bridge,
@@ -272,7 +272,7 @@ def test_session_rejects_effective_worker_timing_drift(tmp_path: Path) -> None:
 
     bridge = _FakeBridge()
     bridge.effective_worker_config["decimation"] = [2, 2]
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(tmp_path / "run"),
         process_controller=WorkerProcessController(),
         bridge_factory=lambda _config: bridge,
@@ -288,7 +288,7 @@ def test_session_rejects_effective_worker_timing_drift(tmp_path: Path) -> None:
 def test_session_persists_manifest_before_ready_and_closes_in_order(tmp_path: Path) -> None:
 
     bridge = _FakeBridge()
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(tmp_path / "run"),
         process_controller=WorkerProcessController(),
         bridge_factory=lambda _config: bridge,
@@ -317,7 +317,7 @@ def test_manifest_write_failure_fails_before_ready(tmp_path: Path) -> None:
     blocked = tmp_path / "blocked"
     blocked.write_text("not a directory", encoding="utf-8")
     bridge = _FakeBridge()
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(blocked),
         process_controller=WorkerProcessController(),
         bridge_factory=lambda _config: bridge,
@@ -340,7 +340,7 @@ def test_open_interruption_closes_bridge_and_worker_ownership(tmp_path: Path) ->
     bridge = InterruptedBridge()
     controller = WorkerProcessController()
     with pytest.raises(KeyboardInterrupt):
-        UERLSession.open(
+        KineGenSession.open(
             _config(tmp_path / "run"),
             process_controller=controller,
             bridge_factory=lambda _config: bridge,
@@ -359,7 +359,7 @@ def test_close_releases_worker_ownership_when_transport_close_fails(tmp_path: Pa
 
     bridge = CloseFailureBridge()
     controller = WorkerProcessController()
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(tmp_path / "run"),
         process_controller=controller,
         bridge_factory=lambda _config: bridge,
@@ -414,7 +414,7 @@ def test_launch_failure_reclaims_owned_worker(tmp_path: Path, failure: str) -> N
     )
 
     def _open_and_close() -> None:
-        session = UERLSession.open(
+        session = KineGenSession.open(
             config,
             process_controller=controller,
             bridge_factory=lambda _config: bridge,
@@ -463,14 +463,14 @@ def test_session_preserves_primary_failure_when_cleanup_also_fails(
             raise primary
         return cast(IBridgeSession, bridge)
 
-    session: UERLSession | None = None
+    session: KineGenSession | None = None
     request: dict[str, object] = {"state_requirements": [], "action_schema": []}
 
     def _exercise_phase() -> None:
         nonlocal session
         if phase == "connect":
             monkeypatch.setattr(bridge, "connect", fail)
-        session = UERLSession.open(
+        session = KineGenSession.open(
             _config(tmp_path / "run"),
             process_controller=controller,
             bridge_factory=build,
@@ -522,7 +522,7 @@ def test_invalid_state_failure_survives_cleanup_error(tmp_path: Path, operation:
 
     bridge = CloseFailureBridge()
     controller = WorkerProcessController()
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(tmp_path / "run"),
         process_controller=controller,
         bridge_factory=lambda _config: bridge,
@@ -556,7 +556,7 @@ def test_close_retains_first_cleanup_error_without_exchange_failure(tmp_path: Pa
 
     bridge = CloseFailureBridge()
     controller = CloseFailureController()
-    session = UERLSession.open(
+    session = KineGenSession.open(
         _config(tmp_path / "run"),
         process_controller=controller,
         bridge_factory=lambda _config: bridge,

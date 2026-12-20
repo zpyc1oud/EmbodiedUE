@@ -9,16 +9,16 @@ from typing import cast
 import pytest
 import torch
 
+from kinegen import KineGenDirectEnv, KineGenSession, UEWorkerSession
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training import build_run_config
+from kinegen.training.configuration import ENVIRONMENT_DEVICE
 from tests.e2e.support.shared_host import SharedWorkerPool, map_overrides
 from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
 from tests.terrain import isolated_terrain_run
-from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.phantomx import PHANTOMX_TASK_ID
-from uerl.tasks.registry import create_default_registry
-from uerl.training import build_run_config
-from uerl.training.configuration import ENVIRONMENT_DEVICE
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,9 +30,9 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
         [
             sys.executable,
             "-m",
-            "uerl.cli.train",
+            "kinegen.cli.train",
             "--task",
-            "UERL-PhantomX-Walk",
+            "KineGen-PhantomX-Walk",
             "--ue-executable",
             ue_cmd(),
             "--project",
@@ -58,7 +58,7 @@ def test_generic_phantomx_training_retains_position_targets(tmp_path: Path) -> N
     assert completed.returncode == 0, output[-4000:]
     assert (run_directory / "model_final.pt").is_file()
     checkpoint = torch.load(run_directory / "model_final.pt", map_location="cpu", weights_only=False)
-    assert checkpoint["infos"]["uerl_training_objective"] == "phantomx_physical_time_v1"
+    assert checkpoint["infos"]["kinegen_training_objective"] == "phantomx_physical_time_v1"
     rows = [
         json.loads(line)
         for line in (run_directory / "worker_stage_latency.jsonl").read_text(encoding="utf-8").splitlines()
@@ -101,11 +101,11 @@ def test_phantomx_contact_force_fields_round_trip_as_nonnegative_finite_values(
             device=ENVIRONMENT_DEVICE,
             run_seed=config.worker.run_seed,
         )
-        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-        env: UERLDirectEnv | None = None
+        raw_session = KineGenSession.open(config, process_controller=WorkerProcessController())
+        env: KineGenDirectEnv | None = None
         try:
             adapter = UEWorkerSession(raw_session)
-            env = UERLDirectEnv(
+            env = KineGenDirectEnv(
                 adapter,
                 task,
                 resolved_config=config,
@@ -166,11 +166,11 @@ def test_phantomx_default_pose_settles_without_spurious_reset(
             device=ENVIRONMENT_DEVICE,
             run_seed=config.worker.run_seed,
         )
-        raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-        env: UERLDirectEnv | None = None
+        raw_session = KineGenSession.open(config, process_controller=WorkerProcessController())
+        env: KineGenDirectEnv | None = None
         try:
             adapter = UEWorkerSession(raw_session)
-            env = UERLDirectEnv(
+            env = KineGenDirectEnv(
                 adapter,
                 task,
                 resolved_config=config,
@@ -224,11 +224,11 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(
 ) -> None:
     from dataclasses import replace
 
-    from uerl.assets.robots.phantomx import PHANTOMX_CFG, PHANTOMX_JOINTS
-    from uerl.core.config.resolver import RunConfigResolver
-    from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-    from uerl.core.mdp.plan import ObservationPlan
-    from uerl.tasks.registry import TaskRegistry
+    from kinegen.assets.robots.phantomx import PHANTOMX_CFG, PHANTOMX_JOINTS
+    from kinegen.core.config.resolver import RunConfigResolver
+    from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+    from kinegen.core.mdp.plan import ObservationPlan
+    from kinegen.tasks.registry import TaskRegistry
 
     asset = replace(
         PHANTOMX_CFG,
@@ -237,7 +237,7 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(
             joint_pos={"c1_.*": 0.03, "thigh_.*": 0.20, "tibia_.*": -0.35},
         ),
     )
-    base = create_default_registry().resolve("UERL-PhantomX-Walk")
+    base = create_default_registry().resolve("KineGen-PhantomX-Walk")
     registry = TaskRegistry()
     registry.register(
         replace(
@@ -260,10 +260,10 @@ def test_custom_reference_pose_matches_reset_observations_and_serialized_plan(
             },
         )
         task = registry.create_task(config.task_id, config.task)
-        raw = UERLSession.open(config, process_controller=WorkerProcessController())
+        raw = KineGenSession.open(config, process_controller=WorkerProcessController())
         env = None
         try:
-            env = UERLDirectEnv(UEWorkerSession(raw), task, resolved_config=config)
+            env = KineGenDirectEnv(UEWorkerSession(raw), task, resolved_config=config)
             assert isinstance(task, ManagerBasedTask)
             plan = ObservationPlan.from_json(task.observation_plan.to_json())
             widths = {op.output: op.width for op in plan.ops}

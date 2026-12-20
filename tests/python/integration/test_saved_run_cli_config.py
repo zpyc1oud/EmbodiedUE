@@ -7,14 +7,14 @@ from typing import NoReturn
 import pytest
 import torch
 
+from kinegen.cli import export, play
+from kinegen.core.config import ResolvedRunConfig
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+from kinegen.runtime.session import KineGenSession
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 from tests.python.run_config_files import write_resolved_config
-from uerl.cli import export, play
-from uerl.core.config import ResolvedRunConfig
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
-from uerl.runtime.session import UERLSession
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_run_config
 
 
 def _write_checkpoint(path: Path) -> None:
@@ -31,6 +31,11 @@ def test_saved_configuration_reaches_session_after_launch_overrides(
     mode: str,
     map_source: str,
 ) -> None:
+    from kinegen.host import profile as host_profile_module
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     run = tmp_path / "run"
     run.mkdir()
     _write_checkpoint(run / "model_final.pt")
@@ -50,7 +55,7 @@ def test_saved_configuration_reaches_session_after_launch_overrides(
         captured.append(config)
         raise SessionBoundaryReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     argv = ["--task", CARTPOLE_TASK_ID, "--run", str(run), "--session.mode", mode]
     expected_map = "/Game/Maps/Recorded"
     if map_source in ("dotted", "flag"):
@@ -99,7 +104,7 @@ def test_run_path_infers_task_and_checkpoint_identity(
         captured.append(config)
         raise SessionBoundaryReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     if checkpoint_source == "run":
         argv = ["--run", str(run), "--session.mode", "attach"]
     else:
@@ -137,7 +142,7 @@ def test_detached_checkpoint_infers_task_and_saved_settings_from_embedded_yaml(
         captured.append(config)
         raise SessionBoundaryReached
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
     argv = ["--checkpoint", str(checkpoint), "--session.mode", "attach"]
 
     with pytest.raises(SessionBoundaryReached):
@@ -156,6 +161,11 @@ def test_explicit_task_conflict_fails_before_session(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
+    from kinegen.host import profile as host_profile_module
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     run = tmp_path / "run"
     run.mkdir()
     _write_checkpoint(run / "model_final.pt")
@@ -166,10 +176,10 @@ def test_explicit_task_conflict_fails_before_session(
         calls.append(config)
         raise AssertionError("a conflicting Task must fail before Session.open")
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
 
     result = (play.main if command == "play" else export.main)(
-        ["--task", "UERL-PhantomX-Walk", "--run", str(run), "--session.mode", "attach"]
+        ["--task", "KineGen-PhantomX-Walk", "--run", str(run), "--session.mode", "attach"]
     )
 
     assert result == 1
@@ -192,7 +202,7 @@ def test_missing_run_config_fails_before_session_with_recovery_guidance(
         calls.append(config)
         raise AssertionError("missing metadata must fail before Session.open")
 
-    monkeypatch.setattr(UERLSession, "open", capture)
+    monkeypatch.setattr(KineGenSession, "open", capture)
 
     result = (play.main if command == "play" else export.main)(["--run", str(run), "--session.mode", "attach"])
 
@@ -231,6 +241,11 @@ def test_missing_saved_session_protocol_fails_before_session(
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
+    from kinegen.host import profile as host_profile_module
+
+    config_file = tmp_path / ".kinegen.toml"
+    config_file.write_text("ue_root = 'UE'\nproject = 'host/project.uproject'\n", encoding="utf-8")
+    monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config_file)
     run = tmp_path / "run"
     run.mkdir()
     _write_checkpoint(run / "model_final.pt")
@@ -242,7 +257,7 @@ def test_missing_saved_session_protocol_fails_before_session(
     def unexpected_session_open(config: ResolvedRunConfig, **kwargs: object) -> NoReturn:
         raise AssertionError("missing protocol must fail before Session.open")
 
-    monkeypatch.setattr(UERLSession, "open", unexpected_session_open)
+    monkeypatch.setattr(KineGenSession, "open", unexpected_session_open)
 
     result = (play.main if command == "play" else export.main)(["--run", str(run), "--session.mode", "attach"])
 
@@ -258,7 +273,7 @@ def test_latest_requires_task_before_file_resolution_or_session_open(
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
-    from uerl import training
+    from kinegen import training
 
     monkeypatch.chdir(tmp_path)
 
@@ -270,7 +285,7 @@ def test_latest_requires_task_before_file_resolution_or_session_open(
 
     monkeypatch.setattr(training, "resolve_run_directory", unexpected_file_resolution)
     monkeypatch.setattr(training, "resolve_resume_checkpoint", unexpected_file_resolution)
-    monkeypatch.setattr(UERLSession, "open", unexpected_session_open)
+    monkeypatch.setattr(KineGenSession, "open", unexpected_session_open)
 
     with pytest.raises(SystemExit) as error:
         (play.main if command == "play" else export.main)(["--run", "latest"])
@@ -299,12 +314,12 @@ def test_checkpoint_rejects_task_from_unrelated_ancestor_snapshot(
     def unexpected_session_open(config: ResolvedRunConfig, **kwargs: object) -> NoReturn:
         raise AssertionError("an explicit Task conflict must fail before Session.open")
 
-    monkeypatch.setattr(UERLSession, "open", unexpected_session_open)
+    monkeypatch.setattr(KineGenSession, "open", unexpected_session_open)
 
     result = (play.main if command == "play" else export.main)(
         [
             "--task",
-            "UERL-PhantomX-Walk",
+            "KineGen-PhantomX-Walk",
             "--checkpoint",
             str(checkpoint),
             "--session.mode",
@@ -314,8 +329,8 @@ def test_checkpoint_rejects_task_from_unrelated_ancestor_snapshot(
 
     assert result == 1
     output = capsys.readouterr().out
-    assert "Run was trained for 'UERL-CartPole-Direct'" in output
-    assert "not 'UERL-PhantomX-Walk'" in output
+    assert "Run was trained for 'KineGen-CartPole-Direct'" in output
+    assert "not 'KineGen-PhantomX-Walk'" in output
     assert snapshot.read_bytes() == snapshot_before
     assert checkpoint.read_bytes() == checkpoint_before
 

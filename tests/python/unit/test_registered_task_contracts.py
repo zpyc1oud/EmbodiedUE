@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.tasks.registry import create_default_registry
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.tasks.registry import create_default_registry
 
 
 def _registered_task_ids() -> tuple[str, ...]:
@@ -13,9 +13,9 @@ def _registered_task_ids() -> tuple[str, ...]:
 
 def test_default_registry_contains_core_builtin_tasks() -> None:
     task_ids = _registered_task_ids()
-    assert "UERL-CartPole-Direct" in task_ids
-    assert "UERL-PhantomX-Walk" in task_ids
-    assert "UERL-PhantomX-Rough" in task_ids
+    assert "KineGen-CartPole-Direct" in task_ids
+    assert "KineGen-PhantomX-Walk" in task_ids
+    assert "KineGen-PhantomX-Rough" in task_ids
 
 
 @pytest.mark.parametrize("task_id", _registered_task_ids())

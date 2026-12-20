@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 
-from uerl.core.codec import (
+from kinegen.core.codec import (
     EVENT,
     HEADER_SIZE,
     HELLO,
@@ -25,8 +25,8 @@ from uerl.core.codec import (
     canonical_json,
     sha256_json,
 )
-from uerl.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, StateTransition
-from uerl.errors import SessionError
+from kinegen.core.codec.session import SESSION_TRANSITIONS, TERMINAL_STATES, StateTransition
+from kinegen.errors import SessionError
 
 MIXED_CASE_GOLDEN_SHA256 = "4f738403382a9b39ea9dbde38cc243a9e3e53b10fceb2479e7c2d706e3860e1d"
 _SESSION_ID = UUID("00112233-4455-4677-8899-aabbccddeeff")

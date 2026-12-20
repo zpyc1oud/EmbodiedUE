@@ -8,17 +8,17 @@ from importlib.resources import files
 
 import torch
 
-from uerl.core.config.models import DirectTaskConfig
-from uerl.core.config.robot import ObsType, RobotSpec
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.task import DirectTask
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
-from uerl.tasks.cartpole import CARTPOLE_CONTROL_DT, CartPoleTaskConfig
-from uerl.tasks.cartpole.registration import create_cartpole_registration, create_cartpole_task_config
-from uerl.tasks.registry import TaskRegistration
+from kinegen.core.config.models import DirectTaskConfig
+from kinegen.core.config.robot import ObsType, RobotSpec
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.task import DirectTask
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext, TerminationResult
+from kinegen.tasks.cartpole import CARTPOLE_CONTROL_DT, CartPoleTaskConfig
+from kinegen.tasks.cartpole.registration import create_cartpole_registration, create_cartpole_task_config
+from kinegen.tasks.registry import TaskRegistration
 
-TASK_ID = "UERL-DirectCartPole"
+TASK_ID = "KineGen-DirectCartPole"
 _POLE_POSITION = "robot.joint.pole.joint_position"
 _POLE_VELOCITY = "robot.joint.pole.joint_velocity"
 _CART_POSITION = "robot.joint.cart.joint_position"

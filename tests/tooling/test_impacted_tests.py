@@ -12,7 +12,7 @@ from scripts.testing.select_impacted_tests import main, plan_impacted_tests
 
 
 def test_codec_edit_routes_protocol_ue_automation_and_e2e_smoke() -> None:
-    plan = plan_impacted_tests(["src/uerl/core/codec/session.py"])
+    plan = plan_impacted_tests(["src/kinegen/core/codec/session.py"])
     assert plan.run_ue_automation is True
     assert plan.run_e2e_smoke is True
     assert "tests/protocol" in plan.pytest_targets
@@ -140,7 +140,7 @@ def test_parent_paths_are_not_repo_files(path: str) -> None:
             ["tests/python/unit/test_physical_oracles.py", "tests/tooling/test_physical_probe_config.py"],
         ),
         (
-            "src/uerl/training/export.py",
+            "src/kinegen/training/export.py",
             [
                 "tests/python/unit",
                 "tests/python/integration/test_direct_task_entrypoint_equivalence.py",
@@ -148,11 +148,11 @@ def test_parent_paths_are_not_repo_files(path: str) -> None:
             ],
         ),
         (
-            "src/uerl/cli/export.py",
+            "src/kinegen/cli/export.py",
             ["tests/python/integration/test_direct_task_entrypoint_equivalence.py", "tests/parity"],
         ),
         (
-            "src/uerl/training/runner.py",
+            "src/kinegen/training/runner.py",
             [
                 "tests/python/integration/test_algorithm_preflight.py",
                 "tests/python/integration/test_train_resume_config.py",
@@ -186,7 +186,7 @@ def test_cpp_transport_edit_routes_e2e_smoke() -> None:
 
 
 def test_cli_edit_targets_existing_import_isolation_test() -> None:
-    plan = plan_impacted_tests(["src/uerl/cli/main.py"])
+    plan = plan_impacted_tests(["src/kinegen/cli/main.py"])
     assert "tests/tooling/test_import_isolation.py" in plan.pytest_targets
     assert "tests/tooling/test_lightweight_host_import.py" not in plan.pytest_targets
 
@@ -275,12 +275,12 @@ def test_unknown_shared_inputs_do_not_produce_an_empty_or_unrelated_plan(path: s
     ("source", "targets"),
     [
         (
-            "src/uerl/policy/reference.py",
+            "src/kinegen/policy/reference.py",
             ["tests/parity/test_deploy_parity.py", "tests/parity/test_deploy_variable_dt.py"],
         ),
-        ("src/uerl/core/mdp/managers/reward.py", ["tests/python/unit/test_reward_manager.py"]),
+        ("src/kinegen/core/mdp/managers/reward.py", ["tests/python/unit/test_reward_manager.py"]),
         (
-            "src/uerl/core/mdp/lib/rewards.py",
+            "src/kinegen/core/mdp/lib/rewards.py",
             ["tests/python/unit/test_reward_manager.py", "tests/python/unit/test_mdp_building_blocks.py"],
         ),
     ],
@@ -313,7 +313,7 @@ def test_execute_preserves_python_failure_before_pending_ue(
         return subprocess.CompletedProcess(command, child_exit)
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert main(["--files", "src/uerl/core/mdp/managers/reward.py", "--execute"]) == expected_exit
+    assert main(["--files", "src/kinegen/core/mdp/managers/reward.py", "--execute"]) == expected_exit
     assert len(commands) == 1
     assert "--strict-config" in commands[0] and "--strict-markers" in commands[0]
     assert any(target in commands[0] for target in ("tests/python/unit", "tests/python/unit/test_reward_manager.py"))

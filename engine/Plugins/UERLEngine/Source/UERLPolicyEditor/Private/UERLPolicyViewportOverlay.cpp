@@ -176,7 +176,7 @@ namespace
 			UERLPolicyEditorChecks::HasPrebuiltGameBinaries(FoundBinary),
 			PackagingMessage))
 		{
-			OutIssues.Add(TEXT("Blueprint-only project: add a C++ class or run 'uerl deploy --init-cpp-target' before Win64 packaging."));
+			OutIssues.Add(TEXT("Blueprint-only project: add a C++ class or run 'kinegen deploy --init-cpp-target' before Win64 packaging."));
 		}
 
 		return !OutIssues.IsEmpty();

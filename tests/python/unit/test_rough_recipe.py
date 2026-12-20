@@ -2,11 +2,11 @@ from dataclasses import replace
 
 import torch
 
+from kinegen.core.mdp.managers.curriculum import CurriculumStep
+from kinegen.tasks.phantomx.config import PHANTOMX_FEET
+from kinegen.tasks.phantomx.rough import RoughTask, _levels, _task_config
 from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl.core.mdp.managers.curriculum import CurriculumStep
-from uerl.tasks.phantomx.config import PHANTOMX_FEET
-from uerl.tasks.phantomx.rough import RoughTask, _levels, _task_config
 
 
 def test_edge_completion_promotes_only_upright_slots() -> None:

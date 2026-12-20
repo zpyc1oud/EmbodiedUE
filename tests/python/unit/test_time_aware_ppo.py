@@ -5,7 +5,7 @@ import torch
 from rsl_rl.storage import RolloutStorage
 from tensordict import TensorDict
 
-from uerl.training.rsl_rl.time_aware_ppo import TimeAwarePPO
+from kinegen.training.rsl_rl.time_aware_ppo import TimeAwarePPO
 
 
 class _ConstantModel(torch.nn.Module):

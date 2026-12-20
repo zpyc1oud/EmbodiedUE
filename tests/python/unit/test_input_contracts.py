@@ -3,8 +3,8 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from uerl.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
-from uerl.errors import ConfigError
+from kinegen.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
+from kinegen.errors import ConfigError
 
 
 class ConstantFactory:
@@ -124,7 +124,7 @@ def test_provider_parameter_typo_is_not_silently_ignored() -> None:
 
 
 def test_ray_factory_records_effective_parameters_and_distinct_output_meaning() -> None:
-    from uerl.core.inputs import RayGroundFactory
+    from kinegen.core.inputs import RayGroundFactory
 
     registry = InputRegistry()
     registry.register(RayGroundFactory())
@@ -163,7 +163,7 @@ def test_ray_factory_records_effective_parameters_and_distinct_output_meaning() 
     ],
 )
 def test_ray_factory_rejects_unsupported_parameter_values(parameters: dict[str, object]) -> None:
-    from uerl.core.inputs import RayGroundFactory
+    from kinegen.core.inputs import RayGroundFactory
 
     with pytest.raises(ConfigError):
         RayGroundFactory().validate(InputSpec("scan", "uerl.ray_ground", 1, attachment="root", parameters=parameters))
@@ -172,8 +172,8 @@ def test_ray_factory_rejects_unsupported_parameter_values(parameters: dict[str, 
 def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
     import torch
 
-    from uerl.core.config.entity import RobotEntityCfg
-    from uerl.core.config.robot import (
+    from kinegen.core.config.entity import RobotEntityCfg
+    from kinegen.core.config.robot import (
         ActuatorSpec,
         ConstraintFrame,
         JointTopology,
@@ -182,12 +182,12 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         RobotSpec,
         RobotTopology,
     )
-    from uerl.core.direct.manager_task import ManagerBasedTask
-    from uerl.core.direct.robot_observation import ObservationShapeTable
-    from uerl.core.direct.task import DirectTask, DirectTaskCfg
-    from uerl.core.inputs import RayGroundFactory
-    from uerl.core.mdp import lib as mdp
-    from uerl.core.mdp.terms import (
+    from kinegen.core.direct.manager_task import ManagerBasedTask
+    from kinegen.core.direct.robot_observation import ObservationShapeTable
+    from kinegen.core.direct.task import DirectTask, DirectTaskCfg
+    from kinegen.core.inputs import RayGroundFactory
+    from kinegen.core.mdp import lib as mdp
+    from kinegen.core.mdp.terms import (
         ActionCfg,
         ActionTermCfg,
         DoneTermCfg,
@@ -198,9 +198,9 @@ def test_direct_task_compiles_declared_ray_input_into_export_contract() -> None:
         RewTermCfg,
         TerminationCfg,
     )
-    from uerl.policy.artifact import ArtifactTiming, ControlChannelSpec, ControlInterface, LocomotionMapping
-    from uerl.training.export import robot_runtime_from_actuators
-    from uerl.training.export_contract import (
+    from kinegen.policy.artifact import ArtifactTiming, ControlChannelSpec, ControlInterface, LocomotionMapping
+    from kinegen.training.export import robot_runtime_from_actuators
+    from kinegen.training.export_contract import (
         ActorRecipe,
         ExportContract,
         export_contract_from_yaml,

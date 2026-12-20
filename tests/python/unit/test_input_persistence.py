@@ -6,15 +6,15 @@ from typing import Any, cast
 import onnx
 import pytest
 
+from kinegen.application.run_config import load_run_config_source
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.inputs import RayGroundFactory, StateInputFactory
+from kinegen.core.inputs.serialization import input_contract, parse_input_contract
+from kinegen.errors import ConfigError
+from kinegen.policy.artifact import PolicyArtifact
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 from tests.python.run_config_files import write_resolved_config
-from uerl.application.run_config import load_run_config_source
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.inputs import RayGroundFactory, StateInputFactory
-from uerl.core.inputs.serialization import input_contract, parse_input_contract
-from uerl.errors import ConfigError
-from uerl.policy.artifact import PolicyArtifact
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_run_config
 
 CORPUS = Path(__file__).parents[2] / "parity/cases/inputs/contract.json"
 

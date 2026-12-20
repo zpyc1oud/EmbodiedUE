@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 import torch
 
-from uerl import SessionError, UEWorkerSession
-from uerl.core.codec import FrameHeader, InitializeDescription, InitializeResult
-from uerl.core.config.robot import RobotSpec, RobotTopology
-from uerl.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
+from kinegen import SessionError, UEWorkerSession
+from kinegen.core.codec import FrameHeader, InitializeDescription, InitializeResult
+from kinegen.core.config.robot import RobotSpec, RobotTopology
+from kinegen.core.direct import InitialState, PhysicalCommandBatch, SessionSchema
 
 
 def _descriptor(kind: str, payload_length: int, segments: list[dict[str, object]]) -> dict[str, object]:
@@ -445,8 +445,8 @@ def test_atlas_rejects_invalid_level_before_submit() -> None:
 def test_atlas_shards_keep_the_global_column_assignment() -> None:
     from dataclasses import replace
 
-    from uerl.core.config import WorkerConfig
-    from uerl.core.config.atlas import ATLAS_ID, AtlasRoutes
+    from kinegen.core.config import WorkerConfig
+    from kinegen.core.config.atlas import ATLAS_ID, AtlasRoutes
 
     worker = WorkerConfig(
         slot_count=5,

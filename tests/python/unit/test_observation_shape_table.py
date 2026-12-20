@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from uerl.core.config.robot import ConstraintFrame, ObservationSpec, ObsType, RobotSpec, RobotTopology
-from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
-from uerl.errors import ConfigError
+from kinegen.core.config.robot import ConstraintFrame, ObservationSpec, ObsType, RobotSpec, RobotTopology
+from kinegen.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
+from kinegen.errors import ConfigError
 
 _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 

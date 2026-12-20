@@ -7,30 +7,30 @@ from typing import Any
 
 import pytest
 
-from uerl import training
-from uerl.cli import check, runs
-from uerl.cli import config as config_cli
-from uerl.cli import export as export_cli
-from uerl.cli import main as cli
-from uerl.cli import play as play_cli
-from uerl.cli import tasks as tasks_cli
-from uerl.cli import train as train_cli
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_run_config
+from kinegen import training
+from kinegen.cli import check, runs
+from kinegen.cli import config as config_cli
+from kinegen.cli import export as export_cli
+from kinegen.cli import main as cli
+from kinegen.cli import play as play_cli
+from kinegen.cli import tasks as tasks_cli
+from kinegen.cli import train as train_cli
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 
 
 def test_unified_tasks_command_forwards_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["tasks", "--filter", "CartPole", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert [row["task_id"] for row in rows] == ["UERL-CartPole-Direct"]
+    assert [row["task_id"] for row in rows] == ["KineGen-CartPole-Direct"]
 
 
 @pytest.mark.parametrize("argv", [[], ["--help"]])
 def test_unified_command_help_outputs_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(argv) == 0
     help_text = capsys.readouterr().out
-    assert "uerl" in help_text
+    assert "kinegen" in help_text
     assert "\n  new " not in help_text
 
 
@@ -65,19 +65,19 @@ def test_task_check_text_reports_capabilities(capsys: pytest.CaptureFixture[str]
 
 
 def test_task_check_unknown_id_returns_candidates(capsys: pytest.CaptureFixture[str]) -> None:
-    assert check.main(["task", "UERL-CartPole-Direct-v9"]) == 1
+    assert check.main(["task", "KineGen-CartPole-Direct-v9"]) == 1
 
     output = capsys.readouterr().out
     assert "unknown Task" in output
-    assert "UERL-CartPole-Direct" in output
-    assert "uerl tasks" in output
+    assert "KineGen-CartPole-Direct" in output
+    assert "kinegen tasks" in output
 
 
 def test_tasks_json_lists_stable_filtered_rows(capsys: pytest.CaptureFixture[str]) -> None:
     assert tasks_cli.main(["--filter", "phantomx", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert [row["task_id"] for row in rows] == ["UERL-PhantomX-Rough", "UERL-PhantomX-Walk"]
+    assert [row["task_id"] for row in rows] == ["KineGen-PhantomX-Rough", "KineGen-PhantomX-Walk"]
     assert {"task_id", "robot_id", "environment_id", "slot_count", "map_path"} <= set(rows[0])
 
 
@@ -86,11 +86,11 @@ def test_removed_phantomx_tasks_do_not_redirect_to_walk(
     variant: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(training, "run_training", lambda *a, **kw: pytest.fail("unexpected launch"))
-    task_id = f"UERL-PhantomX-{variant}"
+    task_id = f"KineGen-PhantomX-{variant}"
     assert cli.main(["train", "--task", task_id, "--session.mode", "attach"]) == 1
     output = capsys.readouterr().out
     assert "unknown Task" in output and task_id in output
-    assert "UERL-PhantomX-Walk" in output
+    assert "KineGen-PhantomX-Walk" in output
 
 
 def test_tasks_table_identifies_the_robot_by_asset(capsys: pytest.CaptureFixture[str]) -> None:
@@ -126,10 +126,10 @@ def test_runs_lists_newest_first_with_the_resumable_checkpoint(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    task_id = "UERL-PhantomX-Walk"
+    task_id = "KineGen-PhantomX-Walk"
     _write_run(tmp_path, task_id, "20260923-140000-walk", "model_50.pt")
     _write_run(tmp_path, task_id, "20260923-150000-walk", "model_final.pt")
-    _write_run(tmp_path, "UERL-CartPole-Direct", "20260923-160000-smoke", "model_final.pt")
+    _write_run(tmp_path, "KineGen-CartPole-Direct", "20260923-160000-smoke", "model_final.pt")
 
     assert runs.main(["--root", str(tmp_path), "--task", task_id, "--json"]) == 0
 
@@ -201,27 +201,27 @@ def test_common_flag_rejects_the_same_dotted_path() -> None:
 
 
 def test_unknown_task_reports_candidates_before_launching_ue(capsys: pytest.CaptureFixture[str]) -> None:
-    assert train_cli.main(["--task", "UERL-PhantomX-Wlak"]) == 1
+    assert train_cli.main(["--task", "KineGen-PhantomX-Wlak"]) == 1
 
     output = capsys.readouterr().out
-    assert "[FAIL] unknown Task 'UERL-PhantomX-Wlak'" in output
-    assert "uerl tasks" in output
-    assert "UERL-PhantomX-Walk" in output
+    assert "[FAIL] unknown Task 'KineGen-PhantomX-Wlak'" in output
+    assert "kinegen tasks" in output
+    assert "KineGen-PhantomX-Walk" in output
 
 
 def test_unknown_override_path_names_the_path_and_the_preview_command(capsys: pytest.CaptureFixture[str]) -> None:
-    assert config_cli.main(["--task", "UERL-PhantomX-Walk", "--runner.devcie", "cuda:0"]) == 1
+    assert config_cli.main(["--task", "KineGen-PhantomX-Walk", "--runner.devcie", "cuda:0"]) == 1
 
     output = capsys.readouterr().out
     assert "[FAIL] config --runner.devcie" in output
-    assert "uerl config" in output
+    assert "kinegen config" in output
 
 
 def test_missing_run_directory_reports_the_resolved_path(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert play_cli.main(["--task", "UERL-PhantomX-Walk", "--run", str(tmp_path / "absent")]) == 1
+    assert play_cli.main(["--task", "KineGen-PhantomX-Walk", "--run", str(tmp_path / "absent")]) == 1
 
     assert "[FAIL] Run directory not found" in capsys.readouterr().out
 
@@ -229,7 +229,7 @@ def test_missing_run_directory_reports_the_resolved_path(
 def test_export_missing_robot_runtime_reports_yaml_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     import torch
 
-    from uerl.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+    from kinegen.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
 
     config = build_run_config(CARTPOLE_TASK_ID, overrides={"session.mode": "attach", "worker.slot_count": "1"})
     snapshot = resolved_config_to_yaml(config)
@@ -259,5 +259,5 @@ def test_export_missing_robot_runtime_reports_yaml_input(tmp_path: Path, capsys:
 def test_unified_version_matches_installed_package_metadata(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--version"]) == 0
     output = capsys.readouterr().out.strip()
-    assert output.startswith("uerl ")
-    assert output != "uerl 0.0.0-dev"
+    assert output.startswith("kinegen ")
+    assert output != "kinegen 0.0.0-dev"

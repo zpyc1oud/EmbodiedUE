@@ -3,10 +3,10 @@
 from dataclasses import replace
 from importlib.resources import files
 
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.tasks.cartpole import CartPoleTaskConfig
-from uerl.tasks.cartpole.registration import create_cartpole_registration, create_cartpole_task_config
-from uerl.tasks.registry import TaskRegistration
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.tasks.cartpole import CartPoleTaskConfig
+from kinegen.tasks.cartpole.registration import create_cartpole_registration, create_cartpole_task_config
+from kinegen.tasks.registry import TaskRegistration
 
 
 def create_task_config() -> CartPoleTaskConfig:

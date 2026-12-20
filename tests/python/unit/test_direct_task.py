@@ -3,15 +3,14 @@ from __future__ import annotations
 import pytest
 import torch
 
-from tests.python.builders import build_cartpole_robot_spec, build_chain_topology
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import ObsType, RobotSpec, merge_robot_spec, parse_robot_config
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.task import DirectTask, DirectTaskCfg, EmptyCommandSource
-from uerl.core.direct.types import StepContext, TerminationResult
-from uerl.core.mdp import lib as mdp
-from uerl.core.mdp.terms import (
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import ObsType, RobotSpec, merge_robot_spec, parse_robot_config
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.task import DirectTask, DirectTaskCfg, EmptyCommandSource
+from kinegen.core.direct.types import StepContext, TerminationResult
+from kinegen.core.mdp import lib as mdp
+from kinegen.core.mdp.terms import (
     ActionCfg,
     ActionTermCfg,
     DoneTermCfg,
@@ -22,8 +21,9 @@ from uerl.core.mdp.terms import (
     RewTermCfg,
     TerminationCfg,
 )
-from uerl.errors import ConfigError
-from uerl.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
+from kinegen.errors import ConfigError
+from kinegen.tasks.cartpole import CartPoleTaskConfig, create_cartpole_task
+from tests.python.builders import build_cartpole_robot_spec, build_chain_topology
 
 SCALAR_SHAPES = ObservationShapeTable(
     {
@@ -150,7 +150,7 @@ def test_assembly_order_obs_and_reward_depend_on_prior() -> None:
         slot_fault_code=torch.zeros(2, dtype=torch.uint16),
         episode_steps=torch.zeros(2, dtype=torch.long),
     )
-    from uerl.training.debug_audit import audit_actions
+    from kinegen.training.debug_audit import audit_actions
 
     audit_actions(
         task.action_plan.to_json(),

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from uerl.tasks.cartpole.registration import create_cartpole_task_config
+from kinegen.tasks.cartpole.registration import create_cartpole_task_config
 
 
 def test_external_cartpole_example_loads_its_yaml_reward(monkeypatch: pytest.MonkeyPatch) -> None:

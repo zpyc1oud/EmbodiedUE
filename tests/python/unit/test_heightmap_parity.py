@@ -1,6 +1,6 @@
 import numpy as np
 
-from uerl.core.inputs import HeightMap
+from kinegen.core.inputs import HeightMap
 
 
 def test_height_output_is_ground_relative_to_sensor_in_both_backends() -> None:

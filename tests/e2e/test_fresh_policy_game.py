@@ -4,9 +4,9 @@ import json
 import sys
 from pathlib import Path
 
+from kinegen.policy.artifact import PolicyArtifact
 from scripts.testing.test_runner_support import TestRun
 from tests.e2e.support.worker_runner import run_owned_command, ue_cmd, uproject
-from uerl.policy.artifact import PolicyArtifact
 
 REPO = Path(__file__).resolve().parents[2]
 GAME_CASE = "UERL.E2E.Policy.FreshExport"
@@ -33,10 +33,10 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
         [
             sys.executable,
             "-m",
-            "uerl.cli.train",
+            "kinegen.cli.train",
             *host,
             "--task",
-            "UERL-CartPole-Direct",
+            "KineGen-CartPole-Direct",
             "--num-envs",
             "2",
             "--max-iterations",
@@ -57,7 +57,7 @@ def test_fresh_declared_input_policy_trains_exports_and_runs_in_game(tmp_path: P
         [
             sys.executable,
             "-m",
-            "uerl.cli.export",
+            "kinegen.cli.export",
             "--run",
             str(run),
             "--output",

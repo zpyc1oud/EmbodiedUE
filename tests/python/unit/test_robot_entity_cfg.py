@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import (
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import (
     RobotSpec,
     RobotTopology,
     merge_robot_spec,
     parse_robot_config,
 )
-from uerl.errors import ConfigError
-from uerl.tasks.phantomx.config import PHANTOMX_JOINTS, load_phantomx_training_config
+from kinegen.errors import ConfigError
+from kinegen.tasks.phantomx.config import PHANTOMX_JOINTS, load_phantomx_training_config
 
 
 def _small_robot_spec() -> RobotSpec:

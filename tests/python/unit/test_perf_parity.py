@@ -9,10 +9,8 @@ import numpy as np
 import pytest
 import torch
 
-from tests.python.builders import build_phantomx_robot_spec
-from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
-from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv, UEWorkerSession
-from uerl.core.codec import (
+from kinegen import DirectTask, KineGenDirectEnv, ResolvedRunConfig, SessionConfig, UEWorkerSession
+from kinegen.core.codec import (
     BatchCodec,
     BridgeProtocolError,
     FrameHeader,
@@ -21,7 +19,7 @@ from uerl.core.codec import (
     Layout,
     sha256_json,
 )
-from uerl.core.config import (
+from kinegen.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
@@ -29,8 +27,8 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
-from uerl.core.config.robot import RobotTopology
-from uerl.core.direct import (
+from kinegen.core.config.robot import RobotTopology
+from kinegen.core.direct import (
     InitialState,
     ObservationShapeTable,
     PhysicalCommandBatch,
@@ -40,13 +38,15 @@ from uerl.core.direct import (
     TerminationResult,
     TransitionState,
 )
-from uerl.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
-from uerl.core.direct.robot_observation import robot_observation_schema
-from uerl.core.mdp.lib import metrics as mdp_metrics
-from uerl.core.mdp.lib import terminations as mdp_terminations
-from uerl.core.mdp.lib._cache import quat_rotate_inverse
-from uerl.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS
-from uerl.tasks.phantomx.task import PhantomXTask
+from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+from kinegen.core.direct.robot_observation import robot_observation_schema
+from kinegen.core.mdp.lib import metrics as mdp_metrics
+from kinegen.core.mdp.lib import terminations as mdp_terminations
+from kinegen.core.mdp.lib._cache import quat_rotate_inverse
+from kinegen.tasks.phantomx.config import PHANTOMX_COMMAND_FIELDS
+from kinegen.tasks.phantomx.task import PhantomXTask
+from tests.python.builders import build_phantomx_robot_spec
+from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
 
 class _FreshOwnershipTask(DirectTask):
@@ -234,13 +234,13 @@ def test_direct_env_without_terminal_info_matches_outputs_across_resets() -> Non
         ),
     ]
 
-    env_full = UERLDirectEnv(
+    env_full = KineGenDirectEnv(
         _FreshSessionFake(steps, resets),
         _FreshOwnershipTask(),
         resolved_config=_env_config(),
         include_terminal_info=True,
     )
-    env_fast = UERLDirectEnv(
+    env_fast = KineGenDirectEnv(
         _FreshSessionFake(steps, resets),
         _FreshOwnershipTask(),
         resolved_config=_env_config(),

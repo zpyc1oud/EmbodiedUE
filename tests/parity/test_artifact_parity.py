@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from uerl.policy.artifact import PolicyArtifact
+from kinegen.policy.artifact import PolicyArtifact
 
 _CASES_DIR = Path(__file__).resolve().parent / "cases" / "artifact"
 

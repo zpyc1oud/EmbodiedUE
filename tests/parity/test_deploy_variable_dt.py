@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 import torch
 
+from kinegen.policy.artifact import PolicyArtifact
+from kinegen.policy.reference import ReferencePolicyRunner
 from tests.parity.helpers import flatten_command_targets as _flatten_command_targets
-from uerl.policy.artifact import PolicyArtifact
-from uerl.policy.reference import ReferencePolicyRunner
 
 _CASE_ROOT = Path(__file__).resolve().parent / "cases" / "deploy_variable_dt"
 _REPO = Path(__file__).resolve().parents[2]

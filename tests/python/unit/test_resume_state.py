@@ -6,16 +6,16 @@ from typing import Any
 import pytest
 import torch
 
+from kinegen.core.config import ResolvedRunConfig
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.errors import ConfigError
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training import build_run_config
+from kinegen.training.checkpoint import TrainingOptions, inspect_resume_checkpoint
+from kinegen.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
+from kinegen.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 from tests.terrain import isolated_terrain_run
-from uerl.core.config import ResolvedRunConfig
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
-from uerl.errors import ConfigError
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.registry import create_default_registry
-from uerl.training import build_run_config
-from uerl.training.checkpoint import TrainingOptions, inspect_resume_checkpoint
-from uerl.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
-from uerl.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 
 def _checkpoint(tmp_path: Path, *, phantomx: bool = True) -> tuple[ResolvedRunConfig, dict[str, Any]]:
@@ -41,12 +41,12 @@ def _checkpoint(tmp_path: Path, *, phantomx: bool = True) -> tuple[ResolvedRunCo
         "optimizer_state_dict": {"state": {}, "param_groups": [{"params": [0], "lr": 0.001}]},
         "iter": 12,
         "infos": {
-            "uerl_curriculum": curriculum,
-            "uerl_direct_env_random": {"step_decimation_generator": torch.Generator().get_state()},
+            "kinegen_curriculum": curriculum,
+            "kinegen_direct_env_random": {"step_decimation_generator": torch.Generator().get_state()},
         },
     }
     if phantomx:
-        payload["infos"]["uerl_training_objective"] = PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+        payload["infos"]["kinegen_training_objective"] = PHANTOMX_PHYSICAL_TIME_OBJECTIVE
     return config, payload
 
 
@@ -75,7 +75,7 @@ def test_legacy_checkpoint_without_training_options_is_rejected(tmp_path: Path) 
 
 def test_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: Path) -> None:
     config, payload = _checkpoint(tmp_path)
-    del payload["infos"]["uerl_curriculum"]["terrain"]
+    del payload["infos"]["kinegen_curriculum"]["terrain"]
     payload["infos"][TRAINING_OPTIONS_KEY] = TrainingOptions(2, True).to_dict()
     _save(config, payload)
     state = inspect_resume_checkpoint(config)
@@ -86,12 +86,13 @@ def test_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: Path
 
 
 @pytest.mark.parametrize(
-    "missing", ["optimizer_state_dict", "iter", "uerl_training_objective", "uerl_direct_env_random", "uerl_curriculum"]
+    "missing",
+    ["optimizer_state_dict", "iter", "kinegen_training_objective", "kinegen_direct_env_random", "kinegen_curriculum"],
 )
 def test_incomplete_training_state_is_rejected_before_session(tmp_path: Path, missing: str) -> None:
     config, payload = _checkpoint(tmp_path)
     payload["infos"][TRAINING_OPTIONS_KEY] = TrainingOptions().to_dict()
-    if missing.startswith("uerl_"):
+    if missing in payload["infos"]:
         del payload["infos"][missing]
     else:
         del payload[missing]
@@ -109,9 +110,9 @@ def test_malformed_saved_state_is_rejected(tmp_path: Path, invalid: str) -> None
     elif invalid == "optimizer":
         payload["optimizer_state_dict"] = {}
     elif invalid == "random":
-        payload["infos"]["uerl_direct_env_random"]["step_decimation_generator"] = torch.zeros(1)
+        payload["infos"]["kinegen_direct_env_random"]["step_decimation_generator"] = torch.zeros(1)
     else:
-        payload["infos"]["uerl_curriculum"]["terrain"]["levels"] = [0]
+        payload["infos"]["kinegen_curriculum"]["terrain"]["levels"] = [0]
     _save(config, payload)
     with pytest.raises(ConfigError):
         inspect_resume_checkpoint(config)

@@ -10,12 +10,12 @@ from uuid import UUID
 
 import numpy as np
 
-from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.config.robot_config import JOINT_AXES
-from uerl.core.direct import ObservationShapeTable, robot_actuator_action_schema, robot_observation_schema
-from uerl.core.direct.types import SessionSchema
-from uerl.tasks.cartpole import load_cartpole_training_config
+from kinegen.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.config.robot_config import JOINT_AXES
+from kinegen.core.direct import ObservationShapeTable, robot_actuator_action_schema, robot_observation_schema
+from kinegen.core.direct.types import SessionSchema
+from kinegen.tasks.cartpole import load_cartpole_training_config
 
 MAGIC = 0x5545524C
 PROTOCOL = (2, 0)

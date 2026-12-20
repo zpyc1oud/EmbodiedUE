@@ -18,10 +18,10 @@ from pathlib import Path
 
 import yaml
 
+from kinegen.cli.flags import add_host_flags
+from kinegen.errors import ConfigError
+from kinegen.host import HostProfile
 from tests.e2e.support.host import host_environment, resolve_test_host
-from uerl.cli.flags import add_host_flags
-from uerl.errors import ConfigError
-from uerl.host import HostProfile
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _REAL_POPEN = subprocess.Popen

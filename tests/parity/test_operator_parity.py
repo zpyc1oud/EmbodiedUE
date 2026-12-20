@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 import torch
 
+from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
+from kinegen.core.mdp.plan import ObservationPlan
+from kinegen.errors import ConfigError
 from tests.parity.helpers import command_channels_from_layout as _command_channels_from_layout
-from uerl.core.mdp.executor import PlanExecutor, PlanInputs
-from uerl.core.mdp.plan import ObservationPlan
-from uerl.errors import ConfigError
 
 _CASES_ROOT = Path(__file__).resolve().parent / "cases"
 _SKIP_CATEGORIES = frozenset(

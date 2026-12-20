@@ -40,7 +40,7 @@ def test_shared_worker_host_consumes_port_file_and_forwards_selected_host(
     project.touch()
     monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
     monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
-    monkeypatch.setenv("UERL_TEST_OUTPUT_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("KINEGEN_TEST_OUTPUT_DIR", str(tmp_path / "logs"))
 
     launched_args: list[list[str]] = []
     fake_proc = _FakeProcess()
@@ -78,7 +78,13 @@ def test_shared_worker_pool_invalidates_failed_or_uncleaned_session_and_rejects_
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("UERL_TEST_OUTPUT_DIR", str(tmp_path / "logs"))
+    executable = tmp_path / "selected-engine.exe"
+    project = tmp_path / "selected-host.uproject"
+    executable.touch()
+    project.touch()
+    monkeypatch.setattr(worker_runner, "ue_cmd", lambda: str(executable))
+    monkeypatch.setattr(worker_runner, "uproject", lambda: str(project))
+    monkeypatch.setenv("KINEGEN_TEST_OUTPUT_DIR", str(tmp_path / "logs"))
     processes: list[_FakeProcess] = []
     ports_to_publish = iter(["41001\n", "41002\n", "0\n"])
 

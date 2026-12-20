@@ -7,8 +7,8 @@ from typing import Any, cast
 import pytest
 import torch
 
-from uerl import DirectTask, ResolvedRunConfig, SessionConfig, SessionError, UERLDirectEnv
-from uerl.core.config import (
+from kinegen import DirectTask, KineGenDirectEnv, ResolvedRunConfig, SessionConfig, SessionError
+from kinegen.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
@@ -16,7 +16,7 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
-from uerl.core.direct import (
+from kinegen.core.direct import (
     CurriculumManager,
     CurriculumStep,
     CurriculumTerm,
@@ -29,10 +29,10 @@ from uerl.core.direct import (
     TerminationResult,
     TransitionState,
 )
-from uerl.core.mdp.lib.curriculum import TerrainLevelTerm
-from uerl.core.mdp.lib.events import EventEffect
-from uerl.core.mdp.lib.terminations import time_out_seconds
-from uerl.training.rsl_rl import UERLVecEnvWrapper
+from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
+from kinegen.core.mdp.lib.events import EventEffect
+from kinegen.core.mdp.lib.terminations import time_out_seconds
+from kinegen.training.rsl_rl import KineGenVecEnvWrapper
 
 
 class _LifecycleTask(DirectTask):
@@ -312,10 +312,10 @@ def _variable_env(
     decimation: tuple[int, int] = (1, 7),
     physics_dt: float = 0.005,
     max_episode_steps: int = 100_000,
-) -> tuple[UERLDirectEnv, _FakeDirectSession, _LifecycleTask]:
+) -> tuple[KineGenDirectEnv, _FakeDirectSession, _LifecycleTask]:
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
     task = _LifecycleTask(max_episode_steps=max_episode_steps)
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         task,
         resolved_config=_resolved_config(
@@ -389,7 +389,7 @@ def test_reset_rows_observe_dt_min_as_the_completed_frame() -> None:
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask(max_episode_steps=100)
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         task,
         resolved_config=_resolved_config(1, physics_dt=0.005, decimation=(1, 2)),
@@ -440,7 +440,7 @@ def test_initial_policy_state_comes_from_the_first_full_task_reset() -> None:
         torch.zeros(2, dtype=torch.uint64),
     )
 
-    env = UERLDirectEnv(session, _LifecycleTask())
+    env = KineGenDirectEnv(session, _LifecycleTask())
 
     assert session.events == ["initialize", "ready", "reset"]
     assert torch.equal(session.reset_masks[0], torch.ones(2, dtype=torch.bool))
@@ -471,7 +471,7 @@ def test_terrain_curriculum_does_not_promote_timeout_without_displacement() -> N
         _state([0.2, 0.2]),
         _post_reset([0.1, 0.1]),
     )
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _LifecycleTask(max_episode_steps=1),
         resolved_config=_terrain_resolved_config(0, num_levels=3),
@@ -531,7 +531,7 @@ def test_resampled_command_scores_only_the_next_action() -> None:
             return {"policy": velocity[:, :1].clone()}
 
     curriculum = _OffsetCurriculum()
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1])),
         CommandTask(),
         curriculum_manager=CurriculumManager({"probe": curriculum}),
@@ -602,7 +602,7 @@ def test_reset_command_clock_excludes_the_previous_episode_window(
     )
     session = _FakeDirectSession(transition, _post_reset([0.1, 0.1]))
     task = CommandTask()
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         task,
         resolved_config=_resolved_config(0, physics_dt=control_dt),
@@ -639,7 +639,7 @@ def test_restoring_terrain_curriculum_starts_on_saved_levels(authored: bool) -> 
             ),
         )
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.2]))
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _LifecycleTask(),
         resolved_config=config,
@@ -663,7 +663,7 @@ def test_terrain_curriculum_does_not_promote_a_fall_without_displacement() -> No
         _state([1.5, 1.5]),
         _post_reset([0.1, 0.1]),
     )
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _OverlappingTerminationTask(max_episode_steps=1),
         resolved_config=_terrain_resolved_config(0, num_levels=2),
@@ -684,7 +684,7 @@ def test_terrain_curriculum_does_not_promote_external_truncation_without_a_horiz
         _state([0.2, 0.2]),
         _post_reset([0.1, 0.1]),
     )
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _OverlappingTerminationTask(max_episode_steps=0),
         resolved_config=_terrain_resolved_config(0, num_levels=2),
@@ -702,7 +702,7 @@ def test_step_keeps_terminal_transition_and_sparse_reset() -> None:
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
 
     actions = torch.tensor([[0.7], [0.8]])
     observations, rewards, terminated, truncated, info = env.step(actions)
@@ -734,12 +734,12 @@ def test_step_keeps_terminal_transition_and_sparse_reset() -> None:
     "stage", ["preprocess_actions", "step", "move_state_batch", "reset", "build_observations", "record_step_end"]
 )
 def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from uerl.core.direct import env as env_module
-    from uerl.core.mdp.managers import RecorderManager, RecorderTerm
+    from kinegen.core.direct import env as env_module
+    from kinegen.core.mdp.managers import RecorderManager, RecorderTerm
 
     session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         task,
         include_terminal_info=False,
@@ -766,7 +766,7 @@ def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch
         with pytest.raises(RuntimeError, match=stage):
             env.step(torch.tensor([[0.7], [0.8]]))
 
-    wrapper = UERLVecEnvWrapper(env)
+    wrapper = KineGenVecEnvWrapper(env)
     session.transition = _state([0.3, 0.2])
     if stage in {"preprocess_actions", "step"}:
         torch.testing.assert_close(wrapper.get_observations()["policy"], previous_observation)
@@ -800,11 +800,11 @@ def test_failed_step_does_not_publish_raw_action_history(stage: str, monkeypatch
 
 @pytest.mark.parametrize("stage", ["build_observations", "record_post_reset"])
 def test_incomplete_full_reset_cannot_reenable_step(stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from uerl.core.mdp.managers import RecorderManager, RecorderTerm
+    from kinegen.core.mdp.managers import RecorderManager, RecorderTerm
 
     session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
-    env = UERLDirectEnv(session, task, recorder_manager=RecorderManager({"probe": RecorderTerm()}))
+    env = KineGenDirectEnv(session, task, recorder_manager=RecorderManager({"probe": RecorderTerm()}))
     actions = torch.tensor([[1.4], [-0.3]])
     env.step(actions)
 
@@ -837,7 +837,7 @@ def test_policy_trace_distinguishes_input_transition_and_post_reset_state() -> N
     config = _resolved_config(7, physics_dt=0.005, decimation=(2, 2))
     config = replace(config, worker=replace(config.worker, slot_count=1))
     captured: list[Mapping[str, object]] = []
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _LifecycleTask(),
         resolved_config=config,
@@ -895,7 +895,7 @@ def test_policy_trace_distinguishes_input_transition_and_post_reset_state() -> N
 def test_curriculum_manager_transforms_task_state_and_updates_before_sparse_reset() -> None:
     session = _FakeDirectSession(_state([0.6, 0.2]), _post_reset([0.1, 0.3]))
     term = _OffsetCurriculum()
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _LifecycleTask(),
         curriculum_manager=CurriculumManager({"offset": term}),
@@ -920,7 +920,7 @@ def test_fault_rows_are_not_sent_to_task_math() -> None:
         _post_reset([0.0, 0.2]),
     )
     task = _LifecycleTask()
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
 
     _observations, rewards, terminated, truncated, info = env.step(torch.zeros(2, 1))
 
@@ -938,7 +938,7 @@ def test_rewards_use_pre_reset_transition_values() -> None:
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask()
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
 
     _obs, rewards, terminated, _truncated, _info = env.step(torch.zeros(2, 1))
 
@@ -967,7 +967,7 @@ def test_episode_reward_metrics_are_collected_before_sparse_reset() -> None:
             self.episode_total[reset_mask] = 0.0
             super().on_reset(reset_mask, post_reset_values)
 
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2])),
         LoggedTask(),
     )
@@ -993,7 +993,7 @@ class _TimedLifecycleTask(_LifecycleTask):
 def test_duration_timeout_preserves_surviving_slot_time() -> None:
 
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2]))
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _TimedLifecycleTask(max_seconds=0.03, terminate_threshold=1.0),
         resolved_config=_resolved_config(0, physics_dt=0.01),
@@ -1012,7 +1012,7 @@ def test_duration_timeout_preserves_surviving_slot_time() -> None:
 def test_twenty_second_timeout_hits_exact_solver_boundary() -> None:
 
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _TimedLifecycleTask(max_seconds=20.0),
         resolved_config=_resolved_config(0, physics_dt=0.005, decimation=(4, 4)),
@@ -1029,12 +1029,12 @@ def test_random_initial_length_staggers_simulated_time_timeouts() -> None:
     slots = 64
     task = _TimedLifecycleTask(max_seconds=20.0)
     task.config = replace(task.config, max_episode_duration_s=20.0)
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         _FakeDirectSession(_state([0.2] * slots), _post_reset([0.1] * slots)),
         task,
         resolved_config=_resolved_config(0, physics_dt=0.005, decimation=(1, 7)),
     )
-    wrapper = UERLVecEnvWrapper(env)
+    wrapper = KineGenVecEnvWrapper(env)
     with torch.random.fork_rng(devices=[]):
         torch.set_rng_state(torch.Generator(device="cpu").manual_seed(0).get_state())
         wrapper.episode_length_buf = torch.randint_like(
@@ -1066,7 +1066,7 @@ def test_fault_rows_are_compacted_out_of_task_math() -> None:
         _post_reset([0.0, 0.2]),
     )
     task = _LifecycleTask(slot_fault_reward=-7.0)
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
 
     _obs, rewards, terminated, _truncated, info = env.step(torch.zeros(2, 1))
 
@@ -1085,7 +1085,7 @@ def test_terminal_observation_backfill_uses_previous_valid_frame() -> None:
         _post_reset([0.0, 0.2]),
     )
     task = _LifecycleTask()
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
     initial = env.get_observations()
 
     _obs, _rewards, _terminated, _truncated, info = env.step(torch.zeros(2, 1))
@@ -1105,7 +1105,7 @@ def test_mixed_slots_cover_termination_timeout_and_fault() -> None:
         _post_reset([0.1, 0.2, 0.3, 0.4], episode_index=[1, 0, 1, 0]),
     )
     task = _LifecycleTask(max_episode_steps=2)
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
 
     _first_obs, first_rewards, first_terminated, first_truncated, _first_info = env.step(torch.zeros(4, 1))
     _second_obs, second_rewards, second_terminated, second_truncated, _second_info = env.step(torch.zeros(4, 1))
@@ -1127,7 +1127,7 @@ def test_reset_all_slots_zeroes_counter_and_close_is_idempotent() -> None:
 
     session = _FakeDirectSession(_state([0.0, 0.0]), _post_reset([0.1, 0.2]))
     resolved_config = _resolved_config(run_seed=123)
-    env = UERLDirectEnv(session, _LifecycleTask(), resolved_config=resolved_config)
+    env = KineGenDirectEnv(session, _LifecycleTask(), resolved_config=resolved_config)
 
     env.episode_length_buf[:] = 4
     run_seed_before = env.resolved_config.worker.run_seed if env.resolved_config is not None else None
@@ -1200,7 +1200,7 @@ def test_initialization_failure_closes_session() -> None:
 
     session = FailingSession()
     with pytest.raises(RuntimeError, match="initialize failed"):
-        UERLDirectEnv(session, _LifecycleTask())
+        KineGenDirectEnv(session, _LifecycleTask())
 
     assert session.close_calls == 1
     print("[VERIFY] ready_before_reset=true init_failure_close=1")
@@ -1215,7 +1215,7 @@ def test_ready_failure_closes_session() -> None:
 
     session = ReadyFailingSession(_state([0.0, 0.0]), _post_reset([0.0, 0.0]))
     with pytest.raises(RuntimeError, match="ready failed"):
-        UERLDirectEnv(session, _LifecycleTask())
+        KineGenDirectEnv(session, _LifecycleTask())
 
     assert session.close_calls == 1
     print("[VERIFY] ready_failure_close=1 step_blocked=true")
@@ -1223,10 +1223,10 @@ def test_ready_failure_closes_session() -> None:
 
 def test_startup_event_randomizes_terrain_levels_before_first_reset() -> None:
 
-    from uerl.core.config.robot import ConstraintFrame, JointTopology, RobotSpec, RobotTopology
-    from uerl.core.mdp.lib.events import randomize_initial_terrain_levels
-    from uerl.core.mdp.managers.event import EventManager
-    from uerl.core.mdp.terms import EventCfg, EventTermCfg
+    from kinegen.core.config.robot import ConstraintFrame, JointTopology, RobotSpec, RobotTopology
+    from kinegen.core.mdp.lib.events import randomize_initial_terrain_levels
+    from kinegen.core.mdp.managers.event import EventManager
+    from kinegen.core.mdp.terms import EventCfg, EventTermCfg
 
     frame = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
     topology = RobotTopology(
@@ -1258,7 +1258,7 @@ def test_startup_event_randomizes_terrain_levels_before_first_reset() -> None:
         generator=generator,
     )
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         session,
         _LifecycleTask(),
         resolved_config=_terrain_resolved_config(0, num_levels=8),
@@ -1276,10 +1276,10 @@ def test_startup_event_randomizes_terrain_levels_before_first_reset() -> None:
 
 def test_startup_event_effect_is_flushed_before_first_reset() -> None:
 
-    from uerl.core.config.robot import RobotSpec, RobotTopology
-    from uerl.core.mdp.lib.events import push_root
-    from uerl.core.mdp.managers.event import EventManager
-    from uerl.core.mdp.terms import EventCfg, EventTermCfg
+    from kinegen.core.config.robot import RobotSpec, RobotTopology
+    from kinegen.core.mdp.lib.events import push_root
+    from kinegen.core.mdp.managers.event import EventManager
+    from kinegen.core.mdp.terms import EventCfg, EventTermCfg
 
     spec = RobotSpec(
         actuators=(),
@@ -1306,7 +1306,7 @@ def test_startup_event_effect_is_flushed_before_first_reset() -> None:
         generator=generator,
     )
     session = _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
-    env = UERLDirectEnv(session, _LifecycleTask(), event_manager=events)
+    env = KineGenDirectEnv(session, _LifecycleTask(), event_manager=events)
 
     assert session.events == ["initialize", "ready", "event:root_push", "reset"]
     assert [effect.kind for effect in session.applied_events] == ["root_push"]
@@ -1316,10 +1316,10 @@ def test_startup_event_effect_is_flushed_before_first_reset() -> None:
 
 def test_interval_event_reaches_session_after_sparse_reset() -> None:
 
-    from uerl.core.config.robot import RobotTopology
-    from uerl.core.mdp.lib.events import push_root
-    from uerl.core.mdp.managers.event import EventManager
-    from uerl.core.mdp.terms import EventCfg, EventTermCfg
+    from kinegen.core.config.robot import RobotTopology
+    from kinegen.core.mdp.lib.events import push_root
+    from kinegen.core.mdp.managers.event import EventManager
+    from kinegen.core.mdp.terms import EventCfg, EventTermCfg
 
     spec = RobotSpec(
         actuators=(),
@@ -1347,7 +1347,7 @@ def test_interval_event_reaches_session_after_sparse_reset() -> None:
         generator=generator,
     )
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.2]))
-    env = UERLDirectEnv(session, _LifecycleTask(), event_manager=events)
+    env = KineGenDirectEnv(session, _LifecycleTask(), event_manager=events)
     env.step(torch.zeros(2, 1))
 
     assert session.events == ["initialize", "ready", "reset", "step", "reset", "event:root_push"]
@@ -1357,10 +1357,10 @@ def test_interval_event_reaches_session_after_sparse_reset() -> None:
 
 def test_event_manager_factory_binds_after_reflection_and_before_startup() -> None:
 
-    from uerl.core.config.robot import RobotSpec, RobotTopology
-    from uerl.core.mdp.lib.events import push_root
-    from uerl.core.mdp.managers.event import EventManager
-    from uerl.core.mdp.terms import EventCfg, EventTermCfg
+    from kinegen.core.config.robot import RobotSpec, RobotTopology
+    from kinegen.core.mdp.lib.events import push_root
+    from kinegen.core.mdp.managers.event import EventManager
+    from kinegen.core.mdp.terms import EventCfg, EventTermCfg
 
     spec = RobotSpec(
         actuators=(),
@@ -1405,7 +1405,7 @@ def test_event_manager_factory_binds_after_reflection_and_before_startup() -> No
         )
 
     session = FactorySession(_state([0.2, 0.2]), _post_reset([0.1, 0.1]))
-    env = UERLDirectEnv(session, _LifecycleTask(), event_manager_factory=build_events)
+    env = KineGenDirectEnv(session, _LifecycleTask(), event_manager_factory=build_events)
 
     assert factory_specs == [spec]
     assert session.events == ["initialize", "ready", "event:root_push", "reset"]
@@ -1415,12 +1415,12 @@ def test_event_manager_factory_binds_after_reflection_and_before_startup() -> No
 def test_all_slot_debug_preserves_sparse_reset_and_terminal_state(tmp_path: Any) -> None:
     import yaml
 
-    from uerl.training.debug_audit import decode
-    from uerl.training.debug_trace import TrainingDebugRecorder
+    from kinegen.training.debug_audit import decode
+    from kinegen.training.debug_trace import TrainingDebugRecorder
 
     recorder = TrainingDebugRecorder(tmp_path / "steps.yaml", max_steps=1, metadata={})
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
-    env = UERLDirectEnv(session, _LifecycleTask(), training_debug=recorder)
+    env = KineGenDirectEnv(session, _LifecycleTask(), training_debug=recorder)
     observations, rewards, terminated, truncated, _ = env.step(torch.tensor([[0.7], [0.8]]))
     recorder.close(complete=True)
     rows = {r["kind"]: decode(r["values"]) for r in yaml.safe_load_all(recorder.path.read_text()) if "values" in r}
@@ -1444,18 +1444,18 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
     from rsl_rl.models import MLPModel
     from rsl_rl.storage import RolloutStorage
 
-    from uerl.training.debug_audit import audit_training_trace
-    from uerl.training.debug_trace import TrainingDebugRecorder
-    from uerl.training.rsl_rl.debug_ppo import DebugTimeAwarePPO
+    from kinegen.training.debug_audit import audit_training_trace
+    from kinegen.training.debug_trace import TrainingDebugRecorder
+    from kinegen.training.rsl_rl.debug_ppo import DebugTimeAwarePPO
 
     torch.manual_seed(4)
     path = tmp_path / "full.yaml"
     recorder = TrainingDebugRecorder(path, max_steps=3, metadata={})
     transition_state = _state([1.5, 0.2], valid=[not faulted, True], faults=[9 if faulted else 0, 0])
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         _FakeDirectSession(transition_state, _post_reset([0.1, 0.3])), _LifecycleTask(), training_debug=recorder
     )
-    wrapper = UERLVecEnvWrapper(env)
+    wrapper = KineGenVecEnvWrapper(env)
     obs = wrapper.get_observations()
     groups = {"actor": ["policy"], "critic": ["policy"]}
     actor = MLPModel(
@@ -1503,8 +1503,8 @@ def test_all_slot_trace_audits_real_ppo_with_terminal_and_timeout(tmp_path: Any,
 
 def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
 
-    from uerl.core.direct.recorders import StepEndRecord, StepPostRecord, StepPreRecord
-    from uerl.core.mdp.managers import RecorderManager, RecorderTerm
+    from kinegen.core.direct.recorders import StepEndRecord, StepPostRecord, StepPreRecord
+    from kinegen.core.mdp.managers import RecorderManager, RecorderTerm
 
     events: list[str] = []
 
@@ -1536,7 +1536,7 @@ def test_direct_env_custom_recorder_manager_and_isaac_lab_properties() -> None:
     session = _FakeDirectSession(_state([1.5, 0.2]), _post_reset([0.1, 0.3]))
     task = _LifecycleTask(max_episode_steps=25)
     recorder = RecorderManager({"hooks": _HookRecorder()})
-    env = UERLDirectEnv(session, task, recorder_manager=recorder)
+    env = KineGenDirectEnv(session, task, recorder_manager=recorder)
 
     assert env.recorder_manager is recorder
     assert env.step_dt == pytest.approx(env.min_control_dt)
@@ -1556,7 +1556,7 @@ def test_include_terminal_info_skips_double_observation_computation_when_no_rese
 
     session = _FakeDirectSession(_state([0.2, 0.3]), _post_reset([0.1, 0.4]))
     task = _LifecycleTask(max_episode_steps=10)
-    env = UERLDirectEnv(session, task, include_terminal_info=True)
+    env = KineGenDirectEnv(session, task, include_terminal_info=True)
     assert len(task.observed_previous_actions) == 1
 
     obs_no_reset, _rew, terminated, truncated, info_no_reset = env.step(torch.tensor([[0.5], [-0.5]]))
@@ -1625,7 +1625,7 @@ def test_include_terminal_info_preserves_transition_command_when_command_resampl
 
     command = _ResamplingCommand()
     task = _CountingCommandTask(command)
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         _FakeDirectSession(_state([0.2, 0.2]), _post_reset([0.1, 0.1])),
         task,
         include_terminal_info=True,
@@ -1685,7 +1685,7 @@ def test_include_terminal_info_recomputes_when_non_velocity_command_channel_upda
             return {"policy": self.command_source.current()["pose_2d"].clone()}
 
     task = _PoseTask(_Pose2dChannelCommand())
-    env = UERLDirectEnv(
+    env = KineGenDirectEnv(
         _FakeDirectSession(_state([0.5, 0.5]), _post_reset([0.0, 0.0])),
         task,
         include_terminal_info=True,

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from uerl.core.direct.profiling import DETAIL_STAGE_NAMES, STAGE_NAMES, StageProfiler
+from kinegen.core.direct.profiling import DETAIL_STAGE_NAMES, STAGE_NAMES, StageProfiler
 
 
 def test_commit_step_returns_prefixed_stage_seconds(tmp_path: Path) -> None:

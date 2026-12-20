@@ -6,11 +6,11 @@ import time
 
 import pytest
 
-from uerl.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
-from uerl.core.codec.json import canonical_json, strict_loads
-from uerl.core.codec.protocol_types import BridgeState
-from uerl.core.codec.session import SocketBridgeSession
-from uerl.errors import SessionError
+from kinegen.core.codec.frames import HEADER_SIZE, HELLO, RESPONSE, FrameHeader
+from kinegen.core.codec.json import canonical_json, strict_loads
+from kinegen.core.codec.protocol_types import BridgeState
+from kinegen.core.codec.session import SocketBridgeSession
+from kinegen.errors import SessionError
 
 
 def _state(session: SocketBridgeSession) -> BridgeState:

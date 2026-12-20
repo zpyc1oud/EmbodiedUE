@@ -8,8 +8,8 @@ import onnxruntime as ort
 import torch
 import torch.nn as nn
 
-from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-from uerl.policy.artifact import (
+from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
+from kinegen.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,

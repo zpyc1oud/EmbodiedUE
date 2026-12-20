@@ -8,8 +8,8 @@ import onnx
 import pytest
 from onnx import TensorProto, helper
 
-from uerl.errors import ConfigError
-from uerl.policy._validation import (
+from kinegen.errors import ConfigError
+from kinegen.policy._validation import (
     SUPPORTED_CONTROL_UNITS,
     _feature_dim,
     _parse_onnx_model,

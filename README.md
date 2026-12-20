@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="820">
+  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="440">
 </p>
 
 <p>
@@ -38,7 +38,7 @@ Baked walk cycles break when a character gets shoved, turns hard, or steps acros
 ## Features
 
 - **One solver for training and shipping.** Policies train against the same Chaos physics your game uses, with fixed physics steps and per-step variable decimation.
-- **One file to deploy.** `uerl export` writes a standard `.onnx` file. Observation and action layouts, joint bindings, units, and timing travel in its `metadata_props`. There is no sidecar file.
+- **One file to deploy.** `kinegen export` writes a standard `.onnx` file. Observation and action layouts, joint bindings, units, and timing travel in its `metadata_props`. There is no sidecar file.
 - **Zero Python at runtime.** `UERLEngine` runs inference through `NNERuntimeORT` inside a packaged Win64 game, on standard `APawn`, `AIController`, NavMesh, and Enhanced Input.
 - **Isaac-Lab-style training in pure Python.** Define tasks in Python 3.11, train with `rsl-rl`, and register custom robots and tasks from external packages.
 - **Strict import.** The Editor importer rejects missing, duplicate, or mismatched deployment metadata and never replaces a valid policy asset with a bad one.
@@ -47,8 +47,8 @@ Baked walk cycles break when a character gets shoved, turns hard, or steps acros
 
 ```mermaid
 flowchart LR
-    T["Python task<br/>(src/uerl)"] -->|rsl-rl| W["Headless UE 5.8<br/>Chaos worker"]
-    W -->|checkpoint| E["uerl export"]
+    T["Python task<br/>(src/kinegen)"] -->|rsl-rl| W["Headless UE 5.8<br/>Chaos worker"]
+    W -->|checkpoint| E["kinegen export"]
     E -->|".onnx + metadata_props"| I["Editor import<br/>(UERLEngine)"]
     I --> G["Packaged Win64 game<br/>NNERuntimeORT"]
 ```
@@ -63,13 +63,15 @@ Training and deployment meet only at the `.onnx` file, so the Python training st
 
 **Requirements:** Windows x64 with the C++ build tools for Unreal Engine 5.8, Unreal Engine 5.8 (synchronous Chaos), Git LFS, and [`uv`](https://docs.astral.sh/uv/). CUDA 12.8 drivers are optional for GPU training (`--extra cu128`).
 
-From the repository root in PowerShell:
+In PowerShell, clone the repository and build the editor target. If you already have a checkout, start with `git lfs pull`.
 
 ```powershell
 git lfs install
+git clone https://github.com/zpyc1oud/KineGen.git
+cd KineGen
 git lfs pull
 uv sync --locked --extra cpu   # GPU training: uv sync --locked --extra cu128
-uv run uerl init
+uv run kinegen init
 uv run python scripts/dev.py build editor
 ```
 
@@ -79,7 +81,7 @@ uv run python scripts/dev.py build editor
 Pass your Unreal Engine 5.8 directory explicitly:
 
 ```powershell
-uv run uerl init --ue-root 'C:\Program Files\Epic Games\UE_5.8'
+uv run kinegen init --ue-root 'C:\Program Files\Epic Games\UE_5.8'
 ```
 
 </details>
@@ -100,28 +102,31 @@ Use a fresh `$run` directory for each run. Validate the task, train, and record 
 
 ```powershell
 $run = 'runs/phantomx-first'
-uv run uerl check task UERL-PhantomX-Walk-v0
-uv run uerl train --task UERL-PhantomX-Walk-v0 --device cpu --run-dir $run
-uv run uerl play --run $run --record "$run/walk.mp4"
+uv run kinegen check task KineGen-PhantomX-Walk
+uv run kinegen train --task KineGen-PhantomX-Walk --device cpu --run-dir $run
+uv run kinegen play --run $run --record "$run/walk.mp4"
 ```
 
 Watch `walk.mp4` before exporting. A finished run does not guarantee a stable gait.
 
 | Built-in task ID | Description |
 | --- | --- |
-| `UERL-PhantomX-Walk-v0` | Six-legged flat-ground walking on PhantomX (18 actuated joints). |
-| `UERL-CartPole-Direct-v0` | Lightweight balance task for verifying the training setup. |
+| `KineGen-PhantomX-Walk` | Six-legged flat-ground walking on PhantomX (18 actuated joints). |
+| `KineGen-PhantomX-Rough` | Traverse stairs, blocks and slopes on a 10 × 20 map with 1,024 parallel environments. |
+| `KineGen-Go2-Flat` | Track velocity commands on level ground with a quadruped. |
+| `KineGen-Go2-Rough` | Train Go2 across terrain levels with a yaw-aligned 187-point height map. |
+| `KineGen-CartPole-Direct` | Lightweight balance task for verifying the training setup. |
 
-Run `uv run uerl tasks` to list all registered tasks, or `uv run uerl config --task UERL-PhantomX-Walk-v0` to inspect resolved defaults.
+Run `uv run kinegen tasks` to list all registered tasks, or `uv run kinegen config --task KineGen-PhantomX-Walk` to inspect resolved defaults.
 
 <a id="export-a-policy"></a>
 
 ## Export a policy
 
-Write the trained checkpoint and its deployment contract into one `.onnx` file:
+Export the inference graph and its deployment contract as one `.onnx` file. Keep the checkpoint for resuming training.
 
 ```powershell
-uv run uerl export --run $run --output "$run/phantomx.onnx"
+uv run kinegen export --run $run --output "$run/phantomx.onnx"
 ```
 
 <a id="from-training-to-gameplay"></a>
@@ -130,7 +135,7 @@ uv run uerl export --run $run --output "$run/phantomx.onnx"
 
 Verify the exported file in QuickStart first, then package:
 
-1. Drag `phantomx.onnx` into the **Content Browser** and set **Target Mesh** to the robot's skeletal mesh.
+1. Choose **Tools → KineGen (UERL) → Import ONNX Policy…** and select `phantomx.onnx`. Open the new policy asset in `/Game/Policies`, set **Target Mesh**, and save. Dragging an ONNX file into the Content Browser uses Unreal’s generic importer.
 2. In `L_UERLQuickStart`, select the robot, assign the imported **Policy Asset** on its **Physical Control** component, and save the asset and the map.
 3. In **Project Settings > Engine > Physics**, turn off **Tick Physics Async**, turn on **Substepping**, and set **Max Substep Delta Time** to `0.005` seconds or lower for PhantomX.
 4. Run `UERL.CheckProject` in the Editor console to confirm the project physics settings.
@@ -142,8 +147,8 @@ Verify the exported file in QuickStart first, then package:
 Point `$project` to the target `.uproject` path and run these commands from this repository. The installer enables the required plugins without changing `Config/DefaultEngine.ini` or `Source/`:
 
 ```powershell
-uv run uerl deploy --project $project --demo phantomx
-uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.onnx' --check
+uv run kinegen deploy --project $project --demo phantomx
+uv run kinegen deploy --project $project --artifact 'runs/phantomx-first/phantomx.onnx' --check
 ```
 
 If the target project is Blueprint-only and lacks prebuilt game binaries for `UERLEngine`, add a C++ Game Target before packaging.
@@ -154,7 +159,7 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 
 | Path | Contents |
 | --- | --- |
-| `src/uerl/` | Python package: tasks, MDP terms, training, export, deploy, and the `uerl` CLI. |
+| `src/kinegen/` | Python package: tasks, MDP terms, training, export, deploy, and the `kinegen` CLI. |
 | `engine/Plugins/UERLEngine/` | Runtime plugin: robot physics, policy inference, and Editor import tools. |
 | `engine/Plugins/UERLTraining/` | Headless Chaos worker and transport used only for training. |
 | `engine/UERLHost.uproject` | Sample host project with the PhantomX QuickStart level. |

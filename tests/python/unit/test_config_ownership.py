@@ -6,17 +6,17 @@ from typing import Protocol, cast
 
 import pytest
 
-from uerl import ConfigError
-from uerl.core.config.canonical import canonical_json
-from uerl.core.config.robot import RobotConfig
-from uerl.runtime.session.worker import _build_initialize_request
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.cartpole.config import (
+from kinegen import ConfigError
+from kinegen.core.config.canonical import canonical_json
+from kinegen.core.config.robot import RobotConfig
+from kinegen.runtime.session.worker import _build_initialize_request
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.tasks.cartpole.config import (
     DEFAULT_CARTPOLE_TRAINING_CONFIG,
     load_cartpole_training_config,
     parse_cartpole_training_config,
 )
-from uerl.training import build_run_config
+from kinegen.training import build_run_config
 
 
 class _ActuatorView(Protocol):

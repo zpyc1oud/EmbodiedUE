@@ -4,10 +4,10 @@ from collections.abc import Mapping
 
 import torch
 
-from uerl import DirectTask
-from uerl.core.config import DirectTaskConfig
-from uerl.core.direct import PhysicalCommandBatch
-from uerl.core.direct.types import StepContext, TerminationResult
+from kinegen import DirectTask
+from kinegen.core.config import DirectTaskConfig
+from kinegen.core.direct import PhysicalCommandBatch
+from kinegen.core.direct.types import StepContext, TerminationResult
 
 
 class PythonOnlyTask(DirectTask):

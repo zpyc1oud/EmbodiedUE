@@ -4,9 +4,9 @@ import struct
 from dataclasses import replace
 from importlib.resources import files
 
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
-from uerl.errors import ConfigError
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.inputs import InputField, InputRegistry, InputSpec, ResolvedInput
+from kinegen.errors import ConfigError
 
 
 class ConstantFactory:

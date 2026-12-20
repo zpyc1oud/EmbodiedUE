@@ -7,11 +7,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from uerl.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
-from uerl.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
-from uerl.core.direct.types import PhysicalCommandBatch, StepContext
-from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-from uerl.policy.artifact import (
+from kinegen.core.config import ObsType, RobotSpec, RobotTopology, merge_robot_spec, parse_robot_config
+from kinegen.core.direct.robot_observation import ObservationShapeTable, robot_observation_schema
+from kinegen.core.direct.types import PhysicalCommandBatch, StepContext
+from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
+from kinegen.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
@@ -20,7 +20,7 @@ from uerl.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
-from uerl.tasks.phantomx.config import (
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_JOINTS,
     load_phantomx_training_config,

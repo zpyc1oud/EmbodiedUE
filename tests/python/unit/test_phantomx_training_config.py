@@ -6,17 +6,17 @@ from pathlib import Path
 import pytest
 import torch
 
-from uerl.core.config.models import DirectTaskConfig
-from uerl.tasks.phantomx import (
+from kinegen.core.config.models import DirectTaskConfig
+from kinegen.tasks.phantomx import (
     PHANTOMX_FEET,
     PHANTOMX_TASK_ID,
     PhantomXTaskConfig,
     create_phantomx_registration,
     load_phantomx_training_config,
 )
-from uerl.tasks.phantomx.registration import create_phantomx_curriculum_manager
-from uerl.training import build_run_config
-from uerl.training.runner import run_training
+from kinegen.tasks.phantomx.registration import create_phantomx_curriculum_manager
+from kinegen.training import build_run_config
+from kinegen.training.runner import run_training
 
 
 def test_phantomx_uses_isaac_lab_physics_and_control_range() -> None:
@@ -76,13 +76,13 @@ def test_phantomx_direct_task_defaults_to_the_20_second_horizon() -> None:
 
 
 def test_training_uses_physical_time_ppo_objective() -> None:
-    from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-    from uerl.training import build_rsl_rl_train_config
+    from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+    from kinegen.training import build_rsl_rl_train_config
 
     phantomx = build_rsl_rl_train_config(build_run_config(PHANTOMX_TASK_ID))
     cartpole = build_rsl_rl_train_config(build_run_config(CARTPOLE_TASK_ID))
 
-    assert phantomx["algorithm"]["class_name"] == "uerl.training.rsl_rl.time_aware_ppo:TimeAwarePPO"
+    assert phantomx["algorithm"]["class_name"] == "kinegen.training.rsl_rl.time_aware_ppo:TimeAwarePPO"
     assert phantomx["algorithm"]["reference_dt_s"] == pytest.approx(0.02)
     assert cartpole["algorithm"]["class_name"] == "rsl_rl.algorithms.ppo:PPO"
     assert "reference_dt_s" not in cartpole["algorithm"]
@@ -91,7 +91,7 @@ def test_training_uses_physical_time_ppo_objective() -> None:
 def test_old_objective_checkpoint_rejected_before_worker(tmp_path: Path) -> None:
 
     old_checkpoint = tmp_path / "old.pt"
-    torch.save({"infos": {"uerl_curriculum": {}}}, old_checkpoint)
+    torch.save({"infos": {"kinegen_curriculum": {}}}, old_checkpoint)
     config = build_run_config(PHANTOMX_TASK_ID)
     config = replace(config, runner=replace(config.runner, checkpoint=old_checkpoint))
 

@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from uerl import ConfigError
-from uerl.assets.robots import (
+from kinegen import ConfigError
+from kinegen.assets.robots import (
     CARTPOLE_ASSET_REF,
     CARTPOLE_CFG,
     PHANTOMX_ASSET_REF,
@@ -14,9 +14,9 @@ from uerl.assets.robots import (
     load_robot_asset,
     replace_actuators,
 )
-from uerl.assets.robots.base import RobotInitStateCfg
-from uerl.assets.robots.phantomx import PHANTOMX_JOINTS
-from uerl.core.config.robot import parse_robot_config
+from kinegen.assets.robots.base import RobotInitStateCfg
+from kinegen.assets.robots.phantomx import PHANTOMX_JOINTS
+from kinegen.core.config.robot import parse_robot_config
 
 _LEGACY_CARTPOLE_YAML = """
 actuators:

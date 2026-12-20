@@ -5,9 +5,9 @@ on:
     branches: [main]
     paths:
       - "engine/**"
-      - "src/uerl/core/codec/**"
-      - "src/uerl/core/mdp/**"
-      - "src/uerl/policy/**"
+      - "src/kinegen/core/codec/**"
+      - "src/kinegen/core/mdp/**"
+      - "src/kinegen/policy/**"
       - "scripts/dev.py"
       - "scripts/testing/run_all_tests.py"
       - "scripts/testing/run_e2e.py"

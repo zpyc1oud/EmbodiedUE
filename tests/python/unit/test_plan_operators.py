@@ -3,15 +3,15 @@ from __future__ import annotations
 import pytest
 import torch
 
-from uerl.core.mdp.executor import PlanExecutor
-from uerl.core.mdp.operators import (
+from kinegen.core.mdp.executor import PlanExecutor
+from kinegen.core.mdp.operators import (
     OperatorSpec,
     register_operator,
     registered_operators,
     require_operator,
 )
-from uerl.core.mdp.plan import ObservationPlan, PlanOp
-from uerl.errors import ConfigError
+from kinegen.core.mdp.plan import ObservationPlan, PlanOp
+from kinegen.errors import ConfigError
 
 
 def test_duplicate_register_and_unregistered_at_construction() -> None:

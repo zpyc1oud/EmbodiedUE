@@ -12,8 +12,8 @@ import pytest
 import torch
 from onnx import TensorProto, helper
 
-from uerl import DirectTask, ResolvedRunConfig, SessionConfig, UERLDirectEnv
-from uerl.core.config import (
+from kinegen import DirectTask, KineGenDirectEnv, ResolvedRunConfig, SessionConfig
+from kinegen.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
@@ -21,7 +21,7 @@ from uerl.core.config import (
     RslRlRunnerConfig,
     WorkerConfig,
 )
-from uerl.core.direct import (
+from kinegen.core.direct import (
     InitialState,
     ObservationShapeTable,
     PhysicalCommandBatch,
@@ -31,9 +31,9 @@ from uerl.core.direct import (
     TerminationResult,
     TransitionState,
 )
-from uerl.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
-from uerl.errors import ConfigError
-from uerl.policy.artifact import (
+from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
+from kinegen.errors import ConfigError
+from kinegen.policy.artifact import (
     ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
@@ -386,7 +386,7 @@ class _IsolationSession:
         self.closed = True
 
 
-def _make_isolation_env(num_envs: int, terminate_slots: set[int]) -> UERLDirectEnv:
+def _make_isolation_env(num_envs: int, terminate_slots: set[int]) -> KineGenDirectEnv:
     task = _IsolationTask(terminate_slots=terminate_slots)
     session = _IsolationSession(num_envs=num_envs)
     config = ResolvedRunConfig(
@@ -404,7 +404,7 @@ def _make_isolation_env(num_envs: int, terminate_slots: set[int]) -> UERLDirectE
         logging=LoggingConfig(),
         normalized_hash="prop-test-hash",
     )
-    return UERLDirectEnv(cast(Any, session), task, resolved_config=config)
+    return KineGenDirectEnv(cast(Any, session), task, resolved_config=config)
 
 
 @pytest.mark.parametrize("seed", list(range(15)))

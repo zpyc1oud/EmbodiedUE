@@ -6,11 +6,11 @@ from typing import cast
 import pytest
 import torch
 
-from uerl.core.direct import CurriculumManager, CurriculumStep, CurriculumTerm
-from uerl.core.mdp.executor import PlanExecutor
-from uerl.core.mdp.plan import ObservationPlan, PlanOp
-from uerl.core.mdp.terms import CurriculumCfg, CurrTermCfg
-from uerl.errors import ConfigError
+from kinegen.core.direct import CurriculumManager, CurriculumStep, CurriculumTerm
+from kinegen.core.mdp.executor import PlanExecutor
+from kinegen.core.mdp.plan import ObservationPlan, PlanOp
+from kinegen.core.mdp.terms import CurriculumCfg, CurrTermCfg
+from kinegen.errors import ConfigError
 
 
 class _AffineTerm(CurriculumTerm):

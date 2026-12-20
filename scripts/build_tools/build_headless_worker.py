@@ -20,7 +20,7 @@ def repo_root_from_script() -> Path:
 
 
 def resolve_engine_root(explicit: Path | None = None) -> Path:
-    from uerl.host import resolve_host_profile
+    from kinegen.host import resolve_host_profile
 
     return resolve_host_profile(ue_root=explicit, project=_REPO_ROOT / "engine" / "UERLHost.uproject").ue_root
 
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         "--ue-root",
         type=Path,
         default=None,
-        help="UE 5.8 root directory (defaults to .uerl.toml).",
+        help="UE 5.8 root directory (defaults to .kinegen.toml).",
     )
     parser.add_argument(
         "--project",

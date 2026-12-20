@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="820">
+  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="440">
 </p>
 
 <p>
@@ -38,7 +38,7 @@
 ## 特性
 
 - **训练与上线共用同一个求解器。** 策略直接在游戏所用的 Chaos 物理中训练，采用固定物理步长与逐步可变 decimation。
-- **单文件部署。** `uerl export` 导出标准 `.onnx` 文件，观测与动作布局、关节绑定、单位和时序写在 `metadata_props` 中，没有旁路文件。
+- **单文件部署。** `kinegen export` 导出标准 `.onnx` 文件，观测与动作布局、关节绑定、单位和时序写在 `metadata_props` 中，没有旁路文件。
 - **运行时零 Python。** `UERLEngine` 通过 `NNERuntimeORT` 在打包后的 Win64 游戏内推理，基于标准 `APawn`、`AIController`、NavMesh 与 Enhanced Input。
 - **Isaac-Lab 风格的纯 Python 训练。** 用 Python 3.11 定义任务，以 `rsl-rl` 训练，并可从外部包注册自定义机器人与任务。
 - **严格导入。** 编辑器导入器会拒绝缺失、重复或不匹配的部署元数据，且不会用错误文件覆盖已有的有效策略资产。
@@ -47,8 +47,8 @@
 
 ```mermaid
 flowchart LR
-    T["Python 任务<br/>(src/uerl)"] -->|rsl-rl| W["无头 UE 5.8<br/>Chaos Worker"]
-    W -->|checkpoint| E["uerl export"]
+    T["Python 任务<br/>(src/kinegen)"] -->|rsl-rl| W["无头 UE 5.8<br/>Chaos Worker"]
+    W -->|checkpoint| E["kinegen export"]
     E -->|".onnx + metadata_props"| I["编辑器导入<br/>(UERLEngine)"]
     I --> G["打包后的 Win64 游戏<br/>NNERuntimeORT"]
 ```
@@ -63,13 +63,15 @@ flowchart LR
 
 **环境要求：** Windows x64 及 Unreal Engine 5.8 所需的 C++ 构建工具、Unreal Engine 5.8（同步 Chaos）、Git LFS 和 [`uv`](https://docs.astral.sh/uv/)。GPU 训练可选 CUDA 12.8 驱动（`--extra cu128`）。
 
-在仓库根目录的 PowerShell 中执行：
+用 PowerShell 克隆仓库并构建编辑器。已有本地仓库时，从 `git lfs pull` 开始。
 
 ```powershell
 git lfs install
+git clone https://github.com/zpyc1oud/KineGen.git
+cd KineGen
 git lfs pull
 uv sync --locked --extra cpu   # GPU 训练：uv sync --locked --extra cu128
-uv run uerl init
+uv run kinegen init
 uv run python scripts/dev.py build editor
 ```
 
@@ -79,7 +81,7 @@ uv run python scripts/dev.py build editor
 显式指定 Unreal Engine 5.8 目录：
 
 ```powershell
-uv run uerl init --ue-root 'C:\Program Files\Epic Games\UE_5.8'
+uv run kinegen init --ue-root 'C:\Program Files\Epic Games\UE_5.8'
 ```
 
 </details>
@@ -100,28 +102,31 @@ uv run uerl init --ue-root 'C:\Program Files\Epic Games\UE_5.8'
 
 ```powershell
 $run = 'runs/phantomx-first'
-uv run uerl check task UERL-PhantomX-Walk-v0
-uv run uerl train --task UERL-PhantomX-Walk-v0 --device cpu --run-dir $run
-uv run uerl play --run $run --record "$run/walk.mp4"
+uv run kinegen check task KineGen-PhantomX-Walk
+uv run kinegen train --task KineGen-PhantomX-Walk --device cpu --run-dir $run
+uv run kinegen play --run $run --record "$run/walk.mp4"
 ```
 
 导出前请先看 `walk.mp4`。训练跑完并不保证步态稳定。
 
 | 内置 Task ID | 说明 |
 | --- | --- |
-| `UERL-PhantomX-Walk-v0` | PhantomX 六足机器人平地行走（18 个驱动关节）。 |
-| `UERL-CartPole-Direct-v0` | 轻量级倒立摆平衡任务，用于验证训练链路。 |
+| `KineGen-PhantomX-Walk` | PhantomX 六足机器人平地行走（18 个驱动关节）。 |
+| `KineGen-PhantomX-Rough` | 六足机器人在 10 × 20 个地块上学习跨越台阶、方块和坡面。默认 1024 个并行环境。 |
+| `KineGen-Go2-Flat` | 四足机器人平地速度跟踪。 |
+| `KineGen-Go2-Rough` | Go2 多地形课程，使用随偏航旋转的 187 点高度图。 |
+| `KineGen-CartPole-Direct` | 轻量级倒立摆平衡任务，用于验证训练链路。 |
 
-运行 `uv run uerl tasks` 列出全部任务，或 `uv run uerl config --task UERL-PhantomX-Walk-v0` 查看解析后的默认配置。
+运行 `uv run kinegen tasks` 列出全部任务，或 `uv run kinegen config --task KineGen-PhantomX-Walk` 查看解析后的默认配置。
 
 <a id="export-a-policy"></a>
 
 ## 导出策略
 
-把训练检查点和部署契约写入单个 `.onnx` 文件：
+导出推理模型和部署信息到一个 `.onnx` 文件。保留训练检查点供续训使用。
 
 ```powershell
-uv run uerl export --run $run --output "$run/phantomx.onnx"
+uv run kinegen export --run $run --output "$run/phantomx.onnx"
 ```
 
 <a id="from-training-to-gameplay"></a>
@@ -130,7 +135,7 @@ uv run uerl export --run $run --output "$run/phantomx.onnx"
 
 先在 QuickStart 中验证导出的文件，再打包：
 
-1. 把 `phantomx.onnx` 拖入**内容浏览器**，将 **Target Mesh** 设为机器人的骨骼网格体。
+1. 选择 **Tools → KineGen (UERL) → Import ONNX Policy…**，打开 `phantomx.onnx`。在 `/Game/Policies` 中打开生成的策略资产，设置 **Target Mesh** 后保存。直接拖入内容浏览器走的是 Unreal 通用 ONNX 导入流程。
 2. 在 `L_UERLQuickStart` 中选中机器人，在其 **Physical Control** 组件上指定导入的 **Policy Asset**，保存资产和地图。
 3. 在 **Project Settings > Engine > Physics** 中关闭 **Tick Physics Async**，开启 **Substepping**，PhantomX 的 **Max Substep Delta Time** 设为 `0.005` 秒或更小。
 4. 在编辑器控制台运行 `UERL.CheckProject` 确认项目物理设置。
@@ -142,8 +147,8 @@ uv run uerl export --run $run --output "$run/phantomx.onnx"
 把 `$project` 指向目标 `.uproject`，在本仓库中执行。安装器只启用所需插件，不会修改 `Config/DefaultEngine.ini` 或 `Source/`：
 
 ```powershell
-uv run uerl deploy --project $project --demo phantomx
-uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.onnx' --check
+uv run kinegen deploy --project $project --demo phantomx
+uv run kinegen deploy --project $project --artifact 'runs/phantomx-first/phantomx.onnx' --check
 ```
 
 如果目标项目是纯蓝图项目且没有 `UERLEngine` 的预编译游戏二进制，打包前请先添加 C++ Game Target。
@@ -154,7 +159,7 @@ uv run uerl deploy --project $project --artifact 'runs/phantomx-first/phantomx.o
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/uerl/` | Python 包：任务、MDP 项、训练、导出、部署与 `uerl` CLI。 |
+| `src/kinegen/` | Python 包：任务、MDP 项、训练、导出、部署与 `kinegen` CLI。 |
 | `engine/Plugins/UERLEngine/` | 运行时插件：机器人物理、策略推理与编辑器导入工具。 |
 | `engine/Plugins/UERLTraining/` | 仅训练使用的无头 Chaos Worker 与传输层。 |
 | `engine/UERLHost.uproject` | 带 PhantomX QuickStart 关卡的示例宿主项目。 |

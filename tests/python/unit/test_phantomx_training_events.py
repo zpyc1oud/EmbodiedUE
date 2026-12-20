@@ -8,18 +8,18 @@ from unittest.mock import Mock
 import pytest
 import torch
 
-from tests.python.run_config_files import build_training_config
-from uerl import UEWorkerSession
-from uerl.core.config.robot import RobotSpec, RobotTopology
-from uerl.core.mdp.lib.events import RecordingEventBridge
-from uerl.tasks.cartpole.config import CARTPOLE_TASK_ID
-from uerl.tasks.phantomx.config import (
+from kinegen import UEWorkerSession
+from kinegen.core.config.robot import RobotSpec, RobotTopology
+from kinegen.core.mdp.lib.events import RecordingEventBridge
+from kinegen.tasks.cartpole.config import CARTPOLE_TASK_ID
+from kinegen.tasks.phantomx.config import (
     PHANTOMX_TASK_ID,
     load_phantomx_training_config,
 )
-from uerl.tasks.phantomx.registration import create_phantomx_event_manager
-from uerl.tasks.registry import create_default_registry
-from uerl.training.runner import run_training
+from kinegen.tasks.phantomx.registration import create_phantomx_event_manager
+from kinegen.tasks.registry import create_default_registry
+from kinegen.training.runner import run_training
+from tests.python.run_config_files import build_training_config
 
 
 def _robot_spec() -> RobotSpec:
@@ -78,7 +78,7 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
 ) -> None:
-    import uerl.training.runner as runner_module
+    import kinegen.training.runner as runner_module
 
     seen: dict[str, object] = {}
 
@@ -110,9 +110,9 @@ def test_run_training_enables_noise_and_passes_the_registered_event_factory(
     direct_env_type = Mock(return_value=direct_env)
     monkeypatch.setattr(runner_module, "create_default_registry", lambda: registry)
     monkeypatch.setattr(UEWorkerSession, "open", Mock(return_value=Mock()))
-    monkeypatch.setattr(runner_module, "UERLDirectEnv", direct_env_type)
-    monkeypatch.setattr(runner_module, "UERLVecEnvWrapper", Mock(return_value=Mock()))
-    monkeypatch.setattr(runner_module, "UERLOnPolicyRunner", _Runner)
+    monkeypatch.setattr(runner_module, "KineGenDirectEnv", direct_env_type)
+    monkeypatch.setattr(runner_module, "KineGenVecEnvWrapper", Mock(return_value=Mock()))
+    monkeypatch.setattr(runner_module, "KineGenOnPolicyRunner", _Runner)
 
     config = build_training_config(tmp_path / "run")
     config = replace(config, runner=replace(config.runner, checkpoint=None))

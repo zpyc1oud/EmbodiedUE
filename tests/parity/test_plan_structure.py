@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from uerl.core.mdp.plan import ObservationPlan
+from kinegen.core.mdp.plan import ObservationPlan
 
 _CASES_DIR = Path(__file__).resolve().parent / "cases" / "structure"
 

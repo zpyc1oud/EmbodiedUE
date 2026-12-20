@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING, Any, TextIO, cast
 
 import torch
 
+from kinegen import KineGenDirectEnv, KineGenSession, UEWorkerSession
+from kinegen.core.config import PresentationMode
+from kinegen.runtime.session import WorkerProcessController
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
+from kinegen.training import WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
 from tests.e2e.support.host import resolve_test_host, worker_log_path
-from uerl import UERLDirectEnv, UERLSession, UEWorkerSession
-from uerl.core.config import PresentationMode
-from uerl.runtime.session import WorkerProcessController
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID, create_cartpole_task
-from uerl.training import WORKER_LOCKSTEP_PHYSICS_ARGS, build_launch_overrides, build_run_config
 
 if TYPE_CHECKING:
     from tests.e2e.support.shared_host import SharedWorkerPool
@@ -152,8 +152,8 @@ def run_owned_command(
 
 
 def _cleanup_run(
-    env: UERLDirectEnv | None,
-    session: UERLSession | None,
+    env: KineGenDirectEnv | None,
+    session: KineGenSession | None,
     process: subprocess.Popen[str] | None,
     *,
     reason: str,
@@ -219,7 +219,7 @@ def run_session(
     trajectory: list[bytes] = []
     reset_masks: list[bytes] = []
     with (
-        tempfile.TemporaryDirectory(prefix="uerl-worker-run-") as run_directory,
+        tempfile.TemporaryDirectory(prefix="kinegen-worker-run-") as run_directory,
         shared_host.session(TRAIN_MAP) if shared_host is not None else nullcontext(_free_port()) as port,
     ):
         overrides = build_launch_overrides(
@@ -239,8 +239,8 @@ def run_session(
         overrides["session.mode"] = "attach" if (attached or use_shared) else "launch"
         config = build_run_config(CARTPOLE_TASK_ID, overrides=overrides)
         proc: subprocess.Popen[str] | None = None
-        raw_session: UERLSession | None = None
-        env: UERLDirectEnv | None = None
+        raw_session: KineGenSession | None = None
+        env: KineGenDirectEnv | None = None
         return_code = 0
         reset_count = 0
         timeout_count = 0
@@ -275,7 +275,7 @@ def run_session(
                         config.session.worker_args,
                         log_file,
                     )
-                raw_session = UERLSession.open(config, process_controller=controller)
+                raw_session = KineGenSession.open(config, process_controller=controller)
                 if not attached and not use_shared:
                     assert controller.handle is not None
                     assert controller.handle.process is not None
@@ -283,7 +283,7 @@ def run_session(
                 print(f"[FLOW] launching UE worker port={port}, product Session/DirectEnv")
                 task = create_cartpole_task(config.task)
                 adapter = UEWorkerSession(raw_session)
-                env = UERLDirectEnv(
+                env = KineGenDirectEnv(
                     adapter,
                     task,
                     resolved_config=config,
@@ -406,7 +406,7 @@ def run_pie_attach() -> bool:
     log_path = worker_log_path("_ue_worker_pie_attach")
     executable = ue_cmd()
     project_path = uproject()
-    with tempfile.TemporaryDirectory(prefix="uerl-pie-attach-") as run_directory:
+    with tempfile.TemporaryDirectory(prefix="kinegen-pie-attach-") as run_directory:
         overrides = build_launch_overrides(
             ue_executable=Path(executable),
             project=Path(project_path),
@@ -445,11 +445,11 @@ def run_pie_attach() -> bool:
                 cwd=REPO_ROOT,
                 text=True,
             )
-            raw_session: UERLSession | None = None
-            env: UERLDirectEnv | None = None
+            raw_session: KineGenSession | None = None
+            env: KineGenDirectEnv | None = None
             try:
-                raw_session = UERLSession.open(config, process_controller=WorkerProcessController())
-                env = UERLDirectEnv(
+                raw_session = KineGenSession.open(config, process_controller=WorkerProcessController())
+                env = KineGenDirectEnv(
                     UEWorkerSession(raw_session),
                     create_cartpole_task(config.task),
                     resolved_config=config,

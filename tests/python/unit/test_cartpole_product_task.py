@@ -7,25 +7,25 @@ from typing import Any
 import pytest
 import torch
 
-from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
-from uerl import ConfigError, UERLDirectEnv
-from uerl.core.config import DirectTaskConfig
-from uerl.core.direct import (
+from kinegen import ConfigError, KineGenDirectEnv
+from kinegen.core.config import DirectTaskConfig
+from kinegen.core.direct import (
     InitialState,
     StepContext,
     TerminationResult,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.direct.manager_task import ManagerBasedTask
-from uerl.core.direct.task import DirectTask
-from uerl.tasks.cartpole import (
+from kinegen.core.direct.manager_task import ManagerBasedTask
+from kinegen.core.direct.task import DirectTask
+from kinegen.tasks.cartpole import (
     CARTPOLE_CONTROL_DT,
     CARTPOLE_TASK_ID,
     CartPoleTaskConfig,
     build_cartpole_composed_cfg,
     create_cartpole_task,
 )
+from tests.python.builders import CARTPOLE_SHAPES, build_cartpole_robot_spec
 
 
 def _make_task(config: CartPoleTaskConfig | DirectTaskConfig | None = None) -> DirectTask:
@@ -122,7 +122,7 @@ def test_direct_env_rejects_task_reordering_of_robot_projection() -> None:
     session = _RobotSpecBindingSession()
 
     with pytest.raises(ConfigError) as raised:
-        UERLDirectEnv(session, task)  # type: ignore[arg-type]
+        KineGenDirectEnv(session, task)  # type: ignore[arg-type]
 
     assert raised.value.code == "ROBOT_OBSERVATION_PROJECTION_MISMATCH"
     assert session.close_calls == 1

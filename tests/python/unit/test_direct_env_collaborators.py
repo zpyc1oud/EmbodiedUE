@@ -3,12 +3,12 @@ from __future__ import annotations
 import pytest
 import torch
 
-from uerl.core.config.training_spec import parse_task_with_reward_section
-from uerl.core.direct.env_ledger import DirectEnvLedger
-from uerl.core.direct.env_transition import move_state_batch, validate_step_actions
-from uerl.core.direct.types import StateBatch
-from uerl.errors import ConfigError, SessionError
-from uerl.tasks.cartpole.config import CartPoleRewardCfg, CartPoleTaskConfig
+from kinegen.core.config.training_spec import parse_task_with_reward_section
+from kinegen.core.direct.env_ledger import DirectEnvLedger
+from kinegen.core.direct.env_transition import move_state_batch, validate_step_actions
+from kinegen.core.direct.types import StateBatch
+from kinegen.errors import ConfigError, SessionError
+from kinegen.tasks.cartpole.config import CartPoleRewardCfg, CartPoleTaskConfig
 
 
 def test_direct_env_ledger_tracks_steps_resets_and_terrain_levels() -> None:

@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import yaml
 
-from uerl.training.trace_diagnostics import diagnose_task_trace
+from kinegen.training.trace_diagnostics import diagnose_task_trace
 
 P = "robot.body.base_link."
 
@@ -178,7 +178,7 @@ def test_grouped_terminal_counts_use_executed_command_before_reset(tmp_path: Pat
 def test_training_scalar_report_reads_real_events_with_separate_tag_windows(tmp_path: Path) -> None:
     from torch.utils.tensorboard import SummaryWriter
 
-    from uerl.training.trace_diagnostics import summarize_training_scalars
+    from kinegen.training.trace_diagnostics import summarize_training_scalars
 
     with SummaryWriter(str(tmp_path)) as writer:
         writer.add_scalar("Train/mean_reward", 8.0, 0)
@@ -199,7 +199,7 @@ def test_training_scalar_report_reads_real_events_with_separate_tag_windows(tmp_
 
 
 def test_script_emits_yaml_and_preserves_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from uerl.cli.diagnose import main
+    from kinegen.cli.diagnose import main
 
     _report(tmp_path, [_row(0, 0)])
     path = tmp_path / "trace.yaml"

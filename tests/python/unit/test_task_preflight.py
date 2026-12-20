@@ -4,14 +4,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+from kinegen.cli.check import _task_report, main
+from kinegen.core.config.snapshot import resolved_config_to_yaml
+from kinegen.errors import ConfigError
+from kinegen.policy.artifact import ArtifactTiming
+from kinegen.training import build_run_config, robot_runtime_from_config
 from tests.python.builders import build_sample_policy_artifact
-from uerl.cli.check import _task_report, main
-from uerl.core.config.snapshot import resolved_config_to_yaml
-from uerl.errors import ConfigError
-from uerl.policy.artifact import ArtifactTiming
-from uerl.training import build_run_config, robot_runtime_from_config
 
-TASK = "UERL-PhantomX-Walk"
+TASK = "KineGen-PhantomX-Walk"
 
 
 def test_override_report_contains_actual_timing_and_actuators() -> None:

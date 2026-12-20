@@ -1,6 +1,6 @@
 # KineGen
 
-Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`UERLEngine` runtime via `NNERuntimeORT` with zero Python dependency; `src/uerl` + `UERLTraining` Python/`rsl-rl` backend).
+Physics-driven robot AI plugin and RL training platform for Unreal Engine 5.8 (`UERLEngine` runtime via `NNERuntimeORT` with zero Python dependency; `src/kinegen` + `UERLTraining` Python/`rsl-rl` backend).
 
 ## Irreducible engineering judgment
 

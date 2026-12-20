@@ -11,10 +11,10 @@ import torch
 _INSTALLED_TARGET = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(_INSTALLED_TARGET))
 
-import uerl
-from uerl import UERLDirectEnv
-from uerl.assets.robots.cartpole import CARTPOLE_CFG
-from uerl.core.config import (
+import kinegen
+from kinegen import KineGenDirectEnv
+from kinegen.assets.robots.cartpole import CARTPOLE_CFG
+from kinegen.core.config import (
     ConstraintFrame,
     JointTopology,
     ObsType,
@@ -22,7 +22,7 @@ from uerl.core.config import (
     RobotTopology,
     merge_robot_spec,
 )
-from uerl.core.direct import (
+from kinegen.core.direct import (
     InitialState,
     PhysicalCommandBatch,
     PostResetState,
@@ -32,11 +32,11 @@ from uerl.core.direct import (
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.direct.capabilities import CapabilityStatus
-from uerl.core.direct.robot_observation import ObservationShapeTable
-from uerl.core.direct.task import DirectTask
-from uerl.core.mdp.lib.events import EventEffect
-from uerl.tasks.registry import create_default_registry
+from kinegen.core.direct.capabilities import CapabilityStatus
+from kinegen.core.direct.robot_observation import ObservationShapeTable
+from kinegen.core.direct.task import DirectTask
+from kinegen.core.mdp.lib.events import EventEffect
+from kinegen.tasks.registry import create_default_registry
 
 _STATE_FIELDS = (
     "robot.joint.pole.joint_position",
@@ -174,7 +174,7 @@ def _verify_installed_task(task_id: str) -> None:
     assert Path(module.__file__).resolve().is_relative_to(_INSTALLED_TARGET)
 
     session = _ScriptedSession(_robot_spec())
-    env = UERLDirectEnv(session, task)
+    env = KineGenDirectEnv(session, task)
     try:
         torch.testing.assert_close(env.get_observations()["policy"], torch.zeros((1, 4)))
         observations, rewards, terminated, truncated, info = env.step(torch.tensor([[0.25]]))
@@ -193,11 +193,11 @@ def _verify_installed_task(task_id: str) -> None:
 
 
 def main() -> None:
-    assert Path(uerl.__file__).resolve().is_relative_to(_INSTALLED_TARGET)
+    assert Path(kinegen.__file__).resolve().is_relative_to(_INSTALLED_TARGET)
     import os
 
-    os.environ["UERL_TASK_PLUGINS"] = "example-direct-cartpole"
-    _verify_installed_task("UERL-DirectCartPole")
+    os.environ["KINEGEN_TASK_PLUGINS"] = "example-direct-cartpole"
+    _verify_installed_task("KineGen-DirectCartPole")
     print("[PASS] installed Direct Task stepped through DirectEnv")
 
 

@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from uerl import SessionConfig
-from uerl.core.config import (
+from kinegen import SessionConfig
+from kinegen.core.config import (
     DirectTaskConfig,
     LaunchMode,
     LoggingConfig,
@@ -15,9 +15,9 @@ from uerl.core.config import (
     RunConfigResolver,
     WorkerConfig,
 )
-from uerl.core.config.canonical import to_jsonable
-from uerl.errors import ConfigError
-from uerl.tasks.registry import RunnerConfigFactory, TaskConfigFactory, TaskFactory, WorkerConfigFactory
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.errors import ConfigError
+from kinegen.tasks.registry import RunnerConfigFactory, TaskConfigFactory, TaskFactory, WorkerConfigFactory
 
 
 @dataclass(frozen=True)

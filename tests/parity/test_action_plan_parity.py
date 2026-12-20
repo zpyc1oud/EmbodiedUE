@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 import torch
 
+from kinegen.core.mdp.executor import ActionPlanExecutor
+from kinegen.core.mdp.plan import ActionPlan
+from kinegen.errors import ConfigError
 from tests.parity.helpers import command_channels_from_layout as _command_channels_from_layout
-from uerl.core.mdp.executor import ActionPlanExecutor
-from uerl.core.mdp.plan import ActionPlan
-from uerl.errors import ConfigError
 
 _CASES_DIR = Path(__file__).resolve().parent / "cases" / "action_plan"
 

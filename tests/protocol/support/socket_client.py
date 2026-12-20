@@ -23,7 +23,7 @@ class SocketBridgeClient:
         num_slots: int,
         seed: int = 0,
         *,
-        task_id: str = "uerl.task.cartpole.v1",
+        task_id: str = "kinegen.task.cartpole.v1",
         worker_config: dict[str, Any] | None = None,
         action_schema: list[dict[str, Any]] | None = None,
         state_schema: list[dict[str, Any]] | None = None,
@@ -77,7 +77,7 @@ class SocketBridgeClient:
             protocol.HELLO,
             {
                 "supported_protocols": [{"major": 2, "min_minor": 0, "max_minor": 0}],
-                "client_name": "uerl-test-client",
+                "client_name": "kinegen-test-client",
                 "client_version": "0.1.0",
             },
             bootstrap=True,

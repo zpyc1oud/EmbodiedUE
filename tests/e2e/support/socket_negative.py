@@ -62,7 +62,7 @@ def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) ->
     def unknown_field(client: SocketBridgeClient) -> dict[str, object]:
 
         request = {
-            "task_id": "uerl.task.cartpole.v1",
+            "task_id": "kinegen.task.cartpole.v1",
             "task_version": "1.0.0",
             "worker_config": client.worker_config,
             "worker_config_hash": protocol.sha256(client.worker_config),
@@ -96,7 +96,7 @@ def run_envelope_error_matrix(*, shared_host: SharedWorkerPool | None = None) ->
         worker_config["environment"]["reset_distributions"] = {}
         worker_config["safety"] = {"finite_fallback": True}
         request = {
-            "task_id": "uerl.task.cartpole.v1",
+            "task_id": "kinegen.task.cartpole.v1",
             "task_version": "1.0.0",
             "worker_config": worker_config,
             "worker_config_hash": protocol.sha256(worker_config),

@@ -424,15 +424,73 @@ bool FUERLPolicyNetworkTransientLifecycleTest::RunTest(const FString& Parameters
 		return false;
 	}
 
-	const int32 OnnxByteCount = Artifact.OnnxBytes().Num();
-	if (!TestTrue(TEXT("artifact has non-empty ONNX payload"), OnnxByteCount > 0 && Bytes.Num() >= OnnxByteCount))
+	auto ReadVarint = [](const TArray<uint8>& Buf, int32& Pos, uint64& OutValue) -> bool
+	{
+		OutValue = 0;
+		for (int32 Shift = 0; Shift < 64 && Pos < Buf.Num(); Shift += 7)
+		{
+			const uint8 Byte = Buf[Pos++];
+			OutValue |= static_cast<uint64>(Byte & 0x7Fu) << Shift;
+			if ((Byte & 0x80u) == 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	int32 Pos = 0;
+	int32 GraphOffset = -1;
+	int32 GraphLen = 0;
+	while (Pos < Bytes.Num())
+	{
+		uint64 Tag = 0;
+		if (!ReadVarint(Bytes, Pos, Tag))
+		{
+			break;
+		}
+		const uint64 Field = Tag >> 3;
+		const uint64 Wire = Tag & 7;
+		if (Wire == 0)
+		{
+			uint64 Dummy = 0;
+			if (!ReadVarint(Bytes, Pos, Dummy))
+			{
+				break;
+			}
+		}
+		else if (Wire == 1)
+		{
+			Pos += 8;
+		}
+		else if (Wire == 5)
+		{
+			Pos += 4;
+		}
+		else if (Wire == 2)
+		{
+			uint64 Len = 0;
+			if (!ReadVarint(Bytes, Pos, Len) || Pos + static_cast<int64>(Len) > Bytes.Num())
+			{
+				break;
+			}
+			if (Field == 7)
+			{
+				GraphOffset = Pos;
+				GraphLen = static_cast<int32>(Len);
+				break;
+			}
+			Pos += static_cast<int32>(Len);
+		}
+		else
+		{
+			break;
+		}
+	}
+	if (!TestTrue(TEXT("artifact has non-empty ONNX graph payload"), GraphOffset >= 0 && GraphLen > 0))
 	{
 		return false;
 	}
-	FMemory::Memset(
-		Bytes.GetData() + (Bytes.Num() - OnnxByteCount),
-		0xFF,
-		static_cast<SIZE_T>(OnnxByteCount));
+	FMemory::Memset(Bytes.GetData() + GraphOffset, 0xFF, static_cast<SIZE_T>(GraphLen));
 
 	FUERLPolicyArtifact CorruptArtifact;
 	if (!TestTrue(TEXT("load artifact with corrupt ONNX payload"), CorruptArtifact.LoadFromBytes(Bytes, Error)))

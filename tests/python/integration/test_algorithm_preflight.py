@@ -7,18 +7,18 @@ from unittest.mock import Mock
 import pytest
 import torch
 
-from uerl import ConfigError, UEWorkerSession
-from uerl.cli.main import main
-from uerl.core.config.snapshot import resolved_config_to_yaml
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.tasks.phantomx import PHANTOMX_TASK_ID
-from uerl.training import build_rsl_rl_train_config, build_run_config, run_training
-from uerl.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+from kinegen import ConfigError, UEWorkerSession
+from kinegen.cli.main import main
+from kinegen.core.config.snapshot import resolved_config_to_yaml
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
+from kinegen.training import build_rsl_rl_train_config, build_run_config, run_training
+from kinegen.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
 
 ALGORITHM = "runner.parameters.algorithm_class_name"
 PPO = "rsl_rl.algorithms.ppo:PPO"
-FAST = "uerl.training.rsl_rl.fast_ppo:FastPPO"
-TIMED = "uerl.training.rsl_rl.time_aware_ppo:TimeAwarePPO"
+FAST = "kinegen.training.rsl_rl.fast_ppo:FastPPO"
+TIMED = "kinegen.training.rsl_rl.time_aware_ppo:TimeAwarePPO"
 
 
 @pytest.mark.parametrize(
@@ -126,7 +126,7 @@ def test_report_matches_training_and_debug_without_changing_the_recipe(
     training = build_rsl_rl_train_config(config, mode="train")["algorithm"]
     traced = build_rsl_rl_train_config(config, mode="debug")["algorithm"]
     assert training["class_name"] == effective
-    assert traced["class_name"] == f"uerl.training.rsl_rl.debug_ppo:{debug}"
+    assert traced["class_name"] == f"kinegen.training.rsl_rl.debug_ppo:{debug}"
     assert training.get("reference_dt_s") == traced.get("reference_dt_s") == dt
     assert resolved_config_to_yaml(config) == recipe
 
@@ -142,8 +142,8 @@ def test_external_algorithm_is_not_imported_or_silently_replaced(capsys: pytest.
 def test_fresh_training_uses_one_recipe_per_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from uerl.tasks.phantomx.registration import create_phantomx_registration
-    from uerl.tasks.registry import TaskRegistry
+    from kinegen.tasks.phantomx.registration import create_phantomx_registration
+    from kinegen.tasks.registry import TaskRegistry
 
     registration = create_phantomx_registration()
     valid = registration.runner_config_factory()
@@ -152,8 +152,8 @@ def test_fresh_training_uses_one_recipe_per_command(
     registry = TaskRegistry()
     registration = replace(registration, task_id="Changing-Recipe", runner_config_factory=factory)
     registry.register(registration)
-    monkeypatch.setattr("uerl.application.run_config.create_default_registry", lambda: registry)
-    monkeypatch.setattr("uerl.training.runner.create_default_registry", lambda: registry)
+    monkeypatch.setattr("kinegen.application.run_config.create_default_registry", lambda: registry)
+    monkeypatch.setattr("kinegen.training.runner.create_default_registry", lambda: registry)
     monkeypatch.chdir(tmp_path)
 
     class SessionReached(Exception):
@@ -171,7 +171,7 @@ def test_fresh_training_uses_one_recipe_per_command(
     assert ALGORITHM in capsys.readouterr().out
     assert factory.call_count == 2
     assert not (tmp_path / "runs").exists()
-    monkeypatch.setattr("uerl.application.run_config.create_default_registry", TaskRegistry)
+    monkeypatch.setattr("kinegen.application.run_config.create_default_registry", TaskRegistry)
     assert main(command) == 1
     assert "unknown Task" in capsys.readouterr().out
     opened.assert_called_once()

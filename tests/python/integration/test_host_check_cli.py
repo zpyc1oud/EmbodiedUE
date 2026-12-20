@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from uerl.cli.main import main
-from uerl.host import profile as host_profile_module
+from kinegen.cli.main import main
+from kinegen.host import profile as host_profile_module
 
 
 def test_missing_config_is_machine_readable(
@@ -30,7 +30,7 @@ def test_cli_uses_repo_config_and_explicit_override_without_starting_processes(
         pytest.fail("static host checks must not start a process")
 
     monkeypatch.setattr("subprocess.Popen", forbid_process)
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text("ue_root = 'UE_5.8'\nproject = 'config.uproject'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config)
     override = tmp_path / "explicit.uproject"
@@ -51,7 +51,7 @@ def test_text_output_includes_sources_and_actions(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text("ue_root = 'missing_ue'\nproject = 'missing.uproject'\n", encoding="utf-8")
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config)
     assert main(["check", "host"]) == 1
@@ -73,7 +73,7 @@ def test_init_cli_writes_config_without_validation_when_no_check(
     (ue_root / "Engine/Build/BatchFiles/Build.bat").write_text("@echo off\n", encoding="utf-8")
     project = tmp_path / "UERLHost.uproject"
     project.write_text("{}", encoding="utf-8")
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     monkeypatch.setattr(host_profile_module, "DEFAULT_CONFIG_PATH", config)
 
     assert main(["init", "--ue-root", str(ue_root), "--project", str(project), "--no-check"]) == 0

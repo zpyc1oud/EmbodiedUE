@@ -7,15 +7,15 @@ import pytest
 import torch
 import yaml
 
+from kinegen.application import run_config
+from kinegen.application.run_config import resolve_run_config
+from kinegen.core.config import RunConfigResolver
+from kinegen.core.config.canonical import to_jsonable
+from kinegen.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
+from kinegen.errors import ConfigError
+from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
+from kinegen.training import build_run_config
 from tests.python.run_config_files import write_resolved_config
-from uerl.application import run_config
-from uerl.application.run_config import resolve_run_config
-from uerl.core.config import RunConfigResolver
-from uerl.core.config.canonical import to_jsonable
-from uerl.core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
-from uerl.errors import ConfigError
-from uerl.tasks.cartpole import CARTPOLE_TASK_ID
-from uerl.training import build_run_config
 
 
 def _write_run(tmp_path: Path, payload: dict[str, object]) -> Path:
@@ -66,8 +66,8 @@ def test_resolve_run_config_rejects_a_different_task(tmp_path: Path) -> None:
     config = build_run_config(CARTPOLE_TASK_ID)
     run = _write_run(tmp_path, to_jsonable(config))
 
-    with pytest.raises(ConfigError, match="not 'UERL-PhantomX-Walk'"):
-        resolve_run_config("UERL-PhantomX-Walk", run, {})
+    with pytest.raises(ConfigError, match="not 'KineGen-PhantomX-Walk'"):
+        resolve_run_config("KineGen-PhantomX-Walk", run, {})
 
 
 def test_strict_restore_identifies_task_from_run_and_keeps_its_semantics(tmp_path: Path) -> None:
@@ -117,8 +117,8 @@ def test_saved_fields_survive_changed_defaults_but_missing_fields_use_current_te
 ) -> None:
     from dataclasses import replace
 
-    from uerl.tasks.cartpole import registration
-    from uerl.tasks.cartpole.config import load_cartpole_training_config
+    from kinegen.tasks.cartpole import registration
+    from kinegen.tasks.cartpole.config import load_cartpole_training_config
 
     original = load_cartpole_training_config()
     payload = to_jsonable(build_run_config(CARTPOLE_TASK_ID))
@@ -144,8 +144,8 @@ def test_strict_restore_uses_saved_reward_and_timing_when_current_defaults_chang
 ) -> None:
     from dataclasses import replace
 
-    from uerl.tasks.cartpole import registration
-    from uerl.tasks.cartpole.config import load_cartpole_training_config
+    from kinegen.tasks.cartpole import registration
+    from kinegen.tasks.cartpole.config import load_cartpole_training_config
 
     payload = to_jsonable(build_run_config(CARTPOLE_TASK_ID))
     payload["task"]["rew_scale_alive"] = 0.75
@@ -197,7 +197,7 @@ def test_strict_restore_checks_explicit_task_against_run_identity(tmp_path: Path
     run = _write_run(tmp_path, to_jsonable(build_run_config(CARTPOLE_TASK_ID)))
 
     with pytest.raises(ConfigError) as error:
-        resolve_run_config("UERL-PhantomX-Walk", run, {}, strict=True)
+        resolve_run_config("KineGen-PhantomX-Walk", run, {}, strict=True)
 
     assert error.value.code == "RUN_TASK_MISMATCH"
 
@@ -219,7 +219,7 @@ def test_strict_restore_resolves_enabled_external_task_identity(
 ) -> None:
     from dataclasses import replace
 
-    from uerl.tasks.registry import TaskRegistry, create_default_registry
+    from kinegen.tasks.registry import TaskRegistry, create_default_registry
 
     external_task_id = "example.external-cartpole"
     built_in = create_default_registry().resolve(CARTPOLE_TASK_ID)
@@ -269,8 +269,8 @@ def test_versioned_yaml_sidecar_restores_typed_reward_and_timing(
 ) -> None:
     from dataclasses import replace
 
-    from uerl.tasks.cartpole import registration
-    from uerl.tasks.cartpole.config import load_cartpole_training_config
+    from kinegen.tasks.cartpole import registration
+    from kinegen.tasks.cartpole.config import load_cartpole_training_config
 
     config = build_run_config(
         CARTPOLE_TASK_ID,
@@ -356,7 +356,7 @@ def test_manifest_yaml_is_a_recovery_source_for_run_identity(tmp_path: Path) -> 
 
 
 def test_uniform_phantomx_command_overrides_survive_saved_run(tmp_path: Path) -> None:
-    from uerl.tasks.phantomx.config import PHANTOMX_TASK_ID, PhantomXCommandSampling, PhantomXTaskConfig
+    from kinegen.tasks.phantomx.config import PHANTOMX_TASK_ID, PhantomXCommandSampling, PhantomXTaskConfig
 
     config = build_run_config(
         PHANTOMX_TASK_ID,

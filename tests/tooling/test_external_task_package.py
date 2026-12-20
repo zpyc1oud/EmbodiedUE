@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from uerl.core.config.manifest import GitIdentityError, capture_git_identity
+from kinegen.core.config.manifest import GitIdentityError, capture_git_identity
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -86,39 +86,42 @@ import os
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-import uerl
-assert Path(uerl.__file__).is_relative_to(Path(sys.argv[1]))
-from uerl.tasks.registry import create_default_registry
-from uerl.core.config.paths import repository_config_root
-from uerl.core.config.manifest import capture_git_identity
+import kinegen
+assert Path(kinegen.__file__).is_relative_to(Path(sys.argv[1]))
+from kinegen.tasks.registry import create_default_registry
+from kinegen.core.config.paths import repository_config_root
+from kinegen.core.config.manifest import capture_git_identity
 original_path = os.environ.get('PATH', '')
 os.environ['PATH'] = ''
 try:
-    assert capture_git_identity() == {"commit": "unavailable", "ref": "package:ue-rl-engine==0.1.0", "dirty": False}
+    assert capture_git_identity() == {"commit": "unavailable", "ref": "package:kinegen==0.1.0", "dirty": False}
 finally:
     os.environ['PATH'] = original_path
-from uerl.cli.main import main
-from uerl.training import build_run_config
-from uerl.core.direct.task import DirectTask
-from uerl.core.direct.capabilities import CapabilityStatus
+from kinegen.cli.main import main
+from kinegen.training import build_run_config
+from kinegen.core.direct.task import DirectTask
+from kinegen.core.direct.capabilities import CapabilityStatus
 assert repository_config_root().is_relative_to(Path(sys.argv[1]))
 registry = create_default_registry(external_tasks=())
-bundled = {'UERL-CartPole-Direct', 'UERL-Go2-Flat', 'UERL-Go2-Rough', 'UERL-PhantomX-Rough', 'UERL-PhantomX-Walk'}
+bundled = {
+    'KineGen-CartPole-Direct', 'KineGen-Go2-Flat', 'KineGen-Go2-Rough',
+    'KineGen-PhantomX-Rough', 'KineGen-PhantomX-Walk',
+}
 assert {entry.task_id for entry in registry.list()} == bundled
 for entry in registry.list():
     build_run_config(entry.task_id)
-os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-direct-cartpole'
+os.environ['KINEGEN_TASK_PLUGINS'] = 'example-cartpole,example-direct-cartpole'
 registry = create_default_registry()
 assert {entry.task_id for entry in registry.list()} == bundled | {
-    'Example-CartPole', 'UERL-DirectCartPole'
+    'Example-CartPole', 'KineGen-DirectCartPole'
 }
 example_config = registry.create_task_config('Example-CartPole')
-direct_config = registry.create_task_config('UERL-DirectCartPole')
+direct_config = registry.create_task_config('KineGen-DirectCartPole')
 assert example_config.rew_scale_pole_pos == -2.0
 assert direct_config.rew_scale_pole_pos == -2.0
-assert registry.create_task_config('UERL-CartPole-Direct').rew_scale_pole_pos == -1.0
+assert registry.create_task_config('KineGen-CartPole-Direct').rew_scale_pole_pos == -1.0
 assert isinstance(registry.create_task('Example-CartPole', example_config), DirectTask)
-direct_task = registry.create_task('UERL-DirectCartPole', direct_config)
+direct_task = registry.create_task('KineGen-DirectCartPole', direct_config)
 assert isinstance(direct_task, DirectTask)
 assert direct_task.capabilities.train.status is CapabilityStatus.SUPPORTED
 assert direct_task.capabilities.evaluate.status is CapabilityStatus.SUPPORTED
@@ -126,7 +129,7 @@ assert direct_task.capabilities.export.status is CapabilityStatus.UNSUPPORTED
 assert main(['check', 'task', 'Example-CartPole']) == 0
 direct_report = io.StringIO()
 with contextlib.redirect_stdout(direct_report):
-    assert main(['check', 'task', 'UERL-DirectCartPole', '--json']) == 0
+    assert main(['check', 'task', 'KineGen-DirectCartPole', '--json']) == 0
 direct_capabilities = json.loads(direct_report.getvalue())['capabilities']
 assert direct_capabilities['train']['status'] == 'supported'
 assert direct_capabilities['evaluate']['status'] == 'supported'
@@ -137,24 +140,24 @@ with contextlib.redirect_stdout(manager_report):
     assert main(['check', 'task', 'Example-CartPole', '--json']) == 0
 assert json.loads(manager_report.getvalue())['capabilities']['export']['status'] == 'unknown'
 assert main(['config', '--task', 'Example-CartPole', '--json']) == 0
-assert main(['config', '--task', 'UERL-DirectCartPole', '--json']) == 0
+assert main(['config', '--task', 'KineGen-DirectCartPole', '--json']) == 0
 assert main(['tasks', '--filter', 'Example-CartPole']) == 0
-assert main(['tasks', '--filter', 'UERL-DirectCartPole']) == 0
+assert main(['tasks', '--filter', 'KineGen-DirectCartPole']) == 0
 # Package-owned resource changes feed the next fresh config without affecting built-ins.
 example_resource = Path(sys.argv[1]) / 'example_cartpole' / 'reward.yaml'
 example_resource.write_text('pole_position_weight: -3.0\\n', encoding='utf-8')
 assert registry.create_task_config('Example-CartPole').rew_scale_pole_pos == -3.0
 direct_resource = Path(sys.argv[1]) / 'example_direct_cartpole' / 'reward.yaml'
 direct_resource.write_text('pole_position_weight: -5.0\\n', encoding='utf-8')
-assert registry.create_task_config('UERL-DirectCartPole').rew_scale_pole_pos == -5.0
-assert registry.create_task_config('UERL-CartPole-Direct').rew_scale_pole_pos == -1.0
-os.environ['UERL_TASK_PLUGINS'] = 'example-cartpole,example-cartpole'
+assert registry.create_task_config('KineGen-DirectCartPole').rew_scale_pole_pos == -5.0
+assert registry.create_task_config('KineGen-CartPole-Direct').rew_scale_pole_pos == -1.0
+os.environ['KINEGEN_TASK_PLUGINS'] = 'example-cartpole,example-cartpole'
 assert main(['check', 'task', 'Example-CartPole']) == 1
 """,
         encoding="utf-8",
     )
     env = os.environ.copy()
-    env.pop("UERL_TASK_PLUGINS", None)
+    env.pop("KINEGEN_TASK_PLUGINS", None)
     direct_task_probe = REPO / "tests" / "tooling" / "support" / "installed_direct_task_probe.py"
     direct_task_result = subprocess.run(
         [sys.executable, "-I", str(direct_task_probe), str(installed)],

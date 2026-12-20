@@ -22,7 +22,7 @@ bool FUERLPolicyEditorPackagingReadinessTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("failure message offers the C++ class remedy"),
 		Message.Contains(TEXT("New C++ Class")));
 	TestTrue(TEXT("failure message offers the deploy command"),
-		Message.Contains(TEXT("uerl deploy")));
+		Message.Contains(TEXT("kinegen deploy")));
 	TestTrue(TEXT("failure message does not treat editor plugin binaries as a packaged game"),
 		Message.Contains(TEXT("does not replace a C++ Game Target")));
 

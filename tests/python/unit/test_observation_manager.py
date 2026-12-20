@@ -6,25 +6,25 @@ from typing import cast
 import pytest
 import torch
 
-from tests.python.builders import build_chain_topology, build_phantomx_robot_spec
-from tests.python.unit.robot_shape_fixtures import (
-    generic_robot_observation_shapes,
-    scalar_robot_observation_shapes,
-)
-from uerl.core.config.entity import RobotEntityCfg
-from uerl.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
-from uerl.core.mdp.compile_observation import compile_observation_plan
-from uerl.core.mdp.executor import PlanInputs
-from uerl.core.mdp.managers import ObservationManager
-from uerl.core.mdp.terms import (
+from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.robot import RobotSpec, merge_robot_spec, parse_robot_config
+from kinegen.core.mdp.compile_observation import compile_observation_plan
+from kinegen.core.mdp.executor import PlanInputs
+from kinegen.core.mdp.managers import ObservationManager
+from kinegen.core.mdp.terms import (
     GaussianNoiseCfg,
     ObservationCfg,
     ObsGroupCfg,
     ObsTermCfg,
     UniformNoiseCfg,
 )
-from uerl.errors import ConfigError
-from uerl.tasks.phantomx.composed import build_phantomx_observation_cfg
+from kinegen.errors import ConfigError
+from kinegen.tasks.phantomx.composed import build_phantomx_observation_cfg
+from tests.python.builders import build_chain_topology, build_phantomx_robot_spec
+from tests.python.unit.robot_shape_fixtures import (
+    generic_robot_observation_shapes,
+    scalar_robot_observation_shapes,
+)
 
 SCALAR_SHAPES = scalar_robot_observation_shapes()
 PHANTOMX_SHAPES = generic_robot_observation_shapes()

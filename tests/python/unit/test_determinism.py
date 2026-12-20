@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from uerl import ResolvedRunConfig, SessionConfig
-from uerl.core.config import (
+from kinegen import ResolvedRunConfig, SessionConfig
+from kinegen.core.config import (
     DirectTaskConfig,
     LoggingConfig,
     RslRlRunnerConfig,

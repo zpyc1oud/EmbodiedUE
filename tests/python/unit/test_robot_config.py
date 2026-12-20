@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from uerl import ConfigError, RobotConfig, load_robot_config
-from uerl.core.config import (
+from kinegen import ConfigError, RobotConfig, load_robot_config
+from kinegen.core.config import (
     ActuatorConfig,
     ConstraintFrame,
     JointTopology,

@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from uerl.host import HostProfile, check_host, resolve_host_profile
+from kinegen.host import HostProfile, check_host, resolve_host_profile
 
 
 def test_missing_host_paths_have_corrective_actions(tmp_path: Path) -> None:
-    config = tmp_path / ".uerl.toml"
+    config = tmp_path / ".kinegen.toml"
     config.write_text("ue_root = 'missing_ue'\nproject = 'missing.uproject'\n", encoding="utf-8")
     selected = resolve_host_profile(
         config_path=config,
@@ -140,7 +140,7 @@ def make_host(root: Path) -> HostProfile:
         ),
         encoding="utf-8",
     )
-    config = root / ".uerl.toml"
+    config = root / ".kinegen.toml"
     config.write_text(
         "ue_root = 'UE'\nproject = 'host project/UERLHost.uproject'\n",
         encoding="utf-8",

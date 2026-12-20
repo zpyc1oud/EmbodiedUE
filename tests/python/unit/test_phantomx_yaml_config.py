@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from uerl import ConfigError
-from uerl.core.config.terrain_spec import parse_terrain_config
-from uerl.core.config.training_spec import load_terrain_yaml
-from uerl.tasks.phantomx.config import (
+from kinegen import ConfigError
+from kinegen.core.config.terrain_spec import parse_terrain_config
+from kinegen.core.config.training_spec import load_terrain_yaml
+from kinegen.tasks.phantomx.config import (
     DEFAULT_PHANTOMX_TRAINING_CONFIG,
     load_phantomx_training_config,
     parse_phantomx_training_config,
@@ -214,7 +214,7 @@ def test_direct_command_yaml_materializes_selected_distribution() -> None:
 
 
 def test_uniform_velocity_yaml_accepts_signed_planar_ranges() -> None:
-    from uerl.tasks.phantomx.config import PhantomXCommandSampling
+    from kinegen.tasks.phantomx.config import PhantomXCommandSampling
 
     document = DEFAULT_PHANTOMX_TRAINING_CONFIG.read_text(encoding="utf-8")
     document = document.replace("sampling: staged", "sampling: uniform_velocity")

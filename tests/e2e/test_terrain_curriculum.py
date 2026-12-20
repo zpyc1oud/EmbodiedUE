@@ -7,21 +7,21 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tests.e2e.support.shared_host import SharedWorkerPool, map_overrides
-from tests.e2e.support.worker_runner import ue_cmd, uproject
-from tests.terrain import isolated_terrain_run, terrain_config
-from uerl import UERLSession
-from uerl.core.codec import BridgeProtocolError, Layout, sha256_json
-from uerl.core.config.canonical import canonical_json, sha256_hex
-from uerl.core.config.yaml_loader import load_unique_yaml
-from uerl.core.direct import (
+from kinegen import KineGenSession
+from kinegen.core.codec import BridgeProtocolError, Layout, sha256_json
+from kinegen.core.config.canonical import canonical_json, sha256_hex
+from kinegen.core.config.yaml_loader import load_unique_yaml
+from kinegen.core.direct import (
     ObservationShapeTable,
     SessionSchema,
     robot_actuator_action_schema,
     robot_observation_schema,
 )
-from uerl.core.direct.curriculum import TerrainCurriculum
-from uerl.runtime.session import WorkerProcessController
+from kinegen.core.direct.curriculum import TerrainCurriculum
+from kinegen.runtime.session import WorkerProcessController
+from tests.e2e.support.shared_host import SharedWorkerPool, map_overrides
+from tests.e2e.support.worker_runner import ue_cmd, uproject
+from tests.terrain import isolated_terrain_run, terrain_config
 
 pytestmark = pytest.mark.heavy_memory
 
@@ -70,7 +70,7 @@ def test_real_ue_negotiates_all_terrain_tiers_and_resets_each_slot(
                 "logging.run_directory": str(tmp_path / "terrain-run"),
             }
         )
-        session = UERLSession.open(config, process_controller=WorkerProcessController())
+        session = KineGenSession.open(config, process_controller=WorkerProcessController())
         try:
             session.describe(SessionSchema((), ()).as_request())
             robot_spec = session.described_robot_spec

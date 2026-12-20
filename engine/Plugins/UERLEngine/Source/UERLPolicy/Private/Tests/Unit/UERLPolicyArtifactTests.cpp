@@ -349,10 +349,25 @@ bool FUERLPolicyArtifactLoadCorpusTest::RunTest(const FString& Parameters)
 		TestTrue(
 			*FString::Printf(TEXT("%s onnx_nbytes present"), *Stem),
 			Expected->TryGetNumberField(TEXT("onnx_nbytes"), ExpectedNBytes));
+		TArray<uint8> FileBytes;
+		TestTrue(
+			*FString::Printf(TEXT("%s read raw onnx file"), *Stem),
+			FFileHelper::LoadFileToArray(FileBytes, *ArtifactPath));
+		TestTrue(
+			*FString::Printf(TEXT("%s onnx byte count includes embedded metadata"), *Stem),
+			Artifact.OnnxBytes().Num() >= static_cast<int32>(ExpectedNBytes));
 		TestEqual(
-			*FString::Printf(TEXT("%s onnx byte count"), *Stem),
+			*FString::Printf(TEXT("%s onnx matches complete annotated file"), *Stem),
 			Artifact.OnnxBytes().Num(),
-			static_cast<int32>(ExpectedNBytes));
+			FileBytes.Num());
+		TestTrue(
+			*FString::Printf(TEXT("%s onnx bytes bitwise match file"), *Stem),
+			Artifact.OnnxBytes().Num() == FileBytes.Num()
+				&& FMemory::Memcmp(
+					   Artifact.OnnxBytes().GetData(),
+					   FileBytes.GetData(),
+					   FileBytes.Num())
+					== 0);
 
 		FUERLPolicyArtifact Reloaded;
 		TestTrue(*FString::Printf(TEXT("%s reload"), *Stem), Reloaded.Load(ArtifactPath, Error));

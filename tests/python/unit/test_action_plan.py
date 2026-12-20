@@ -3,10 +3,10 @@ from __future__ import annotations
 import pytest
 import torch
 
-from uerl.core.mdp.executor import ActionPlanExecutor, PlanExecutor
-from uerl.core.mdp.operators import require_operator
-from uerl.core.mdp.plan import ActionPlan, ObservationPlan, PlanOp
-from uerl.errors import ConfigError
+from kinegen.core.mdp.executor import ActionPlanExecutor, PlanExecutor
+from kinegen.core.mdp.operators import require_operator
+from kinegen.core.mdp.plan import ActionPlan, ObservationPlan, PlanOp
+from kinegen.errors import ConfigError
 
 
 def _full_chain_action_plan(width: int = 4) -> ActionPlan:

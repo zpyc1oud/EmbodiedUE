@@ -2,7 +2,7 @@
 temp/ue_rl_engine_architecture.layout.json
 
 # ===== Local machine UE host config =====
-.uerl.toml
+.kinegen.toml
 
 # ===== Agent workflow state (local only)=====
 .agenticdoc/

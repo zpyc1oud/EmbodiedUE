@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not run.configure_host(args, 0):
         return 2
-    basetemp_root = Path(tempfile.gettempdir()) / "uerl-pytest"
+    basetemp_root = Path(tempfile.gettempdir()) / "kinegen-pytest"
     basetemp_root.mkdir(parents=True, exist_ok=True)
     tasks = [
         (
