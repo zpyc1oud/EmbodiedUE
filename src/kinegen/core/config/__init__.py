@@ -1,5 +1,3 @@
-"""Expose immutable configuration partitions for a UE-RL run."""
-
 from .manifest import RunManifest, RunRecorder
 from .models import (
     DirectTaskConfig,

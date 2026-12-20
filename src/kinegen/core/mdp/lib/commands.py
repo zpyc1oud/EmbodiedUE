@@ -1,5 +1,3 @@
-"""Reusable command publishers for multi-robot locomotion and navigation tasks."""
-
 from __future__ import annotations
 
 import math
@@ -16,8 +14,6 @@ from kinegen.errors import ConfigError
 
 @configspec
 class UniformVelocityCommandCfg:
-    """Declarative configuration for :class:`UniformVelocityCommand`."""
-
     lin_vel_x: tuple[float, float] = (-1.0, 1.0)
     lin_vel_y: tuple[float, float] = (-0.5, 0.5)
     ang_vel_z: tuple[float, float] = (-1.0, 1.0)
@@ -63,13 +59,6 @@ class UniformVelocityCommandCfg:
 
 @dataclass(slots=True)
 class UniformVelocityCommand(CommandTerm):
-    """Task-agnostic planar velocity ``(vx, vy, yaw_rate)`` command term.
-
-    Inherits :class:`CommandTerm` and implements ``CommandSource`` plus
-    ``reset(mask, post_reset_state)``, ``update(state)``, ``compute(dt)``, and
-    ``with_batch_size(batch_size)`` for variable-decimation resampling.
-    """
-
     cfg: UniformVelocityCommandCfg
     batch_size: int
     device: str | torch.device = "cpu"
@@ -209,8 +198,6 @@ class UniformVelocityCommand(CommandTerm):
 
 @configspec
 class Pose2dCommandCfg:
-    """Declarative configuration for :class:`Pose2dCommand`."""
-
     pos_x: tuple[float, float] = (-2.0, 2.0)
     pos_y: tuple[float, float] = (-2.0, 2.0)
     heading: tuple[float, float] = (-math.pi, math.pi)
@@ -232,8 +219,6 @@ class Pose2dCommandCfg:
 
 @dataclass(slots=True)
 class Pose2dCommand(CommandTerm):
-    """Publish body-frame relative 2-D target pose ``(dx_b, dy_b, dheading)``."""
-
     cfg: Pose2dCommandCfg
     batch_size: int
     device: str | torch.device = "cpu"

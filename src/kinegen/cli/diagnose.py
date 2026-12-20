@@ -1,5 +1,3 @@
-"""Inspect training debug captures and policy/task YAML traces."""
-
 from __future__ import annotations
 
 import argparse

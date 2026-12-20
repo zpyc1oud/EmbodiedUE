@@ -1,5 +1,3 @@
-"""Expose the PhantomX walking task and registration helpers."""
-
 from .config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_ENVIRONMENT_ID,

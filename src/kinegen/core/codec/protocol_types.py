@@ -1,5 +1,3 @@
-"""Typed U4 Bridge lifecycle enums, initialization results, and protocol interface."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -12,8 +10,6 @@ from .frames import FrameHeader
 
 
 class BridgeState(StrEnum):
-    """Describe the externally visible lifecycle state of a Bridge session."""
-
     DISCONNECTED = "disconnected"
     CONNECTED = "connected"
     INITIALIZED = "initialized"
@@ -24,8 +20,6 @@ class BridgeState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class InitializeResult:
-    """Return the JSON negotiation and optional InitialState frame."""
-
     response: dict[str, Any]
     initial_header: FrameHeader
     initial_payload: bytes
@@ -37,8 +31,6 @@ class InitializeResult:
 
 @dataclass(frozen=True, slots=True)
 class InitializeDescription:
-    """Return the reflected Worker contract before Task schema commit."""
-
     response: dict[str, Any]
 
     @property
@@ -47,13 +39,6 @@ class InitializeDescription:
 
 
 class IBridgeSession(Protocol):
-    """Define the synchronous, single-request protocol surface consumed by KineGenSession.
-
-    Calls are lifecycle-ordered and only one request may be in flight. A timeout,
-    protocol error, or ambiguous transport failure invalidates the session; the
-    implementation must not retry or resend that request.
-    """
-
     @property
     def last_step_timing(self) -> Mapping[str, float]: ...
 

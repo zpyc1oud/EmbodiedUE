@@ -1,5 +1,3 @@
-"""Offline comparison of Task-side and UE-side policy traces."""
-
 from __future__ import annotations
 
 import math

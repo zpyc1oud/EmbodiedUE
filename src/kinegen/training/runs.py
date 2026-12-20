@@ -1,5 +1,3 @@
-"""Resolve user-facing training Run directories and resume references."""
-
 from __future__ import annotations
 
 import re
@@ -51,8 +49,6 @@ def make_run_directory(
 
 @dataclass(frozen=True, slots=True)
 class RunSummary:
-    """One discoverable Run and the checkpoint it can resume from."""
-
     directory: Path
     task_id: str
     checkpoint: Path | None

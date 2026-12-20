@@ -1,5 +1,3 @@
-"""Adapt the typed Direct environment to the pinned RSL-RL VecEnv contract."""
-
 from __future__ import annotations
 
 import math
@@ -14,13 +12,6 @@ from ...core.direct.env import KineGenDirectEnv
 
 
 class KineGenVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped
-    """Expose one ``KineGenDirectEnv`` as a synchronized RSL-RL vector environment.
-
-    The wrapper owns no Session or reset policy. ``KineGenDirectEnv`` remains the
-    only component that advances physics, computes task math, and performs
-    sparse per-Slot reset; this class only changes the external tensor envelope.
-    """
-
     def __init__(self, direct_env: KineGenDirectEnv, cfg: dict[str, Any] | object | None = None) -> None:
         self._direct_env = direct_env
         self.cfg = cfg if cfg is not None else {}

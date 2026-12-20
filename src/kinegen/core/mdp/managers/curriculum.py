@@ -1,5 +1,3 @@
-"""Manage Python-owned curricula independently of Session I/O."""
-
 from __future__ import annotations
 
 import math
@@ -21,14 +19,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class CurriculumStep:
-    """Describe one completed environment transition to curriculum terms.
-
-    ``command_velocity`` is the planar body-frame velocity command ``(x, y)``
-    of the action that just completed, zero for Tasks that publish none. It is
-    kept separate from the Task's next observation command so interval events
-    cannot change this transition's time integral.
-    """
-
     transition_state: Mapping[str, torch.Tensor]
     metrics: Mapping[str, torch.Tensor | float]
     state_valid: torch.Tensor
@@ -40,13 +30,6 @@ class CurriculumStep:
 
 
 class CurriculumTerm(ManagerTermBase):
-    """Implement one named curriculum behind the manager seam.
-
-    Terms may adapt task-visible state and update their own stage only from the
-    transition context supplied by ``CurriculumManager``. They do not own a
-    Session or perform resets.
-    """
-
     def transform_state(self, values: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
         return values
 
@@ -73,8 +56,6 @@ class CurriculumTerm(ManagerTermBase):
 
 
 class CurriculumManager(ManagerBase):
-    """Orchestrate named curriculum terms through one task-neutral interface."""
-
     def __init__(
         self,
         terms: Mapping[str, CurriculumTerm] | CurriculumCfg,
@@ -164,17 +145,6 @@ class CurriculumManager(ManagerBase):
 
 @dataclass(slots=True)
 class TerrainCurriculum:
-    """Advance terrain levels from each episode's progress along its command.
-
-    Progress integrates the walked displacement projected on the commanded
-    direction, so a turning command path counts the same as a straight one;
-    straight-line displacement would fall short of the path length on turns.
-    A Slot moves up when its progress exceeds half the terrain width or, when
-    that is shorter, 80 percent of the commanded path length. A Slot moves
-    down when its progress is below half of the commanded path length, unless
-    it already satisfies the promotion condition.
-    """
-
     num_levels: int
     num_envs: int
     terrain_size_x: float = math.inf

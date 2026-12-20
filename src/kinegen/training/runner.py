@@ -1,5 +1,3 @@
-"""Assemble and run the task-neutral RSL-RL training workflow."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -47,8 +45,6 @@ class _HasInputRequirements(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class TrainingResult:
-    """Record the durable outputs of one completed training Run."""
-
     task_id: str
     run_directory: Path
     checkpoint: Path

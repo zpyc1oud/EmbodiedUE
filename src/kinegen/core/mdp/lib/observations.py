@@ -1,5 +1,3 @@
-"""Declarative observation graph building blocks compiled into ``ObservationPlan``."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence

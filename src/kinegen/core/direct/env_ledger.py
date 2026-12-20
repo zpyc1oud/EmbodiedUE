@@ -1,5 +1,3 @@
-"""Own episode counters, action timing, decimation RNG, and terrain levels for KineGenDirectEnv."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -17,8 +15,6 @@ _DECIMATION_STREAM_SALT = 0x5EEDDEC1A7E
 
 
 class DirectEnvLedger:
-    """Cohesive bookkeeping collaborator for ``KineGenDirectEnv`` episode and timing state."""
-
     def __init__(
         self,
         *,

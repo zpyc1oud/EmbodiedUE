@@ -1,5 +1,3 @@
-"""Immutable, host-independent requirements for synchronous numeric inputs."""
-
 from __future__ import annotations
 
 import math
@@ -49,8 +47,6 @@ def _thaw(value: object) -> object:
 
 @dataclass(frozen=True, slots=True)
 class InputSpec:
-    """Declare policy semantics without references to a concrete UE map."""
-
     name: str
     provider_id: str
     provider_version: int
@@ -147,8 +143,6 @@ class InputSpec:
 
 @dataclass(frozen=True, slots=True)
 class InputField:
-    """Describe an output using the existing numeric field metadata vocabulary."""
-
     name: str
     shape: tuple[int, ...]
     unit: str
@@ -191,8 +185,6 @@ class InputField:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedInput:
-    """Pair the effective specification with factory-validated output descriptors."""
-
     spec: InputSpec
     fields: tuple[InputField, ...]
 

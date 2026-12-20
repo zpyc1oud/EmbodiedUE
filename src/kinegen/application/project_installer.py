@@ -1,5 +1,3 @@
-"""Install UERLEngine runtime and optional demo assets into a UE project."""
-
 from __future__ import annotations
 
 import difflib
@@ -21,7 +19,7 @@ if TYPE_CHECKING:
 
 
 class InstallError(Exception):
-    """User-facing failure while installing into a target project."""
+    pass
 
 
 PLUGIN_NAME = "UERLEngine"
@@ -52,8 +50,6 @@ CheckSeverity = Literal["pass", "advisory", "fail"]
 
 
 class PreflightCheck:
-    """One read-only deployment preflight result."""
-
     __slots__ = ("name", "passed", "detail", "severity", "tier")
 
     def __init__(
@@ -73,8 +69,6 @@ class PreflightCheck:
 
 @dataclass(frozen=True, slots=True)
 class PhysicsIniPlan:
-    """Read-only diff and impact summary for applying KineGen Chaos substepping settings."""
-
     ini_path: Path
     created_section: bool
     changed: bool
@@ -87,8 +81,6 @@ class PhysicsIniPlan:
 
 @dataclass(frozen=True, slots=True)
 class GameModulePlan:
-    """Read-only plan for scaffolding a minimal C++ Game/Editor Target."""
-
     module_name: str
     already_has_modules: bool
     already_has_targets: bool

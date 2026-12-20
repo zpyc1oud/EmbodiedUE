@@ -1,5 +1,3 @@
-"""Resolve external input declarations without simulator or Task-name dispatch."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -11,8 +9,6 @@ from .contracts import InputField, InputSpec, ResolvedInput
 
 
 class InputFactory(Protocol):
-    """Validate provider-specific parameters and return effective declarations."""
-
     @property
     def provider_id(self) -> str: ...
 
@@ -31,16 +27,12 @@ class InputFieldBinding:
 
 @dataclass(frozen=True, slots=True)
 class CompiledInputRequirements:
-    """Hold stable declaration-order fields and offsets for one input set."""
-
     inputs: tuple[ResolvedInput, ...]
     fields: tuple[InputFieldBinding, ...]
     width: int
 
 
 class InputRegistry:
-    """Own explicit registrations; importing a package does not mutate a singleton."""
-
     def __init__(self) -> None:
         self._factories: dict[tuple[str, int], InputFactory] = {}
 

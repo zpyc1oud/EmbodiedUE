@@ -1,5 +1,3 @@
-"""Parallel multi-worker DirectSession coordinator across independent UE processes."""
-
 from __future__ import annotations
 
 import time
@@ -131,8 +129,6 @@ def _aggregate_max_timings(timings: Sequence[Mapping[str, float]]) -> dict[str, 
 
 
 class MultiWorkerDirectSession:
-    """Coordinate W independent UE Worker sessions behind one DirectSession seam."""
-
     owns_fresh_batches: bool = True
 
     def __init__(

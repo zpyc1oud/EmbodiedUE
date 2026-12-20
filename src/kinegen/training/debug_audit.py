@@ -1,5 +1,3 @@
-"""Check recorded training boundaries with independent NumPy calculations."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

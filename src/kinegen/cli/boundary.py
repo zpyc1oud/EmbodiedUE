@@ -1,10 +1,3 @@
-"""Report CLI input-boundary failures as one actionable line.
-
-Task IDs, override paths and Run selectors are user input resolved before a
-Run starts, so a mistake there is a product message rather than a stack trace.
-Failures raised after a Session is live keep their traceback.
-"""
-
 from __future__ import annotations
 
 import argparse

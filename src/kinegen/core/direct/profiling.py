@@ -1,18 +1,3 @@
-"""Per-stage latency instrumentation for one Direct environment step loop.
-
-The profiler measures wall-clock time for the fixed stages of
-``KineGenDirectEnv.step`` and exposes two aligned outputs:
-
-* Per-step stage seconds returned to the caller, keyed as ``Perf/stage_<name>``
-  so the RSL-RL logger averages them across an iteration into TensorBoard.
-* An optional structured JSONL record flushed once per iteration (a fixed window of
-  ``rollout_length`` steps) for offline analysis.
-
-Both outputs share the same iteration boundary because the RSL-RL runner calls
-``env.step`` exactly ``num_steps_per_env`` (``rollout_length``) times per
-learning iteration.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,8 +31,6 @@ _METRIC_PREFIX = "Perf/stage_"
 
 
 class StageProfiler:
-    """Accumulate stage latencies and optionally persist one row per iteration."""
-
     def __init__(self, rollout_length: int, jsonl_path: Path | None = None) -> None:
         if rollout_length < 1:
             raise ValueError("rollout_length must be positive")

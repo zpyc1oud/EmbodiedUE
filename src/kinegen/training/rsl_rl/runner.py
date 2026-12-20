@@ -1,5 +1,3 @@
-"""Persist generic curriculum state with RSL-RL checkpoints."""
-
 from __future__ import annotations
 
 import logging
@@ -56,8 +54,6 @@ def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str
 
 
 class KineGenOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPolicyRunner is untyped
-    """Own curriculum checkpoints and finish local training logs."""
-
     env: KineGenVecEnvWrapper
     training_options: Mapping[str, object] | None = None
     resolved_config: ResolvedRunConfig | None = None

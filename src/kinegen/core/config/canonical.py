@@ -1,5 +1,3 @@
-"""Provide the single canonical JSON boundary used by Config and Manifest."""
-
 from __future__ import annotations
 
 import hashlib

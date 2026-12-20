@@ -1,5 +1,3 @@
-"""Expose task-neutral training assembly entry points."""
-
 from typing import TYPE_CHECKING, Any
 
 from ..application.run_config import build_run_config

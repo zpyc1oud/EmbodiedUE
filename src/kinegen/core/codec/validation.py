@@ -1,5 +1,3 @@
-"""Pure protocol DTO validation helpers for SocketBridge Initialize exchanges."""
-
 from __future__ import annotations
 
 import math

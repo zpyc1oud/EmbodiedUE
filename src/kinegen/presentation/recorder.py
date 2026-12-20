@@ -1,5 +1,3 @@
-"""Capture UE-rendered frames and encode them as a video."""
-
 from __future__ import annotations
 
 import math
@@ -51,8 +49,6 @@ def raw_ffmpeg_command(
 
 
 class InternalViewportRecorder:
-    """Capture UE-rendered frames and encode them without reading the desktop."""
-
     def __init__(
         self,
         output: Path,

@@ -1,27 +1,3 @@
-"""Observation and action plan data models with a versioned JSON codec.
-
-Plans are immutable data. This module does not execute operators; it only
-parses, serializes, and checks structural self-consistency.
-
-Stable ``ConfigError.code`` values:
-
-+---------------------------+----------------------------------------------+
-| code                      | meaning                                      |
-+===========================+==============================================+
-| ``PLAN_VERSION_MISMATCH`` | ``plan_version`` missing or not supported    |
-| ``PLAN_NOT_MAPPING``      | root or nested object is not a mapping       |
-| ``PLAN_MISSING_FIELD``    | required JSON field absent                   |
-| ``PLAN_UNKNOWN_KEY``      | unexpected JSON key                          |
-| ``PLAN_TYPE_MISMATCH``    | JSON value has the wrong type                |
-| ``PLAN_INVALID_WIDTH``    | op or group width is not a positive int      |
-| ``PLAN_DUPLICATE_SLOT``   | output slot name repeats or collides         |
-| ``PLAN_UNKNOWN_SLOT``     | input/group member names an unknown slot     |
-| ``PLAN_CYCLE``            | op dependency graph contains a cycle         |
-| ``PLAN_NOT_TOPOLOGICAL``  | ops are not listed in topological order      |
-| ``PLAN_GROUP_MISMATCH``   | groups / group_widths keys or widths disagree|
-+---------------------------+----------------------------------------------+
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -42,8 +18,6 @@ _OP_KEYS: Final[frozenset[str]] = frozenset({"op", "inputs", "output", "width", 
 
 @dataclass(frozen=True, slots=True)
 class PlanOp:
-    """One operator node in a plan DAG."""
-
     op: str
     inputs: tuple[str, ...]
     output: str
@@ -57,8 +31,6 @@ class PlanOp:
 
 @dataclass(frozen=True, slots=True)
 class ObservationPlan:
-    """Declarative observation assembly plan (data only)."""
-
     state_requirements: tuple[str, ...]
     ops: tuple[PlanOp, ...]
     groups: Mapping[str, tuple[str, ...]]
@@ -161,8 +133,6 @@ class ObservationPlan:
 
 @dataclass(frozen=True, slots=True)
 class ActionPlan:
-    """Declarative action assembly plan (data only)."""
-
     ops: tuple[PlanOp, ...]
     command_fields: tuple[str, ...]
     policy_width: int

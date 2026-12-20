@@ -1,5 +1,3 @@
-"""Expose the formal Cart-Pole Direct Task and registration helpers."""
-
 from .composed import build_cartpole_composed_cfg
 from .config import (
     CARTPOLE_CONTROL_DT,

@@ -1,5 +1,3 @@
-"""Core timing, robot-runtime, and provenance schema models for ``.onnx`` artifacts."""
-
 from __future__ import annotations
 
 import math
@@ -36,8 +34,6 @@ _DECIMATION_INT32_MAX: Final[int] = 2**31 - 1
 
 @dataclass(frozen=True, slots=True)
 class ArtifactTiming:
-    """Physics timing contract carried by a policy artifact."""
-
     physics_dt: float
     decimation_min: int
     decimation_max: int
@@ -128,14 +124,6 @@ class ArtifactTiming:
 
 @dataclass(frozen=True, slots=True)
 class RobotRuntimeActuator:
-    """Actuator drive parameters for deployment (no topology name table).
-
-    Joint names here are the reflected part names used by
-    ``robot.joint.<part>.*`` field selectors — the same names the UE runtime
-    selects by. Observations are *not* listed here; they come from the
-    observation plan's ``state_requirements``.
-    """
-
     index: int
     joint: str
     target_mode: str
@@ -242,8 +230,6 @@ class RobotRuntimeActuator:
 
 @dataclass(frozen=True, slots=True)
 class RobotRuntime:
-    """Deployment robot-runtime segment: actuator parameters only."""
-
     actuators: tuple[RobotRuntimeActuator, ...]
 
     def __post_init__(self) -> None:
@@ -294,14 +280,6 @@ class RobotRuntime:
 
 @dataclass(frozen=True, slots=True)
 class ArtifactMetadata:
-    """Audit metadata carried with a policy artifact.
-
-    Reuses the manifest identity shape: a run hash (SHA-256 hex of the
-    canonical manifest identity) plus ``git_identity`` with ``commit`` /
-    ``ref`` / ``dirty`` — the same fields ``RunManifest`` and
-    ``capture_git_identity`` produce.
-    """
-
     run_hash: str
     git_identity: Mapping[str, object]
 

@@ -1,5 +1,3 @@
-"""Control launch / attach Worker ownership at the OS process boundary."""
-
 from __future__ import annotations
 
 import shutil
@@ -18,35 +16,22 @@ from ...errors import SessionError
 
 
 class WorkerOwnership(StrEnum):
-    """Identify whether Python owns the Worker process."""
-
     PROCESS = "process"
     ATTACHED = "attached"
 
 
 @dataclass(frozen=True, slots=True)
 class ProcessHandle:
-    """Record the ownership and process handle created for one Session.
-
-    ``PROCESS`` handles contain the exact ``Popen`` object created by launch;
-    ``ATTACHED`` handles contain no process object because Python must not
-    terminate an externally owned Worker.
-    """
-
     ownership: WorkerOwnership
     process: subprocess.Popen[Any] | None
 
 
 class PopenFactory(Protocol):
-    """Create a child process for launch mode."""
-
     def __call__(self, args: Sequence[str], **kwargs: Any) -> subprocess.Popen[Any]:
         pass
 
 
 class WorkerProcessController:
-    """Launch or attach one Worker without scanning or killing process names."""
-
     def __init__(self, popen_factory: PopenFactory | None = None, close_timeout_s: float = 5.0) -> None:
         self._popen_factory = popen_factory or subprocess.Popen
         self._close_timeout_s = close_timeout_s

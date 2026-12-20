@@ -1,5 +1,3 @@
-"""PhantomX-specific MDP term functions kept outside the shared operator set."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

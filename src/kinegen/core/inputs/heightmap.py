@@ -1,5 +1,3 @@
-"""Root-relative height maps sampled by the native ground-ray provider."""
-
 from __future__ import annotations
 
 import math
@@ -16,8 +14,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class HeightMap:
-    """Yaw-aligned XY grid in metres, with X varying fastest as in GridPatternCfg."""
-
     size: tuple[float, float] = (1.6, 1.0)
     resolution: float = 0.1
     start_height_m: float = 2.0
@@ -40,7 +36,6 @@ class HeightMap:
         return tuple((x, y) for y in ys for x in xs)
 
     def resolve(self, name: str, *, attachment: str = "root", ground: str = "ground") -> ResolvedInput:
-        """Height is ground Z minus sensor Z. Clearance has the opposite sign."""
         return RayGroundFactory().validate(
             InputSpec(
                 name,
@@ -67,12 +62,6 @@ class HeightMap:
         cell_size_m: float,
         offset_m: float = 0.0,
     ) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
-        """Sample a centered [tile, y, x] raster in metres at tile-local xyz + xyzw poses.
-
-        The raster stores ground Z relative to each tile origin. Cells are sampled
-        by containment to preserve stair edges. Missing hits return NaN and a false mask.
-        A memory-mapped array works without loading a copy of the whole atlas.
-        """
         import numpy as np
 
         if heights.ndim != 3 or min(heights.shape) < 1 or not math.isfinite(cell_size_m) or cell_size_m <= 0:

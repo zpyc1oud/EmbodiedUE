@@ -1,5 +1,3 @@
-"""PhantomX command channels for DirectTask observation ``command`` ops."""
-
 from __future__ import annotations
 
 import math
@@ -79,8 +77,6 @@ class _CurriculumManagerLike(Protocol):
 
 @dataclass(slots=True)
 class PhantomXVelocityCommandSource(CommandTerm):
-    """Publish ``velocity`` from episode latches owned by this command term."""
-
     config: PhantomXTaskConfig
     batch_size: int
     device: str | torch.device = "cpu"

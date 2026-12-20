@@ -1,5 +1,3 @@
-"""Dispatch the discoverable ``kinegen <command>`` command family."""
-
 from __future__ import annotations
 
 import difflib
@@ -73,7 +71,7 @@ def _format_root_help() -> str:
     lines = [
         "usage: kinegen [-h] [-V] <command> [args...]",
         "",
-        "Discoverable UE-RL training, playback, export, and inspection commands.",
+        "Discoverable KineGen training, playback, export, and inspection commands.",
         "",
     ]
     for group_title, items in _COMMAND_GROUPS:

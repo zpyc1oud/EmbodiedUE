@@ -48,7 +48,7 @@ def render_python(schema: dict[str, Any]) -> str:
     error_codes = schema["bridge_error_codes"]
 
     lines: list[str] = [
-        '"""Generated U4 SocketBridge wire constants. DO NOT EDIT — regenerate via scripts/dev.py gen protocol."""',
+        '"""Generated SocketBridge wire constants. Do not edit; regenerate via scripts/dev.py gen protocol."""',
         "",
         "from __future__ import annotations",
         "",

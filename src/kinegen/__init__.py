@@ -1,5 +1,3 @@
-"""Expose minimal public types without eagerly loading the training runtime."""
-
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 

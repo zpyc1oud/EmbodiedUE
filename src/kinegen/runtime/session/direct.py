@@ -1,5 +1,3 @@
-"""Adapt the raw Session boundary to the typed DirectSession seam."""
-
 from __future__ import annotations
 
 import math
@@ -81,8 +79,6 @@ _EVENT_EFFECT_WIDTHS: dict[str, int] = {
 
 
 class UEWorkerSession:
-    """Layer-1 single-Worker DirectSession owning process, Bridge, Manifest, and tensor codec."""
-
     owns_fresh_batches: bool = True
 
     @classmethod

@@ -1,5 +1,3 @@
-"""Define the ManagerBasedTask workflow aligned with declarative MDP managers."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -28,8 +26,6 @@ ManagerBasedTaskCfg = DirectTaskCfg
 
 
 class ManagerBasedTask(DirectTask):
-    """Task assembled from declarative Action/Observation/Termination/Reward managers."""
-
     def __init__(
         self,
         cfg: DirectTaskCfg | None = None,

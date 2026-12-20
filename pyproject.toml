@@ -1,9 +1,3 @@
-# UE RL Engine — Python training environment
-#
-# This file manages the external Python trainer, adapters, and RSL-RL.
-# Build the C++ UE Worker separately. Local references/ snapshots are not
-# runtime installation sources; resolve dependencies from package indexes.
-
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
@@ -17,7 +11,6 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    # RSL-RL runtime dependency; references/rsl_rl is for source inspection only.
     "rsl-rl-lib==5.4.2",
     "torch>=2.6",
     "torchvision>=0.21",
@@ -27,7 +20,6 @@ dependencies = [
     "onnxruntime>=1.29.0",
     "pillow>=11.2.0",
     "tensorboard>=2.16",
-    # Parse RobotConfig text with yaml.safe_load.
     "pyyaml>=6.0",
 ]
 
@@ -91,7 +83,6 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# Code conventions and project constraints: see AGENTS.md.
 [tool.ruff]
 line-length = 120
 target-version = "py311"

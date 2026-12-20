@@ -1,5 +1,3 @@
-"""Static slot routing negotiated with the authored terrain Worker."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,7 +10,6 @@ ATLAS_ID = "uerl.environment.authored_terrain_atlas"
 
 
 def atlas_columns(slot_count: int, width: int) -> tuple[int, ...]:
-    """Assign contiguous groups of slots to fixed terrain families."""
     return tuple(i * width // slot_count for i in range(slot_count))
 
 

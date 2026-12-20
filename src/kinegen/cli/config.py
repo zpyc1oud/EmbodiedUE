@@ -1,5 +1,3 @@
-"""Preview one resolved Task configuration without starting Unreal Engine."""
-
 from __future__ import annotations
 
 import argparse
@@ -10,7 +8,7 @@ from .boundary import guard, parse_overrides
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Resolve and print one UE-RL Task configuration without starting Unreal Engine."
+        description="Resolve and print one KineGen Task configuration without starting Unreal Engine."
     )
     parser.add_argument("--task", required=True, help="Registered Task ID.")
     parser.add_argument("--json", action="store_true", help="Print the complete resolved config as JSON.")

@@ -1,5 +1,3 @@
-"""Termination manager wrapping ``combine_termination_terms``."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -19,8 +17,6 @@ from .base import ManagerBase, ResettableTerm
 
 
 class TerminationManager(ManagerBase):
-    """Evaluate parameterized termination terms via the existing combiner."""
-
     def __init__(self, cfg: TerminationCfg, spec: RobotSpec) -> None:
         if not cfg.terms:
             raise ConfigError(

@@ -1,5 +1,3 @@
-"""Wire layout validation and compiled transfer plans for UEWorkerSession."""
-
 from __future__ import annotations
 
 import contextlib
@@ -26,8 +24,6 @@ NUMPY_DTYPES: dict[str, np.dtype[Any]] = {
 
 @dataclass(frozen=True, slots=True)
 class FieldPlan:
-    """Pre-resolved binary slice specification for zero-lookup batch encode/decode."""
-
     name: str
     offset: int
     byte_length: int
@@ -37,8 +33,6 @@ class FieldPlan:
 
 @dataclass(frozen=True, slots=True)
 class TransferPlans:
-    """Compiled decode/encode field plans for one committed layout set."""
-
     state_decode: dict[str, tuple[FieldPlan, ...]]
     meta_decode: dict[str, dict[str, FieldPlan]]
     step_encode: tuple[FieldPlan, ...]

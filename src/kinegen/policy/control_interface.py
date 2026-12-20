@@ -1,5 +1,3 @@
-"""Gameplay control-interface schema models for ``.onnx`` artifacts."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -26,8 +24,6 @@ _CONTROL_KINDS: Final[frozenset[str]] = frozenset({"planar_locomotion", "custom"
 
 @dataclass(frozen=True, slots=True)
 class ControlChannelSpec:
-    """Declarative specification for one external command input channel."""
-
     name: str
     width: int
     default_values: tuple[float, ...]
@@ -120,8 +116,6 @@ class ControlChannelSpec:
 
 @dataclass(frozen=True, slots=True)
 class LocomotionMapping:
-    """Index mapping from a planar locomotion control channel to forward/lateral/yaw axes."""
-
     channel: str
     forward_index: int
     yaw_rate_index: int
@@ -191,8 +185,6 @@ class LocomotionMapping:
 
 @dataclass(frozen=True, slots=True)
 class ControlInterface:
-    """Game-facing control interface contract carried by a policy artifact."""
-
     kind: Literal["planar_locomotion", "custom"]
     coordinate_frame: str = CONTROL_COORDINATE_FRAME
     channels: tuple[ControlChannelSpec, ...] = ()

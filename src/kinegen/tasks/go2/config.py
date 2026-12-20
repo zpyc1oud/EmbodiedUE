@@ -1,5 +1,3 @@
-"""Unitree Go2 locomotion settings."""
-
 from __future__ import annotations
 
 import math
@@ -13,8 +11,6 @@ SCAN = HeightMap().resolve("height_map")
 
 @dataclass(frozen=True, slots=True)
 class Go2CommandConfig:
-    """Isaac-Lab-matched uniform planar velocity and heading command settings."""
-
     lin_vel_x_min: float = -1.0
     lin_vel_x_max: float = 1.0
     lin_vel_y_min: float = -1.0
@@ -31,8 +27,6 @@ class Go2CommandConfig:
 
 @dataclass(frozen=True, slots=True)
 class Go2ObservationNoiseConfig:
-    """Training-only additive uniform noise amplitudes matching Isaac Lab Go2."""
-
     lin_vel_b: float = 0.1
     ang_vel_b: float = 0.2
     gravity_b: float = 0.05
@@ -43,8 +37,6 @@ class Go2ObservationNoiseConfig:
 
 @dataclass(frozen=True, slots=True)
 class Go2EventConfig:
-    """Training-only startup friction."""
-
     static_friction_min: float = 0.8
     static_friction_max: float = 0.8
     dynamic_friction_min: float = 0.6
@@ -53,8 +45,6 @@ class Go2EventConfig:
 
 @dataclass(frozen=True, slots=True)
 class Go2RewardConfig:
-    """Isaac-Lab-matched Go2 locomotion reward weights (rates per second)."""
-
     track_lin_vel_xy_exp: float = 1.5
     track_ang_vel_z_exp: float = 0.75
     tracking_std: float = 0.5
@@ -69,8 +59,6 @@ class Go2RewardConfig:
 
 @dataclass(frozen=True, slots=True)
 class Go2TaskConfig(DirectTaskConfig):
-    """Hold Go2 locomotion reward, command, noise, event, and termination config."""
-
     rough: bool = False
     max_episode_steps: int = 0
     max_episode_duration_s: float | None = 20.0

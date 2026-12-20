@@ -1,5 +1,3 @@
-"""Expose product Direct Tasks."""
-
 from .cartpole import CartPoleTaskConfig
 from .phantomx import (
     PhantomXTask,

@@ -1,10 +1,3 @@
-"""Reference deploy inference: our plans + onnxruntime (no training imports).
-
-Used for cross-language deploy parity and offline analysis. Not used on the
-training or UE product path. Requires the ``onnxruntime`` package (declared in
-``[dependency-groups] dev``).
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -54,12 +47,6 @@ def _as_batch1(values: Mapping[str, Any]) -> dict[str, torch.Tensor]:
 
 
 class ReferencePolicyRunner:
-    """Artifact reference: PlanExecutor + ActionPlanExecutor + onnxruntime.
-
-    Tracks ``previous_action`` as raw policy output (same as UE controller).
-    Does not import ``kinegen.training``.
-    """
-
     def __init__(self, artifact: PolicyArtifact) -> None:
         artifact.validate()
         command_channels = _command_channels_from_plan(artifact.observation_plan.ops)

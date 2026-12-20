@@ -1,5 +1,3 @@
-"""Describe the Task paths known to be available before a run starts."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,8 +10,6 @@ CapabilityOperation = Literal["train", "evaluate", "export"]
 
 
 class CapabilityStatus(StrEnum):
-    """Report only what the Direct Task contract can establish safely."""
-
     SUPPORTED = "supported"
     UNSUPPORTED = "unsupported"
     UNKNOWN = "unknown"
@@ -21,16 +17,12 @@ class CapabilityStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TaskCapability:
-    """One operation status and the reason it cannot be confirmed, if any."""
-
     status: CapabilityStatus
     reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class TaskCapabilities:
-    """Stable preflight result for training, evaluation, and artifact export."""
-
     train: TaskCapability
     evaluate: TaskCapability
     export: TaskCapability

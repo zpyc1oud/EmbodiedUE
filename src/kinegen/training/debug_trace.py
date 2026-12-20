@@ -1,5 +1,3 @@
-"""Stream bounded all-Slot training evidence as YAML documents."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -25,8 +23,6 @@ def tensor_values(value: Any) -> Any:
 
 
 class TrainingDebugRecorder:
-    """Persist each event separately; never retain the Run's trajectories in RAM."""
-
     def __init__(self, path: Path, *, max_steps: int, metadata: Mapping[str, object]) -> None:
         if max_steps < 1:
             raise ValueError("debug max_steps must be positive")

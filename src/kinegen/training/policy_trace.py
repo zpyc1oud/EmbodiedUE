@@ -1,5 +1,3 @@
-"""Task-side YAML traces and conservative Task/UE policy-frame comparisons."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -20,8 +18,6 @@ from .policy_trace_compare import (
 
 
 class TaskPolicyTraceRecorder:
-    """Collect one-Slot DirectEnv rows and write a project YAML trace on finish."""
-
     def __init__(
         self,
         path: Path,

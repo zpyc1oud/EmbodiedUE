@@ -1,5 +1,3 @@
-"""Resolve training choices before starting a Worker or loading the learning runtime."""
-
 from __future__ import annotations
 
 import math

@@ -1,11 +1,3 @@
-"""Two-phase action manager: process once per control step, re-apply per physics frame.
-
-``process`` evaluates the compiled action plan and caches the physical command.
-``applied`` returns that cached batch without re-evaluating the plan — matching
-the UE provider contract of re-applying the same command each physics substep
-rather than recomputing it.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -24,8 +16,6 @@ from .base import ManagerBase
 
 
 class ActionManager(ManagerBase):
-    """Cache decoded commands only; scoring terms read raw actions from StepContext."""
-
     def __init__(self, cfg: ActionCfg, spec: RobotSpec) -> None:
         self._term_names: list[str] = list(cfg.terms.keys())
         self._term_cfgs: dict[str, ActionTermCfg] = dict(cfg.terms)

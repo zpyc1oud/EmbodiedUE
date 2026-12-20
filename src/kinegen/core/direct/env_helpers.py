@@ -1,5 +1,3 @@
-"""Pure tensor and tracing helpers for Direct environment orchestration."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

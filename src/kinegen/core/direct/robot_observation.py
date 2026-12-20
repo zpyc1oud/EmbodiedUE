@@ -1,5 +1,3 @@
-"""Build the indexed RobotSpec observation descriptors for schema negotiation."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -18,8 +16,6 @@ ROBOT_CONTACT_OBSERVATION_FRAME = "coordinate-free"
 
 @dataclass(frozen=True, slots=True)
 class ObservationShapeTable:
-    """Hold UE-published shapes keyed by the closed Robot observation type."""
-
     shapes: Mapping[ObsType, tuple[int, ...]]
 
     def __post_init__(self) -> None:

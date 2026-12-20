@@ -1,10 +1,3 @@
-"""Provide the byte-transport layer for the synchronous U4 Bridge session.
-
-This module owns the transport abstraction and its TCP implementation. It has no
-dependency on the Bridge protocol state machine; the session drives it through
-the public ``Transport`` surface only.
-"""
-
 from __future__ import annotations
 
 import socket
@@ -14,13 +7,6 @@ from typing import Protocol, runtime_checkable
 
 
 class Transport(Protocol):
-    """Provide the byte operations required by the synchronous client.
-
-    Implementations must preserve byte order and surface ambiguous transport
-    failures to the owning session; the session does not retry an in-flight
-    request.
-    """
-
     def sendall(self, data: bytes) -> None:
         pass
 
@@ -32,15 +18,11 @@ class Transport(Protocol):
 
 
 class BridgeTransportFactory(Protocol):
-    """Create a connected transport for the session."""
-
     def __call__(self, host: str, port: int, timeout_s: float) -> Transport:
         pass
 
 
 class SocketTransport:
-    """Adapt one TCP socket to the Bridge transport protocol."""
-
     def __init__(self, sock: socket.socket) -> None:
         self._socket = sock
 
@@ -110,8 +92,6 @@ def default_transport_factory(request_timeout_s: float) -> BridgeTransportFactor
 
 @runtime_checkable
 class DeadlineTransport(Protocol):
-    """Optional transport capability supporting absolute exchange deadlines."""
-
     def set_deadline(self, deadline: float) -> None: ...
 
 

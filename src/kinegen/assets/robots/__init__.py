@@ -1,5 +1,3 @@
-"""Registry for the built-in Python-owned Robot asset declarations."""
-
 from __future__ import annotations
 
 from types import MappingProxyType

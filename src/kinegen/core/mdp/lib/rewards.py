@@ -1,10 +1,3 @@
-"""Task-agnostic reward term functions.
-
-Unlike observation operators, reward terms are **not** constrained to the
-cross-language operator set: they may use arbitrary PyTorch math. They never
-enter the deploy/export path, so there is no parity corpus for these functions.
-"""
-
 from __future__ import annotations
 
 import math
@@ -306,13 +299,6 @@ def feet_slide(
 
 
 class FeetAirTime:
-    """Stateful reward for feet air time on first ground contact (Isaac Lab ``feet_air_time``).
-
-    Accumulates per-Slot, per-foot air time in Python from ``contact`` /
-    ``contact_force`` and ``ctx.transition_dt``, supporting sparse ``slot_ids``
-    and per-Slot ``reset(mask)`` driven by ``RewardManager.reset``.
-    """
-
     def __init__(self, *, batch_size: int | None = None) -> None:
         self._batch_size = batch_size
         self._current_air_time: torch.Tensor | None = None

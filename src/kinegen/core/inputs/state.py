@@ -1,5 +1,3 @@
-"""Select existing host state without changing its physical interpretation."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -10,8 +8,6 @@ from .contracts import InputField, InputSpec, ResolvedInput
 
 
 class StateInputFactory:
-    """Resolve fields against a host's catalog; register per catalog, not globally."""
-
     provider_id = "uerl.state"
     version = 1
 

@@ -1,5 +1,3 @@
-"""Canonicalize, hash, and strictly decode U4 control-plane JSON."""
-
 from __future__ import annotations
 
 import hashlib

@@ -1,35 +1,3 @@
-"""Closed operator registry for observation/action plan evaluation.
-
-Source vs transform operators
------------------------------
-*Source* ops (``select``, ``command``, ``control_frame_dt``,
-``previous_action``, ``policy_action``)
-need ``PlanInputs`` (raw state, commands, previous/current action). The
-registry stores arity, param rules, and width policy; ``evaluate`` is a
-sentinel. The executor specializes them.
-
-*Transform* ops (``concat``, ``slice``, ``rotate_inverse``, ``projected_gravity``,
-``joint_pos_rel``, ``scale``, ``offset``, ``clip``, …) are pure tensor
-functions: ``evaluate(args, params)`` with no access to ``PlanInputs``.
-
-Quaternion convention
----------------------
-Plan-layer quaternions are **xyzw** (matching robot ``body_pose`` unit
-``m,quat_xyzw``). Never treat plan quats as wxyz.
-
-Stable ``ConfigError.code`` values:
-
-+---------------------+----------------------------------------------+
-| code                | meaning                                      |
-+=====================+==============================================+
-| ``OP_DUPLICATE``    | ``register_operator`` name already present   |
-| ``OP_UNKNOWN``      | ``require_operator`` name not registered     |
-| ``OP_ARITY``        | plan op arity does not match the spec        |
-| ``OP_PARAM``        | required param missing or wrong type         |
-| ``OP_WIDTH``        | declared width disagrees with derived/actual |
-+---------------------+----------------------------------------------+
-"""
-
 from __future__ import annotations
 
 import math
@@ -52,8 +20,6 @@ EvaluateFn = Callable[[Sequence[torch.Tensor], Mapping[str, ParamValue]], torch.
 
 @dataclass(frozen=True, slots=True)
 class OperatorSpec:
-    """One registered plan operator."""
-
     name: str
     arity: int
     output_width: OutputWidthFn

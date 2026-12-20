@@ -1,5 +1,3 @@
-"""PhantomX velocity tracking on the authored Go2 rough terrain map."""
-
 import math
 from collections.abc import Mapping
 from dataclasses import replace

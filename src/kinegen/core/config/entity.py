@@ -1,5 +1,3 @@
-"""Resolve robot joint/body subsets from names or regex patterns."""
-
 from __future__ import annotations
 
 import re
@@ -69,13 +67,6 @@ def match_names(
 
 @configspec
 class RobotEntityCfg:
-    """Select robot joints and bodies by name or regex; bind at assemble time.
-
-    Call ``resolve(spec)`` against a reflected ``RobotSpec`` before reading
-    derived ids or plan field names. A pattern that matches nothing fails in
-    ``resolve`` — empty selections are never returned silently.
-    """
-
     joint_names: str | tuple[str, ...] | None = None
     body_names: str | tuple[str, ...] | None = None
     preserve_order: bool = False

@@ -1,5 +1,3 @@
-"""Common base contracts shared by all MDP managers and stateful manager terms."""
-
 from __future__ import annotations
 
 import re
@@ -18,19 +16,10 @@ class _HasTermCfg(Protocol):
 
 @runtime_checkable
 class ResettableTerm(Protocol):
-    """Protocol for stateful manager terms that expose a ``reset`` method."""
-
     def reset(self, *args: Any, **kwargs: Any) -> Any: ...
 
 
 class ManagerTermBase(ABC):
-    """Base class for stateful MDP manager terms.
-
-    Matches Isaac Lab's ``ManagerTermBase`` contract: stateless terms remain
-    plain callables, while stateful terms inherit from ``ManagerTermBase`` and
-    implement ``__call__`` (and optionally ``reset`` / ``serialize``).
-    """
-
     def reset(self, *args: Any, **kwargs: Any) -> dict[str, Any] | None:
         del args, kwargs
         return None
@@ -47,8 +36,6 @@ class ManagerTermBase(ABC):
 
 
 class ManagerBase(ABC):
-    """Abstract base class unifying term introspection, lookup, and reset across MDP managers."""
-
     @property
     @abstractmethod
     def active_terms(self) -> list[str] | dict[str, list[str]]:

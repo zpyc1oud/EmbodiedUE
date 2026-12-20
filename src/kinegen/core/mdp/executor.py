@@ -1,39 +1,3 @@
-"""Python observation/action plan executor over the closed operator registry.
-
-Source vs transform (see also ``operators`` module docstring):
-* Source ops are specialized here against ``PlanInputs``.
-* Transform ops call ``OperatorSpec.evaluate`` uniformly.
-
-``ActionPlanExecutor`` reuses the same registry, Compile checks, and op
-evaluation loop as ``PlanExecutor`` — only the input channel
-(``policy_action``) and output mapping (``command_fields`` →
-``PhysicalCommandBatch``) differ.
-
-Stable ``ConfigError.code`` values (in addition to operator codes):
-
-+----------------------------+-----------------------------------------------+
-| code                       | meaning                                       |
-+============================+===============================================+
-| ``OP_MISSING_FIELD``       | ``select`` field absent from ``raw_state``    |
-| ``OP_MISSING_CHANNEL``     | ``command`` channel absent from inputs        |
-| ``OP_MISSING_PREVIOUS``    | ``previous_action`` required but not supplied |
-| ``OP_MISSING_POLICY``      | ``policy_action`` required but not supplied   |
-| ``OP_MISSING_DT``          | ``control_frame_dt`` required but not supplied|
-| ``OP_INVALID_DT``          | ``control_frame_dt`` is non-finite/non-positive|
-| ``OP_BATCH``               | batch dimension disagrees across op outputs   |
-| ``OP_WIDTH``               | declared width disagrees with actual tensor   |
-+----------------------------+-----------------------------------------------+
-
-Error timing for ``command``:
-* **Compile** (``PlanExecutor`` construction): plan width vs ``command_channels``
-  (``channels()``) declaration.
-* **Execute**: channel key absent from ``PlanInputs.commands`` (no silent zero-fill).
-
-Error timing for action ``command_fields``:
-* **Compile** (``ActionPlanExecutor`` construction): produced slot width vs
-  ``command_channels`` physical-command declaration.
-"""
-
 from __future__ import annotations
 
 import math
@@ -86,8 +50,6 @@ class _CompiledOp:
 
 @dataclass(frozen=True, slots=True)
 class PlanInputs:
-    """Runtime inputs consumed by source operators."""
-
     raw_state: Mapping[str, torch.Tensor]
     commands: Mapping[str, torch.Tensor] = field(default_factory=_empty_mapping)
     previous_action: torch.Tensor | None = None
@@ -103,8 +65,6 @@ class PlanInputs:
 
 
 class PlanExecutor:
-    """Compile an ``ObservationPlan`` once; evaluate it against ``PlanInputs``."""
-
     def __init__(
         self,
         plan: ObservationPlan,
@@ -180,11 +140,6 @@ class PlanExecutor:
 
 
 class ActionPlanExecutor:
-    """Compile an ``ActionPlan`` once; map policy actions to physical commands.
-
-    Reuses the same operator registry and evaluation loop as ``PlanExecutor``.
-    """
-
     def __init__(
         self,
         plan: ActionPlan,

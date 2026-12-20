@@ -1,5 +1,3 @@
-"""Single-file ONNX policies with a versioned deployment contract."""
-
 from __future__ import annotations
 
 import json
@@ -81,7 +79,6 @@ _JSON_KEYS: Final[frozenset[str]] = frozenset(
 
 
 def _action_columns(plan: ActionPlan, runtime: RobotRuntime) -> list[dict[str, Any]]:
-    """Bind every flattened target to its joint, named output and raw policy column."""
     producers = {op.output: op for op in plan.ops}
     count = sum(producers[name].width for name in plan.command_fields)
     if count != len(runtime.actuators):
@@ -158,8 +155,6 @@ def _check_action_columns(value: object, plan: ActionPlan, runtime: RobotRuntime
 
 @dataclass(frozen=True, slots=True)
 class PolicyArtifact:
-    """Immutable policy artifact: plans, timing, ONNX bytes, and metadata."""
-
     format_version: int
     task_id: str
     robot_id: str

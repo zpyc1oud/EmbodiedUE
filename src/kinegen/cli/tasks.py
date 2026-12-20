@@ -1,5 +1,3 @@
-"""List the explicitly supported Tasks without starting Unreal Engine."""
-
 from __future__ import annotations
 
 import argparse
@@ -9,7 +7,7 @@ from .boundary import guard
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="List registered UE-RL Tasks.")
+    parser = argparse.ArgumentParser(description="List registered KineGen Tasks.")
     parser.add_argument("--filter", help="Case-insensitive text filter over Task, robot, or environment IDs.")
     parser.add_argument("--json", action="store_true", help="Print stable JSON instead of a table.")
     return parser

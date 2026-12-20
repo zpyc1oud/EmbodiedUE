@@ -1,5 +1,3 @@
-"""Define PhantomX command progression behind the generic curriculum seam."""
-
 from __future__ import annotations
 
 from collections import deque
@@ -12,8 +10,6 @@ from .config import PhantomXCommandConfig, PhantomXCurriculumConfig
 
 
 class PhantomXCommandCurriculum(CurriculumTerm):
-    """Promote new episodes from straight walking to one commanded turn."""
-
     def __init__(
         self,
         curriculum: PhantomXCurriculumConfig,
