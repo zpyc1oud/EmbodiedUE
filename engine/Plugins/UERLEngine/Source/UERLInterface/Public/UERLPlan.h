@@ -4,13 +4,6 @@
 
 class FJsonObject;
 
-/**
- * Hold typed plan operator parameters.
- *
- * Numbers (including JSON bools as 0/1) land in Scalars; numeric arrays in
- * Vectors; strings in Strings. Compile-time operator checks live in later
- * tickets — this type only carries JSON data.
- */
 struct FUERLPlanParams
 {
 	TMap<FName, double> Scalars;
@@ -25,7 +18,6 @@ struct FUERLPlanParams
 	}
 };
 
-/** One operator node before compile-time slot-index resolution. */
 struct FUERLPlanOp
 {
 	FName Op;
@@ -35,7 +27,6 @@ struct FUERLPlanOp
 	FUERLPlanParams Params;
 };
 
-/** Versioned observation plan (data only). */
 struct FUERLObservationPlan
 {
 	int32 PlanVersion = 1;
@@ -49,7 +40,6 @@ struct FUERLObservationPlan
 	UERLINTERFACE_API bool Validate(FString& OutError) const;
 };
 
-/** Versioned action plan (data only). */
 struct FUERLActionPlan
 {
 	int32 PlanVersion = 1;

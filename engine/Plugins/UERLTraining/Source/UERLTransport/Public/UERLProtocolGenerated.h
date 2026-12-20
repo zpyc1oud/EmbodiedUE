@@ -7,7 +7,6 @@
 
 namespace UERLProtocol
 {
-	/** Define protocol constants and payload limits for the SocketBridge frame boundary. */
 	constexpr uint32 Magic = 0x5545524C;
 	constexpr uint16 Major = 2;
 	constexpr uint16 Minor = 0;
@@ -15,7 +14,6 @@ namespace UERLProtocol
 	constexpr uint32 MaxControlPayloadBytes = 1048576;
 	constexpr uint32 MaxDataPayloadBytes = 67108864;
 
-	/** Identify the payload semantics carried by a frame. */
 	enum class EMessage : uint16
 	{
 		Hello = 0x0001,
@@ -29,7 +27,6 @@ namespace UERLProtocol
 		Event = 0x0103,
 	};
 
-	/** Identify the direction and transaction flags carried by a frame. */
 	enum EFlags : uint16
 	{
 		Request = 0x0001,
@@ -40,7 +37,6 @@ namespace UERLProtocol
 
 	constexpr uint16 KnownFlags = Request | Response | Error | MoreFrames;
 
-	/** Return whether a message opcode is defined by the protocol schema. */
 	constexpr bool IsKnownMessage(EMessage Message)
 	{
 		switch (Message)
@@ -60,7 +56,6 @@ namespace UERLProtocol
 		}
 	}
 
-	/** Return whether a message uses the control-plane payload limit. */
 	constexpr bool IsControlMessage(EMessage Message)
 	{
 		switch (Message)
@@ -78,7 +73,6 @@ namespace UERLProtocol
 	}
 }
 
-/** Define stable Worker error categories returned through the Bridge seam. */
 namespace UERLBridgeError
 {
 	constexpr int32 Ok = 0;

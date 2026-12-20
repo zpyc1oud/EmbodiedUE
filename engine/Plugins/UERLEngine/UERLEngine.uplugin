@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1.0",
 	"FriendlyName": "KineGen (UERLEngine)",
-	"Description": "UE RL Engine runtime: interfaces, providers, registered robot physics, policy inference, and editor tools.",
+	"Description": "KineGen runtime: interfaces, providers, registered robot physics, policy inference, and editor tools.",
 	"Category": "AI",
 	"CreatedBy": "KineGen Contributors",
 	"CreatedByURL": "https://github.com/zpyc1oud/KineGen",

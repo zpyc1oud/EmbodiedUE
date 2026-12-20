@@ -137,22 +137,17 @@ public:
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 
-	/** Parse stored .onnx bytes through FUERLPolicyArtifact. */
 	bool LoadArtifact(FUERLPolicyArtifact& OutArtifact, FString& OutError) const;
 
-	/** Replace stored .onnx bytes and refresh Overview and UE-unit defaults atomically. */
 	bool SetImportedBytes(TConstArrayView<uint8> Bytes, FString& OutError);
 
-	/** Validate TargetMesh against the artifact's reflected PhysicsAsset topology. */
 	bool ValidateTargetMesh(FString& OutError) const;
 
-	/** Validate an arbitrary candidate mesh against a parsed artifact without mutating the asset. */
 	static bool ValidateCandidateMesh(
 		const FUERLPolicyArtifact& ParsedArtifact,
 		USkeletalMesh* CandidateMesh,
 		FString& OutError);
 
-	/** Validate bytes and TargetMesh together with actionable editor diagnostics. */
 	bool ValidateForDeployment(FString& OutError) const;
 
 #if WITH_EDITOR

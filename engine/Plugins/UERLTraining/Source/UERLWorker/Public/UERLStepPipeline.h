@@ -39,35 +39,21 @@ public:
 	UUERLStepPipeline();
 	~UUERLStepPipeline();
 
-	/** Report whether this World is eligible for Worker pipeline creation. */
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	/** Bind the pipeline to the World and run startup diagnostics. */
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
-	/** Unregister physics ticks and release the bound World. */
 	virtual void Deinitialize() override;
 
-	/** Report whether this pipeline supports the supplied World type. */
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
-	/** Register physics hooks for the active Worker World. */
 	bool ActivateForWorker();
-	/** Remove physics hooks from the Worker World. */
 	void DeactivateForWorker();
 
-	/** Run the pre-physics request pump for the current frame. */
 	void OnPrePhysics();
-	/** Run the post-physics completion and diagnostics hook. */
 	void OnPostPhysics();
-	/** Return whether the pipeline has a valid bound World. */
 	bool IsReady() const { return bReady; }
-	/** Return whether startup fixed-step checks passed. */
 	bool DidStartupGatePass() const { return bGatePassed; }
-	/** Return the startup diagnostic when the gate failed. */
 	const FString& GetGateFailure() const { return GateFailure; }
-	/** Return the World currently bound to this pipeline. */
 	UWorld* GetBoundWorld() const { return BoundWorld.Get(); }
-	/** Validate that the requested fixed-step delta matches the World. */
 	bool ValidateRequestedPhysics(double PhysicsDt, FString& OutError) const;
-	/** Capture the solver baseline used by fixed-step diagnostics. */
 	bool CaptureSolverBaseline(FString& OutError);
 
 private:
@@ -98,6 +84,5 @@ private:
 	int64 CompletedSteps = 0;
 	int32 PendingBatchFrames = 0;
 
-	/** Viewport-only observation layer; never constructed in headless sessions. */
 	TUniquePtr<FUERLViewportObserver> ViewportObserver;
 };

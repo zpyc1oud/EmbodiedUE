@@ -2,11 +2,9 @@
 
 #include "UERLInputProvider.h"
 
-/** Resolve effective specifications and check persisted numeric meaning before creating instances. */
 UERLPROVIDER_API bool ResolveUERLHostInputs(TArray<FUERLResolvedInput>& Inputs,
 	const TArray<FUERLFieldDescriptor>& HostFields, FString& OutError);
 
-/** Share selected-field routing and completed-window publication between Worker and game hosts. */
 class UERLPROVIDER_API FUERLHostInputs
 {
 public:
