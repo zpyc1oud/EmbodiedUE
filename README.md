@@ -61,7 +61,7 @@ Training and deployment meet only at the `.onnx` file, so the Python training st
 
 ## QuickStart
 
-**Requirements:** Windows x64 with the C++ build tools for Unreal Engine 5.8, Unreal Engine 5.8 (synchronous Chaos), Git LFS, and [`uv`](https://docs.astral.sh/uv/). CUDA 12.8 drivers are optional for GPU training (`--extra cu128`).
+Requirements: Windows x64 with the C++ build tools for Unreal Engine 5.8, Unreal Engine 5.8 (synchronous Chaos), Git LFS, and [`uv`](https://docs.astral.sh/uv/). CUDA 12.8 drivers are optional for GPU training (`--extra cu128`).
 
 In PowerShell, clone the repository and build the editor target. If you already have a checkout, start with `git lfs pull`.
 
@@ -135,7 +135,7 @@ uv run kinegen export --run $run --output "$run/phantomx.onnx"
 
 Verify the exported file in QuickStart first, then package:
 
-1. Choose **Tools → KineGen (UERL) → Import ONNX Policy…** and select `phantomx.onnx`. Open the new policy asset in `/Game/Policies`, set **Target Mesh**, and save. Dragging an ONNX file into the Content Browser uses Unreal’s generic importer.
+1. Choose **Tools > KineGen (UERL) > Import ONNX Policy...** and select `phantomx.onnx`. Open the new policy asset in `/Game/Policies`, set **Target Mesh**, and save. Dragging an ONNX file into the Content Browser uses Unreal's generic importer.
 2. In `L_UERLQuickStart`, select the robot, assign the imported **Policy Asset** on its **Physical Control** component, and save the asset and the map.
 3. In **Project Settings > Engine > Physics**, turn off **Tick Physics Async**, turn on **Substepping**, and set **Max Substep Delta Time** to `0.005` seconds or lower for PhantomX.
 4. Run `UERL.CheckProject` in the Editor console to confirm the project physics settings.

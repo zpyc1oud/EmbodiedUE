@@ -135,7 +135,7 @@ uv run kinegen export --run $run --output "$run/phantomx.onnx"
 
 先在 QuickStart 中验证导出的文件，再打包：
 
-1. 选择 **Tools → KineGen (UERL) → Import ONNX Policy…**，打开 `phantomx.onnx`。在 `/Game/Policies` 中打开生成的策略资产，设置 **Target Mesh** 后保存。直接拖入内容浏览器走的是 Unreal 通用 ONNX 导入流程。
+1. 选择 **Tools > KineGen (UERL) > Import ONNX Policy...**，打开 `phantomx.onnx`。在 `/Game/Policies` 中打开生成的策略资产，设置 **Target Mesh** 后保存。直接拖入内容浏览器走的是 Unreal 通用 ONNX 导入流程。
 2. 在 `L_UERLQuickStart` 中选中机器人，在其 **Physical Control** 组件上指定导入的 **Policy Asset**，保存资产和地图。
 3. 在 **Project Settings > Engine > Physics** 中关闭 **Tick Physics Async**，开启 **Substepping**，PhantomX 的 **Max Substep Delta Time** 设为 `0.005` 秒或更小。
 4. 在编辑器控制台运行 `UERL.CheckProject` 确认项目物理设置。
