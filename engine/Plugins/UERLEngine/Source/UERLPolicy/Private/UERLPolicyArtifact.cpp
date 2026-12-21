@@ -904,72 +904,170 @@ namespace
 		{
 			return ArtifactFail(OutError, TEXT("frame_layout state fields must match observation_plan.state_requirements in order"));
 		}
-		TArray<FName> ExpectedCommands;
-		bool bPlanHasPrevAction = false;
-		bool bPlanHasControlDt = false;
-		TMap<FName, double> ExpectedPhaseFreqs;
+		TMap<FName, int32> SelectWidths;
 		for (const FUERLPlanOp& Op : ObsPlan.Ops)
 		{
-			if (Op.Op == FName(TEXT("command")))
+			if (Op.Op == FName(TEXT("select")))
 			{
-				if (const FString* Ch = Op.Params.Strings.Find(FName(TEXT("channel"))))
+				if (const FString* FieldStr = Op.Params.Strings.Find(FName(TEXT("field"))))
 				{
-					ExpectedCommands.AddUnique(FName(**Ch));
+					SelectWidths.Add(FName(**FieldStr), Op.Width);
 				}
 			}
-			else if (Op.Op == FName(TEXT("previous_action")))
+		}
+		TArray<FUERLFrameSlot> ExpectedSlots;
+		int32 CanonicalOffset = 0;
+		for (const FName& Field : ObsPlan.StateRequirements)
+		{
+			const int32* WidthPtr = SelectWidths.Find(Field);
+			if (WidthPtr == nullptr)
 			{
-				bPlanHasPrevAction = true;
+				continue;
 			}
-			else if (Op.Op == FName(TEXT("control_frame_dt")))
+			FUERLFrameSlot Expected;
+			Expected.Name = Field;
+			Expected.Kind = EUERLFrameSlotKind::State;
+			Expected.Offset = CanonicalOffset;
+			Expected.Width = *WidthPtr;
+			Expected.Source = Field;
+			ExpectedSlots.Add(Expected);
+			CanonicalOffset += Expected.Width;
+		}
+		TSet<FName> SeenCmdChannels;
+		for (const FUERLPlanOp& Op : ObsPlan.Ops)
+		{
+			if (Op.Op != FName(TEXT("command")))
 			{
-				bPlanHasControlDt = true;
+				continue;
 			}
-			else if (Op.Op == FName(TEXT("phase_clock")))
+			const FString* ChannelStr = Op.Params.Strings.Find(FName(TEXT("channel")));
+			if (ChannelStr == nullptr || ChannelStr->IsEmpty())
 			{
-				const double* FreqPtr = Op.Params.Scalars.Find(FName(TEXT("frequency_hz")));
-				const double Freq = (FreqPtr != nullptr) ? *FreqPtr : 1.0;
-				ExpectedPhaseFreqs.Add(Op.Output, Freq);
+				continue;
+			}
+			const FName ChannelName(**ChannelStr);
+			if (SeenCmdChannels.Contains(ChannelName))
+			{
+				continue;
+			}
+			SeenCmdChannels.Add(ChannelName);
+			FUERLFrameSlot Expected;
+			Expected.Name = FName(*FString::Printf(TEXT("command:%s"), **ChannelStr));
+			Expected.Kind = EUERLFrameSlotKind::Command;
+			Expected.Offset = CanonicalOffset;
+			Expected.Width = Op.Width;
+			Expected.Source = ChannelName;
+			ExpectedSlots.Add(Expected);
+			CanonicalOffset += Expected.Width;
+		}
+		bool bUsesPrevAction = false;
+		for (const FUERLPlanOp& Op : ObsPlan.Ops)
+		{
+			if (Op.Op == FName(TEXT("previous_action")))
+			{
+				bUsesPrevAction = true;
+				break;
 			}
 		}
-		TArray<FName> SeenCommands;
-		bool bLayoutHasPrevAction = false;
-		bool bLayoutHasControlDt = false;
-		int32 SeenPhaseSlots = 0;
-		for (const FUERLFrameSlot& Slot : OutSlots)
+		if (!bUsesPrevAction)
 		{
-			if (Slot.Kind == EUERLFrameSlotKind::Command)
+			for (const FUERLPlanOp& Op : ActPlan.Ops)
 			{
-				SeenCommands.Add(Slot.Source);
-			}
-			else if (Slot.Kind == EUERLFrameSlotKind::PreviousAction)
-			{
-				bLayoutHasPrevAction = true;
-			}
-			else if (Slot.Kind == EUERLFrameSlotKind::ControlFrameDt)
-			{
-				bLayoutHasControlDt = true;
-			}
-			else if (Slot.Kind == EUERLFrameSlotKind::PhaseClock)
-			{
-				const double* ExpectedFreq = ExpectedPhaseFreqs.Find(Slot.Source);
-				if (ExpectedFreq == nullptr || !FMath::IsNearlyEqual(Slot.FrequencyHz, *ExpectedFreq, 1e-9))
+				if (Op.Op == FName(TEXT("previous_action")))
 				{
-					return ArtifactFail(
-						OutError,
-						FString::Printf(
-							TEXT("frame_layout phase_clock '%s' frequency_hz disagrees with observation_plan"),
-							*Slot.Source.ToString()));
+					bUsesPrevAction = true;
+					break;
 				}
-				++SeenPhaseSlots;
 			}
 		}
-		if (SeenCommands != ExpectedCommands
-			|| bLayoutHasPrevAction != bPlanHasPrevAction
-			|| bLayoutHasControlDt != bPlanHasControlDt
-			|| SeenPhaseSlots != ExpectedPhaseFreqs.Num())
+		if (bUsesPrevAction)
 		{
-			return ArtifactFail(OutError, TEXT("frame_layout slots disagree with observation_plan"));
+			FUERLFrameSlot Expected;
+			Expected.Name = FName(TEXT("previous_action"));
+			Expected.Kind = EUERLFrameSlotKind::PreviousAction;
+			Expected.Offset = CanonicalOffset;
+			Expected.Width = ActPlan.PolicyWidth;
+			Expected.Source = FName(TEXT("previous_action"));
+			ExpectedSlots.Add(Expected);
+			CanonicalOffset += Expected.Width;
+		}
+		bool bUsesControlDt = false;
+		for (const FUERLPlanOp& Op : ObsPlan.Ops)
+		{
+			if (Op.Op == FName(TEXT("control_frame_dt")))
+			{
+				bUsesControlDt = true;
+				break;
+			}
+		}
+		if (bUsesControlDt)
+		{
+			FUERLFrameSlot Expected;
+			Expected.Name = FName(TEXT("control_frame_dt"));
+			Expected.Kind = EUERLFrameSlotKind::ControlFrameDt;
+			Expected.Offset = CanonicalOffset;
+			Expected.Width = 1;
+			Expected.Source = FName(TEXT("observation_dt_s"));
+			ExpectedSlots.Add(Expected);
+			CanonicalOffset += 1;
+		}
+		TArray<double> SeenPhaseFreqs;
+		for (const FUERLPlanOp& Op : ObsPlan.Ops)
+		{
+			if (Op.Op != FName(TEXT("phase_clock")))
+			{
+				continue;
+			}
+			const double* FreqPtr = Op.Params.Scalars.Find(FName(TEXT("frequency_hz")));
+			if (FreqPtr == nullptr || !FMath::IsFinite(*FreqPtr) || *FreqPtr <= 0.0)
+			{
+				return ArtifactFail(OutError, TEXT("observation_plan phase_clock op missing valid frequency_hz"));
+			}
+			const double Freq = *FreqPtr;
+			if (!SeenPhaseFreqs.Contains(Freq))
+			{
+				const int32 PhaseIdx = SeenPhaseFreqs.Num();
+				SeenPhaseFreqs.Add(Freq);
+				FUERLFrameSlot Expected;
+				Expected.Name = FName(*FString::Printf(TEXT("phase_clock:%d"), PhaseIdx));
+				Expected.Kind = EUERLFrameSlotKind::PhaseClock;
+				Expected.Offset = CanonicalOffset;
+				Expected.Width = 2;
+				Expected.Source = FName(TEXT("episode_elapsed_s"));
+				Expected.FrequencyHz = Freq;
+				ExpectedSlots.Add(Expected);
+				CanonicalOffset += 2;
+			}
+		}
+		if (OutSlots.Num() != ExpectedSlots.Num())
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("frame_layout slot count %d != expected canonical count %d"),
+					OutSlots.Num(),
+					ExpectedSlots.Num()));
+		}
+		for (int32 SlotIdx = 0; SlotIdx < ExpectedSlots.Num(); ++SlotIdx)
+		{
+			const FUERLFrameSlot& Actual = OutSlots[SlotIdx];
+			const FUERLFrameSlot& Expected = ExpectedSlots[SlotIdx];
+			if (Actual.Kind != Expected.Kind
+				|| Actual.Name != Expected.Name
+				|| Actual.Source != Expected.Source
+				|| Actual.Width != Expected.Width
+				|| Actual.Offset != Expected.Offset
+				|| (Expected.Kind == EUERLFrameSlotKind::PhaseClock
+					&& !FMath::IsNearlyEqual(Actual.FrequencyHz, Expected.FrequencyHz, 1e-9)))
+			{
+				return ArtifactFail(
+					OutError,
+					FString::Printf(
+						TEXT("frame_layout[%d] ('%s') disagrees with canonical observation_plan layout (expected '%s')"),
+						SlotIdx,
+						*Actual.Name.ToString(),
+						*Expected.Name.ToString()));
+			}
 		}
 		OutFrameWidth = ExpectedOffset;
 		return true;

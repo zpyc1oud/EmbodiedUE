@@ -175,13 +175,12 @@ namespace
 					|| ResolvedDims[1] != static_cast<uint32>(OutWidths[OutIdx])
 					|| ResolvedShape.Volume() != static_cast<uint64>(OutWidths[OutIdx]))
 				{
+					const FString ShapeError = FString::Printf(
+						TEXT("resolved output tensor '%s' shape disagrees with expected [1, %d] float32 buffer"),
+						*OutputDescs[OutIdx].GetName(),
+						OutWidths[OutIdx]);
 					Reset();
-					return PolicyNetworkFail(
-						OutError,
-						FString::Printf(
-							TEXT("resolved output tensor '%s' shape disagrees with expected [1, %d] float32 buffer"),
-							*OutputDescs[OutIdx].GetName(),
-							OutWidths[OutIdx]));
+					return PolicyNetworkFail(OutError, ShapeError);
 				}
 			}
 			PolicyActionOutIdx = ActionIdx;

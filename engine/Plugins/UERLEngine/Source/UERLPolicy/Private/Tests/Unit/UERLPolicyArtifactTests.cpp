@@ -1125,6 +1125,31 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 				Ops.Add(MakeShared<FJsonValueObject>(CmdOp));
 				(*ObsObj)->SetArrayField(TEXT("ops"), Ops);
 			}
+			const TArray<TSharedPtr<FJsonValue>>* ExistingLayout = nullptr;
+			if (Root->TryGetArrayField(TEXT("frame_layout"), ExistingLayout) && ExistingLayout != nullptr)
+			{
+				TArray<TSharedPtr<FJsonValue>> Layout = *ExistingLayout;
+				int32 NextOffset = 0;
+				for (const TSharedPtr<FJsonValue>& Entry : Layout)
+				{
+					const TSharedPtr<FJsonObject>* SlotObj = nullptr;
+					double SlotWidth = 0.0;
+					if (Entry.IsValid() && Entry->TryGetObject(SlotObj) && SlotObj && SlotObj->IsValid()
+						&& (*SlotObj)->TryGetNumberField(TEXT("width"), SlotWidth))
+					{
+						NextOffset += static_cast<int32>(SlotWidth);
+					}
+				}
+				TSharedRef<FJsonObject> CmdSlot = MakeShared<FJsonObject>();
+				CmdSlot->SetStringField(TEXT("name"), TEXT("command:velocity"));
+				CmdSlot->SetStringField(TEXT("kind"), TEXT("command"));
+				CmdSlot->SetNumberField(TEXT("offset"), NextOffset);
+				CmdSlot->SetNumberField(TEXT("width"), 2);
+				CmdSlot->SetStringField(TEXT("source"), TEXT("velocity"));
+				CmdSlot->SetStringField(TEXT("unit"), TEXT("m/s,rad/s"));
+				Layout.Add(MakeShared<FJsonValueObject>(CmdSlot));
+				Root->SetArrayField(TEXT("frame_layout"), Layout);
+			}
 			TArray<uint8> Bytes2Dof;
 			TestTrue(TEXT("2dof_planar JSON rewrite"), RewriteArtifactJson(Good, Root.ToSharedRef(), Bytes2Dof, Error));
 			FUERLPolicyArtifact Artifact2Dof;
@@ -1152,6 +1177,127 @@ bool FUERLPolicyArtifactControlInterfaceValidationTest::RunTest(const FString& P
 	}
 
 	AddInfo(TEXT("[VERIFY] ControlInterfaceValidation: round-trip, rejection cases, and 2-DOF lateral_index: null"));
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FUERLPolicyArtifactFrameLayoutTest,
+	"UERL.Unit.Policy.ArtifactFrameLayoutConsistency",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUERLPolicyArtifactFrameLayoutTest::RunTest(const FString&)
+{
+	using UERLPolicyArtifactTestsPrivate::ReadArtifactJson;
+	using UERLPolicyArtifactTestsPrivate::RewriteArtifactJson;
+
+	const FString RepoRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("..")));
+	const FString FlatWalkPath = FPaths::Combine(
+		RepoRoot,
+		TEXT("engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx"));
+	const FString SmoothPath = FPaths::Combine(
+		RepoRoot,
+		TEXT("engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx"));
+
+	TArray<uint8> FlatWalkBytes;
+	if (!TestTrue(TEXT("read FlatWalk ONNX"), FFileHelper::LoadFileToArray(FlatWalkBytes, *FlatWalkPath)))
+	{
+		return false;
+	}
+	FString Error;
+	FUERLPolicyArtifact FlatWalkArtifact;
+	TestTrue(TEXT("original FlatWalk loads cleanly"), FlatWalkArtifact.LoadFromBytes(FlatWalkBytes, Error));
+	if (!Error.IsEmpty())
+	{
+		AddError(Error);
+	}
+
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse FlatWalk JSON for freq drift"), ReadArtifactJson(FlatWalkBytes, Root, Error));
+		if (Root.IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Layout = nullptr;
+			bool bMutated = false;
+			if (Root->TryGetArrayField(TEXT("frame_layout"), Layout) && Layout != nullptr)
+			{
+				for (const TSharedPtr<FJsonValue>& Entry : *Layout)
+				{
+					const TSharedPtr<FJsonObject>* SlotObj = nullptr;
+					FString KindStr;
+					if (Entry.IsValid() && Entry->TryGetObject(SlotObj) && SlotObj && SlotObj->IsValid()
+						&& (*SlotObj)->TryGetStringField(TEXT("kind"), KindStr) && KindStr == TEXT("phase_clock"))
+					{
+						(*SlotObj)->SetNumberField(TEXT("frequency_hz"), 3.0);
+						bMutated = true;
+					}
+				}
+			}
+			TestTrue(TEXT("mutated FlatWalk phase_clock frequency_hz 2->3 Hz"), bMutated);
+			TArray<uint8> MutatedBytes;
+			TestTrue(TEXT("rewrite FlatWalk JSON"), RewriteArtifactJson(FlatWalkBytes, Root.ToSharedRef(), MutatedBytes, Error));
+			FUERLPolicyArtifact Rejected;
+			FString RejectErr;
+			TestFalse(TEXT("FlatWalk 2->3 Hz phase_clock drift rejected"), Rejected.LoadFromBytes(MutatedBytes, RejectErr));
+			TestTrue(TEXT("drift error mentions frame_layout"), RejectErr.Contains(TEXT("frame_layout")));
+		}
+	}
+
+	TArray<uint8> SmoothBytes;
+	if (!TestTrue(TEXT("read Smooth ONNX"), FFileHelper::LoadFileToArray(SmoothBytes, *SmoothPath)))
+	{
+		return false;
+	}
+	{
+		TSharedPtr<FJsonObject> Root;
+		TestTrue(TEXT("parse Smooth JSON for slot swap"), ReadArtifactJson(SmoothBytes, Root, Error));
+		if (Root.IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* ExistingLayout = nullptr;
+			if (Root->TryGetArrayField(TEXT("frame_layout"), ExistingLayout) && ExistingLayout != nullptr)
+			{
+				TArray<TSharedPtr<FJsonValue>> Layout = *ExistingLayout;
+				int32 CmdIdx = INDEX_NONE;
+				int32 PrevIdx = INDEX_NONE;
+				for (int32 Idx = 0; Idx < Layout.Num(); ++Idx)
+				{
+					const TSharedPtr<FJsonObject>* SlotObj = nullptr;
+					FString KindStr;
+					if (Layout[Idx].IsValid() && Layout[Idx]->TryGetObject(SlotObj) && SlotObj && SlotObj->IsValid()
+						&& (*SlotObj)->TryGetStringField(TEXT("kind"), KindStr))
+					{
+						if (KindStr == TEXT("command")) { CmdIdx = Idx; }
+						else if (KindStr == TEXT("previous_action")) { PrevIdx = Idx; }
+					}
+				}
+				TestTrue(TEXT("found Smooth command and previous_action slots"), CmdIdx != INDEX_NONE && PrevIdx != INDEX_NONE);
+				if (CmdIdx != INDEX_NONE && PrevIdx != INDEX_NONE)
+				{
+					Swap(Layout[CmdIdx], Layout[PrevIdx]);
+					int32 Offset = 0;
+					for (const TSharedPtr<FJsonValue>& Entry : Layout)
+					{
+						const TSharedPtr<FJsonObject>* SlotObj = nullptr;
+						double Width = 0.0;
+						if (Entry.IsValid() && Entry->TryGetObject(SlotObj) && SlotObj && SlotObj->IsValid()
+							&& (*SlotObj)->TryGetNumberField(TEXT("width"), Width))
+						{
+							(*SlotObj)->SetNumberField(TEXT("offset"), Offset);
+							Offset += static_cast<int32>(Width);
+						}
+					}
+					Root->SetArrayField(TEXT("frame_layout"), Layout);
+					TArray<uint8> SwappedBytes;
+					TestTrue(TEXT("rewrite Smooth swapped JSON"), RewriteArtifactJson(SmoothBytes, Root.ToSharedRef(), SwappedBytes, Error));
+					FUERLPolicyArtifact Rejected;
+					FString RejectErr;
+					TestFalse(TEXT("Smooth swapped command/previous_action rejected"), Rejected.LoadFromBytes(SwappedBytes, RejectErr));
+					TestTrue(TEXT("swap error mentions frame_layout"), RejectErr.Contains(TEXT("frame_layout")));
+				}
+			}
+		}
+	}
+
 	return true;
 }
 

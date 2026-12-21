@@ -307,3 +307,23 @@ def test_e2e_rejects_frame_layout_phase_frequency_drift() -> None:
     with pytest.raises(ConfigError) as exc_info:
         PolicyArtifact.from_bytes(model.SerializeToString())
     assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
+
+
+def test_e2e_rejects_smooth_swapped_command_and_previous_action_slots() -> None:
+    artifact = PolicyArtifact.read(_REPO / "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx")
+    model = onnx.load_from_string(artifact.onnx)
+    for prop in model.metadata_props:
+        if prop.key == "kinegen.policy":
+            meta = json.loads(prop.value)
+            layout = meta["frame_layout"]
+            cmd_idx = next(i for i, slot in enumerate(layout) if slot["kind"] == "command")
+            prev_idx = next(i for i, slot in enumerate(layout) if slot["kind"] == "previous_action")
+            layout[cmd_idx], layout[prev_idx] = layout[prev_idx], layout[cmd_idx]
+            offset = 0
+            for slot in layout:
+                slot["offset"] = offset
+                offset += int(slot["width"])
+            prop.value = json.dumps(meta)
+    with pytest.raises(ConfigError) as exc_info:
+        PolicyArtifact.from_bytes(model.SerializeToString())
+    assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
