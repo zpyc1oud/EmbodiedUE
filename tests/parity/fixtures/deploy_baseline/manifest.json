@@ -1,0 +1,105 @@
+{
+  "baseline_commit": "27e97f50aa35036cbb2f135342263b007f48c5c3",
+  "tolerance": {
+    "atol": 2e-05,
+    "rtol": 2e-05
+  },
+  "target_format_version": 3,
+  "artifacts": [
+    {
+      "artifact": "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx",
+      "case_file": "da_phantomx_flatwalk.json",
+      "bytes": 236449,
+      "sha256": "5379151c5c5611d3757a9b469e9778e0f059231c514d1243faf9d9e6d8529b1e",
+      "format_version": 2,
+      "task_id": "UERL-PhantomX-Walk",
+      "robot_id": "uerl.robot.skeletal_mesh",
+      "obs_width": {
+        "policy": 111
+      },
+      "policy_width": 18,
+      "command_fields": [
+        "robot.actuator.c1_rf",
+        "robot.actuator.thigh_rf",
+        "robot.actuator.tibia_rf",
+        "robot.actuator.c1_rm",
+        "robot.actuator.thigh_rm",
+        "robot.actuator.tibia_rm",
+        "robot.actuator.c1_rr",
+        "robot.actuator.thigh_rr",
+        "robot.actuator.tibia_rr",
+        "robot.actuator.c1_lf",
+        "robot.actuator.thigh_lf",
+        "robot.actuator.tibia_lf",
+        "robot.actuator.c1_lm",
+        "robot.actuator.thigh_lm",
+        "robot.actuator.tibia_lm",
+        "robot.actuator.c1_lr",
+        "robot.actuator.thigh_lr",
+        "robot.actuator.tibia_lr"
+      ],
+      "actuator_count": 18,
+      "target_modes": [
+        "position"
+      ],
+      "timing": {
+        "physics_dt": 0.005,
+        "decimation_min": 1,
+        "decimation_max": 7
+      },
+      "checkpoint_tracked_in_repo": false
+    },
+    {
+      "artifact": "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx",
+      "case_file": "phantomx_continuous_smooth.json",
+      "bytes": 218448,
+      "sha256": "5c1f66d74964299e1ab271531b02b19bbc6c48c0d50bc1f4f0ae4e1447e5c9e9",
+      "format_version": 2,
+      "task_id": "phantomx.pursuit",
+      "robot_id": "phantomx",
+      "obs_width": {
+        "policy": 115
+      },
+      "policy_width": 18,
+      "command_fields": [
+        "target"
+      ],
+      "actuator_count": 18,
+      "target_modes": [
+        "position"
+      ],
+      "timing": {
+        "physics_dt": 0.005,
+        "decimation_min": 1,
+        "decimation_max": 7
+      },
+      "checkpoint_tracked_in_repo": false
+    },
+    {
+      "artifact": "tests/parity/cases/controller/cartpole_controller.onnx",
+      "case_file": "cartpole_controller.json",
+      "bytes": 2007,
+      "sha256": "87dc1ad6056d1910f8b997729c7394577565c6668b212f7066b254c924efb5fe",
+      "format_version": 2,
+      "task_id": "cartpole.balance",
+      "robot_id": "cartpole",
+      "obs_width": {
+        "policy": 3
+      },
+      "policy_width": 1,
+      "command_fields": [
+        "cmd"
+      ],
+      "actuator_count": 1,
+      "target_modes": [
+        "position"
+      ],
+      "timing": {
+        "physics_dt": 0.008333333333333333,
+        "decimation_min": 2,
+        "decimation_max": 2
+      },
+      "checkpoint_tracked_in_repo": false
+    }
+  ]
+}
