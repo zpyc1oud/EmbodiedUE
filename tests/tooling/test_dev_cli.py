@@ -54,6 +54,8 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
     assert dev.main(["check", "protocol"]) == 0
     assert dev.main(["gen", "protocol"]) == 0
     assert dev.main(["test", "e2e", "--suite", "worker"]) == 0
+    assert dev.main(["test", "py", "tests/parity", "-k", "e2e"]) == 0
+    assert dev.main(["test", "cooked-smoke", "--help"]) == 0
     assert dev.main(["evidence", "render", "--summary", "summary.yaml"]) == 0
     assert dev.main(["evidence", "contact-sheet", "walk.mp4"]) == 0
     assert dev.main(["init", "--no-check"]) == 0
@@ -63,6 +65,8 @@ def test_dispatch_passes_through_module_and_args(monkeypatch: pytest.MonkeyPatch
         ("scripts.checks.generate_protocol", ["--check"]),
         ("scripts.checks.generate_protocol", []),
         ("scripts.testing.run_e2e", ["--suite", "worker"]),
+        ("scripts.testing.run_all_tests:py_main", ["tests/parity", "-k", "e2e"]),
+        ("scripts.testing.run_cooked_smoke", ["--help"]),
         ("scripts.reports.generate_pr_evidence", ["--summary", "summary.yaml"]),
         ("scripts.reports.make_contact_sheet", ["walk.mp4"]),
         ("kinegen.cli.init", ["--no-check"]),
@@ -143,8 +147,10 @@ assert "torch" not in sys.modules
         (["check", "docs", "--help"], 0, "Check project Markdown links"),
         (["check", "static", "--help"], 0, "scripts/dev.py check static"),
         (["test", "all", "--help"], 0, "scripts/dev.py test all"),
+        (["test", "cooked-smoke", "--help"], 0, "--expected-model-id"),
         (["test", "e2e", "--help"], 0, "scripts/dev.py test e2e"),
         (["test", "impacted", "--help"], 0, "scripts/dev.py test impacted"),
+        (["test", "py", "--help"], 0, "scripts/dev.py test py"),
         (["check", "docs", "--unknown"], 2, "--unknown"),
         (["evidence", "contact-sheet", "--help"], 0, "--cols"),
         (["evidence", "contact-sheet"], 2, "video, output"),
@@ -163,6 +169,7 @@ def test_dev_cli_forwards_arguments_to_leaf_parser(args: list[str], code: int, m
     [
         ("check static", "--co"),
         ("test all", "--collectonly"),
+        ("test py", "--collect-only"),
         ("test e2e", '--color=no "--collect-only"'),
         ("test impacted --json --execute --files tests/python/unit/test_cartpole_registration.py", "--collect-only"),
         ("check static", '"unterminated'),

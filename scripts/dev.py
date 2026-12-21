@@ -23,8 +23,10 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
     },
     "test": {
         "all": ("scripts.testing.run_all_tests", "Run full or sharded Python + UE Automation + E2E suites."),
+        "cooked-smoke": ("scripts.testing.run_cooked_smoke", "Run and verify a staged Win64 cooked policy smoke test."),
         "e2e": ("scripts.testing.run_e2e", "Run targeted or sharded UE E2E test suites."),
         "impacted": ("scripts.testing.select_impacted_tests", "Select PR verification routing from git diff."),
+        "py": ("scripts.testing.run_all_tests:py_main", "Run fast parallel non-UE Python pytest suites."),
     },
     "evidence": {
         "render": (

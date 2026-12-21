@@ -99,8 +99,13 @@ def _shard_basetemp(run_dir: Path, label: str) -> Path:
     return root / f"{run_dir.name}-{label}"
 
 
-def _python_shard_command(shard: Sequence[str], *, basetemp: Path) -> list[str]:
-    return [
+def _python_shard_command(
+    shard: Sequence[str],
+    *,
+    basetemp: Path,
+    keyword: str | None = None,
+) -> list[str]:
+    command = [
         sys.executable,
         "-m",
         "pytest",
@@ -112,25 +117,54 @@ def _python_shard_command(shard: Sequence[str], *, basetemp: Path) -> list[str]:
         "--strict-config",
         "-o",
         "addopts=",
-        *shard,
     ]
+    if keyword:
+        command.extend(["-k", keyword])
+    command.extend(shard)
+    return command
 
 
-def discover_python_shards(jobs: int) -> list[list[str]]:
-    if jobs <= 1:
-        return [[]]
+def _weight_for_path(path: Path) -> int:
+    try:
+        size_weight = max(1, path.stat().st_size)
+    except OSError:
+        size_weight = 1
+    return _PYTHON_WEIGHT_HINTS.get(path.name, size_weight)
+
+
+def _expand_python_targets(targets: Sequence[str] | None) -> list[tuple[int, str]]:
+    roots = targets if targets else PYTHON_TEST_ROOTS
+    seen: set[str] = set()
     files: list[tuple[int, str]] = []
-    for root_rel in PYTHON_TEST_ROOTS:
-        root = REPO_ROOT / root_rel
-        if not root.is_dir():
+    for target in roots:
+        if "::" in target:
+            if target not in seen:
+                seen.add(target)
+                file_part = target.split("::", 1)[0]
+                files.append((_weight_for_path(REPO_ROOT / file_part), target))
             continue
-        for child in sorted(root.rglob("test_*.py")):
-            try:
-                size_weight = max(1, child.stat().st_size)
-            except OSError:
-                size_weight = 1
-            weight = _PYTHON_WEIGHT_HINTS.get(child.name, size_weight)
-            files.append((weight, child.relative_to(REPO_ROOT).as_posix()))
+        candidate = REPO_ROOT / target
+        if candidate.is_dir():
+            for child in sorted(candidate.rglob("test_*.py")):
+                rel = child.relative_to(REPO_ROOT).as_posix()
+                if rel not in seen:
+                    seen.add(rel)
+                    files.append((_weight_for_path(child), rel))
+        elif candidate.is_file():
+            rel = candidate.relative_to(REPO_ROOT).as_posix() if candidate.is_relative_to(REPO_ROOT) else target
+            if rel not in seen:
+                seen.add(rel)
+                files.append((_weight_for_path(candidate), rel))
+        elif targets and target not in seen:
+            seen.add(target)
+            files.append((1, target))
+    return files
+
+
+def discover_python_shards(jobs: int, targets: Sequence[str] | None = None) -> list[list[str]]:
+    if jobs <= 1:
+        return [list(targets)] if targets else [[]]
+    files = _expand_python_targets(targets)
     if len(files) <= 1:
         return [[path for _, path in files]]
 
@@ -165,6 +199,77 @@ def static_only_commands(python_executable: str = sys.executable) -> list[tuple[
         ("Mypy", [python_executable, "-m", "mypy"]),
         ("Python", [python_executable, "-m", "pytest", "-q", "--strict-markers", "--strict-config", "-o", "addopts="]),
     ]
+
+
+def py_main(argv: list[str] | None = None) -> int:
+    from scripts.testing.test_runner_support import TestRun, add_report_flags, positive_int, reject_collection_only
+
+    parser = argparse.ArgumentParser(
+        prog="python scripts/dev.py test py",
+        description="Run non-UE Python pytest suites with automatic parallel sharding. No UE host required.",
+    )
+    parser.add_argument(
+        "targets",
+        nargs="*",
+        help="Optional test files, directories, or pytest node IDs (default: all non-UE suites).",
+    )
+    parser.add_argument(
+        "-k",
+        "--keyword",
+        default=None,
+        help="Only run tests matching the given pytest -k substring expression.",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=positive_int,
+        default=None,
+        help="Run pytest across N parallel shards (default: auto up to 6).",
+    )
+    add_report_flags(parser)
+    args = parser.parse_args(argv)
+    reject_collection_only(parser)
+
+    jobs = args.jobs if args.jobs is not None else _default_python_jobs()
+    py_shards = discover_python_shards(jobs, args.targets or None)
+    py_names = (
+        ["Python"] if len(py_shards) <= 1 else [f"Python [{idx + 1}/{len(py_shards)}]" for idx in range(len(py_shards))]
+    )
+    run = TestRun(
+        args.output_dir,
+        py_names,
+        args.timeout,
+        show_progress=not args.no_progress,
+    )
+    if len(py_shards) <= 1:
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--strict-markers",
+            "--strict-config",
+            "-o",
+            "addopts=",
+        ]
+        if args.keyword:
+            command.extend(["-k", args.keyword])
+        if py_shards:
+            command.extend(py_shards[0])
+        return run.run(0, command)
+
+    py_tasks = [
+        (
+            idx,
+            _python_shard_command(
+                shard,
+                basetemp=_shard_basetemp(run.directory, f"py-{idx + 1}"),
+                keyword=args.keyword,
+            ),
+        )
+        for idx, shard in enumerate(py_shards)
+    ]
+    return run.run_parallel(py_tasks, max_workers=len(py_shards), stagger_s=0.0)
 
 
 def static_main(argv: list[str] | None = None) -> int:
@@ -302,6 +407,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run native Unit and Integration groups only, verifying case names.",
     )
+    parser.add_argument(
+        "--filter",
+        action="append",
+        default=None,
+        metavar="SUBSTRING",
+        help="Filter UE Automation cases by substring (repeatable; requires --ue-automation-only).",
+    )
     jobs = parser.add_argument_group("Advanced: parallelism")
     jobs.add_argument(
         "--python-jobs",
@@ -326,18 +438,28 @@ def main(argv: list[str] | None = None) -> int:
     if "-h" not in tokens and "--help" not in tokens and "--static-only" in tokens:
         parser.error("For static checks use: python scripts/dev.py check static")
     args = parser.parse_args(argv)
+    if args.filter and not args.ue_automation_only:
+        parser.error("--filter requires --ue-automation-only")
+    if args.filter and any(not item.strip() for item in args.filter):
+        parser.error("--filter value must be non-empty")
     if args.ue_automation_only and (args.fast or args.python_jobs or args.e2e_jobs):
         parser.error("--ue-automation-only does not run Python or E2E; omit --fast, --python-jobs and --e2e-jobs")
     if not args.ue_automation_only:
         reject_collection_only(parser)
     python_jobs, automation_jobs, e2e_jobs = _resolve_jobs(args)
     required_cases = selected_automation_cases()
-    if automation_jobs <= 1:
+    if args.filter:
+        all_cases = tuple(sorted(name for group in required_cases for name in group))
+        matched = tuple(name for name in all_cases if any(item in name for item in args.filter))
+        if not matched:
+            parser.error(f"No UE Automation cases matched --filter: {', '.join(args.filter)}")
+        auto_groups: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+            ("UE Automation (filtered)", "+".join(matched), matched),
+        )
+    elif automation_jobs <= 1:
         combined_filters = "+".join(filters for _, filters in UE_AUTOMATION_GROUPS)
         combined_names = tuple(sorted(name for group in required_cases for name in group))
-        auto_groups: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-            ("UE Automation", combined_filters, combined_names),
-        )
+        auto_groups = (("UE Automation", combined_filters, combined_names),)
     else:
         auto_groups = tuple(
             (label, filters, required_cases[idx]) for idx, (label, filters) in enumerate(UE_AUTOMATION_GROUPS)
@@ -417,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
         if not run.configure_host(args, auto_start):
             return 2
         auto_commands = _build_auto_commands(run, auto_start, auto_groups)
-        if automation_jobs <= 1:
+        if automation_jobs <= 1 or len(auto_commands) == 1:
             for stage_index, command, _, _ in auto_commands:
                 status = run.run(stage_index, command)
                 check_status = _verify_auto_results(run, auto_commands)

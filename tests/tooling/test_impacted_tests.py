@@ -381,3 +381,73 @@ def test_impacted_execution_reports_only_completed_python_work(
         assert not error
     targets = [path for path in changed if path.startswith("tests/python/")]
     assert [[arg for arg in cmd if arg.startswith("tests/")] for cmd in commands] == ([targets] if targets else [])
+
+
+def test_policy_module_edits_route_full_parity_suite() -> None:
+    plan = plan_impacted_tests(["src/kinegen/policy/e2e_graph.py"])
+    assert "tests/parity" in plan.pytest_targets
+    assert "tests/python/unit/test_policy_artifact.py" in plan.pytest_targets
+    assert plan.run_ue_automation is True
+    assert plan.run_boundary_check is True
+
+
+def test_working_tree_includes_uncommitted_untracked_and_deleted_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=Tests", "-c", "user.email=test@example.org", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    tracked = tmp_path / "src/kinegen/policy/e2e_graph.py"
+    removed = tmp_path / "tests/python/unit/test_old.py"
+    tracked.parent.mkdir(parents=True, exist_ok=True)
+    removed.parent.mkdir(parents=True, exist_ok=True)
+    tracked.write_text("v1\n", encoding="utf-8")
+    removed.write_text("pass\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "base")
+
+    tracked.write_text("v2\n", encoding="utf-8")
+    removed.unlink()
+    untracked = tmp_path / "tests/tooling/test_new_untracked.py"
+    untracked.parent.mkdir(parents=True, exist_ok=True)
+    untracked.write_text("pass\n", encoding="utf-8")
+
+    monkeypatch.setattr("scripts.testing.select_impacted_tests.REPO_ROOT", tmp_path)
+    assert main(["--base", "HEAD", "--working-tree", "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert set(plan["changed_files"]) == {
+        "src/kinegen/policy/e2e_graph.py",
+        "tests/python/unit/test_old.py",
+        "tests/tooling/test_new_untracked.py",
+    }
+    assert "tests/parity" in plan["pytest_targets"]
+    assert "tests/python/unit" in plan["pytest_targets"]
+    assert "tests/tooling/test_new_untracked.py" in plan["pytest_targets"]
+    assert "tests/python/unit/test_old.py" not in plan["pytest_targets"]
+
+    with pytest.raises(SystemExit) as error:
+        main(["--working-tree", "--files", "README.md"])
+    assert error.value.code == 2
+
+
+def test_impacted_execute_supports_parallel_shards(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        del kwargs
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    rc = dev.main(["test", "impacted", "--files", "tests/parity/helpers.py", "--execute", "-j", "2"])
+    assert rc == 0
+    assert len(commands) == 2
+    assert all("--strict-config" in cmd and "--strict-markers" in cmd for cmd in commands)

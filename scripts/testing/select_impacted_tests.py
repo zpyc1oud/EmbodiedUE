@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import subprocess
 import sys
+import tempfile
 from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -125,9 +127,7 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
             run_boundary_check = True
             run_ue_automation = True
             pytest_targets.add("tests/python/unit/test_policy_artifact.py")
-            pytest_targets.add(
-                "tests/parity" if path.endswith("/reference.py") else "tests/parity/test_artifact_parity.py"
-            )
+            pytest_targets.add("tests/parity")
         elif path.startswith("src/kinegen/"):
             run_boundary_check = True
             pytest_targets.update(_PYTHON_SUITES)
@@ -229,12 +229,97 @@ def _git_changed_files(repo_root: Path, base: str) -> tuple[list[str], set[str]]
     return paths, {path for status, path in zip(fields[::2], paths, strict=True) if status == "D"}
 
 
+def _working_tree_changed_files(repo_root: Path) -> tuple[list[str], set[str]]:
+    out = subprocess.check_output(
+        ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        cwd=repo_root,
+        encoding="utf-8",
+    )
+    entries = out.split("\0")
+    paths: list[str] = []
+    deleted: set[str] = set()
+    idx = 0
+    while idx < len(entries):
+        entry = entries[idx]
+        idx += 1
+        if len(entry) < 4:
+            continue
+        xy = entry[:2]
+        path = entry[3:]
+        paths.append(path)
+        if xy[1] == "D" or (xy[0] == "D" and xy[1] == " "):
+            deleted.add(path)
+        if xy[0] in {"R", "C"} or xy[1] in {"R", "C"}:
+            if idx < len(entries) and entries[idx]:
+                old_path = entries[idx]
+                paths.append(old_path)
+                if "R" in xy:
+                    deleted.add(old_path)
+            idx += 1
+    return paths, deleted
+
+
+def _run_impacted_pytest(targets: tuple[str, ...], *, jobs: int, json_mode: bool) -> int:
+    if jobs <= 1:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "--strict-markers",
+                "--strict-config",
+                "-o",
+                "addopts=",
+                *targets,
+            ],
+            cwd=REPO_ROOT,
+            stdout=sys.stderr if json_mode else None,
+        )
+        return result.returncode
+
+    from scripts.testing.run_all_tests import _python_shard_command, discover_python_shards
+
+    shards = discover_python_shards(jobs, targets)
+    if len(shards) <= 1:
+        return _run_impacted_pytest(targets, jobs=1, json_mode=json_mode)
+
+    with tempfile.TemporaryDirectory(prefix="kinegen-impacted-") as temp_root:
+        commands = [
+            _python_shard_command(shard, basetemp=Path(temp_root) / f"shard-{idx + 1}")
+            for idx, shard in enumerate(shards)
+        ]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(commands)) as executor:
+            futures = [
+                executor.submit(
+                    subprocess.run,
+                    command,
+                    cwd=REPO_ROOT,
+                    stdout=sys.stderr if json_mode else None,
+                )
+                for command in commands
+            ]
+            for future in futures:
+                rc = future.result().returncode
+                if rc != 0:
+                    return rc
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    from scripts.testing.test_runner_support import positive_int
+
     parser = argparse.ArgumentParser(
         prog="python scripts/dev.py test impacted",
         description="Print a plan without running tests. Example: %(prog)s --base origin/main --json",
     )
     parser.add_argument("--base", default="main", help="Compare committed changes to this ref (default: main).")
+    parser.add_argument(
+        "-w",
+        "--working-tree",
+        action="store_true",
+        help="Include staged, unstaged, and untracked working-tree changes alongside --base...HEAD.",
+    )
     parser.add_argument(
         "--files", action="extend", nargs="+", help="Changed paths, including uncommitted files, instead of Git diff."
     )
@@ -244,9 +329,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--execute", action="store_true", help="Run non-UE pytest only; exit 2 for pending UE or no Python tests."
     )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=positive_int,
+        default=1,
+        help="Run impacted Python tests across N parallel shards when --execute is set (default: 1).",
+    )
     args = parser.parse_args(argv)
 
-    changed, deleted = _git_changed_files(REPO_ROOT, args.base) if args.files is None else (args.files, set())
+    if args.working_tree and args.files is not None:
+        parser.error("--working-tree cannot be combined with --files")
+
+    deleted: set[str]
+    if args.files is not None:
+        changed, deleted = args.files, set()
+    else:
+        changed, deleted = _git_changed_files(REPO_ROOT, args.base)
+        if args.working_tree:
+            wt_changed, wt_deleted = _working_tree_changed_files(REPO_ROOT)
+            changed = [*changed, *wt_changed]
+            deleted = {path for path in (deleted | wt_deleted) if not (REPO_ROOT / path).exists()}
     try:
         plan = plan_impacted_tests(changed, deleted=deleted)
     except ValueError as error:
@@ -276,23 +379,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.execute:
         return 0
     if plan.pytest_targets:
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "-q",
-                "--strict-markers",
-                "--strict-config",
-                "-o",
-                "addopts=",
-                *plan.pytest_targets,
-            ],
-            cwd=REPO_ROOT,
-            stdout=sys.stderr if args.json else None,
-        )
-        if result.returncode:
-            return result.returncode
+        rc = _run_impacted_pytest(plan.pytest_targets, jobs=args.jobs, json_mode=args.json)
+        if rc:
+            return rc
     if plan.run_ue_automation or plan.run_e2e_smoke:
         print("UE checks not run by --execute. Pending on a configured Windows host:", file=sys.stderr)
         if plan.run_ue_automation:
