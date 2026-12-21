@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="440">
+  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="820">
 </p>
 
 <p>
@@ -45,13 +45,9 @@ Baked walk cycles break when a character gets shoved, turns hard, or steps acros
 
 ## How it works
 
-```mermaid
-flowchart LR
-    T["Python task<br/>(src/kinegen)"] -->|rsl-rl| W["Headless UE 5.8<br/>Chaos worker"]
-    W -->|checkpoint| E["kinegen export"]
-    E -->|".onnx + metadata_props"| I["Editor import<br/>(UERLEngine)"]
-    I --> G["Packaged Win64 game<br/>NNERuntimeORT"]
-```
+<p align="center">
+  <img src="docs/assets/how-it-works.svg" alt="How KineGen works: Train in Unreal (UE 5.8 Chaos, rsl-rl) -> checkpoint -> Export ONNX (Model + embedded metadata) -> .onnx -> Run in-game (Win64, NNE, No Python)" width="820">
+</p>
 
 Training and deployment meet only at the `.onnx` file, so the Python training stack never ships with your game.
 

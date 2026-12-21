@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" width="960" height="280" role="img" aria-label="How KineGen works: Train in Unreal (UE 5.8 Chaos, rsl-rl) -> checkpoint -> Export ONNX (Model + embedded metadata) -> .onnx -> Run in-game (Win64, NNE, No Python)">
+  <defs>
+    <radialGradient id="card-bg" cx="50%" cy="42%" r="68%" fx="50%" fy="42%">
+      <stop offset="0%" stop-color="#141920"/>
+      <stop offset="100%" stop-color="#0b0d10"/>
+    </radialGradient>
+    <linearGradient id="onnx-arrow" gradientUnits="userSpaceOnUse" x1="568" y1="96" x2="700" y2="96">
+      <stop offset="0%" stop-color="#647082"/>
+      <stop offset="100%" stop-color="#c8ff00"/>
+    </linearGradient>
+    <style>
+      .title {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-size: 24px;
+        font-weight: 600;
+        fill: #f2f5f8;
+        letter-spacing: -0.015em;
+      }
+      .subtitle {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        font-weight: 400;
+        fill: #9aa4b2;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 14px;
+        font-weight: 500;
+        fill: #b8c2d0;
+      }
+      .mono-accent {
+        font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 14px;
+        font-weight: 700;
+        fill: #c8ff00;
+      }
+    </style>
+  </defs>
+
+  <!-- Rounded dark card background -->
+  <rect x="1" y="1" width="958" height="278" rx="20" fill="url(#card-bg)" stroke="#1f2630" stroke-width="1.5"/>
+
+  <!-- ================= COLUMN 1: TRAIN IN UNREAL (cx = 165) ================= -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- Subtle physics ground plane & ticks -->
+    <line x1="115" y1="126" x2="215" y2="126" stroke="#6e7a8a" stroke-width="2"/>
+    <line x1="126" y1="133" x2="136" y2="126" stroke="#3d4654" stroke-width="1.5"/>
+    <line x1="150" y1="133" x2="160" y2="126" stroke="#3d4654" stroke-width="1.5"/>
+    <line x1="174" y1="133" x2="184" y2="126" stroke="#3d4654" stroke-width="1.5"/>
+    <line x1="198" y1="133" x2="208" y2="126" stroke="#3d4654" stroke-width="1.5"/>
+
+    <!-- RL feedback loop arc over the robot -->
+    <path d="M 119 88 A 50 40 0 0 1 209 86" stroke="#9aa4b2" stroke-width="2" stroke-dasharray="5 5"/>
+    <path d="M 203 81 L 210 88 L 214 78" stroke="#9aa4b2" stroke-width="2"/>
+    <circle cx="119" cy="88" r="2.75" fill="#9aa4b2" stroke="none"/>
+
+    <!-- Articulated robot chassis (consistent 2D icon language) -->
+    <rect x="145" y="79" width="40" height="23" rx="6" stroke="#f2f5f8" stroke-width="2.5"/>
+    <circle cx="158" cy="90.5" r="2.2" fill="#f2f5f8" stroke="none"/>
+    <circle cx="172" cy="90.5" r="2.2" fill="#f2f5f8" stroke="none"/>
+    <!-- Left legs -->
+    <path d="M 145 93 L 132 103 L 126 125" stroke="#f2f5f8" stroke-width="2.5"/>
+    <path d="M 152 102 L 145 113 L 143 125" stroke="#f2f5f8" stroke-width="2.5"/>
+    <!-- Right legs -->
+    <path d="M 185 93 L 198 103 L 204 125" stroke="#f2f5f8" stroke-width="2.5"/>
+    <path d="M 178 102 L 185 113 L 187 125" stroke="#f2f5f8" stroke-width="2.5"/>
+  </g>
+
+  <text x="165" y="192" text-anchor="middle" class="title">Train in Unreal</text>
+  <text x="165" y="222" text-anchor="middle" class="subtitle">UE 5.8 Chaos · rsl-rl</text>
+
+  <!-- ================= CONNECTOR 1: checkpoint ================= -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <line x1="258" y1="96" x2="390" y2="96" stroke="#647082" stroke-width="2"/>
+    <path d="M 382 89 L 392 96 L 382 103" stroke="#647082" stroke-width="2"/>
+  </g>
+  <text x="325" y="77" text-anchor="middle" class="mono">checkpoint</text>
+
+  <!-- ================= COLUMN 2: EXPORT ONNX (cx = 480) ================= -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- Document body with folded top-right corner (68x84) -->
+    <path d="M 446 56 A 6 6 0 0 1 452 50 L 494 50 L 514 70 L 514 128 A 6 6 0 0 1 508 134 L 452 134 A 6 6 0 0 1 446 128 Z" stroke="#f2f5f8" stroke-width="2.5"/>
+    <path d="M 494 50 L 494 64 A 6 6 0 0 0 500 70 L 514 70" stroke="#f2f5f8" stroke-width="2.5"/>
+
+    <!-- Embedded neural graph (3 nodes) -->
+    <line x1="468" y1="88" x2="490" y2="78" stroke="#f2f5f8" stroke-width="2.2"/>
+    <line x1="468" y1="88" x2="490" y2="100" stroke="#f2f5f8" stroke-width="2.2"/>
+    <circle cx="465" cy="88" r="5" fill="#0e1217" stroke="#f2f5f8" stroke-width="2.2"/>
+    <circle cx="493" cy="77" r="5" fill="#0e1217" stroke="#c8ff00" stroke-width="2.2"/>
+    <circle cx="493" cy="101" r="5" fill="#0e1217" stroke="#f2f5f8" stroke-width="2.2"/>
+
+    <!-- Subtle metadata bars -->
+    <line x1="460" y1="115" x2="500" y2="115" stroke="#6e7a8a" stroke-width="2"/>
+    <line x1="460" y1="123" x2="486" y2="123" stroke="#6e7a8a" stroke-width="2"/>
+  </g>
+
+  <text x="480" y="192" text-anchor="middle" class="title">Export ONNX</text>
+  <text x="480" y="222" text-anchor="middle" class="subtitle">Model + embedded metadata</text>
+
+  <!-- ================= CONNECTOR 2: .onnx ================= -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <line x1="568" y1="96" x2="700" y2="96" stroke="url(#onnx-arrow)" stroke-width="2.2"/>
+    <path d="M 692 89 L 702 96 L 692 103" stroke="#c8ff00" stroke-width="2.2"/>
+  </g>
+  <rect x="601" y="60" width="68" height="25" rx="12.5" fill="#131910" stroke="#c8ff00" stroke-opacity="0.45" stroke-width="1.25"/>
+  <text x="635" y="77" text-anchor="middle" class="mono-accent">.onnx</text>
+
+  <!-- ================= COLUMN 3: RUN IN-GAME (cx = 795) ================= -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- Monitor frame (96x66) -->
+    <rect x="747" y="52" width="96" height="66" rx="8" stroke="#f2f5f8" stroke-width="2.5"/>
+    <line x1="747" y1="67" x2="843" y2="67" stroke="#f2f5f8" stroke-width="2"/>
+    <!-- Window dots -->
+    <circle cx="759" cy="59.5" r="1.8" fill="#6e7a8a" stroke="none"/>
+    <circle cx="767" cy="59.5" r="1.8" fill="#6e7a8a" stroke="none"/>
+    <circle cx="775" cy="59.5" r="1.8" fill="#6e7a8a" stroke="none"/>
+    <!-- Monitor stand -->
+    <line x1="795" y1="118" x2="795" y2="132" stroke="#f2f5f8" stroke-width="2.5"/>
+    <line x1="775" y1="132" x2="815" y2="132" stroke="#f2f5f8" stroke-width="2.5"/>
+
+    <!-- Matching articulated robot running inside the viewport -->
+    <line x1="762" y1="108" x2="828" y2="108" stroke="#6e7a8a" stroke-width="1.75"/>
+    <rect x="779" y="77" width="32" height="17" rx="4.5" stroke="#f2f5f8" stroke-width="2.5"/>
+    <circle cx="789.5" cy="85.5" r="1.8" fill="#f2f5f8" stroke="none"/>
+    <circle cx="800.5" cy="85.5" r="1.8" fill="#f2f5f8" stroke="none"/>
+    <!-- Left legs -->
+    <path d="M 779 87 L 769 94 L 765 107" stroke="#f2f5f8" stroke-width="2.3"/>
+    <path d="M 786 94 L 781 101 L 779 107" stroke="#f2f5f8" stroke-width="2.3"/>
+    <!-- Right legs -->
+    <path d="M 811 87 L 821 94 L 825 107" stroke="#f2f5f8" stroke-width="2.3"/>
+    <path d="M 804 94 L 809 101 L 811 107" stroke="#f2f5f8" stroke-width="2.3"/>
+  </g>
+
+  <text x="795" y="192" text-anchor="middle" class="title">Run in-game</text>
+  <text x="795" y="222" text-anchor="middle" class="subtitle">Win64 · NNE · No Python</text>
+</svg>
