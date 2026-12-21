@@ -800,7 +800,7 @@ def _check_cpp_nne_confinement(repo_root: Path) -> list[BoundaryViolation]:
                         rel,
                         line_no,
                         f"Concrete NNE symbol '{match.group(0)}' leaked into Public header.",
-                        "Hide UE::NNE types in Private/ behind IUERLInferenceBackend.",
+                        "Hide UE::NNE types in Private/ behind FUERLPolicyNetwork.",
                     )
                 )
     return violations

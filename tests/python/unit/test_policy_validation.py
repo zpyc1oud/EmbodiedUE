@@ -68,7 +68,7 @@ def test_feature_dim_extracts_last_static_axis_and_rejects_invalid_shapes() -> N
     assert empty_shape.value.code == "ARTIFACT_ONNX_INVALID"
     assert empty_shape.value.path == "onnx.outputs"
 
-    for bad_batch in (["batch", 12], [2, 12]):
+    for bad_batch in (("batch", 12), (2, 12)):
         bad_info = helper.make_tensor_value_info("frame", TensorProto.FLOAT, bad_batch)
         with pytest.raises(ConfigError, match="batch dimension must be 1") as batch_exc:
             _feature_dim([bad_info], path="onnx.outputs")
