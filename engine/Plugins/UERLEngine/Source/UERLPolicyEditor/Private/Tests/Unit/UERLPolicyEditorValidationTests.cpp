@@ -500,9 +500,49 @@ bool FUERLPolicyAssetUnitConversionAndValidationTest::RunTest(const FString& Par
 						}
 					}
 				}
+				// Keep the editor fixture's ONNX input width fixed with one extra contact sensor.
+				const FString Field = TEXT("robot.body.thigh_rf.contact");
+				auto Requirements = ObsPlan->GetArrayField(TEXT("state_requirements"));
+				Requirements.Add(MakeShared<FJsonValueString>(Field));
+				ObsPlan->SetArrayField(TEXT("state_requirements"), Requirements);
+
+				auto UpdatedOps = Ops;
+				const auto Contact = MakeShared<FJsonObject>();
+				Contact->SetStringField(TEXT("op"), TEXT("select"));
+				Contact->SetStringField(TEXT("output"), TEXT("contact_thigh_rf"));
+				Contact->SetNumberField(TEXT("width"), 1);
+				Contact->SetArrayField(TEXT("inputs"), {});
+				const auto ContactParams = MakeShared<FJsonObject>();
+				ContactParams->SetStringField(TEXT("field"), Field);
+				Contact->SetObjectField(TEXT("params"), ContactParams);
+				UpdatedOps.Add(MakeShared<FJsonValueObject>(Contact));
+				ObsPlan->SetArrayField(TEXT("ops"), UpdatedOps);
+
+				auto Layout = Root->GetArrayField(TEXT("frame_layout"));
+				for (int32 Index = 0; Index < Layout.Num(); ++Index)
+				{
+					const auto Slot = Layout[Index]->AsObject();
+					if (Slot->GetStringField(TEXT("kind")) == TEXT("command"))
+					{
+						const int32 Offset = Slot->GetIntegerField(TEXT("offset"));
+						Slot->SetNumberField(TEXT("offset"), Offset + 1);
+						Slot->SetNumberField(TEXT("width"), 2);
+						Slot->SetStringField(TEXT("unit"), TEXT("m/s,rad/s"));
+						const auto Sensor = MakeShared<FJsonObject>();
+						Sensor->SetStringField(TEXT("name"), Field);
+						Sensor->SetStringField(TEXT("source"), Field);
+						Sensor->SetStringField(TEXT("kind"), TEXT("state"));
+						Sensor->SetStringField(TEXT("unit"), TEXT("bool"));
+						Sensor->SetNumberField(TEXT("offset"), Offset);
+						Sensor->SetNumberField(TEXT("width"), 1);
+						Layout.Insert(MakeShared<FJsonValueObject>(Sensor), Index);
+						break;
+					}
+				}
+				Root->SetArrayField(TEXT("frame_layout"), Layout);
 				const TSharedPtr<FJsonObject> Groups = ObsPlan->GetObjectField(TEXT("groups"));
-				TArray<TSharedPtr<FJsonValue>> Members = Groups->GetArrayField(TEXT("policy"));
-				Members.Add(MakeShared<FJsonValueString>(TEXT("contact_tibia_rf")));
+				auto Members = Groups->GetArrayField(TEXT("policy"));
+				Members.Add(MakeShared<FJsonValueString>(TEXT("contact_thigh_rf")));
 				Groups->SetArrayField(TEXT("policy"), Members);
 			},
 			NonHolonomicBytes));
