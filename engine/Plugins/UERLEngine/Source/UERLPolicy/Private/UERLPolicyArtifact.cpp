@@ -8,7 +8,6 @@
 
 namespace
 {
-	constexpr uint32 GUERLPolicyArtifactFormatVersion = 2;
 	const TCHAR* GUERLControlCoordinateFrame = TEXT("ue_left_handed_z_up");
 
 	bool ArtifactFail(FString& OutError, const FString& Message)
@@ -769,7 +768,6 @@ void FUERLControlInterface::Reset()
 void FUERLPolicyArtifact::Reset()
 {
 	bLoaded = false;
-	Version = 0;
 	Task = NAME_None;
 	Robot = NAME_None;
 	Observation.Reset();
@@ -778,7 +776,197 @@ void FUERLPolicyArtifact::Reset()
 	Control.Reset();
 	Inputs.Reset();
 	ArtifactTiming = FUERLPolicyArtifactTiming();
+	FrameSlots.Reset();
+	OutputColumns.Reset();
+	CachedFrameWidth = 0;
 	Onnx.Reset();
+}
+
+namespace
+{
+	bool ParseFrameLayout(
+		const TSharedPtr<FJsonObject>& Root,
+		const FUERLObservationPlan& ObsPlan,
+		const FUERLActionPlan& ActPlan,
+		const FUERLControlInterface& ControlInterface,
+		TArray<FUERLFrameSlot>& OutSlots,
+		int32& OutFrameWidth,
+		FString& OutError)
+	{
+		OutSlots.Reset();
+		OutFrameWidth = 0;
+		const TArray<TSharedPtr<FJsonValue>>* RawSlots = nullptr;
+		if (!Root->TryGetArrayField(TEXT("frame_layout"), RawSlots) || !RawSlots || RawSlots->IsEmpty())
+		{
+			return ArtifactFail(OutError, TEXT("artifact missing non-empty 'frame_layout'"));
+		}
+
+		static constexpr const TCHAR* SlotKeys[] = {
+			TEXT("name"),
+			TEXT("kind"),
+			TEXT("offset"),
+			TEXT("width"),
+			TEXT("source"),
+			TEXT("unit"),
+			TEXT("frequency_hz"),
+		};
+		TSet<FName> SeenNames;
+		TArray<FName> StateFields;
+		int32 ExpectedOffset = 0;
+		for (int32 Idx = 0; Idx < RawSlots->Num(); ++Idx)
+		{
+			const TSharedPtr<FJsonObject>* SlotObj = nullptr;
+			if (!(*RawSlots)[Idx].IsValid() || !(*RawSlots)[Idx]->TryGetObject(SlotObj) || !SlotObj || !SlotObj->IsValid())
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] must be an object"), Idx));
+			}
+			if (!RejectUnknownKeys(*SlotObj, SlotKeys, TEXT("frame_layout"), OutError))
+			{
+				return false;
+			}
+			FString NameStr, KindStr, SourceStr, UnitStr;
+			int32 Offset = 0;
+			int32 Width = 0;
+			if (!TryGetStrictString(*SlotObj, TEXT("name"), NameStr) || NameStr.IsEmpty()
+				|| !TryGetStrictString(*SlotObj, TEXT("kind"), KindStr) || KindStr.IsEmpty()
+				|| !TryGetStrictInt32((*SlotObj)->TryGetField(TEXT("offset")), 0, Offset)
+				|| !TryGetStrictInt32((*SlotObj)->TryGetField(TEXT("width")), 1, Width)
+				|| !TryGetStrictString(*SlotObj, TEXT("source"), SourceStr) || SourceStr.IsEmpty()
+				|| !TryGetStrictString(*SlotObj, TEXT("unit"), UnitStr) || UnitStr.IsEmpty())
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] has invalid fields"), Idx));
+			}
+			if (Offset != ExpectedOffset)
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] offset %d != expected %d"), Idx, Offset, ExpectedOffset));
+			}
+			const FName SlotName(*NameStr);
+			if (SeenNames.Contains(SlotName))
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("duplicate frame_layout slot '%s'"), *NameStr));
+			}
+			SeenNames.Add(SlotName);
+
+			FUERLFrameSlot Slot;
+			Slot.Name = SlotName;
+			Slot.Offset = Offset;
+			Slot.Width = Width;
+			Slot.Source = FName(*SourceStr);
+			Slot.Unit = FName(*UnitStr);
+			if (KindStr == TEXT("state"))
+			{
+				Slot.Kind = EUERLFrameSlotKind::State;
+				StateFields.Add(Slot.Source);
+			}
+			else if (KindStr == TEXT("command"))
+			{
+				Slot.Kind = EUERLFrameSlotKind::Command;
+				const FUERLControlChannelSpec* Ch = ControlInterface.FindChannel(Slot.Source);
+				if (Ch == nullptr || Ch->Width != Width)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] command '%s' disagrees with control_interface"), Idx, *SourceStr));
+				}
+			}
+			else if (KindStr == TEXT("previous_action"))
+			{
+				Slot.Kind = EUERLFrameSlotKind::PreviousAction;
+				if (Width != ActPlan.PolicyWidth)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] previous_action width %d != policy_width %d"), Idx, Width, ActPlan.PolicyWidth));
+				}
+			}
+			else if (KindStr == TEXT("control_frame_dt"))
+			{
+				Slot.Kind = EUERLFrameSlotKind::ControlFrameDt;
+				if (Width != 1)
+				{
+					return ArtifactFail(OutError, TEXT("frame_layout control_frame_dt width must be 1"));
+				}
+			}
+			else if (KindStr == TEXT("phase_clock"))
+			{
+				Slot.Kind = EUERLFrameSlotKind::PhaseClock;
+				double Freq = 0.0;
+				if (Width != 2 || !(*SlotObj)->TryGetNumberField(TEXT("frequency_hz"), Freq) || !FMath::IsFinite(Freq) || Freq <= 0.0)
+				{
+					return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] phase_clock requires width 2 and positive frequency_hz"), Idx));
+				}
+				Slot.FrequencyHz = Freq;
+			}
+			else
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("frame_layout[%d] unsupported kind '%s'"), Idx, *KindStr));
+			}
+			OutSlots.Add(MoveTemp(Slot));
+			ExpectedOffset += Width;
+		}
+		if (StateFields != ObsPlan.StateRequirements)
+		{
+			return ArtifactFail(OutError, TEXT("frame_layout state fields must match observation_plan.state_requirements in order"));
+		}
+		OutFrameWidth = ExpectedOffset;
+		return true;
+	}
+
+	bool ParseOutputLayout(
+		const TSharedPtr<FJsonObject>& Root,
+		const FUERLPolicyRobotRuntime& Runtime,
+		TArray<FUERLOutputColumn>& OutColumns,
+		FString& OutError)
+	{
+		OutColumns.Reset();
+		const TArray<TSharedPtr<FJsonValue>>* RawCols = nullptr;
+		if (!Root->TryGetArrayField(TEXT("output_layout"), RawCols) || !RawCols || RawCols->Num() != Runtime.Actuators.Num())
+		{
+			return ArtifactFail(OutError, TEXT("artifact output_layout must bind every robot_runtime actuator"));
+		}
+		static constexpr const TCHAR* ColKeys[] = {
+			TEXT("index"),
+			TEXT("joint"),
+			TEXT("field"),
+			TEXT("target_mode"),
+			TEXT("unit"),
+			TEXT("source"),
+		};
+		for (int32 Idx = 0; Idx < RawCols->Num(); ++Idx)
+		{
+			const TSharedPtr<FJsonObject>* ColObj = nullptr;
+			if (!(*RawCols)[Idx].IsValid() || !(*RawCols)[Idx]->TryGetObject(ColObj) || !ColObj || !ColObj->IsValid())
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("output_layout[%d] must be an object"), Idx));
+			}
+			if (!RejectUnknownKeys(*ColObj, ColKeys, TEXT("output_layout"), OutError))
+			{
+				return false;
+			}
+			int32 IndexVal = -1;
+			int32 SourceVal = -1;
+			FString JointStr, FieldStr, ModeStr, UnitStr;
+			if (!TryGetStrictInt32((*ColObj)->TryGetField(TEXT("index")), 0, IndexVal)
+				|| !TryGetStrictInt32((*ColObj)->TryGetField(TEXT("source")), 0, SourceVal)
+				|| !TryGetStrictString(*ColObj, TEXT("joint"), JointStr)
+				|| !TryGetStrictString(*ColObj, TEXT("field"), FieldStr)
+				|| !TryGetStrictString(*ColObj, TEXT("target_mode"), ModeStr)
+				|| !TryGetStrictString(*ColObj, TEXT("unit"), UnitStr))
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("output_layout[%d] has invalid fields"), Idx));
+			}
+			const FUERLPolicyRobotRuntimeActuator& Act = Runtime.Actuators[Idx];
+			if (IndexVal != Idx || FName(*JointStr) != Act.Joint || FName(*ModeStr) != Act.TargetMode || FName(*UnitStr) != Act.Unit)
+			{
+				return ArtifactFail(OutError, FString::Printf(TEXT("output_layout[%d] disagrees with robot_runtime.actuators[%d]"), Idx, Idx));
+			}
+			FUERLOutputColumn Col;
+			Col.Index = IndexVal;
+			Col.Joint = FName(*JointStr);
+			Col.Field = FName(*FieldStr);
+			Col.TargetMode = FName(*ModeStr);
+			Col.Unit = FName(*UnitStr);
+			Col.Source = SourceVal;
+			OutColumns.Add(MoveTemp(Col));
+		}
+		return true;
+	}
 }
 
 bool FUERLPolicyArtifact::Load(const FString& Path, FString& OutError)
@@ -808,16 +996,7 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return ArtifactFail(OutError, TEXT("JSON segment is truncated or invalid"));
 	}
 
-	double FormatVersion = 0;
-	if (!Root->HasTypedField<EJson::Number>(TEXT("format_version"))
-		|| !Root->TryGetNumberField(TEXT("format_version"), FormatVersion)
-		|| FormatVersion != GUERLPolicyArtifactFormatVersion)
-	{
-		return ArtifactFail(OutError, TEXT("missing or unsupported format_version"));
-	}
-
 	static constexpr const TCHAR* RootKeys[] = {
-		TEXT("format_version"),
 		TEXT("task_id"),
 		TEXT("robot_id"),
 		TEXT("observation_plan"),
@@ -828,6 +1007,8 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		TEXT("timing"),
 		TEXT("metadata"),
 		TEXT("input_contract"),
+		TEXT("frame_layout"),
+		TEXT("output_layout"),
 	};
 	if (!RejectUnknownKeys(Root, RootKeys, TEXT("artifact root"), OutError))
 	{
@@ -1065,7 +1246,17 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		}
 	}
 
-	Version = GUERLPolicyArtifactFormatVersion;
+	TArray<FUERLFrameSlot> ParsedFrameSlots;
+	TArray<FUERLOutputColumn> ParsedOutputColumns;
+	int32 ParsedFrameWidth = 0;
+	if (!ParseFrameLayout(Root, ParsedObservation, ParsedAction, ParsedControlInterface, ParsedFrameSlots, ParsedFrameWidth, OutError)
+		|| !ParseOutputLayout(Root, ParsedRuntime, ParsedOutputColumns, OutError))
+	{
+		return false;
+	}
+	FrameSlots = MoveTemp(ParsedFrameSlots);
+	OutputColumns = MoveTemp(ParsedOutputColumns);
+	CachedFrameWidth = ParsedFrameWidth;
 	Task = FName(*TaskText);
 	Robot = FName(*RobotText);
 	Observation = MoveTemp(ParsedObservation);

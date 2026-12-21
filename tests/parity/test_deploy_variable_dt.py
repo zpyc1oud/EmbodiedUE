@@ -56,7 +56,7 @@ def test_python_reference() -> None:
                 torch.tensor([step["previous_action"]], dtype=torch.float32) if "previous_action" in step else None
             ),
         )
-        for key in ("observation", "action"):
+        for key in ("action",):
             actual = result[key].detach().cpu().reshape(-1).numpy()
             expected = np.asarray(step[f"expected_{key}"], dtype=np.float32)
             np.testing.assert_allclose(
@@ -76,19 +76,21 @@ def test_python_reference() -> None:
         )
 
 
-@pytest.mark.parametrize("dt", [0.0173, 0.035])
-def test_does_not_quantize_dt(dt: float) -> None:
-
+def test_does_not_quantize_dt() -> None:
     _payload, artifact = _load()
-    runner = ReferencePolicyRunner(artifact)
     step = json.loads(_CASE.read_text(encoding="utf-8"))["steps"][0]
-    result = runner.step(
-        {name: torch.tensor([values], dtype=torch.float32) for name, values in step["raw_state"].items()},
-        {name: torch.tensor([values], dtype=torch.float32) for name, values in step["commands"].items()},
-        control_frame_dt=dt,
-        reset_history=True,
-    )
-    assert float(result["observation"][0, -1]) == pytest.approx(dt * 100.0)
+    raw_state = {name: torch.tensor([values], dtype=torch.float32) for name, values in step["raw_state"].items()}
+    commands = {name: torch.tensor([values], dtype=torch.float32) for name, values in step["commands"].items()}
+
+    outputs: dict[float, np.ndarray] = {}
+    for dt in (0.0173, 0.035):
+        runner = ReferencePolicyRunner(artifact)
+        result = runner.step(raw_state, commands, control_frame_dt=dt, reset_history=True)
+        outputs[dt] = result["action"].detach().cpu().reshape(-1).numpy()
+
+    diff = outputs[0.035] - outputs[0.0173]
+    expected_diff = np.array([0.001 * (i + 1) * (0.035 - 0.0173) * 100.0 for i in range(18)], dtype=np.float32)
+    np.testing.assert_allclose(diff, expected_diff, atol=2e-5, rtol=2e-5)
 
 
 def test_variable_dt_generator_preserves_reviewed_historical_probe(
@@ -111,7 +113,7 @@ def test_variable_dt_generator_preserves_reviewed_historical_probe(
     payload = json.loads((tmp_path / "probe.json").read_text(encoding="utf-8"))
     reviewed_steps = cast(list[dict[str, object]], reviewed["steps"])
     for index, (actual, expected) in enumerate(zip(payload["steps"], reviewed_steps, strict=True)):
-        for field in ("expected_observation", "expected_action", "expected_targets"):
+        for field in ("expected_action", "expected_targets"):
             np.testing.assert_allclose(
                 actual[field],
                 cast(list[float], expected[field]),

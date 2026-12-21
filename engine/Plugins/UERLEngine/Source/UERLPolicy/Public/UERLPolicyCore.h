@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "UERLPolicyArtifact.h"
 #include "UERLPolicyNetwork.h"
-#include "UERLPolicyPlanRuntime.h"
 
 struct UERLPOLICY_API FUERLPolicyCommands
 {
@@ -30,8 +29,6 @@ struct UERLPOLICY_API FUERLPolicyCore
 	FUERLPolicyCore& operator=(const FUERLPolicyCore&) = delete;
 
 	FUERLPolicyArtifact Artifact;
-	FUERLPlanRuntime ObservationRuntime;
-	FUERLPlanRuntime ActionRuntime;
 	FUERLPolicyNetwork Network;
 	TArray<FUERLFieldDescriptor> SelectedStateFields;
 	TArray<FUERLPolicyCommandChannel> RequiredCommandChannels;
@@ -41,6 +38,7 @@ struct UERLPOLICY_API FUERLPolicyCore
 	TArray<float> Action;
 	TArray<float> Targets;
 	TArray<float> PreviousAction;
+	TArray<int32> FrameStateRawOffsets;
 
 	bool LoadArtifactFromBytes(TConstArrayView<uint8> ArtifactBytes, FString& OutError);
 

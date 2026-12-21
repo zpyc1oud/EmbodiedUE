@@ -72,6 +72,36 @@ struct UERLPOLICY_API FUERLPolicyArtifactTiming
 	double DtMax() const { return PhysicsDt * static_cast<double>(DecimationMax); }
 };
 
+enum class EUERLFrameSlotKind : uint8
+{
+	State,
+	Command,
+	PreviousAction,
+	ControlFrameDt,
+	PhaseClock,
+};
+
+struct UERLPOLICY_API FUERLFrameSlot
+{
+	FName Name;
+	EUERLFrameSlotKind Kind = EUERLFrameSlotKind::State;
+	int32 Offset = 0;
+	int32 Width = 0;
+	FName Source;
+	FName Unit;
+	double FrequencyHz = 0.0;
+};
+
+struct UERLPOLICY_API FUERLOutputColumn
+{
+	int32 Index = 0;
+	FName Joint;
+	FName Field;
+	FName TargetMode;
+	FName Unit;
+	int32 Source = 0;
+};
+
 class UERLPOLICY_API FUERLPolicyArtifact
 {
 public:
@@ -87,14 +117,15 @@ public:
 	TConstArrayView<uint8> OnnxBytes() const { return Onnx; }
 	FName TaskId() const { return Task; }
 	FName RobotId() const { return Robot; }
-	uint32 FormatVersion() const { return Version; }
+	const TArray<FUERLFrameSlot>& FrameLayout() const { return FrameSlots; }
+	const TArray<FUERLOutputColumn>& OutputLayout() const { return OutputColumns; }
+	int32 FrameWidth() const { return CachedFrameWidth; }
 	bool IsLoaded() const { return bLoaded; }
 
 	void Reset();
 
 private:
 	bool bLoaded = false;
-	uint32 Version = 0;
 	FName Task;
 	FName Robot;
 	FUERLObservationPlan Observation;
@@ -104,4 +135,7 @@ private:
 	FUERLPolicyArtifactTiming ArtifactTiming;
 	TArray<uint8> Onnx;
 	TArray<FUERLResolvedInput> Inputs;
+	TArray<FUERLFrameSlot> FrameSlots;
+	TArray<FUERLOutputColumn> OutputColumns;
+	int32 CachedFrameWidth = 0;
 };

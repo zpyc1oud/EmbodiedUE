@@ -16,6 +16,7 @@ from kinegen.policy.artifact import (
     LocomotionMapping,
     PolicyArtifact,
 )
+from kinegen.policy.e2e_graph import build_e2e_artifact
 from kinegen.policy.reference import ReferencePolicyRunner
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -68,8 +69,7 @@ def main() -> None:
         groups={**source_plan.groups, "policy": (*source_plan.groups["policy"], "control_frame_dt")},
         group_widths={**source_plan.group_widths, "policy": source_plan.group_widths["policy"] + 1},
     )
-    artifact = PolicyArtifact(
-        format_version=old.format_version,
+    artifact = build_e2e_artifact(
         task_id="KineGen-PhantomX-VariableDt-ContractFixture",
         robot_id=old.robot_id,
         observation_plan=plan,
@@ -95,7 +95,7 @@ def main() -> None:
             ),
         ),
         timing=old.timing,
-        onnx=export_onnx(),
+        actor_onnx=export_onnx(),
         metadata=ArtifactMetadata(
             run_hash="not-recorded",
             git_identity={"commit": "ticket11-contract-fixture", "ref": "local", "dirty": True},
@@ -135,7 +135,6 @@ def main() -> None:
                 else None
             ),
         )
-        step["expected_observation"] = result["observation"].reshape(-1).tolist()
         step["expected_action"] = result["action"].reshape(-1).tolist()
         step["expected_targets"] = result["target"].reshape(-1).tolist()
 

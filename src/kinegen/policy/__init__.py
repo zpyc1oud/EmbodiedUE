@@ -1,5 +1,4 @@
 from .artifact import (
-    ARTIFACT_FORMAT_VERSION,
     POLICY_METADATA_KEY,
     ArtifactMetadata,
     ArtifactTiming,
@@ -7,16 +6,19 @@ from .artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
+from .e2e_graph import FrameSlot, OutputColumn, build_e2e_artifact
 
 __all__ = [
-    "ARTIFACT_FORMAT_VERSION",
     "POLICY_METADATA_KEY",
     "ArtifactMetadata",
     "ArtifactTiming",
+    "FrameSlot",
+    "OutputColumn",
     "PolicyArtifact",
     "ReferencePolicyRunner",
     "RobotRuntime",
     "RobotRuntimeActuator",
+    "build_e2e_artifact",
 ]
 
 

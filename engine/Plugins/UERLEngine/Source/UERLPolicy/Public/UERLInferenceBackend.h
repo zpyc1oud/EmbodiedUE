@@ -14,9 +14,15 @@ public:
 		const FUERLPolicyArtifact& Artifact,
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr) = 0;
-	virtual bool Evaluate(TConstArrayView<float> Observation, TArray<float>& OutAction, FString& OutError) const = 0;
+	virtual bool Evaluate(
+		TConstArrayView<float> Frame,
+		TArray<float>& OutPolicyAction,
+		TArray<float>& OutActuatorTargets,
+		FString& OutError) const = 0;
 	virtual int32 InputWidth() const = 0;
-	virtual int32 OutputWidth() const = 0;
+	virtual int32 PolicyActionWidth() const = 0;
+	virtual int32 ActuatorTargetsWidth() const = 0;
+	virtual int32 OutputWidth() const { return PolicyActionWidth(); }
 	virtual bool IsBuilt() const = 0;
 	virtual void Reset() = 0;
 };

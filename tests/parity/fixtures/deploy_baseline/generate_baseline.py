@@ -115,7 +115,6 @@ def _record_steps(
             reset_history=reset_history,
             previous_action=(torch.tensor([prev_action], dtype=torch.float32) if prev_action is not None else None),
         )
-        obs = result["observation"].detach().cpu().reshape(-1).numpy().astype(np.float32).tolist()
         action = result["action"].detach().cpu().reshape(-1).numpy().astype(np.float32).tolist()
         targets = flatten_command_targets(result, artifact.action_plan.command_fields)
 
@@ -124,7 +123,6 @@ def _record_steps(
             "raw_state": raw_state,
             "commands": commands,
             "history_reset": reset_history,
-            "expected_observation": obs,
             "expected_action": action,
             "expected_targets": targets,
         }
@@ -414,7 +412,6 @@ def _artifact_record(rel: str, *, case_file: str, role: str) -> dict[str, Any]:
         "role": role,
         "bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
-        "format_version": artifact.format_version,
         "task_id": artifact.task_id,
         "robot_id": artifact.robot_id,
         "obs_width": dict(artifact.observation_plan.group_widths),
@@ -434,7 +431,6 @@ def build_all(*, generated_from_commit: str) -> dict[str, dict[str, Any]]:
         "ue_cpp_golden_recorded": False,
         "generated_from_commit": generated_from_commit,
         "tolerance": {"atol": TOLERANCE, "rtol": TOLERANCE},
-        "target_format_version": 3,
         "artifacts": [
             _artifact_record(FLATWALK_REL, case_file="da_phantomx_flatwalk.json", role="shipped_phantomx_dt_phase"),
             _artifact_record(SMOOTH_REL, case_file="phantomx_continuous_smooth.json", role="shipped_phantomx_no_dt"),

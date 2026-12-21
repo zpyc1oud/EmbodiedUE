@@ -524,11 +524,11 @@ bool FUERLPolicyArtifactCorruptionsTest::RunTest(const FString& Parameters)
 	}
 	{
 		TSharedPtr<FJsonObject> Json;
-		TArray<uint8> BadVersion;
+		TArray<uint8> MissingLayout;
 		if (!ReadArtifactJson(Good, Json, Error)) { AddError(Error); return false; }
-		Json->SetNumberField(TEXT("format_version"), 1);
-		if (!RewriteArtifactJson(Good, Json.ToSharedRef(), BadVersion, Error)) { AddError(Error); return false; }
-		ExpectLoadFails(BadVersion, TEXT("unsupported version"), TEXT("format_version"));
+		Json->RemoveField(TEXT("frame_layout"));
+		if (!RewriteArtifactJson(Good, Json.ToSharedRef(), MissingLayout, Error)) { AddError(Error); return false; }
+		ExpectLoadFails(MissingLayout, TEXT("missing frame_layout"), TEXT("frame_layout"));
 	}
 	{
 		TArray<uint8> Truncated = Good;

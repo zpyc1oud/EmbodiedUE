@@ -106,31 +106,49 @@ namespace
 
 			const TConstArrayView<UE::NNE::FTensorDesc> InputDescs = ModelInstance->GetInputTensorDescs();
 			const TConstArrayView<UE::NNE::FTensorDesc> OutputDescs = ModelInstance->GetOutputTensorDescs();
-			if (InputDescs.Num() != 1 || OutputDescs.Num() != 1)
+			FString WidthError;
+			if (InputDescs.Num() != 1 || !InputDescs[0].GetName().Equals(TEXT("frame"), ESearchCase::CaseSensitive) || OutputDescs.Num() != 2)
 			{
 				Reset();
 				return PolicyNetworkFail(
 					OutError,
 					FString::Printf(
-						TEXT("policy ONNX must have exactly one input and one output tensor (got %d / %d)"),
+						TEXT("policy ONNX must have input 'frame' and 2 named outputs (got %d / %d)"),
 						InputDescs.Num(),
 						OutputDescs.Num()));
 			}
-
-			FString WidthError;
 			const int32 InWidth = FeatureWidthFromDesc(InputDescs[0], WidthError);
 			if (InWidth <= 0)
 			{
 				Reset();
-				return PolicyNetworkFail(OutError, WidthError.IsEmpty() ? TEXT("could not read input width") : WidthError);
+				return PolicyNetworkFail(OutError, WidthError.IsEmpty() ? TEXT("could not read frame width") : WidthError);
 			}
-			const int32 OutWidth = FeatureWidthFromDesc(OutputDescs[0], WidthError);
-			if (OutWidth <= 0)
+			int32 ActionIdx = INDEX_NONE;
+			int32 TargetsIdx = INDEX_NONE;
+			int32 OutWidths[2] = {0, 0};
+			for (int32 OutIdx = 0; OutIdx < 2; ++OutIdx)
+			{
+				OutWidths[OutIdx] = FeatureWidthFromDesc(OutputDescs[OutIdx], WidthError);
+				if (OutWidths[OutIdx] <= 0)
+				{
+					Reset();
+					return PolicyNetworkFail(OutError, WidthError.IsEmpty() ? TEXT("could not read output width") : WidthError);
+				}
+				const FString Name = OutputDescs[OutIdx].GetName();
+				if (Name.Equals(TEXT("policy_action"), ESearchCase::CaseSensitive))
+				{
+					ActionIdx = OutIdx;
+				}
+				else if (Name.Equals(TEXT("actuator_targets"), ESearchCase::CaseSensitive))
+				{
+					TargetsIdx = OutIdx;
+				}
+			}
+			if (ActionIdx == INDEX_NONE || TargetsIdx == INDEX_NONE)
 			{
 				Reset();
-				return PolicyNetworkFail(OutError, WidthError.IsEmpty() ? TEXT("could not read output width") : WidthError);
+				return PolicyNetworkFail(OutError, TEXT("policy ONNX must name outputs 'policy_action' and 'actuator_targets'"));
 			}
-
 			TArray<UE::NNE::FTensorShape> InputShapes;
 			InputShapes.Add(UE::NNE::FTensorShape::Make({1u, static_cast<uint32>(InWidth)}));
 			if (ModelInstance->SetInputTensorShapes(InputShapes) != UE::NNE::IModelInstanceCPU::ESetInputTensorShapesStatus::Ok)
@@ -138,58 +156,59 @@ namespace
 				Reset();
 				return PolicyNetworkFail(
 					OutError,
-					FString::Printf(TEXT("SetInputTensorShapes failed for input width %d"), InWidth));
+					FString::Printf(TEXT("SetInputTensorShapes failed for frame width %d"), InWidth));
 			}
-
+			PolicyActionOutIdx = ActionIdx;
+			ActuatorTargetsOutIdx = TargetsIdx;
 			CachedInputWidth = InWidth;
-			CachedOutputWidth = OutWidth;
+			CachedOutputWidth = OutWidths[ActionIdx];
+			CachedTargetsWidth = OutWidths[TargetsIdx];
 			InputScratch.SetNumUninitialized(InWidth);
-			OutputScratch.SetNumUninitialized(OutWidth);
+			OutputScratch.SetNumUninitialized(OutWidths[0]);
+			SecondaryOutputScratch.SetNumUninitialized(OutWidths[1]);
 			return true;
 		}
 
 		bool Evaluate(
-			TConstArrayView<float> Observation,
-			TArray<float>& OutAction,
+			TConstArrayView<float> Frame,
+			TArray<float>& OutPolicyAction,
+			TArray<float>& OutActuatorTargets,
 			FString& OutError) const override
 		{
 			OutError.Reset();
-			OutAction.Reset();
-
+			OutPolicyAction.Reset();
+			OutActuatorTargets.Reset();
 			if (!IsBuilt())
 			{
 				return PolicyNetworkFail(OutError, TEXT("policy network is not built"));
 			}
-
-			if (Observation.Num() != CachedInputWidth)
+			if (Frame.Num() != CachedInputWidth)
 			{
 				return PolicyNetworkFail(
 					OutError,
-					FString::Printf(
-						TEXT("observation width %d does not match model input width %d"),
-						Observation.Num(),
-						CachedInputWidth));
+					FString::Printf(TEXT("frame width %d does not match model input width %d"), Frame.Num(), CachedInputWidth));
 			}
-
-			FMemory::Memcpy(InputScratch.GetData(), Observation.GetData(), CachedInputWidth * sizeof(float));
-
+			FMemory::Memcpy(InputScratch.GetData(), Frame.GetData(), CachedInputWidth * sizeof(float));
 			UE::NNE::FTensorBindingCPU Inputs[1] = {{InputScratch.GetData(), static_cast<uint64>(CachedInputWidth * sizeof(float))}};
-			UE::NNE::FTensorBindingCPU Outputs[1] = {{OutputScratch.GetData(), static_cast<uint64>(CachedOutputWidth * sizeof(float))}};
-
+			UE::NNE::FTensorBindingCPU Outputs[2] = {
+				{OutputScratch.GetData(), static_cast<uint64>(OutputScratch.Num() * sizeof(float))},
+				{SecondaryOutputScratch.GetData(), static_cast<uint64>(SecondaryOutputScratch.Num() * sizeof(float))},
+			};
 			if (ModelInstance->RunSync(Inputs, Outputs) != UE::NNE::IModelInstanceCPU::ERunSyncStatus::Ok)
 			{
 				return PolicyNetworkFail(OutError, TEXT("NNE RunSync failed"));
 			}
-
-			OutAction = OutputScratch;
+			OutPolicyAction = (PolicyActionOutIdx == 0) ? OutputScratch : SecondaryOutputScratch;
+			OutActuatorTargets = (ActuatorTargetsOutIdx == 0) ? OutputScratch : SecondaryOutputScratch;
 			return true;
 		}
 
 		int32 InputWidth() const override { return CachedInputWidth; }
-		int32 OutputWidth() const override { return CachedOutputWidth; }
+		int32 PolicyActionWidth() const override { return CachedOutputWidth; }
+		int32 ActuatorTargetsWidth() const override { return CachedTargetsWidth; }
 		bool IsBuilt() const override
 		{
-			return ModelInstance.IsValid() && CachedInputWidth > 0 && CachedOutputWidth > 0;
+			return ModelInstance.IsValid() && CachedInputWidth > 0 && CachedOutputWidth > 0 && CachedTargetsWidth > 0;
 		}
 
 		void Reset() override
@@ -197,8 +216,12 @@ namespace
 			ModelInstance.Reset();
 			InputScratch.Reset();
 			OutputScratch.Reset();
+			SecondaryOutputScratch.Reset();
+			PolicyActionOutIdx = INDEX_NONE;
+			ActuatorTargetsOutIdx = INDEX_NONE;
 			CachedInputWidth = 0;
 			CachedOutputWidth = 0;
+			CachedTargetsWidth = 0;
 		}
 
 	private:
@@ -218,8 +241,12 @@ namespace
 		TSharedPtr<UE::NNE::IModelInstanceCPU> ModelInstance;
 		mutable TArray<float> InputScratch;
 		mutable TArray<float> OutputScratch;
+		mutable TArray<float> SecondaryOutputScratch;
+		int32 PolicyActionOutIdx = INDEX_NONE;
+		int32 ActuatorTargetsOutIdx = INDEX_NONE;
 		int32 CachedInputWidth = 0;
 		int32 CachedOutputWidth = 0;
+		int32 CachedTargetsWidth = 0;
 	};
 }
 
@@ -248,12 +275,13 @@ bool FUERLPolicyNetwork::Build(
 }
 
 bool FUERLPolicyNetwork::Evaluate(
-	TConstArrayView<float> Observation,
-	TArray<float>& OutAction,
+	TConstArrayView<float> Frame,
+	TArray<float>& OutPolicyAction,
+	TArray<float>& OutActuatorTargets,
 	FString& OutError) const
 {
 	return Backend.IsValid()
-		? Backend->Evaluate(Observation, OutAction, OutError)
+		? Backend->Evaluate(Frame, OutPolicyAction, OutActuatorTargets, OutError)
 		: PolicyNetworkFail(OutError, TEXT("missing inference backend"));
 }
 
@@ -264,7 +292,17 @@ int32 FUERLPolicyNetwork::InputWidth() const
 
 int32 FUERLPolicyNetwork::OutputWidth() const
 {
-	return Backend.IsValid() ? Backend->OutputWidth() : 0;
+	return PolicyActionWidth();
+}
+
+int32 FUERLPolicyNetwork::PolicyActionWidth() const
+{
+	return Backend.IsValid() ? Backend->PolicyActionWidth() : 0;
+}
+
+int32 FUERLPolicyNetwork::ActuatorTargetsWidth() const
+{
+	return Backend.IsValid() ? Backend->ActuatorTargetsWidth() : 0;
 }
 
 bool FUERLPolicyNetwork::IsBuilt() const

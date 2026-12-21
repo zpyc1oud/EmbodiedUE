@@ -38,7 +38,7 @@ def test_literal_paired_contract_preserves_scalar_and_ray_meaning(tmp_path: Path
     artifact = replace(_make_artifact(), input_requirements=requirements)
     artifact.write(tmp_path / "input.onnx")
     restored = PolicyArtifact.read(tmp_path / "input.onnx")
-    assert restored.format_version == 2
+    assert restored.frame_layout and restored.output_layout
     assert restored.input_requirements == requirements
     assert restored.onnx == (tmp_path / "input.onnx").read_bytes()
 
@@ -58,10 +58,10 @@ def test_container_rejects_unknown_version_and_missing_input_contract(tmp_path: 
     assert PolicyArtifact.read(tmp_path / "v2.onnx").input_requirements == ()
     model = onnx.load(tmp_path / "v2.onnx")
     payload = json.loads(model.metadata_props[0].value)
-    model.metadata_props[0].value = json.dumps(dict(payload, format_version=1))
+    model.metadata_props[0].value = json.dumps(dict(payload, unexpected_key=1))
     with pytest.raises(ConfigError) as exc_info:
         PolicyArtifact.from_bytes(model.SerializeToString())
-    assert exc_info.value.code == "ARTIFACT_VERSION_MISMATCH"
+    assert exc_info.value.code == "ARTIFACT_UNKNOWN_KEY"
     payload.pop("input_contract")
     model.metadata_props[0].value = json.dumps(payload)
     with pytest.raises(ConfigError, match="input_contract"):

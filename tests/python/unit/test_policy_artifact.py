@@ -34,7 +34,8 @@ def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
     restored = PolicyArtifact.read(path)
     restored.write(second)
 
-    assert restored.format_version == original.format_version
+    assert restored.frame_layout == original.frame_layout
+    assert restored.output_layout == original.output_layout
     assert restored.task_id == original.task_id
     assert restored.robot_id == original.robot_id
     assert restored.observation_plan == original.observation_plan
@@ -50,15 +51,12 @@ def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
 
 def test_validate_detects_width_mismatches() -> None:
 
-    obs_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(8, 2))
-    act_mismatch = build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(4, 3))
-
     with pytest.raises(ConfigError) as obs_info:
-        obs_mismatch.validate()
+        build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(8, 2))
     assert obs_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
 
     with pytest.raises(ConfigError) as act_info:
-        act_mismatch.validate()
+        build_sample_policy_artifact(obs_width=4, act_width=2, onnx_bytes=build_tiny_mlp_onnx(4, 3))
     assert act_info.value.code == "ARTIFACT_ACTION_WIDTH_MISMATCH"
 
 
@@ -70,12 +68,12 @@ def test_policy_requires_unique_valid_metadata(tmp_path: Path) -> None:
     onnx.checker.check_model(model)
     assert model.metadata_props[0].key == "kinegen.policy"
     with pytest.raises(ConfigError):
-        PolicyArtifact.from_bytes(artifact.onnx)
+        PolicyArtifact.from_bytes(build_tiny_mlp_onnx(4, 2))
     model.metadata_props.add(key="kinegen.policy", value="{}")
     with pytest.raises(ConfigError):
         PolicyArtifact.from_bytes(model.SerializeToString())
     del model.metadata_props[-1]
-    for bad in ["{", '{"format_version":1,"format_version":1}']:
+    for bad in ["{", '{"task_id":"a","task_id":"b"}']:
         model.metadata_props[0].value = bad
         with pytest.raises(ConfigError) as error:
             PolicyArtifact.from_bytes(model.SerializeToString())
@@ -100,7 +98,8 @@ def test_artifact_has_no_architecture_or_weight_fields() -> None:
     assert "std" not in payload
     assert "epsilon" not in payload
     assert set(payload) == {
-        "format_version",
+        "frame_layout",
+        "output_layout",
         "task_id",
         "robot_id",
         "observation_plan",
@@ -373,28 +372,26 @@ def test_artifact_control_interface_rejects_missing_or_invalid_fields() -> None:
         )
     assert custom_loco.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    missing_cmd_channel = build_sample_policy_artifact(
-        obs_width=4,
-        act_width=2,
-        control_interface=ControlInterface(kind="custom", channels=()),
-        observation_plan=_observation_plan_with_command("velocity", 3, total_width=4),
-    )
     with pytest.raises(ConfigError) as cmd_missing:
-        missing_cmd_channel.validate()
+        build_sample_policy_artifact(
+            obs_width=4,
+            act_width=2,
+            control_interface=ControlInterface(kind="custom", channels=()),
+            observation_plan=_observation_plan_with_command("velocity", 3, total_width=4),
+        )
     assert cmd_missing.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
-    width_mismatch_channel = build_sample_policy_artifact(
-        obs_width=4,
-        act_width=2,
-        control_interface=ControlInterface(
-            kind="planar_locomotion",
-            channels=(vel_3,),
-            locomotion=LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=2, lateral_index=1),
-        ),
-        observation_plan=_observation_plan_with_command("velocity", 2, total_width=4),
-    )
     with pytest.raises(ConfigError) as cmd_width:
-        width_mismatch_channel.validate()
+        build_sample_policy_artifact(
+            obs_width=4,
+            act_width=2,
+            control_interface=ControlInterface(
+                kind="planar_locomotion",
+                channels=(vel_3,),
+                locomotion=LocomotionMapping(channel="velocity", forward_index=0, yaw_rate_index=2, lateral_index=1),
+            ),
+            observation_plan=_observation_plan_with_command("velocity", 2, total_width=4),
+        )
     assert cmd_width.value.code == "ARTIFACT_CONTROL_INTERFACE_INVALID"
 
 
@@ -438,9 +435,8 @@ def test_artifact_validate_rejects_non_policy_observation_groups() -> None:
         group_widths={"policy": 4, "critic": 7},
         plan_version=PLAN_VERSION,
     )
-    artifact = build_sample_policy_artifact(obs_width=4, act_width=2, observation_plan=leaked_plan)
     with pytest.raises(ConfigError) as exc_info:
-        artifact.validate()
+        build_sample_policy_artifact(obs_width=4, act_width=2, observation_plan=leaked_plan)
     assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"
     assert "critic" in str(exc_info.value)
 
@@ -513,8 +509,9 @@ def test_grouped_command_binding_preserves_non_identity_sources() -> None:
             }
         )
     plan["ops"].append({"op": "concat", "inputs": ["b", "a"], "output": "cmd", "params": {}, "width": 2})
-    for column, source in zip(payload["action_columns"], (1, 0), strict=True):
+    for column, out_col, source in zip(payload["action_columns"], payload["output_layout"], (1, 0), strict=True):
         column["source"] = source
+        out_col["source"] = source
     restored = PolicyArtifact.from_bytes(_rewrite_json_payload(artifact, payload))
     restored.validate()
     assert restored._json_payload()["action_columns"] == payload["action_columns"]
