@@ -1,8 +1,226 @@
 {
   "oracle_source": "python_reference_ort_v2",
   "ue_cpp_golden_recorded": false,
-  "generated_from_commit": "3048228ad39d1bf2b215c8f2dbb116d7e5f3df59",
+  "generated_from_commit": "01ef21a4297e3314c54c97a020281aec12ab4b63",
   "artifact": "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx",
+  "raw_state_fields": [
+    {
+      "name": "robot.body.base_link.body_pose",
+      "width": 7
+    },
+    {
+      "name": "robot.body.base_link.body_linear_velocity",
+      "width": 3
+    },
+    {
+      "name": "robot.body.base_link.body_angular_velocity",
+      "width": 3
+    },
+    {
+      "name": "robot.body.base_link.terrain_height",
+      "width": 35
+    },
+    {
+      "name": "robot.body.base_link.ground_clearance",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_rf.contact",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_rm.contact",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_rr.contact",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_lf.contact",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_lm.contact",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_lr.contact",
+      "width": 1
+    },
+    {
+      "name": "robot.body.base_link.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_rf.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_rm.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_rr.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_lf.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_lm.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.body.tibia_lr.contact_force",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_rf.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_rf.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_rf.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_rm.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_rm.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_rm.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_rr.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_rr.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_rr.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_lf.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_lf.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_lf.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_lm.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_lm.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_lm.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_lr.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_lr.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_lr.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_rf.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_rf.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_rf.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_rm.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_rm.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_rm.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_rr.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_rr.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_rr.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_lf.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_lf.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_lf.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_lm.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_lm.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_lm.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.c1_lr.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.thigh_lr.joint_velocity",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.tibia_lr.joint_velocity",
+      "width": 1
+    }
+  ],
   "tolerance": 2e-05,
   "steps": [
     {

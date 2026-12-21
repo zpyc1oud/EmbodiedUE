@@ -136,11 +136,18 @@ def _record_steps(
             entry["previous_action"] = list(prev_action)
         recorded.append(entry)
 
+    widths = _select_widths(artifact)
+    raw_state_fields = [
+        {"name": field, "width": int(widths[field])}
+        for field in artifact.observation_plan.state_requirements
+        if field in widths
+    ]
     return {
         "oracle_source": "python_reference_ort_v2",
         "ue_cpp_golden_recorded": False,
         "generated_from_commit": generated_from_commit,
         "artifact": artifact_rel,
+        "raw_state_fields": raw_state_fields,
         "tolerance": TOLERANCE,
         "steps": recorded,
     }

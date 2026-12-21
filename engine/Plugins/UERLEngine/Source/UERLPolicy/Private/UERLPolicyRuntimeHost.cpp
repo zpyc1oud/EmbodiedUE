@@ -1,14 +1,12 @@
 #include "UERLPolicyRuntimeHost.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
-#include "NNEModelData.h"
-#include "UERLPolicyLog.h"
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProperties.h"
@@ -16,8 +14,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "NNEModelData.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "UERLPolicyLog.h"
 #include "UERLPolicyPhysicsGate.h"
 
 namespace
@@ -130,6 +130,17 @@ namespace
 		Root->SetStringField(TEXT("robot_id"), Artifact.RobotId().ToString());
 		Root->SetStringField(TEXT("map_name"), World.GetMapName());
 		Root->SetBoolField(TEXT("cooked_build"), FPlatformProperties::RequiresCookedData());
+		TArray<TSharedPtr<FJsonValue>> RawStateFieldValues;
+		const TArray<FUERLFieldDescriptor>& SelectedFields = Controller.GetSelectedStateFields();
+		RawStateFieldValues.Reserve(SelectedFields.Num());
+		for (const FUERLFieldDescriptor& Field : SelectedFields)
+		{
+			const TSharedRef<FJsonObject> FieldObj = MakeShared<FJsonObject>();
+			FieldObj->SetStringField(TEXT("name"), Field.Name.ToString());
+			FieldObj->SetNumberField(TEXT("width"), Field.Width);
+			RawStateFieldValues.Add(MakeShared<FJsonValueObject>(FieldObj));
+		}
+		Root->SetArrayField(TEXT("raw_state_fields"), RawStateFieldValues);
 		Root->SetArrayField(TEXT("steps"), RecordedSteps);
 
 		FString Serialized;

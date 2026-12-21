@@ -1,8 +1,18 @@
 {
   "oracle_source": "python_reference_ort_v2",
   "ue_cpp_golden_recorded": false,
-  "generated_from_commit": "3048228ad39d1bf2b215c8f2dbb116d7e5f3df59",
+  "generated_from_commit": "01ef21a4297e3314c54c97a020281aec12ab4b63",
   "artifact": "tests/parity/cases/controller/cartpole_controller.onnx",
+  "raw_state_fields": [
+    {
+      "name": "robot.joint.cart.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.pole.joint_position",
+      "width": 1
+    }
+  ],
   "tolerance": 2e-05,
   "steps": [
     {
