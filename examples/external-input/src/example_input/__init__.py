@@ -1,5 +1,6 @@
 """An external declaration factory; native sampling is supplied by ExampleInput."""
 
+import math
 import struct
 from dataclasses import replace
 from importlib.resources import files
@@ -21,8 +22,8 @@ class ConstantFactory:
         value = spec.parameters.get("value", 1.0)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ConfigError("constant value must be numeric", code="EXAMPLE_INPUT_PARAMETER")
-        if abs(value) > 3.4028234663852886e38:
-            raise ConfigError("constant value must fit float32", code="EXAMPLE_INPUT_PARAMETER")
+        if not math.isfinite(value) or abs(value) > 3.4028234663852886e38:
+            raise ConfigError("constant value must be finite and fit float32", code="EXAMPLE_INPUT_PARAMETER")
         return ResolvedInput(
             replace(spec, parameters={"value": struct.unpack("<f", struct.pack("<f", value))[0]}),
             (InputField(f"input.{spec.name}.value", (1,), "1", "none", "constant", self.provider_id),),

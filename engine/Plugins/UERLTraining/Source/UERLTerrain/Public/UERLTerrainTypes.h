@@ -68,4 +68,5 @@ struct UERLTERRAIN_API FUERLTerrainPatch
 	TArray<FUERLTerrainMeshSpec> Meshes;
 	TArray<FUERLTerrainMeshSpec> CollisionMeshes;
 	TArray<double> ResetHeights;
+	TArray<FVector2D> ResetCenters;
 };

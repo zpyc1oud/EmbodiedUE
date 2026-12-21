@@ -612,3 +612,22 @@ def test_observation_lib_fragments_compose_and_reject_duplicates() -> None:
     with pytest.raises(ConfigError) as duplicate:
         obs_lib.compose_obs_terms(obs_lib.last_action(width=2), obs_lib.last_action(width=2))
     assert duplicate.value.code == "CONFIG_OUT_OF_RANGE"
+
+
+def test_mdp_observations_normalize_mixed_case_names() -> None:
+    from kinegen.core.mdp.lib import observations as obs_lib
+
+    terms = obs_lib.compose_obs_terms(
+        obs_lib.body_pose("BaseLink"),
+        obs_lib.base_lin_vel_b("BaseLink"),
+        obs_lib.base_ang_vel_b("BaseLink"),
+        obs_lib.joint_pos_rel(("FL_hip_joint",), {"FL_hip_joint": 0.1}),
+        obs_lib.joint_vel(("FL_hip_joint",)),
+        obs_lib.body_contacts(("FL_calf",)),
+    )
+    assert terms["pose"].params["field"] == "robot.body.baselink.body_pose"
+    assert terms["lin_vel_w"].params["field"] == "robot.body.baselink.body_linear_velocity"
+    assert terms["ang_vel_w"].params["field"] == "robot.body.baselink.body_angular_velocity"
+    assert terms["jp_fl_hip_joint"].params["field"] == "robot.joint.fl_hip_joint.joint_position"
+    assert terms["jv_fl_hip_joint"].params["field"] == "robot.joint.fl_hip_joint.joint_velocity"
+    assert terms["contact_fl_calf"].params["field"] == "robot.body.fl_calf.contact"

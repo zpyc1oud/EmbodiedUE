@@ -8,6 +8,8 @@ from kinegen.training import build_run_config
 from kinegen.training.runner import _prepare_training_task, _run_environment
 from tests.e2e.support.shared_host import map_overrides
 
+pytestmark = pytest.mark.heavy_memory
+
 
 @pytest.mark.parametrize(("task_id", "width"), [("KineGen-Go2-Flat", 48), ("KineGen-Go2-Rough", 235)])
 def test_go2_chaos(tmp_path: Path, task_id: str, width: int) -> None:

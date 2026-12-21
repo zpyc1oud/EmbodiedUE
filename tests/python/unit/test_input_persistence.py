@@ -40,7 +40,7 @@ def test_literal_paired_contract_preserves_scalar_and_ray_meaning(tmp_path: Path
     restored = PolicyArtifact.read(tmp_path / "input.onnx")
     assert restored.format_version == 2
     assert restored.input_requirements == requirements
-    assert restored.onnx == artifact.onnx
+    assert restored.onnx == (tmp_path / "input.onnx").read_bytes()
 
 
 @pytest.mark.parametrize(
@@ -68,15 +68,20 @@ def test_container_rejects_unknown_version_and_missing_input_contract(tmp_path: 
         PolicyArtifact.from_bytes(model.SerializeToString())
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_saved_run_restores_declarations_without_mutating_snapshot(tmp_path: Path, legacy: bool) -> None:
+def test_saved_run_restores_declarations_without_mutating_snapshot(tmp_path: Path) -> None:
     specs = [row["spec"] for row in _contract()["requirements"]]
     config = build_run_config(CARTPOLE_TASK_ID, overrides={"worker.inputs": json.dumps(specs)})
     payload = to_jsonable(config)
-    if legacy:
-        del payload["worker"]["inputs"]
     path = write_resolved_config(tmp_path, payload)
     original = path.read_bytes()
     restored = load_run_config_source(None, tmp_path, strict=True).resolve({}).config
-    assert restored.worker.inputs == (() if legacy else config.worker.inputs)
+    assert restored.worker.inputs == config.worker.inputs
     assert path.read_bytes() == original
+
+
+def test_saved_run_rejects_snapshot_missing_inputs(tmp_path: Path) -> None:
+    payload = to_jsonable(build_run_config(CARTPOLE_TASK_ID))
+    del payload["worker"]["inputs"]
+    write_resolved_config(tmp_path, payload)
+    with pytest.raises(ConfigError, match="inputs"):
+        load_run_config_source(None, tmp_path, strict=True).resolve({})

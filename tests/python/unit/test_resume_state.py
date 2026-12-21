@@ -14,7 +14,7 @@ from kinegen.tasks.registry import create_default_registry
 from kinegen.training import build_run_config
 from kinegen.training.checkpoint import TrainingOptions, inspect_resume_checkpoint
 from kinegen.training.rsl_rl.runner import TRAINING_OPTIONS_KEY
-from kinegen.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+from kinegen.training.rsl_rl.time_aware_ppo import PHYSICAL_TIME_OBJECTIVE
 from tests.terrain import isolated_terrain_run
 
 
@@ -46,7 +46,7 @@ def _checkpoint(tmp_path: Path, *, phantomx: bool = True) -> tuple[ResolvedRunCo
         },
     }
     if phantomx:
-        payload["infos"]["kinegen_training_objective"] = PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+        payload["infos"]["kinegen_training_objective"] = PHYSICAL_TIME_OBJECTIVE
     return config, payload
 
 
@@ -80,7 +80,6 @@ def test_checkpoint_recovers_fixed_level_and_frozen_normalization(tmp_path: Path
     _save(config, payload)
     state = inspect_resume_checkpoint(config)
     assert state.options == TrainingOptions(2, True)
-    assert state.options_source == "checkpoint"
     with pytest.raises(ConfigError, match="differs from the recorded"):
         inspect_resume_checkpoint(config, terrain_level=3)
 

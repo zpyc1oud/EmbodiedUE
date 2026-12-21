@@ -130,3 +130,44 @@ def test_completed_slot_without_reason_fails_instead_of_counting_survival() -> N
     evaluator = PhantomXEvaluator(sample_hz=50.0)
     with pytest.raises(RuntimeError, match="without a Task termination reason"):
         _observe(evaluator, dt=0.02, errors=[0.0], yaw_errors=[0.0], done=[True], contact=[False], timeout=[False])
+
+
+def test_completed_slot_with_rough_reason_is_recorded() -> None:
+    evaluator = PhantomXEvaluator(sample_hz=50.0)
+    values: dict[str, object] = {
+        "phantomx/linear_velocity_error": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/yaw_rate_error": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/forward_velocity": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/command_vx": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/command_speed": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/action_clip_fraction": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/torque_clip_fraction": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/torque_over_limit": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/action_rate": torch.tensor([0.0, 0.0, 0.0]),
+        "phantomx/body_height": torch.tensor([0.1, 0.1, 0.1]),
+        "phantomx/base_contact": torch.tensor([False, False, False]),
+        "phantomx/timeout": torch.tensor([False, False, False]),
+        "phantomx/tipped": torch.tensor([True, False, False]),
+        "phantomx/low_clearance": torch.tensor([False, True, False]),
+        "phantomx/tile_complete": torch.tensor([False, False, True]),
+        "phantomx/reset_age_steps": torch.tensor([5, 6, 7]),
+        "phantomx/body_clearance": torch.tensor([0.05, 0.02, 0.1]),
+        "phantomx/upright": torch.tensor([0.2, 0.9, 1.0]),
+        "phantomx/reset_event": torch.tensor([False, False, False]),
+        "phantomx/reset_joint_error_max": torch.tensor([0.0, 0.0, 0.0]),
+        "transition_dt_s": 0.02,
+    }
+    evaluator.observe(
+        {"policy": torch.zeros(3, 12)},
+        torch.zeros(3, 18),
+        values,
+        torch.zeros(3),
+        torch.tensor([True, True, True]),
+        torch.ones(3),
+    )
+    result = evaluator.finish(_summary(1, 3))
+    assert [event["termination_reason"] for event in result.termination_events] == [
+        "tipped",
+        "low_clearance",
+        "tile_complete",
+    ]

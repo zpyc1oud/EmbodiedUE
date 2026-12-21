@@ -168,7 +168,7 @@ class PolicyArtifact:
     input_requirements: tuple[ResolvedInput, ...] = ()
 
     def __post_init__(self) -> None:
-        if type(self.format_version) is not int or isinstance(self.format_version, bool):
+        if type(self.format_version) is not int:
             raise ConfigError(
                 f"format_version must be an int, got {type(self.format_version).__name__}",
                 code="ARTIFACT_VERSION_MISMATCH",
@@ -211,17 +211,29 @@ class PolicyArtifact:
                 path="onnx",
             )
         object.__setattr__(self, "onnx", bytes(self.onnx))
-        object.__setattr__(self, "input_requirements", parse_input_contract(input_contract(self.input_requirements)))
+        if not isinstance(self.input_requirements, tuple) or not all(
+            isinstance(item, ResolvedInput) for item in self.input_requirements
+        ):
+            object.__setattr__(
+                self, "input_requirements", parse_input_contract(input_contract(self.input_requirements))
+            )
+
+    def to_bytes(self) -> bytes:
+        model = _parse_onnx_model(self.onnx)
+        self._validate_bindings(model)
+        expected_json = canonical_json(self._json_payload())
+        existing = [i for i, entry in enumerate(model.metadata_props) if entry.key == POLICY_METADATA_KEY]
+        if len(existing) == 1 and model.metadata_props[existing[0]].value == expected_json:
+            return self.onnx
+        for index in reversed(existing):
+            del model.metadata_props[index]
+        model.metadata_props.add(key=POLICY_METADATA_KEY, value=expected_json)
+        return bytes(model.SerializeToString())
 
     def write(self, path: Path) -> None:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        model = _parse_onnx_model(self.onnx)
-        self._validate_bindings(model)
-        if any(entry.key == POLICY_METADATA_KEY for entry in model.metadata_props):
-            raise ConfigError("policy metadata already present", code="ARTIFACT_METADATA_INVALID", path="onnx")
-        model.metadata_props.add(key=POLICY_METADATA_KEY, value=canonical_json(self._json_payload()))
-        body = model.SerializeToString()
+        body = self.to_bytes()
 
         temporary: Path | None = None
         try:
@@ -262,7 +274,6 @@ class PolicyArtifact:
             raise ConfigError(
                 "invalid deployment JSON", code="ARTIFACT_METADATA_INVALID", path=POLICY_METADATA_KEY
             ) from exc
-        del model.metadata_props[index]
 
         mapping = _require_mapping(payload, path="")
         _reject_unknown_keys(mapping, _JSON_KEYS, path="")
@@ -271,42 +282,20 @@ class PolicyArtifact:
         requirements = parse_input_contract(mapping["input_contract"])
         task_id = _require_nonempty_str(mapping.get("task_id"), path="task_id")
         robot_id = _require_nonempty_str(mapping.get("robot_id"), path="robot_id")
-        if "observation_plan" not in mapping:
-            raise ConfigError(
-                "missing required field 'observation_plan'",
-                code="ARTIFACT_MISSING_FIELD",
-                path="observation_plan",
-            )
-        if "action_plan" not in mapping:
-            raise ConfigError(
-                "missing required field 'action_plan'",
-                code="ARTIFACT_MISSING_FIELD",
-                path="action_plan",
-            )
-        if "robot_runtime" not in mapping:
-            raise ConfigError(
-                "missing required field 'robot_runtime'",
-                code="ARTIFACT_MISSING_FIELD",
-                path="robot_runtime",
-            )
-        if "control_interface" not in mapping:
-            raise ConfigError(
-                "missing required field 'control_interface'",
-                code="ARTIFACT_MISSING_FIELD",
-                path="control_interface",
-            )
-        if "timing" not in mapping:
-            raise ConfigError(
-                "missing required field 'timing'",
-                code="ARTIFACT_MISSING_FIELD",
-                path="timing",
-            )
-        if "metadata" not in mapping:
-            raise ConfigError(
-                "missing required field 'metadata'",
-                code="ARTIFACT_MISSING_FIELD",
-                path="metadata",
-            )
+        for field in (
+            "observation_plan",
+            "action_plan",
+            "robot_runtime",
+            "control_interface",
+            "timing",
+            "metadata",
+        ):
+            if field not in mapping:
+                raise ConfigError(
+                    f"missing required field '{field}'",
+                    code="ARTIFACT_MISSING_FIELD",
+                    path=field,
+                )
 
         observation_plan = ObservationPlan.from_json(
             _require_mapping(mapping["observation_plan"], path="observation_plan")
@@ -331,7 +320,7 @@ class PolicyArtifact:
             action_plan=action_plan,
             robot_runtime=robot_runtime,
             control_interface=control_interface,
-            onnx=model.SerializeToString(),
+            onnx=bytes(data),
             metadata=metadata,
             timing=timing,
             input_requirements=requirements,

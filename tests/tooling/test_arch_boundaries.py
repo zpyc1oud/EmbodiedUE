@@ -7,6 +7,7 @@ from scripts.checks.check_arch_boundaries import (
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_CPP_HEADER_HYGIENE,
     RULE_CPP_NNE_CONFINEMENT,
+    RULE_CPP_POLICY_CORE_CONFINEMENT,
     RULE_CPP_ROBOT_HARDCODE,
     RULE_CPP_TEST_LAYOUT_PARITY,
     RULE_OPERATOR_REGISTRY_PARITY,
@@ -233,14 +234,15 @@ def test_py_escape_hatch_budget_blocks_new_file_ignores_and_allows_allowlisted_a
     assert any("1 '# type: ignore' comments (budget: 0)" in v.message for v in blocked.violations)
     new_file.unlink()
 
-    allowlisted = tmp_path / "src/kinegen/training/rsl_rl/vecenv.py"
-    allowlisted.parent.mkdir(parents=True)
-    allowlisted.write_text(
+    former_legacy = tmp_path / "src/kinegen/training/rsl_rl/vecenv.py"
+    former_legacy.parent.mkdir(parents=True)
+    former_legacy.write_text(
         "class KineGenVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped\n    pass\n",
         encoding="utf-8",
     )
     report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_PY_ESCAPE_HATCH_BUDGET}))
-    assert report.ok, report.violations
+    assert not report.ok
+    assert any("1 '# type: ignore' comments (budget: 0)" in v.message for v in report.violations)
 
 
 def test_cpp_header_hygiene_requires_pragma_once_and_bans_using_namespace(tmp_path: Path) -> None:
@@ -493,3 +495,16 @@ def test_advance_and_dispatch_is_forbidden_in_policy_robot_public_and_robot_back
     assert "engine/Plugins/UERLEngine/Source/UERLRobot/Public/UERLBoundRobotBatch.h" in paths
     assert "engine/Plugins/UERLEngine/Source/UERLRobot/Private/Chaos/UERLBoundRobotBatch.cpp" in paths
     assert "engine/Plugins/UERLTraining/Source/UERLWorker/Private/UERLWorkerChaosStepper.cpp" not in paths
+
+
+def test_policy_core_confinement_rejects_ue_host_headers_and_types(tmp_path: Path) -> None:
+    core_header = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Public/UERLPolicyCore.h"
+    core_cpp = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyCore.cpp"
+    for path in (core_header, core_cpp):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    core_header.write_text("#pragma once\nclass UWorld;\n", encoding="utf-8")
+    core_cpp.write_text('#include "Engine/World.h"\n', encoding="utf-8")
+
+    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_CPP_POLICY_CORE_CONFINEMENT}))
+    assert not report.ok
+    assert {Path(item.path).name for item in report.violations} == {"UERLPolicyCore.h", "UERLPolicyCore.cpp"}

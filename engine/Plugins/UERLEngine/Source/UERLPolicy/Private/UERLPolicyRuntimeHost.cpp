@@ -784,6 +784,10 @@ void FUERLPolicyRuntimeHost::Tick(
 			if (Settings.bRagdollOnFall)
 			{
 				SetActuatorStrengthScale(0.0f, 0.0f);
+				if (StepGeneration != LifecycleGeneration || !bRunning || bFaulted || !Controller.IsInitialized())
+				{
+					return;
+				}
 			}
 			RefreshRuntimeState();
 			if (Callbacks.OnFallen)

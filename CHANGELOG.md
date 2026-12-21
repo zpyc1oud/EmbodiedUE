@@ -34,4 +34,4 @@ KineGen follows semantic versioning; `0.x` minor releases may contain breaking c
 ### Platform Core (Pre-0.1.0 Baseline)
 - Generic Skeletal Mesh robot runtime (`UERLEngine`) decoupled from the training host (`UERLTraining`), with `NNERuntimeORT` inference and zero Python runtime dependency in packaged games.
 - Fixed Chaos physics steps with per-step variable decimation (`physics_dt` and inclusive `[min, max]` decimation range), final-step geometric contact observations, and cross-language Python/C++ observation and action plans.
-- Unified `kinegen` CLI (`tasks`, `config`, `check`, `train`, `play`, `export`, `deploy`, `runs`, `diagnose`, `new`).
+- Unified `kinegen` CLI (`init`, `tasks`, `config`, `check`, `train`, `play`, `export`, `deploy`, `runs`, `diagnose`).

@@ -165,13 +165,13 @@ class RobotRuntimeActuator:
             ("effort_limit", self.effort_limit),
             ("default_position", self.default_position),
         ):
-            if type(value) not in {int, float} or isinstance(value, bool):
+            if type(value) not in {int, float}:
                 raise ConfigError(
                     f"actuator {name} must be a number",
                     code="ARTIFACT_TYPE_MISMATCH",
                     path=f"robot_runtime.actuators.{name}",
                 )
-            if not (value == value) or value in (float("inf"), float("-inf")):
+            if not math.isfinite(value):
                 raise ConfigError(
                     f"actuator {name} must be finite",
                     code="ARTIFACT_TYPE_MISMATCH",

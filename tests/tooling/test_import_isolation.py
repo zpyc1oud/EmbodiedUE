@@ -129,7 +129,7 @@ from kinegen.cli.main import main
 option = "--runner.parameters.algorithm_class_name"
 for task, override, objective in (
     ("KineGen-CartPole-Direct", [], "per_step"),
-    ("KineGen-PhantomX-Walk", [], "phantomx_physical_time_v1"),
+    ("KineGen-PhantomX-Walk", [], "physical_time_v1"),
     ("KineGen-CartPole-Direct", [option, "external_example:PPO"], "external_unverified"),
 ):
     with contextlib.redirect_stdout(io.StringIO()) as out:

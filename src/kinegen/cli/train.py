@@ -118,7 +118,7 @@ def _report_continuation_and_resume(
             f"normalization={'frozen' if resume_state.options.freeze_observation_normalization else 'update'} "
             f"curriculum={','.join(resume_state.curriculum_terms) or 'none'} "
             f"decimation_rng={random_text} "
-            f"terrain_level={resume_state.options.terrain_level} options_source={resume_state.options_source} "
+            f"terrain_level={resume_state.options.terrain_level} "
             "episodes=fresh full_rng=not_saved physics_state=not_saved"
         )
 
@@ -224,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
             **worker_options,
         )
     print(
-        f"[VERIFY] VC-007: task={result.task_id} iterations={result.iterations} "
+        f"[VERIFY] train: task={result.task_id} iterations={result.iterations} "
         f"checkpoint={result.checkpoint} metrics={result.metrics_directory} "
         f"config_hash={result.normalized_hash} shutdown=PASS"
     )

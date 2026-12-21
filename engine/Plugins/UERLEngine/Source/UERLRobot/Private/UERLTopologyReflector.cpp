@@ -255,10 +255,10 @@ namespace UERLTopologyReflectorDetail
 			return false;
 		}
 		InOutJoint.ChildFrame.bValid = true;
-		InOutJoint.ChildFrame.PositionMetres = ChildFrame.GetLocation() / 100.0f;
+		InOutJoint.ChildFrame.PositionMetres = ChildFrame.GetLocation() / 100.0;
 		InOutJoint.ChildFrame.Rotation = ChildFrame.GetRotation();
 		InOutJoint.ParentFrame.bValid = true;
-		InOutJoint.ParentFrame.PositionMetres = ParentFrame.GetLocation() / 100.0f;
+		InOutJoint.ParentFrame.PositionMetres = ParentFrame.GetLocation() / 100.0;
 		InOutJoint.ParentFrame.Rotation = ParentFrame.GetRotation();
 		return true;
 	}

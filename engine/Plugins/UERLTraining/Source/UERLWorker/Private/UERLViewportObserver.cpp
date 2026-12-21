@@ -71,7 +71,10 @@ namespace
 }
 
 FUERLViewportObserver::FUERLViewportObserver() = default;
-FUERLViewportObserver::~FUERLViewportObserver() = default;
+FUERLViewportObserver::~FUERLViewportObserver()
+{
+	Uninstall();
+}
 
 void FUERLViewportObserver::Install(UWorld& World)
 {

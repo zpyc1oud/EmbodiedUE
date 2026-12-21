@@ -29,12 +29,12 @@ def main(argv: list[str] | None = None) -> int:
         project=args.project,
         validate=not args.no_check,
     )
-    report = check_host(profile)
     print(f"[INIT] config={profile.config_path}")
     print(f"[INIT] ue_root={profile.ue_root} ({profile.sources['ue_root']})")
     print(f"[INIT] ue_executable={profile.ue_executable}")
     print(f"[INIT] project={profile.project} ({profile.sources['project']})")
     if not args.no_check:
+        report = check_host(profile)
         missing_builds = [check for check in report.checks if not check.ok]
         if missing_builds:
             print(

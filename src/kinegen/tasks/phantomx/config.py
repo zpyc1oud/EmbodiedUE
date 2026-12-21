@@ -179,9 +179,6 @@ class PhantomXTrainingConfig(TaskTrainingConfig[PhantomXTaskConfig]):
     pass
 
 
-PhantomXTrainingCfg = PhantomXTrainingConfig
-
-
 def load_phantomx_training_config(path: Path | None = None) -> PhantomXTrainingConfig:
     config_path = DEFAULT_PHANTOMX_TRAINING_CONFIG if path is None else path
     text = read_training_yaml_text(config_path, label="PhantomX training config")
@@ -305,7 +302,6 @@ __all__ = [
     "PhantomXCurriculumConfig",
     "PhantomXObservationNoiseConfig",
     "PhantomXTaskConfig",
-    "PhantomXTrainingCfg",
     "PhantomXTrainingConfig",
     "PhantomXTrainingEventConfig",
     "load_phantomx_training_config",

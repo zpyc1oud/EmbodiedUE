@@ -25,9 +25,7 @@ _CART_POSITION = "robot.joint.cart.joint_position"
 _CART_VELOCITY = "robot.joint.cart.joint_velocity"
 _OBSERVATION_FIELDS = (_POLE_POSITION, _POLE_VELOCITY, _CART_POSITION, _CART_VELOCITY)
 _ACTION_FIELD = "robot.actuator.target"
-_CARTPOLE_OBSERVATION_SHAPES = ObservationShapeTable(
-    {ObsType.JOINT_POSITION: (1,), ObsType.JOINT_VELOCITY: (1,)}
-)
+_CARTPOLE_OBSERVATION_SHAPES = ObservationShapeTable({ObsType.JOINT_POSITION: (1,), ObsType.JOINT_VELOCITY: (1,)})
 
 
 class DirectCartPoleTask(DirectTask):
@@ -43,9 +41,7 @@ class DirectCartPoleTask(DirectTask):
         super().__init__(
             direct_config,
             robot_spec=robot_spec,
-            observation_shapes=(
-                None if robot_spec is None else _CARTPOLE_OBSERVATION_SHAPES
-            ),
+            observation_shapes=(None if robot_spec is None else _CARTPOLE_OBSERVATION_SHAPES),
             control_dt=CARTPOLE_CONTROL_DT,
             batch_size=1,
             device="cpu",

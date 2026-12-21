@@ -21,11 +21,6 @@ bool UUERLStepPipeline::DoesSupportWorldType(const EWorldType::Type WorldType) c
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
-bool UUERLStepPipeline::ShouldCreateSubsystem(UObject* Outer) const
-{
-	return Super::ShouldCreateSubsystem(Outer);
-}
-
 void UUERLStepPipeline::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
@@ -141,11 +136,6 @@ void UUERLStepPipeline::RunStartupGateChecks()
 		if (Settings->bSubsteppingAsync)
 		{
 			Fail(TEXT("bSubsteppingAsync must be false; Workers lock physics via launch arguments"));
-		}
-		if (Settings->MaxPhysicsDeltaTime > 0.0f && Settings->MaxPhysicsDeltaTime < PhysicsDt)
-		{
-			Fail(FString::Printf(TEXT("MaxPhysicsDeltaTime %.6f would clamp physics_dt %.6f"),
-				Settings->MaxPhysicsDeltaTime, PhysicsDt));
 		}
 	}
 

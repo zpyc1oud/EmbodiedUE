@@ -39,7 +39,6 @@ public:
 	UUERLStepPipeline();
 	~UUERLStepPipeline();
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 

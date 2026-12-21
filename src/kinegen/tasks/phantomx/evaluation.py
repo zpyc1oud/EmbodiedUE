@@ -112,13 +112,23 @@ class PhantomXEvaluator(TaskEvaluator):
         reset_age_steps = _task_metric(metrics, "reset_age_steps")
         ground_clearance = _task_metric(metrics, "body_clearance")
         upright = _task_metric(metrics, "upright")
+        extra_reasons = tuple(
+            (name, _task_metric(metrics, name).bool())
+            for name in ("tipped", "low_clearance", "tile_complete")
+            if f"phantomx/{name}" in metrics
+        )
         for slot_id in torch.where(completed)[0].tolist():
             if bool(base_contact[slot_id].item()):
                 reason = "base_contact"
-            elif bool(timeout[slot_id].item()):
-                reason = "timeout"
             else:
-                raise RuntimeError("PhantomX evaluation received a completed Slot without a Task termination reason")
+                reason = next((name for name, mask in extra_reasons if bool(mask[slot_id].item())), "")
+                if not reason:
+                    if bool(timeout[slot_id].item()):
+                        reason = "timeout"
+                    else:
+                        raise RuntimeError(
+                            "PhantomX evaluation received a completed Slot without a Task termination reason"
+                        )
             self._termination_events.append(
                 {
                     "slot": int(slot_id),

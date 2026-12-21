@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 import torch
 
 from kinegen.tasks.phantomx import PHANTOMX_ROUGH_TASK_ID
@@ -7,6 +8,8 @@ from kinegen.tasks.registry import create_default_registry
 from kinegen.training import build_run_config
 from kinegen.training.runner import _prepare_training_task, _run_environment
 from tests.e2e.support.shared_host import map_overrides
+
+pytestmark = pytest.mark.heavy_memory
 
 
 def test_phantomx_rough_map_reset(tmp_path: Path) -> None:

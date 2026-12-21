@@ -6,17 +6,22 @@ import torch
 
 from ...assets.robots.go2 import GO2_CFG
 from ...core.config import LoggingConfig, RslRlRunnerConfig, SessionConfig, WorkerConfig
-from ...core.config.atlas import ATLAS_ID
 from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
 from ...core.config.training_spec import SharedWorldLayoutCfg
 from ...core.direct.robot_observation import ObservationShapeTable
-from ...core.mdp.lib.curriculum import MapTerrainLevels
-from ...core.mdp.lib.events import randomize_ground_friction, reset_root_state_uniform
+from ...core.mdp.lib.events import randomize_ground_friction
 from ...core.mdp.managers.curriculum import CurriculumManager
 from ...core.mdp.managers.event import EventManager
 from ...core.mdp.terms import EventCfg, EventTermCfg
 from ..registry import TaskRegistration, TaskRegistry
+from ..rough_atlas import (
+    ATLAS_ID,
+    ROUGH_ATLAS_ENV_CONFIG,
+    rough_atlas_session_config,
+    rough_spawn_event,
+    rough_terrain_levels,
+)
 from .config import SCAN, Go2TaskConfig
 from .task import Go2Evaluator, Go2Task, format_go2_evaluation
 
@@ -46,14 +51,7 @@ def _worker(rough: bool) -> WorkerConfig:
         robot_semantics=GO2_CFG.to_robot_config(),
         environment_id=ATLAS_ID if rough else _FLAT,
         inputs=(SCAN.spec,) if rough else (),
-        environment_config={
-            "atlas.rows": 10.0,
-            "atlas.columns": 20.0,
-            "atlas.allow_shared_static": 1.0,
-            "atlas_column": -1.0,
-        }
-        if rough
-        else layout.to_environment_config(),
+        environment_config=dict(ROUGH_ATLAS_ENV_CONFIG) if rough else layout.to_environment_config(),
     )
 
 
@@ -99,19 +97,12 @@ def _task(
 
 
 def _levels(config: DirectTaskConfig, num_envs: int, device: str, run_seed: int) -> CurriculumManager:
-    return CurriculumManager(
-        {
-            "terrain": MapTerrainLevels(
-                num_envs=num_envs,
-                num_levels=10,
-                terrain_size_x=8.0,
-                max_episode_length_s=config.max_episode_duration_s or 20.0,
-                max_init_terrain_level=5,
-                pose_field="robot.body.base.body_pose",
-                device=device,
-                seed=run_seed,
-            )
-        }
+    return rough_terrain_levels(
+        num_envs=num_envs,
+        max_episode_length_s=config.max_episode_duration_s or 20.0,
+        pose_field="robot.body.base.body_pose",
+        device=device,
+        run_seed=run_seed,
     )
 
 
@@ -132,14 +123,7 @@ def _events(
                         "dynamic_range": (e.dynamic_friction_min, e.dynamic_friction_max),
                     },
                 ),
-                "spawn": EventTermCfg(
-                    func=reset_root_state_uniform,
-                    mode="reset",
-                    params={
-                        "robot_spec": spec,
-                        "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-3.14, 3.14)},
-                    },
-                ),
+                "spawn": rough_spawn_event(spec, yaw_limit=3.14),
             }
         ),
         spec,
@@ -159,7 +143,7 @@ _TASKS = tuple(
         worker_config_factory=partial(_worker, rough),
         task_config_factory=partial(_config, rough),
         runner_config_factory=partial(_runner, rough),
-        session_config=SessionConfig(map_path="/Game/Go2Rough/L_Go2Rough" if rough else "/Game/Maps/NewMap"),
+        session_config=rough_atlas_session_config() if rough else SessionConfig(map_path="/Game/Maps/NewMap"),
         logging_config=LoggingConfig(),
         curriculum_factory=_levels if rough else None,
         event_manager_factory=_events,

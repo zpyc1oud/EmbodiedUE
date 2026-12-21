@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "engine/**"
+      - "protocol/**"
       - "src/kinegen/core/codec/**"
       - "src/kinegen/core/mdp/**"
       - "src/kinegen/policy/**"
@@ -14,6 +15,8 @@ on:
       - "scripts/testing/select_impacted_tests.py"
       - "scripts/testing/test_runner_support.py"
       - "tests/e2e/**"
+      - "tests/protocol/support/**"
+      - "tests/terrain.py"
       - ".github/workflows/ue-windows-checks.yml"
 
 permissions:

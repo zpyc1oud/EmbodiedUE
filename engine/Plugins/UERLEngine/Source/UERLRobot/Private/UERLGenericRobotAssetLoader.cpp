@@ -58,6 +58,9 @@ namespace UERLGenericRobotAssetLoaderDetail
 			ParamsSource.Stiffness,
 			ParamsSource.Damping,
 			ParamsSource.MaxForce);
+		Constraint.SetAngularDriveAccelerationMode(Drive.bAccelerationMode);
+		Constraint.SetAngularOrientationTarget(Drive.OrientationTarget.Quaternion());
+		Constraint.SetAngularVelocityTarget(Drive.AngularVelocityTarget);
 	}
 
 	void RestoreClaimedSlotSettings(const FUERLGenericRobotSpawnedSlot& Slot)

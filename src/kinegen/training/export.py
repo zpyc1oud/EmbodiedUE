@@ -201,7 +201,6 @@ def export_policy(
     control_interface: ControlInterface | None = None,
 ) -> PolicyArtifact:
     capabilities = task.capabilities
-    print(f"[CAPABILITY] {capabilities.format()}")
     capabilities.require("export")
     if not isinstance(task, ManagerBasedTask):
         raise ConfigError(
@@ -258,7 +257,8 @@ def _export_policy_artifact(
 
         model = onnx.load(str(onnx_path), load_external_data=True)
         convert_model_from_external_data(model)
-        onnx_bytes = model.SerializeToString()
+        _strip_onnx_debug_metadata(model)
+        raw_onnx_bytes = model.SerializeToString()
 
         referenced_state_fields = frozenset(observation_plan.state_requirements)
         policy_input_requirements = tuple(
@@ -274,14 +274,27 @@ def _export_policy_artifact(
             action_plan=action_plan,
             robot_runtime=robot_runtime,
             control_interface=control_interface,
-            onnx=onnx_bytes,
+            onnx=raw_onnx_bytes,
             metadata=metadata,
             timing=timing,
             input_requirements=policy_input_requirements,
         )
-        artifact.validate()
+        embedded_bytes = artifact.to_bytes()
+        artifact = PolicyArtifact(
+            format_version=artifact.format_version,
+            task_id=artifact.task_id,
+            robot_id=artifact.robot_id,
+            observation_plan=artifact.observation_plan,
+            action_plan=artifact.action_plan,
+            robot_runtime=artifact.robot_runtime,
+            control_interface=artifact.control_interface,
+            onnx=embedded_bytes,
+            metadata=artifact.metadata,
+            timing=artifact.timing,
+            input_requirements=artifact.input_requirements,
+        )
         _verify_exported_onnx(
-            onnx_bytes=onnx_bytes,
+            onnx_bytes=embedded_bytes,
             obs_width=observation_plan.group_widths["policy"],
             action_width=action_plan.policy_width,
             runner=runner,
@@ -289,6 +302,13 @@ def _export_policy_artifact(
         if output is not None:
             artifact.write(Path(output))
         return artifact
+
+
+def _strip_onnx_debug_metadata(model: Any) -> None:
+    for container in (model.metadata_props, *(node.metadata_props for node in model.graph.node)):
+        for index in range(len(container) - 1, -1, -1):
+            if container[index].key.startswith("pkg.torch.onnx."):
+                del container[index]
 
 
 def export_policy_offline(
@@ -335,5 +355,6 @@ def export_policy_offline(
 __all__ = [
     "export_policy",
     "export_policy_offline",
+    "robot_runtime_from_actuators",
     "robot_runtime_from_config",
 ]

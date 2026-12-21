@@ -3,10 +3,10 @@ from __future__ import annotations
 from typing import Any, Protocol, runtime_checkable
 
 import torch
-from rsl_rl.algorithms import PPO
 from tensordict import TensorDict
 
 from ..debug_trace import TrainingDebugRecorder
+from .fast_ppo import FastPPO
 from .time_aware_ppo import TimeAwarePPO
 
 
@@ -216,7 +216,7 @@ class _DebugMixin:
         return losses
 
 
-class DebugPPO(_DebugMixin, PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
+class DebugPPO(_DebugMixin, FastPPO):
     pass
 
 

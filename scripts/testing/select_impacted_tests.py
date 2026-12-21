@@ -80,7 +80,7 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
     run_boundary_check = False
 
     for path in normalized:
-        is_doc = path.endswith(".md") or path.startswith(("docs/", ".agents/skills/"))
+        is_doc = path.endswith(".md") or path.startswith("docs/")
         if is_doc:
             run_docs_check = True
         if path.startswith("scripts/") or path in {
@@ -91,6 +91,8 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
         }:
             run_boundary_check = True
             pytest_targets.add("tests/tooling")
+            if path in {"scripts/dev.py", "scripts/checks/check_docs.py"}:
+                run_docs_check = True
             if path in {
                 "scripts/dev.py",
                 "scripts/testing/run_all_tests.py",
@@ -102,12 +104,10 @@ def plan_impacted_tests(changed_files: list[str], *, deleted: Collection[str] = 
                 run_ue_automation = True
             if path in {"scripts/dev.py", "scripts/testing/run_e2e.py", "scripts/testing/test_runner_support.py"}:
                 run_e2e_smoke = True
-        elif path.startswith("src/kinegen/core/codec/"):
+        elif path.startswith("src/kinegen/core/codec/") or path == "protocol/bridge_protocol.json":
             run_boundary_check = True
             run_ue_automation = True
             run_e2e_smoke = True
-            pytest_targets.update(_PROTOCOL_TARGETS)
-        elif path == "protocol/bridge_protocol.json":
             pytest_targets.update(_PROTOCOL_TARGETS)
         elif path.startswith("src/kinegen/cli/"):
             run_docs_check = True

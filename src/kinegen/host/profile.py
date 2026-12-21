@@ -12,9 +12,9 @@ from ..errors import ConfigError
 DEFAULT_CONFIG_FILENAME = ".kinegen.toml"
 _LAUNCHER_INSTALLED_PATH = Path("C:/ProgramData/Epic/UnrealEngineLauncher/LauncherInstalled.dat")
 _CANDIDATE_UE_ROOTS: tuple[Path, ...] = (
-    Path("E:/Epic Games/UE_5.8"),
     Path("C:/Program Files/Epic Games/UE_5.8"),
     Path("D:/Epic Games/UE_5.8"),
+    Path("E:/Epic Games/UE_5.8"),
     Path("E:/Program Files/UE_5.8"),
 )
 _OPTIONAL_PREBUILD_CHECK_CODES = frozenset({"HOST_BUILD_MISSING", "WORKER_BUILD_MISSING"})
@@ -122,7 +122,7 @@ def detect_ue_root(
 def _load_config_payload(selected: Path) -> dict[str, str]:
     if not selected.is_file():
         raise ConfigError(
-            f"Host config {selected} not found. Run 'uv run kinegen init' or 'uv run python scripts/dev.py init'.",
+            f"Host config {selected} not found. Run 'uv run kinegen init'.",
             code="HOST_CONFIG_MISSING",
         )
     try:
@@ -174,8 +174,7 @@ def resolve_host_profile(
         sources["ue_root"] = "config"
     else:
         raise ConfigError(
-            f"Host config {selected} is missing 'ue_root'. "
-            "Run 'uv run kinegen init' or 'uv run python scripts/dev.py init'.",
+            f"Host config {selected} is missing 'ue_root'. Run 'uv run kinegen init'.",
             code="INVALID_HOST_PROFILE",
         )
 
@@ -194,8 +193,7 @@ def resolve_host_profile(
         sources["project"] = "config"
     else:
         raise ConfigError(
-            f"Host config {selected} is missing 'project'. "
-            "Run 'uv run kinegen init' or 'uv run python scripts/dev.py init'.",
+            f"Host config {selected} is missing 'project'. Run 'uv run kinegen init'.",
             code="INVALID_HOST_PROFILE",
         )
 

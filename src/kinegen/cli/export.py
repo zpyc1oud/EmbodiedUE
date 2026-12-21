@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"[VERIFY] export: task={artifact.task_id} robot={artifact.robot_id} "
         f"output={output} onnx_nbytes={len(artifact.onnx)} "
-        f"path=onnx mode=offline shutdown=PASS"
+        f"path=onnx mode=offline"
     )
     return 0
 

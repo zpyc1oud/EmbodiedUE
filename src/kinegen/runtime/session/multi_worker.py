@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
@@ -212,20 +213,34 @@ class MultiWorkerDirectSession:
             )
 
         executor = ThreadPoolExecutor(max_workers=num_workers, thread_name_prefix="kinegen-worker")
+        lock = threading.Lock()
+        aborted = threading.Event()
         opened: list[_WorkerAdapter | None] = [None] * num_workers
+
+        def _cleanup_adapter(adapter: _WorkerAdapter) -> None:
+            if isinstance(adapter, _AbortableWorkerAdapter):
+                adapter.abort("multi_worker_open_failed")
+            else:
+                adapter.close("multi_worker_open_failed")
 
         def _open_one(idx: int) -> _WorkerSlice:
             sub_cfg = sub_configs[idx]
             adapter = make_worker(sub_cfg, device)
-            opened[idx] = adapter
+            with lock:
+                if aborted.is_set():
+                    _cleanup_adapter(adapter)
+                    raise SessionError("multi-worker open aborted")
+                opened[idx] = adapter
             start, end = ranges[idx]
             return _WorkerSlice(idx, start, end, sub_cfg, adapter)
 
         futures: list[Future[_WorkerSlice]] = [executor.submit(_open_one, i) for i in range(num_workers)]
-        wait(futures)
+        done, not_done = wait(futures, return_when=FIRST_EXCEPTION)
         first_error: BaseException | None = None
         workers: list[_WorkerSlice] = []
         for future in futures:
+            if future not in done:
+                continue
             exc = future.exception()
             if exc is not None:
                 if first_error is None:
@@ -234,13 +249,19 @@ class MultiWorkerDirectSession:
                 workers.append(future.result())
 
         if first_error is not None:
-            for raw in opened:
-                if raw is not None:
-                    try:
-                        raw.close("multi_worker_open_failed")
-                    except Exception as close_exc:
-                        first_error.add_note(f"worker cleanup failed: {close_exc}")
-            executor.shutdown(wait=True)
+            with lock:
+                aborted.set()
+                to_close = [raw for raw in opened if raw is not None]
+                for i in range(num_workers):
+                    opened[i] = None
+            for future in not_done:
+                future.cancel()
+            for raw in to_close:
+                try:
+                    _cleanup_adapter(raw)
+                except Exception as close_exc:
+                    first_error.add_note(f"worker cleanup failed: {close_exc}")
+            executor.shutdown(wait=True, cancel_futures=True)
             raise first_error
 
         workers.sort(key=lambda item: item.index)
@@ -282,9 +303,17 @@ class MultiWorkerDirectSession:
             )
             init0 = self._workers[0].adapter.last_initialize_result
             if init0 is not None:
+                manifest = _build_manifest(self._config, init0)
+                manifest = replace(
+                    manifest,
+                    effective_worker_config={
+                        **manifest.effective_worker_config,
+                        "num_slots": self._config.worker.slot_count,
+                    },
+                )
                 recorder = RunRecorder(self._config.logging.run_directory)
                 recorder.write_resolved_config(self._config)
-                recorder.write_manifest_atomic(_build_manifest(self._config, init0))
+                recorder.write_manifest_atomic(manifest)
         except Exception:
             self.close("multi_worker_initialize_failed")
             raise

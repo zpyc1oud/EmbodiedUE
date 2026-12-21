@@ -151,7 +151,7 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
     assert restored.observation_plan == artifact.observation_plan
     assert restored.action_plan == artifact.action_plan
     assert restored.robot_runtime == artifact.robot_runtime
-    assert restored.onnx == artifact.onnx
+    assert restored.onnx == path.read_bytes()
 
 
 @pytest.mark.parametrize("seed", list(range(25)))

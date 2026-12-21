@@ -29,11 +29,7 @@ Third-party rights remain separate; see [third-party notices](THIRD_PARTY_NOTICE
 
 ```powershell
 uv sync --locked --group dev
-uv run python scripts/dev.py check boundaries
-uv run python scripts/dev.py check docs
-uv run ruff check src scripts tests
-uv run mypy src tests
-uv run pytest -q
+uv run python scripts/dev.py check static
 ```
 
 Local hooks (`.pre-commit-config.yaml`) run fast static checks on `pre-commit` and Python unit/parity/tooling tests on `pre-push`.

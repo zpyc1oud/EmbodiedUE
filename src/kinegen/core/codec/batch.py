@@ -142,17 +142,13 @@ class Layout:
             raise BridgeProtocolError("layout descriptor is missing a required field", code="LAYOUT_FIELD") from exc
 
     def segment(self, name: str) -> Segment:
-        try:
-            return self._segments_by_name[name]
-        except KeyError as exc:
-            raise StopIteration(name) from exc
+        return self._segments_by_name[name]
+
+    def get_segment(self, name: str) -> Segment | None:
+        return self._segments_by_name.get(name)
 
 
 class BatchCodec:
-    @staticmethod
-    def map_trusted(layout: Layout, payload: bytes | bytearray) -> dict[str, memoryview]:
-        return _map_segments(layout, payload)
-
     @staticmethod
     def validate_only(layout: Layout, payload: bytes | bytearray) -> None:
         if len(payload) != layout.payload_length:

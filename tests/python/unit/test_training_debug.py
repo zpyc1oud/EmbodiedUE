@@ -4,7 +4,6 @@ from typing import Any
 import pytest
 import torch
 import yaml
-from rsl_rl.algorithms import PPO
 from rsl_rl.models import MLPModel
 from rsl_rl.storage import RolloutStorage
 from tensordict import TensorDict
@@ -67,8 +66,12 @@ def _equal(left: Any, right: Any) -> None:
         assert left == right
 
 
-@pytest.mark.parametrize(("plain", "traced"), [(PPO, DebugPPO), (TimeAwarePPO, DebugTimeAwarePPO)])
+@pytest.mark.parametrize(("plain", "traced"), [("FastPPO", DebugPPO), (TimeAwarePPO, DebugTimeAwarePPO)])
 def test_training_trace_preserves_parameters_optimizer_and_rng(tmp_path: Path, plain: Any, traced: Any) -> None:
+    if plain == "FastPPO":
+        from kinegen.training.rsl_rl.fast_ppo import FastPPO
+
+        plain = FastPPO
     expected, expected_rng = _run(plain, None)
     path = tmp_path / "steps.yaml"
     recorder = TrainingDebugRecorder(path, max_steps=3, metadata={})

@@ -61,10 +61,13 @@ bool FUERLTerrainAtlas::BuildPlan(
 			{
 				checkf(Patch.ResetHeights.Num() == ResetCenters.Num(),
 					TEXT("heightfield reset-height count must match reset centers"));
+				const FVector2D EffectiveCenter = Patch.ResetCenters.IsValidIndex(0)
+					? Patch.ResetCenters[0]
+					: ResetCenters[0];
 				Sample.GroundHeight = (PatchOrigin.Z + Patch.ResetHeights[0])
 					* CentimetresPerMetre;
 				Sample.Origin = (PatchOrigin + FVector(
-					ResetCenters[0].X, ResetCenters[0].Y, Patch.ResetHeights[0]))
+					EffectiveCenter.X, EffectiveCenter.Y, Patch.ResetHeights[0]))
 					* CentimetresPerMetre;
 			}
 			else if (Tier.Primitive == EUERLTerrainPrimitive::Boxes)

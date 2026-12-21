@@ -249,7 +249,8 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
     restored.validate()
 
     assert written.format_version == ARTIFACT_FORMAT_VERSION
-    assert restored.onnx == onnx_bytes
+    assert restored.onnx == written.onnx
+    assert restored.onnx == output.read_bytes()
     assert restored.timing == _timing()
     assert restored.observation_plan.group_widths["policy"] == obs_width
     assert restored.action_plan.policy_width == act_width
@@ -370,9 +371,13 @@ def test_onnx_segment_matches_runner_file_bytes(tmp_path: Path) -> None:
         control_interface=ControlInterface(kind="custom", channels=()),
     )
 
-    assert artifact.onnx == onnx_bytes
+    import onnx
+
     restored = PolicyArtifact.read(output)
-    assert restored.onnx == onnx_bytes
+    assert artifact.onnx == output.read_bytes()
+    assert restored.onnx == artifact.onnx
+    model = onnx.load_model_from_string(restored.onnx)
+    assert [entry.key for entry in model.metadata_props] == ["kinegen.policy"]
 
 
 def test_temp_files_cleaned_on_success_and_failure(
@@ -484,7 +489,6 @@ def test_export_capability_rejects_unknown_before_onnx_export(
     assert raised.value.code == "TASK_CAPABILITY_UNKNOWN"
     assert raised.value.path == "task.capabilities.export"
     assert "after binding" in str(raised.value)
-    assert "export=unknown" in capsys.readouterr().out
     assert runner.export_calls == 0
     assert not (tmp_path / "unknown.onnx").exists()
 
@@ -933,7 +937,14 @@ def test_export_policy_verifies_ort_pytorch_parity_pass_and_rejects_mismatch(tmp
         control_interface=ControlInterface(kind="custom", channels=()),
     )
     assert good_out.is_file()
+    import onnx
+
     assert PolicyArtifact.read(good_out).onnx == artifact.onnx
+    exported_model = onnx.load_model_from_string(artifact.onnx)
+    assert not any(entry.key.startswith("pkg.torch.onnx.") for entry in exported_model.metadata_props)
+    assert not any(
+        entry.key.startswith("pkg.torch.onnx.") for node in exported_model.graph.node for entry in node.metadata_props
+    )
 
     class _ShiftedExport(torch.nn.Module):
         def __init__(self, base: torch.nn.Module) -> None:

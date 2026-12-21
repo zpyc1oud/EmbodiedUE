@@ -345,58 +345,77 @@ void FUERLPolicyAssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 			WeakAsset->Overview.TrainingPhysicsStepMs);
 	}
 
-	auto GetBehaviorTextLambda = [WeakAsset]() -> FText
+	struct FBehaviorStatusCache
 	{
+		FText Text;
+		FSlateColor Color = FSlateColor(FLinearColor(0.95f, 0.70f, 0.15f));
+		double LastRefreshSeconds = -1.0;
+	};
+	TSharedRef<FBehaviorStatusCache> BehaviorCache = MakeShared<FBehaviorStatusCache>();
+	auto RefreshBehaviorCache = [WeakAsset, BehaviorCache]()
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (BehaviorCache->LastRefreshSeconds >= 0.0 && (Now - BehaviorCache->LastRefreshSeconds) < 0.5)
+		{
+			return;
+		}
+		BehaviorCache->LastRefreshSeconds = Now;
 		const UUERLPolicyAsset* Asset = WeakAsset.Get();
 		if (!Asset)
 		{
-			return FText::GetEmpty();
+			BehaviorCache->Text = FText::GetEmpty();
+			BehaviorCache->Color = FSlateColor(FLinearColor(0.95f, 0.70f, 0.15f));
+			return;
 		}
 		const UUERLPolicyEditorSubsystem* Subsystem = GEditor
 			? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
 			: nullptr;
 		if (!Subsystem)
 		{
-			return NSLOCTEXT("UERL", "VerifySubsystemMissing", "Behavior Verification: Not Verified.");
+			BehaviorCache->Text = NSLOCTEXT("UERL", "VerifySubsystemMissing", "Behavior Verification: Not Verified.");
+			BehaviorCache->Color = FSlateColor(FLinearColor(0.95f, 0.70f, 0.15f));
+			return;
 		}
 		const FUERLBehaviorVerificationReport* Latest = nullptr;
 		const FUERLBehaviorVerificationReport* Previous = nullptr;
 		const EUERLBehaviorVerificationStatus Status = Subsystem->GetVerificationStatus(*Asset, Latest, Previous);
+		BehaviorCache->Color = FSlateColor(ColorForVerificationStatus(Status));
 		switch (Status)
 		{
 		case EUERLBehaviorVerificationStatus::NotVerified:
-			return NSLOCTEXT(
+			BehaviorCache->Text = NSLOCTEXT(
 				"UERL",
 				"BehaviorNotVerifiedLine",
 				"Behavior Verification: Not Verified — mesh binding alone does not confirm standing, turning, or stopping. Click 'Run Behavior Check' or 'Open Behavior Preview'.");
+			break;
 		case EUERLBehaviorVerificationStatus::Stale:
-			return FText::FromString(FString::Printf(
+			BehaviorCache->Text = FText::FromString(FString::Printf(
 				TEXT("Behavior Verification: Stale — policy bytes, TargetMesh, PhysicsAsset, or project physics changed since last check. Re-run before shipping.\nPrevious run: %s"),
 				Latest ? *Latest->Headline : TEXT("")));
+			break;
 		case EUERLBehaviorVerificationStatus::Passed:
 		case EUERLBehaviorVerificationStatus::Warning:
 		case EUERLBehaviorVerificationStatus::Failed:
 		default:
-			return FText::FromString(FString::Printf(
+			BehaviorCache->Text = FText::FromString(FString::Printf(
 				TEXT("Behavior Verification: %s\n%s"),
 				FUERLBehaviorVerificationReport::StatusToString(Status),
 				Latest ? *Latest->FormatMultilineSummary(Previous) : TEXT("")));
+			break;
 		}
 	};
+	RefreshBehaviorCache();
 
-	auto GetBehaviorColorLambda = [WeakAsset]() -> FSlateColor
+	auto GetBehaviorTextLambda = [RefreshBehaviorCache, BehaviorCache]() -> FText
 	{
-		const UUERLPolicyAsset* Asset = WeakAsset.Get();
-		const UUERLPolicyEditorSubsystem* Subsystem = (Asset && GEditor)
-			? GEditor->GetEditorSubsystem<UUERLPolicyEditorSubsystem>()
-			: nullptr;
-		if (!Subsystem || !Asset)
-		{
-			return FSlateColor(FLinearColor(0.95f, 0.70f, 0.15f));
-		}
-		const FUERLBehaviorVerificationReport* Latest = nullptr;
-		const FUERLBehaviorVerificationReport* Previous = nullptr;
-		return FSlateColor(ColorForVerificationStatus(Subsystem->GetVerificationStatus(*Asset, Latest, Previous)));
+		RefreshBehaviorCache();
+		return BehaviorCache->Text;
+	};
+
+	auto GetBehaviorColorLambda = [RefreshBehaviorCache, BehaviorCache]() -> FSlateColor
+	{
+		RefreshBehaviorCache();
+		return BehaviorCache->Color;
 	};
 
 	const bool bShowFixPhysicsButton = bDeployValid && PhysicsTier != EUERLPhysicsCompatibilityTier::Ready;

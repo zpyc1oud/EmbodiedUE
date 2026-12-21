@@ -139,61 +139,6 @@ int32 UUERLPolicyImportCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
-	const FString RebindMeshParam = ParamValues.FindRef(TEXT("rebindmesh"));
-	if (!RebindMeshParam.IsEmpty())
-	{
-		const FString SkeletonParam = ParamValues.FindRef(TEXT("skeleton"));
-		const FString PhysicsAssetParam = ParamValues.FindRef(TEXT("physicsasset"));
-		FString RebindError;
-		USkeletalMesh* Mesh = LoadRobotMesh(RebindMeshParam, RebindError);
-		auto LoadAssetByPath = [](const FString& InPath) -> UObject*
-		{
-			UObject* Obj = FSoftObjectPath(InPath).TryLoad();
-			if (!Obj && !InPath.Contains(TEXT(".")))
-			{
-				Obj = FSoftObjectPath(InPath + TEXT(".") + FPackageName::GetShortName(InPath)).TryLoad();
-			}
-			return Obj;
-		};
-		USkeleton* Skeleton = Cast<USkeleton>(LoadAssetByPath(SkeletonParam));
-		UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(LoadAssetByPath(PhysicsAssetParam));
-		if (!Mesh || !Skeleton || !PhysicsAsset)
-		{
-			UE_LOG(
-				LogUERLPolicyImportCommandlet,
-				Error,
-				TEXT("rebindmesh failed to load mesh=%s skeleton=%s physicsasset=%s"),
-				*RebindMeshParam,
-				*SkeletonParam,
-				*PhysicsAssetParam);
-			return 1;
-		}
-		Mesh->SetSkeleton(Skeleton);
-		Mesh->SetPhysicsAsset(PhysicsAsset);
-		Mesh->SetAssetImportData(nullptr);
-		PhysicsAsset->SetPreviewMesh(Mesh, false);
-		Skeleton->SetPreviewMesh(Mesh, false);
-		auto SaveObj = [](UObject* Obj) -> bool
-		{
-			UPackage* Pkg = Obj->GetOutermost();
-			Pkg->MarkPackageDirty();
-			const FString Filename = FPackageName::LongPackageNameToFilename(
-				Pkg->GetName(), FPackageName::GetAssetPackageExtension());
-			FSavePackageArgs Args;
-			Args.TopLevelFlags = RF_Public | RF_Standalone;
-			Args.Error = GWarn;
-			return UPackage::SavePackage(Pkg, Obj, *Filename, Args);
-		};
-		if (!SaveObj(Skeleton) || !SaveObj(PhysicsAsset) || !SaveObj(Mesh))
-		{
-			UE_LOG(LogUERLPolicyImportCommandlet, Error, TEXT("rebindmesh failed to save one or more packages"));
-			return 1;
-		}
-		UE_LOG(LogUERLPolicyImportCommandlet, Display, TEXT("[PASS] rebound mesh=%s skeleton=%s physicsasset=%s"),
-			*Mesh->GetPathName(), *Skeleton->GetPathName(), *PhysicsAsset->GetPathName());
-		return 0;
-	}
-
 	const FString ArtifactPathParam = ParamValues.FindRef(TEXT("artifact"));
 	const FString AssetPathParam = ParamValues.FindRef(TEXT("asset"));
 	const FString RobotMeshPathParam = ParamValues.FindRef(TEXT("robotmesh"));

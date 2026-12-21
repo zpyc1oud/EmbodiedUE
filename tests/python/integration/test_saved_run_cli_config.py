@@ -178,9 +178,10 @@ def test_explicit_task_conflict_fails_before_session(
 
     monkeypatch.setattr(KineGenSession, "open", capture)
 
-    result = (play.main if command == "play" else export.main)(
-        ["--task", "KineGen-PhantomX-Walk", "--run", str(run), "--session.mode", "attach"]
-    )
+    args = ["--task", "KineGen-PhantomX-Walk", "--run", str(run)]
+    if command == "play":
+        args.extend(["--session.mode", "attach"])
+    result = (play.main if command == "play" else export.main)(args)
 
     assert result == 1
     assert calls == []
@@ -204,7 +205,10 @@ def test_missing_run_config_fails_before_session_with_recovery_guidance(
 
     monkeypatch.setattr(KineGenSession, "open", capture)
 
-    result = (play.main if command == "play" else export.main)(["--run", str(run), "--session.mode", "attach"])
+    args = ["--run", str(run)]
+    if command == "play":
+        args.extend(["--session.mode", "attach"])
+    result = (play.main if command == "play" else export.main)(args)
 
     assert result == 1
     assert calls == []
@@ -226,9 +230,10 @@ def test_checkpoint_inside_historical_json_run_gets_migration_guidance(
         encoding="utf-8",
     )
 
-    result = (play.main if command == "play" else export.main)(
-        ["--checkpoint", str(checkpoint), "--session.mode", "attach"]
-    )
+    args = ["--checkpoint", str(checkpoint)]
+    if command == "play":
+        args.extend(["--session.mode", "attach"])
+    result = (play.main if command == "play" else export.main)(args)
 
     assert result == 1
     assert "schema version 1" in capsys.readouterr().out
@@ -259,7 +264,10 @@ def test_missing_saved_session_protocol_fails_before_session(
 
     monkeypatch.setattr(KineGenSession, "open", unexpected_session_open)
 
-    result = (play.main if command == "play" else export.main)(["--run", str(run), "--session.mode", "attach"])
+    args = ["--run", str(run)]
+    if command == "play":
+        args.extend(["--session.mode", "attach"])
+    result = (play.main if command == "play" else export.main)(args)
 
     assert result == 1
     assert "--session.protocol" in capsys.readouterr().out
@@ -316,16 +324,10 @@ def test_checkpoint_rejects_task_from_unrelated_ancestor_snapshot(
 
     monkeypatch.setattr(KineGenSession, "open", unexpected_session_open)
 
-    result = (play.main if command == "play" else export.main)(
-        [
-            "--task",
-            "KineGen-PhantomX-Walk",
-            "--checkpoint",
-            str(checkpoint),
-            "--session.mode",
-            "attach",
-        ]
-    )
+    args = ["--task", "KineGen-PhantomX-Walk", "--checkpoint", str(checkpoint)]
+    if command == "play":
+        args.extend(["--session.mode", "attach"])
+    result = (play.main if command == "play" else export.main)(args)
 
     assert result == 1
     output = capsys.readouterr().out

@@ -1,35 +1,49 @@
-import math
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import lru_cache
 from typing import Any
 
 import torch
 
-from ...core.config import RslRlRunnerConfig, SessionConfig, WorkerConfig
-from ...core.config.atlas import ATLAS_ID
+from ...core.config import RslRlRunnerConfig, WorkerConfig
 from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
 from ...core.direct.types import StepContext, TerminationResult
 from ...core.inputs import HeightMap
-from ...core.mdp.lib.curriculum import MapTerrainLevels
-from ...core.mdp.lib.events import reset_root_state_uniform
 from ...core.mdp.managers.curriculum import CurriculumManager
 from ...core.mdp.managers.event import EventManager
-from ...core.mdp.terms import EventCfg, EventTermCfg
+from ...core.mdp.terms import EventCfg
 from ..registry import TaskRegistration
-from .config import PHANTOMX_FEET, PhantomXCommandSampling, PhantomXTaskConfig, load_phantomx_training_config
+from ..rough_atlas import (
+    ATLAS_ID,
+    ROUGH_ATLAS_ENV_CONFIG,
+    ROUGH_ATLAS_TILE_SIZE_M,
+    rough_atlas_session_config,
+    rough_spawn_event,
+    rough_terrain_levels,
+)
+from .config import (
+    PHANTOMX_FEET,
+    PhantomXCommandSampling,
+    PhantomXTaskConfig,
+    PhantomXTrainingConfig,
+    load_phantomx_training_config,
+)
 from .task import PhantomXTask
 
 PHANTOMX_ROUGH_TASK_ID = "KineGen-PhantomX-Rough"
 _SCAN = HeightMap(output="height", start_height_m=0.6, end_depth_m=1.0).resolve("height_map")
 _POSE = "robot.body.base_link.body_pose"
-_ROWS = 10
-_TILE = 8.0
+
+
+@lru_cache(maxsize=1)
+def _base_phantomx_training_config() -> PhantomXTrainingConfig:
+    return load_phantomx_training_config()
 
 
 def _task_config() -> PhantomXTaskConfig:
-    base = load_phantomx_training_config().task
+    base = _base_phantomx_training_config().task
     return replace(
         base,
         slot_fault_reward=-0.5,
@@ -63,7 +77,7 @@ def _task_config() -> PhantomXTaskConfig:
 
 
 def _worker() -> WorkerConfig:
-    worker = load_phantomx_training_config().worker
+    worker = _base_phantomx_training_config().worker
     robot = worker.robot_semantics
     if robot is None:
         raise ValueError("PhantomX Rough requires robot semantics")
@@ -72,12 +86,7 @@ def _worker() -> WorkerConfig:
         worker,
         robot_semantics=replace(robot, actuators=actuators),
         environment_id=ATLAS_ID,
-        environment_config={
-            "atlas.rows": float(_ROWS),
-            "atlas.columns": 20.0,
-            "atlas.allow_shared_static": 1.0,
-            "atlas_column": -1.0,
-        },
+        environment_config=dict(ROUGH_ATLAS_ENV_CONFIG),
         inputs=(_SCAN.spec,),
         slot_count=1024,
         decimation=(4, 4),
@@ -86,7 +95,7 @@ def _worker() -> WorkerConfig:
 
 
 def _runner() -> RslRlRunnerConfig:
-    base = load_phantomx_training_config().runner
+    base = _base_phantomx_training_config().runner
     return replace(
         base,
         rollout_length=24,
@@ -111,12 +120,15 @@ def _runner() -> RslRlRunnerConfig:
 
 def _tile_complete(xy: torch.Tensor) -> torch.Tensor:
     distance: torch.Tensor = torch.linalg.vector_norm(xy, dim=1)
-    return (distance > _TILE / 2) | (xy.abs().amax(dim=1) >= _TILE / 2 - 0.03)
+    return (distance > ROUGH_ATLAS_TILE_SIZE_M / 2) | (xy.abs().amax(dim=1) >= ROUGH_ATLAS_TILE_SIZE_M / 2 - 0.03)
 
 
 class RoughTask(PhantomXTask):
     height_field = _SCAN.fields[0]
-    _air_time: torch.Tensor | None = None
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._air_time: torch.Tensor | None = None
+        super().__init__(*args, **kwargs)
 
     def on_reset(self, reset_mask: torch.Tensor, post_reset_values: Mapping[str, torch.Tensor]) -> dict[str, Any]:
         extras = super().on_reset(reset_mask, post_reset_values)
@@ -176,20 +188,13 @@ def _levels(config: DirectTaskConfig, num_envs: int, device: str, run_seed: int)
     duration = PhantomXTaskConfig.from_direct(config).max_episode_duration_s
     if duration is None:
         raise ValueError("Rough terrain progression requires an episode duration")
-    return CurriculumManager(
-        {
-            "terrain": MapTerrainLevels(
-                num_envs=num_envs,
-                device=device,
-                seed=run_seed,
-                max_episode_length_s=duration,
-                num_levels=_ROWS,
-                terrain_size_x=_TILE,
-                pose_field=_POSE,
-                max_init_terrain_level=5,
-                completion=_tile_complete,
-            )
-        }
+    return rough_terrain_levels(
+        num_envs=num_envs,
+        device=device,
+        run_seed=run_seed,
+        max_episode_length_s=duration,
+        pose_field=_POSE,
+        completion=_tile_complete,
     )
 
 
@@ -197,13 +202,8 @@ def _events(
     config: DirectTaskConfig, spec: RobotSpec, *, batch_size: int, device: str | torch.device, run_seed: int
 ) -> EventManager:
     del config
-    spawn = EventTermCfg(
-        func=reset_root_state_uniform,
-        mode="reset",
-        params={"robot_spec": spec, "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-math.pi, math.pi)}},
-    )
     return EventManager(
-        EventCfg(terms={"spawn": spawn}),
+        EventCfg(terms={"spawn": rough_spawn_event(spec)}),
         spec,
         batch_size=batch_size,
         device=device,
@@ -220,7 +220,7 @@ def rough_registration(walk: TaskRegistration) -> TaskRegistration:
         worker_config_factory=_worker,
         task_config_factory=_task_config,
         runner_config_factory=_runner,
-        session_config=SessionConfig(map_path="/Game/Go2Rough/L_Go2Rough"),
+        session_config=rough_atlas_session_config(),
         curriculum_factory=_levels,
         event_manager_factory=_events,
     )

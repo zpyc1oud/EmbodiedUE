@@ -171,7 +171,7 @@ The scripts capture detailed output in these files and display live stage progre
 By default, `python scripts/dev.py test all` and `python scripts/dev.py test e2e` run all stages serially (`1` worker per stage).
 Optional concurrency flags (`--fast`, `--e2e-jobs N`, `--python-jobs N`, `--automation-jobs N`, and `python scripts/dev.py test e2e --jobs N`) trade memory for shorter wall time:
 
-- **`--fast` preset (`--e2e-jobs 2`, Python and Automation serial):** On a 16 GB RAM Windows host, UE E2E accounts for most of the runtime and speeds up cleanly with 2 parallel shards. Keep `--python-jobs 1` and `--automation-jobs 1` on 16 GB hosts: multiple concurrent `pytest` processes repeat `torch+cu128` DLL cold loads, and running 3 concurrent UE Editor Automation processes causes RAM, Chaos thread, and AssetRegistry contention that slows both stages down compared to serial runs. Higher-memory workstations (32-64 GB+) can override `--python-jobs` and `--automation-jobs` explicitly.
+- **`--fast` preset (`--e2e-jobs 2`, parallel Python shards overlapping UE Automation):** Speeds up local full runs by defaulting `python_jobs` to `min(6, max(1, cpu_count // 2))` and overlapping Python shards with UE Automation (while keeping `--automation-jobs 1` by default). Lower-memory hosts can override `--python-jobs 1` explicitly.
 - **Process isolation in parallel E2E:** Each pytest shard has its own temporary directory and process. Cases that request `shared_ue_host` can reuse a headless host per map within that shard. Process-ownership and presentation tests launch their own hosts.
 - **Heavy-memory co-location:** The E2E shard planner detects modules marked with `pytest.mark.heavy_memory` (such as 64-slot procedural terrain workers) and serializes them in one shard to bound peak RAM usage.
 - **Headless trace disabled:** Headless UE Automation and E2E Worker launches pass `-notraceserver -trace=none -traceautostart=false` to avoid Unreal Trace Server port-1985 contention across concurrent workers.
@@ -950,7 +950,7 @@ A passing CPU test does not establish UE contact or actuator behavior.
   logical bindings, partial-bind cleanup and retry.
 
 These cases use a deterministic native provider. They do not establish terrain
-sampling, Worker/game integration, artifact format 2, or external plugin deployment.
+sampling, Worker/game integration, single-file `.onnx` export, or external plugin deployment.
 Run them on the changed Editor build before accepting this foundation.
 
 `UERLProvider/Private/Tests/Unit/UERLStateInputTests.cpp` exercises the existing-state adapter:
@@ -969,7 +969,7 @@ physical collection and Worker/game selection require separate runtime evidence.
 `UERL.Unit.InputProvider.Host.RoutingResetFault` reads the paired input contract
 in `parity/cases/inputs/contract.json`. It checks scalar metadata, selected output
 order, immutable repeated reads, sparse reset isolation and recovery from faults.
-`python/unit/test_input_persistence.py` checks the same contract, v1 container rules (mandatory `input_contract`), and saved Run restoration. Session integration tests reject a
+`python/unit/test_input_persistence.py` checks the same contract, `.onnx` metadata rules (mandatory `input_contract`), and saved Run restoration. Session integration tests reject a
 missing or changed contract before persisting the Manifest.
 
 The `direct-env` E2E suite runs both legacy CartPole and declared state/ground-ray inputs

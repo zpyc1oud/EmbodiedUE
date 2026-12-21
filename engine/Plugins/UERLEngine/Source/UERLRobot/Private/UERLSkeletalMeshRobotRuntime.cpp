@@ -811,6 +811,7 @@ void FUERLSkeletalMeshRobotRuntime::Reset()
 		Impl->Robot.Reset();
 		Impl->World.Reset();
 		Impl->ClaimedMesh.Reset();
+		Impl->GroundQueryIgnoreActor.Reset();
 		Impl->AssetPath.Reset();
 		Impl->Topology = FUERLRobotTopology();
 		Impl->SlotContext = FUERLSlotContext();

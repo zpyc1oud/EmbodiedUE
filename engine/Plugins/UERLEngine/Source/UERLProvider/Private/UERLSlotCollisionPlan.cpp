@@ -66,13 +66,18 @@ bool FUERLSlotCollisionProfile::ApplyRobotBody(FBodyInstance& Body) const
 	{
 		return false;
 	}
-	Chaos::FPBDRigidParticle* Particle = Handle->GetParticle_LowLevel()->CastToRigidParticle();
-	if (Particle == nullptr)
+	bool bApplied = false;
+	FPhysicsCommand::ExecuteWrite(Handle, [&](const FPhysicsActorHandle& WriteHandle)
 	{
-		return false;
-	}
-	Particle->SetCollisionGroup(CollisionGroupValue);
-	return true;
+		auto* LowLevel = WriteHandle ? WriteHandle->GetParticle_LowLevel() : nullptr;
+		Chaos::FPBDRigidParticle* Particle = LowLevel ? LowLevel->CastToRigidParticle() : nullptr;
+		if (Particle != nullptr)
+		{
+			Particle->SetCollisionGroup(CollisionGroupValue);
+			bApplied = true;
+		}
+	});
+	return bApplied;
 }
 
 bool FUERLSlotCollisionPlan::Compile(

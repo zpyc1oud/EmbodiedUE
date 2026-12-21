@@ -15,12 +15,11 @@ repos:
   - repo: local
     hooks:
       - id: documentation
-        name: check project documentation and native skills
+        name: check project documentation
         entry: uv run python scripts/dev.py check docs
         language: system
         pass_filenames: false
         files: \.md$|^scripts/(dev|checks/check_docs)\.py$|^src/kinegen/cli/
-        exclude: ^\.agents/skills/(?!embodied-)
         stages: [pre-commit]
       - id: arch-boundaries
         name: enforce architectural boundaries

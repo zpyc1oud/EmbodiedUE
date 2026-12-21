@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -14,6 +16,7 @@ def _run(command: list[str], cwd: Path, *, env: dict[str, str] | None = None) ->
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.slow
 def test_external_input_wheel_contains_configuration_and_uses_public_registry(tmp_path: Path) -> None:
     framework = tmp_path / "framework"
     framework.mkdir()

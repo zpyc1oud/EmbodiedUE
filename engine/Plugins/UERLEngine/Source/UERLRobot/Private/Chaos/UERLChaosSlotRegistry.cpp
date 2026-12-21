@@ -458,7 +458,10 @@ bool FUERLChaosSlotRegistry::Bind(
 
 	for (FUERLChaosSlotCache& Cache : SlotCaches)
 	{
-		ApplySlotCollisionGroup(World, Cache);
+		if (Cache.CollisionIsolation.Mode == EUERLCollisionIsolationMode::SharedWorldGroup)
+		{
+			ApplySlotCollisionGroup(World, Cache);
+		}
 	}
 	bBound = true;
 	BoundWorld = &World;
@@ -717,9 +720,20 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 	{
 		StagedModel.Iterations = NewModel.Iterations;
 	}
+	TArray<bool> WasSharedWorldGroup;
 	if (EnumHasAnyFlags(Flags, EUERLPhysicsModelFlags::Collision))
 	{
 		StagedModel.SlotCollisionIsolation = NewModel.SlotCollisionIsolation;
+		WasSharedWorldGroup.SetNumZeroed(SlotCaches.Num());
+		for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
+		{
+			WasSharedWorldGroup[SlotIdx] =
+				SlotCaches[SlotIdx].CollisionIsolation.Mode == EUERLCollisionIsolationMode::SharedWorldGroup;
+			if (StagedModel.SlotCollisionIsolation.IsValidIndex(SlotIdx))
+			{
+				SlotCaches[SlotIdx].CollisionIsolation = StagedModel.SlotCollisionIsolation[SlotIdx];
+			}
+		}
 		bCallbackTopologyDirty = true;
 	}
 	TArray<float> StagedTargets = FlatTargetsBuffer;
@@ -760,9 +774,14 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 	{
 		for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
 		{
-			if (StagedModel.SlotCollisionIsolation.IsValidIndex(SlotIdx))
+			if (!StagedModel.SlotCollisionIsolation.IsValidIndex(SlotIdx))
 			{
-				SlotCaches[SlotIdx].CollisionIsolation = StagedModel.SlotCollisionIsolation[SlotIdx];
+				continue;
+			}
+			const bool bIsSharedWorldGroup =
+				SlotCaches[SlotIdx].CollisionIsolation.Mode == EUERLCollisionIsolationMode::SharedWorldGroup;
+			if (bIsSharedWorldGroup || WasSharedWorldGroup[SlotIdx])
+			{
 				ApplySlotCollisionGroup(World, SlotCaches[SlotIdx]);
 			}
 		}
@@ -774,7 +793,7 @@ bool FUERLChaosSlotRegistry::ApplyModelUpdate(
 
 void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSlotCache& Slot) const
 {
-	if (!Slot.Component.IsValid() || Slot.CollisionIsolation.Mode != EUERLCollisionIsolationMode::SharedWorldGroup)
+	if (!Slot.Component.IsValid())
 	{
 		return;
 	}
@@ -783,7 +802,9 @@ void FUERLChaosSlotRegistry::ApplySlotCollisionGroup(UWorld& World, FUERLChaosSl
 	{
 		return;
 	}
-	const int32 GroupValue = Slot.CollisionIsolation.CollisionGroup;
+	const int32 GroupValue = Slot.CollisionIsolation.Mode == EUERLCollisionIsolationMode::SharedWorldGroup
+		? Slot.CollisionIsolation.CollisionGroup
+		: 0;
 	FPhysicsCommand::ExecuteWrite(Scene, [&]()
 	{
 		for (FBodyInstance* Body : Slot.BodyInstances)
@@ -966,23 +987,15 @@ bool InitializeUERLChaosRobotBodies(
 				*BodyName.ToString(), SlotId);
 			return false;
 		}
-		if (bPreserveAuthoredCollisionProfile)
-		{
-			if (Body->GetPhysicsActorHandle() == nullptr)
-			{
-				OutError = FString::Printf(
-					TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
-					*BodyName.ToString(), SlotId);
-				return false;
-			}
-		}
-		else if (!CollisionProfile.ApplyRobotBody(*Body))
+		if (Body->GetPhysicsActorHandle() == nullptr)
 		{
 			OutError = FString::Printf(
 				TEXT("generic Robot body '%s' has no initialized physics actor for Slot %d"),
 				*BodyName.ToString(), SlotId);
 			return false;
 		}
+		(void)bPreserveAuthoredCollisionProfile;
+		(void)CollisionProfile;
 		BodyInstances.Add(Body);
 	}
 

@@ -2,10 +2,6 @@
 
 #include "UERLSubTerrainGenerator.h"
 
-class FUERLPlaneSubTerrainGenerator;
-class FUERLHeightfieldSubTerrainGenerator;
-class FUERLBoxesSubTerrainGenerator;
-
 TSharedRef<IUERLSubTerrainGenerator> MakePlaneSubTerrainGenerator();
 TSharedRef<IUERLSubTerrainGenerator> MakeHeightfieldSubTerrainGenerator();
 TSharedRef<IUERLSubTerrainGenerator> MakeBoxesSubTerrainGenerator();

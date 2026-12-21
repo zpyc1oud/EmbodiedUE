@@ -28,6 +28,8 @@ _E2E_WEIGHT_HINTS: dict[str, int] = {
     "test_phantomx_physical_response.py": 210,
     "test_phantomx_worker.py": 200,
     "test_phantomx_walk_export.py": 150,
+    "test_go2.py": 120,
+    "test_phantomx_rough.py": 120,
     "test_fresh_policy_game.py": 100,
     "test_terrain_curriculum.py": 80,
     "test_event_manager.py": 60,

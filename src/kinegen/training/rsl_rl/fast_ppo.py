@@ -27,7 +27,7 @@ class _CudaGraphState:
     s_te: torch.Tensor
 
 
-class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
+class FastPPO(PPO):
     optimizer: torch.optim.Optimizer
     learning_rate: float
 
@@ -249,7 +249,9 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
                 param_tensor.fill_(1.0)
             self._lr_tensor.fill_(saved_lr)
 
+        get_warn = getattr(torch.autograd.graph, "get_warn_on_accumulate_grad_stream_mismatch", None)
         set_warn = getattr(torch.autograd.graph, "set_warn_on_accumulate_grad_stream_mismatch", None)
+        prev_warn = get_warn() if callable(get_warn) else True
         if callable(set_warn):
             set_warn(False)
         try:
@@ -287,7 +289,7 @@ class FastPPO(PPO):  # type: ignore[misc]  # rsl_rl.algorithms.PPO is untyped
                 _mb_step()
         finally:
             if callable(set_warn):
-                set_warn(True)
+                set_warn(prev_warn)
 
         self._graph_state = _CudaGraphState(
             graph=graph,

@@ -183,7 +183,7 @@ class TerrainLevelTerm(CurriculumTerm):
         return pose
 
 
-class MapTerrainLevels(TerrainLevelTerm):
+class MapTerrainLevels(CurriculumTerm):
     def __init__(
         self,
         *,
@@ -201,8 +201,12 @@ class MapTerrainLevels(TerrainLevelTerm):
             raise ValueError("episode length must be finite and positive")
         if not 0 <= max_init_terrain_level < num_levels:
             raise ValueError("initial level outside terrain rows")
-        super().__init__(
-            num_levels=num_levels, num_envs=num_envs, terrain_size_x=terrain_size_x, device=device, seed=seed
+        self._device = torch.device(device)
+        self._curriculum = TerrainCurriculum(
+            num_levels=num_levels,
+            num_envs=num_envs,
+            terrain_size_x=terrain_size_x,
+            seed=seed,
         )
         self.completion = completion
         self.duration = max_episode_length_s
@@ -212,6 +216,9 @@ class MapTerrainLevels(TerrainLevelTerm):
                 max_init_terrain_level + 1, (num_envs,), generator=torch.Generator().manual_seed(seed)
             ).tolist()
         )
+
+    def levels(self) -> torch.Tensor:
+        return torch.tensor(self._curriculum.levels, dtype=torch.uint16, device=self._device)
 
     def update(self, step: CurriculumStep) -> dict[str, float]:
         ids = (step.state_valid & (step.terminated | step.truncated)).nonzero().flatten()
@@ -230,6 +237,28 @@ class MapTerrainLevels(TerrainLevelTerm):
             "promoted": float(up.sum()),
             "demoted": float(down.sum()),
         }
+
+    def state_dict(self) -> Mapping[str, object]:
+        return {
+            "levels": list(self._curriculum.levels),
+            "rollover_rng_state": self._curriculum.rollover_state(),
+        }
+
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        if set(state) != {"levels", "rollover_rng_state"}:
+            raise ValueError("MapTerrainLevels checkpoint state is invalid")
+        levels = state["levels"]
+        if not isinstance(levels, list) or len(levels) != self._curriculum.num_envs:
+            raise ValueError("MapTerrainLevels levels length does not match num_envs")
+        if any(type(level) is not int for level in levels):
+            raise ValueError("MapTerrainLevels levels must be ints")
+        if any(not 0 <= int(level) < self._curriculum.num_levels for level in levels):
+            raise ValueError("MapTerrainLevels levels are outside the configured range")
+        rollover_rng_state = state["rollover_rng_state"]
+        if not isinstance(rollover_rng_state, tuple):
+            raise ValueError("MapTerrainLevels rollover state is invalid")
+        self._curriculum.load_levels([int(level) for level in levels])
+        self._curriculum.load_rollover_state(rollover_rng_state)
 
 
 class ModifyRewardWeightTerm(CurriculumTerm):
@@ -441,10 +470,6 @@ class ModifyTermCfgTerm(CurriculumTerm):
             self._manager.set_term_param(self._term_name, self._param_name, val)
 
 
-modify_reward_weight = ModifyRewardWeightTerm
-modify_term_cfg = ModifyTermCfgTerm
-
-
 def _heading(quat_xyzw: torch.Tensor) -> torch.Tensor:
     x, y, z, w = quat_xyzw.unbind(dim=1)
     return torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y.square() + z.square()))
@@ -468,6 +493,4 @@ __all__ = [
     "RewardWeightMutable",
     "TermParamMutable",
     "TerrainLevelTerm",
-    "modify_reward_weight",
-    "modify_term_cfg",
 ]

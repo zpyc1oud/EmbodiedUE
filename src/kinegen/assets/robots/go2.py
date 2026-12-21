@@ -7,7 +7,6 @@ from .base import ActuatorGroupCfg, ObsSelectorCfg, ResetTargetCfg, RobotAssetCf
 
 GO2_ASSET_REF = "go2"
 GO2_ASSET_PATH = "/Game/Robots/Go2/SK_Go2.SK_Go2"
-GO2_NOMINAL_BASE_MASS_KG = 6.923
 GO2_RESET_HEIGHT_M = 0.40
 
 # Exact Isaac Lab Unitree Go2 revolute joint order.
@@ -43,7 +42,7 @@ GO2_BODIES = (
     "RR_calf",
 )
 
-GO2_FEET_GROUPS = ("fl_foot", "fr_foot", "rl_foot", "rr_foot")
+GO2_FEET = ("FL_calf", "FR_calf", "RL_calf", "RR_calf")
 
 # Isaac Lab nominal standing angles converted into UE's midpoint-centered
 # angular constraint frame (q_ue = q_usd - 0.5 * (lower_usd + upper_usd)).

@@ -99,7 +99,6 @@ class WorkerConfig:
         )
         object.__setattr__(self, "environment_config", _freeze_value(self.environment_config))
         object.__setattr__(self, "robot_config", _freeze_value(self.robot_config))
-        object.__setattr__(self, "robot_semantics", _freeze_value(self.robot_semantics))
         object.__setattr__(self, "terrain_config", _freeze_value(self.terrain_config))
 
 

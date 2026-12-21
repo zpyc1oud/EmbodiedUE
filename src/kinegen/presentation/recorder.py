@@ -63,7 +63,6 @@ class InternalViewportRecorder:
         self.size = size
         self.frames_directory: Path | None = None
         self.frame_count = 0
-        self._error: BaseException | None = None
 
     @property
     def max_frames(self) -> int:
@@ -119,12 +118,13 @@ class InternalViewportRecorder:
             self._run_ffmpeg_raw(raw_path, self.frame_count)
             if not self.output.is_file() or self.output.stat().st_size == 0:
                 raise RuntimeError(f"internal recorder produced no video at {self.output}")
-            shutil.rmtree(self.frames_directory)
-            self.frames_directory = None
-        except BaseException as exc:
-            self._error = exc
+        except BaseException:
             if raise_on_error:
                 raise
+        finally:
+            if self.frames_directory is not None:
+                shutil.rmtree(self.frames_directory, ignore_errors=True)
+                self.frames_directory = None
 
     def abort(self) -> None:
         if self.frames_directory is not None:

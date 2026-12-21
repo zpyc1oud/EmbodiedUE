@@ -6,7 +6,7 @@ from typing import Any
 import torch
 from tensordict import TensorDict
 
-from ..configuration import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+from ..configuration import PHYSICAL_TIME_OBJECTIVE
 from .fast_ppo import FastPPO
 
 
@@ -62,9 +62,10 @@ class TimeAwarePPO(FastPPO):
             storage.advantages = (storage.advantages - storage.advantages.mean()) / (storage.advantages.std() + 1e-8)
 
     def update(self) -> dict[str, float]:
-        losses = super().update()
-        self._time_factors.clear()
-        return losses
+        try:
+            return super().update()
+        finally:
+            self._time_factors.clear()
 
 
-__all__ = ["PHANTOMX_PHYSICAL_TIME_OBJECTIVE", "TimeAwarePPO"]
+__all__ = ["PHYSICAL_TIME_OBJECTIVE", "TimeAwarePPO"]

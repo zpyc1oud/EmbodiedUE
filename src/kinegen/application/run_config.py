@@ -8,7 +8,7 @@ from typing import Any, get_args, get_origin, get_type_hints
 
 import yaml
 
-from ..core.config import ResolvedRunConfig, RunConfigResolver, WorkerConfig
+from ..core.config import ResolvedRunConfig, RunConfigResolver
 from ..core.config._coercion import (
     is_strict_int,
     is_strict_number,
@@ -419,8 +419,6 @@ def _typed_dataclass(annotation: type[Any], template: Any, value: Any, path: str
         if strict and value is None:
             raise ConfigError("saved config is missing this section", code="MISSING_RUN_CONFIG", path=path)
         raise ConfigError("expected a JSON object", code="INVALID_RUN_CONFIG", path=path)
-    if annotation is WorkerConfig and "inputs" not in value:
-        value = {**value, "inputs": []}
     declared = {item.name: item for item in fields(annotation) if item.init}
     unknown = sorted(set(value) - set(declared))
     if unknown:
