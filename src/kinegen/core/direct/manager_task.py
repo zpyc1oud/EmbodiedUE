@@ -22,8 +22,6 @@ from .robot_observation import ObservationShapeTable
 from .task import DirectTask, DirectTaskCfg
 from .types import PhysicalCommandBatch, StepContext, TerminationResult
 
-ManagerBasedTaskCfg = DirectTaskCfg
-
 
 class ManagerBasedTask(DirectTask):
     def __init__(
@@ -359,4 +357,4 @@ class ManagerBasedTask(DirectTask):
         )
 
 
-__all__ = ["ManagerBasedTask", "ManagerBasedTaskCfg"]
+__all__ = ["ManagerBasedTask"]

@@ -11,7 +11,7 @@ from tensordict import TensorDict
 from ...core.direct.env import KineGenDirectEnv
 
 
-class KineGenVecEnvWrapper(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped
+class KineGenVecEnvWrapper(VecEnv):
     def __init__(self, direct_env: KineGenDirectEnv, cfg: dict[str, Any] | object | None = None) -> None:
         self._direct_env = direct_env
         self.cfg = cfg if cfg is not None else {}

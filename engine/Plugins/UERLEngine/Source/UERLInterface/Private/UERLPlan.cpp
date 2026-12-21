@@ -51,6 +51,19 @@ namespace
 		return true;
 	}
 
+	bool TryGetStrictInt32(const TSharedPtr<FJsonValue>& Value, int32 MinValue, int32 MaxValue, int32& Out)
+	{
+		double Number = 0.0;
+		if (!Value.IsValid() || !Value->TryGetNumber(Number) || !FMath::IsFinite(Number)
+			|| FMath::FloorToDouble(Number) != Number
+			|| Number < static_cast<double>(MinValue) || Number > static_cast<double>(MaxValue))
+		{
+			return false;
+		}
+		Out = static_cast<int32>(Number);
+		return true;
+	}
+
 	bool ParsePositiveInt(const TSharedPtr<FJsonValue>& Value, const TCHAR* Context, int32& Out, FString& OutError)
 	{
 		double Number = 0.0;
@@ -58,12 +71,10 @@ namespace
 		{
 			return Fail(OutError, FString::Printf(TEXT("%s must be a number"), Context));
 		}
-		const int32 AsInt = static_cast<int32>(Number);
-		if (static_cast<double>(AsInt) != Number || AsInt <= 0)
+		if (!TryGetStrictInt32(Value, 1, TNumericLimits<int32>::Max(), Out))
 		{
 			return Fail(OutError, FString::Printf(TEXT("%s must be a positive integer"), Context));
 		}
-		Out = AsInt;
 		return true;
 	}
 
@@ -74,13 +85,8 @@ namespace
 		{
 			return Fail(OutError, TEXT("missing required field 'plan_version'"));
 		}
-		double Number = 0.0;
-		if (!VersionValue->TryGetNumber(Number))
-		{
-			return Fail(OutError, TEXT("plan_version must be an integer"));
-		}
-		const int32 Version = static_cast<int32>(Number);
-		if (static_cast<double>(Version) != Number)
+		int32 Version = 0;
+		if (!TryGetStrictInt32(VersionValue, TNumericLimits<int32>::Min(), TNumericLimits<int32>::Max(), Version))
 		{
 			return Fail(OutError, TEXT("plan_version must be an integer"));
 		}
@@ -520,15 +526,6 @@ bool FUERLObservationPlan::Validate(FString& OutError) const
 					Total));
 		}
 	}
-	for (const TPair<FName, int32>& Pair : GroupWidths)
-	{
-		if (!Groups.Contains(Pair.Key))
-		{
-			return Fail(
-				OutError,
-				FString::Printf(TEXT("group_widths.%s has no matching groups entry"), *Pair.Key.ToString()));
-		}
-	}
 	return true;
 }
 
@@ -549,7 +546,11 @@ bool FUERLActionPlan::ParseJson(const TSharedRef<FJsonObject>& Json, FString& Ou
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* OpsJson = nullptr;
-	if (!Json->TryGetArrayField(TEXT("ops"), OpsJson) || !ParseOps(OpsJson, Ops, OutError))
+	if (!Json->TryGetArrayField(TEXT("ops"), OpsJson))
+	{
+		return Fail(OutError, TEXT("ops must be an array"));
+	}
+	if (!ParseOps(OpsJson, Ops, OutError))
 	{
 		return false;
 	}

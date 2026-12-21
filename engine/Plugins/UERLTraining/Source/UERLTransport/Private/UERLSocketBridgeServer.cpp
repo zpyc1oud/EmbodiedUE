@@ -613,10 +613,14 @@ private:
 		Selected->SetField(TEXT("state"), FieldArray(SelectedSchema.StateFields));
 		Selected->SetField(TEXT("action"), FieldArray(SelectedSchema.ActionFields));
 		FString StateSchemaJson, ActionSchemaJson, StateSchemaHash, ActionSchemaHash;
-		UERLJson::Canonicalize(Selected->Values[TEXT("state")], StateSchemaJson, Error);
-		UERLJson::Canonicalize(Selected->Values[TEXT("action")], ActionSchemaJson, Error);
-		UERLJson::Sha256Utf8(StateSchemaJson, StateSchemaHash);
-		UERLJson::Sha256Utf8(ActionSchemaJson, ActionSchemaHash);
+		if (!UERLJson::Canonicalize(Selected->Values[TEXT("state")], StateSchemaJson, Error)
+			|| !UERLJson::Canonicalize(Selected->Values[TEXT("action")], ActionSchemaJson, Error)
+			|| !UERLJson::Sha256Utf8(StateSchemaJson, StateSchemaHash)
+			|| !UERLJson::Sha256Utf8(ActionSchemaJson, ActionSchemaHash))
+		{
+			AbortPendingInitialize();
+			return Fail(TEXT("WORKER_FATAL"), Error.IsEmpty() ? TEXT("failed to hash selected schema") : Error, Header.Sequence);
+		}
 		Selected->SetStringField(TEXT("state_schema_hash"), StateSchemaHash);
 		Selected->SetStringField(TEXT("action_schema_hash"), ActionSchemaHash);
 		ResponseJson->SetObjectField(TEXT("selected_schemas"), Selected);
@@ -847,7 +851,7 @@ private:
 		Record->SetNumberField(TEXT("safety_s"), Timing.SafetySeconds);
 		Record->SetNumberField(TEXT("episode_copy_s"), Timing.EpisodeCopySeconds);
 		Record->SetNumberField(TEXT("worker_other_s"),
-			WorkerWaitSeconds - AccountedWorkerSeconds);
+			FMath::Max(0.0, WorkerWaitSeconds - AccountedWorkerSeconds));
 		Record->SetNumberField(TEXT("response_encode_s"), ResponseEncodeSeconds);
 		Record->SetNumberField(TEXT("response_send_s"), ResponseSendSeconds);
 		Record->SetNumberField(TEXT("server_total_s"), ServerTotalSeconds);

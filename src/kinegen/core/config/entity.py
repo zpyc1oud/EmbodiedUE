@@ -202,6 +202,9 @@ class RobotEntityCfg:
                 or joint_upper_limits != self._joint_upper_limits
                 or joint_default_positions != self._joint_default_positions
                 or joint_actuator_indices != self._joint_actuator_indices
+                or joint_stiffness != self._joint_stiffness
+                or joint_damping != self._joint_damping
+                or joint_effort_limits != self._joint_effort_limits
             ):
                 raise ConfigError(
                     "RobotEntityCfg.resolve is not idempotent for this spec",

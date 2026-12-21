@@ -661,43 +661,40 @@ def _nested(value: Mapping[str, Any], key: str, name: str) -> object:
     return nested.get(name) if isinstance(nested, Mapping) else None
 
 
-def _same_number(left: object, right: object) -> bool:
-    if not isinstance(left, (int, float, str)) or not isinstance(right, (int, float, str)):
-        return False
+def _parse_finite_float(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
     try:
-        left_number = float(left)
-        right_number = float(right)
+        number = float(value)
     except (TypeError, ValueError):
-        return False
-    return math.isfinite(left_number) and math.isfinite(right_number) and left_number == right_number
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _same_number(left: object, right: object) -> bool:
+    left_number = _parse_finite_float(left)
+    right_number = _parse_finite_float(right)
+    return left_number is not None and right_number is not None and left_number == right_number
 
 
 def _same_clock(left: object, right: object) -> bool:
-    if _same_number(left, right) or _same_float32(left, right):
+    left_number = _parse_finite_float(left)
+    right_number = _parse_finite_float(right)
+    if left_number is None or right_number is None:
+        return False
+    if left_number == right_number or _same_float32(left_number, right_number):
         return True
-    if not isinstance(left, (int, float, str)) or not isinstance(right, (int, float, str)):
-        return False
-    try:
-        left_number, right_number = float(left), float(right)
-    except (TypeError, ValueError):
-        return False
-    return (
-        math.isfinite(left_number)
-        and math.isfinite(right_number)
-        and math.isclose(left_number, right_number, rel_tol=2**-24, abs_tol=0.0)
-    )
+    return math.isclose(left_number, right_number, rel_tol=2**-24, abs_tol=0.0)
 
 
 def _same_float32(left: object, right: object) -> bool:
-    if not isinstance(left, (int, float, str)) or not isinstance(right, (int, float, str)):
+    left_number = _parse_finite_float(left)
+    right_number = _parse_finite_float(right)
+    if left_number is None or right_number is None:
         return False
     try:
-        left_number = float(left)
-        right_number = float(right)
-        if not math.isfinite(left_number) or not math.isfinite(right_number):
-            return False
         return struct.pack("!f", left_number) == struct.pack("!f", right_number)
-    except (OverflowError, TypeError, ValueError):
+    except OverflowError:
         return False
 
 

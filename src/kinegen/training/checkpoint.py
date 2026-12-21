@@ -13,7 +13,7 @@ from ..errors import ConfigError
 from ..tasks.registry import create_default_registry
 from .configuration import build_run_curriculum
 from .rsl_rl.runner import TRAINING_OPTIONS_KEY
-from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+from .rsl_rl.time_aware_ppo import PHYSICAL_TIME_OBJECTIVE
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +34,6 @@ class ResumeState:
     iteration: int
     curriculum_terms: tuple[str, ...]
     restores_decimation_rng: bool
-    options_source: str
 
 
 def _load_checkpoint_payload(checkpoint: Path | None) -> Mapping[str, Any]:
@@ -132,12 +131,9 @@ def inspect_resume_checkpoint(
     infos = {} if raw_infos is None else raw_infos
     if not isinstance(infos, Mapping):
         _fail("expected a mapping", "infos")
-    if (
-        config.task.reference_dt_s is not None
-        and infos.get("kinegen_training_objective") != PHANTOMX_PHYSICAL_TIME_OBJECTIVE
-    ):
+    if config.task.reference_dt_s is not None and infos.get("kinegen_training_objective") != PHYSICAL_TIME_OBJECTIVE:
         _fail(
-            "PhantomX physical-time training requires a checkpoint from the same objective",
+            "physical-time training requires a checkpoint from the same objective",
             "kinegen_training_objective",
         )
     curriculum = infos.get("kinegen_curriculum", {})
@@ -147,7 +143,7 @@ def inspect_resume_checkpoint(
     _validate_curriculum(config, options, curriculum)
     restores_decimation_rng = _validate_random_state(config, infos)
     _validate_rnd_state(config, payload)
-    return ResumeState(options, iteration, tuple(sorted(curriculum)), restores_decimation_rng, "checkpoint")
+    return ResumeState(options, iteration, tuple(sorted(curriculum)), restores_decimation_rng)
 
 
 def _validate_curriculum(

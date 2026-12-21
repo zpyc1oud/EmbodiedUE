@@ -18,7 +18,7 @@ ENVIRONMENT_DEVICE = "cpu"
 TERRAIN_CURRICULUM_TERM = "terrain"
 
 
-PHANTOMX_PHYSICAL_TIME_OBJECTIVE = "phantomx_physical_time_v1"
+PHYSICAL_TIME_OBJECTIVE = "physical_time_v1"
 DEFAULT_MLP_CLASS = "rsl_rl.models.mlp_model:MLPModel"
 _DEFAULT_PPO_CLASS = "rsl_rl.algorithms.ppo:PPO"
 
@@ -26,6 +26,7 @@ _TIME_PPO_CLASS = "kinegen.training.rsl_rl.time_aware_ppo:TimeAwarePPO"
 _FAST_PPO_CLASS = "kinegen.training.rsl_rl.fast_ppo:FastPPO"
 _DEBUG_ALGORITHM_OVERRIDES = {
     _DEFAULT_PPO_CLASS: "kinegen.training.rsl_rl.debug_ppo:DebugPPO",
+    _FAST_PPO_CLASS: "kinegen.training.rsl_rl.debug_ppo:DebugPPO",
     _TIME_PPO_CLASS: "kinegen.training.rsl_rl.debug_ppo:DebugTimeAwarePPO",
 }
 _STEP_ALGORITHMS = {
@@ -74,7 +75,7 @@ def resolve_training_algorithm(config: ResolvedRunConfig, *, debug_enabled: bool
                 path=_ALGORITHM_PATH,
                 code="INCOMPATIBLE_ALGORITHM",
             )
-        objective = PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+        objective = PHYSICAL_TIME_OBJECTIVE
 
     effective = _FAST_PPO_CLASS if configured == _DEFAULT_PPO_CLASS else configured
     if debug_enabled:

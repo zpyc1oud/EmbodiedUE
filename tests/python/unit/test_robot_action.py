@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import pytest
-import torch
-
 from kinegen.core.config import ActuatorSpec, ConstraintFrame, JointTopology, RobotSpec, RobotTopology
-from kinegen.core.direct import ROBOT_ACTUATOR_TARGET_FIELD, resolve_robot_actions, robot_actuator_action_schema
+from kinegen.core.direct import ROBOT_ACTUATOR_TARGET_FIELD, robot_actuator_action_schema
 
 _FRAME = ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 
@@ -56,24 +53,3 @@ def test_action_schema_is_one_target_vector_with_column_metadata() -> None:
             "target_mode": "effort",
         },
     )
-
-
-def test_position_and_effort_actions_share_one_target_vector() -> None:
-    command = resolve_robot_actions(_robot_spec(), torch.tensor([[2.0, -1.0], [-2.0, 0.5]]))
-
-    assert tuple(command.values) == (ROBOT_ACTUATOR_TARGET_FIELD,)
-    assert torch.allclose(command[ROBOT_ACTUATOR_TARGET_FIELD], torch.tensor([[1.2, -3.0], [-0.8, 1.5]]))
-
-
-def test_action_resolution_preserves_device_and_returns_float32() -> None:
-    command = resolve_robot_actions(_robot_spec(), torch.ones(4, 2, dtype=torch.float64))
-
-    assert command[ROBOT_ACTUATOR_TARGET_FIELD].dtype is torch.float32
-    assert command[ROBOT_ACTUATOR_TARGET_FIELD].device.type == "cpu"
-    assert command[ROBOT_ACTUATOR_TARGET_FIELD].shape == (4, 2)
-
-
-@pytest.mark.parametrize("shape", [(2,), (2, 3)])
-def test_action_resolution_rejects_wrong_width_or_rank(shape: tuple[int, ...]) -> None:
-    with pytest.raises(ValueError, match="shape"):
-        resolve_robot_actions(_robot_spec(), torch.zeros(shape))

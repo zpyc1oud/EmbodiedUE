@@ -9,13 +9,13 @@ from typing import Any, cast, final
 import torch
 from typing_extensions import override
 
-from kinegen.assets.robots.go2 import GO2_FEET_GROUPS, GO2_JOINTS
+from kinegen.assets.robots.go2 import GO2_FEET, GO2_JOINTS
 from kinegen.core.config.entity import RobotEntityCfg
 from kinegen.core.config.robot import RobotSpec
 from kinegen.core.direct.manager_task import ManagerBasedTask
 from kinegen.core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
 from kinegen.core.direct.robot_observation import ObservationShapeTable
-from kinegen.core.direct.task import CommandSource, DirectTaskCfg
+from kinegen.core.direct.task import DirectTaskCfg
 from kinegen.core.direct.types import SessionSchema, StepContext, TerminationResult
 from kinegen.core.mdp import lib as mdp
 from kinegen.core.mdp.lib import metrics as mdp_metrics
@@ -195,7 +195,7 @@ class _Go2StepTrackers:
     batch_size: int
     device: str | torch.device
     num_joints: int = len(GO2_JOINTS)
-    num_feet: int = len(GO2_FEET_GROUPS)
+    num_feet: int = len(GO2_FEET)
     air_time: torch.Tensor = field(init=False)
     last_air_time: torch.Tensor = field(init=False)
     contact_time: torch.Tensor = field(init=False)
@@ -544,6 +544,7 @@ class Go2Task(ManagerBasedTask):
             batch_size=batch_size,
             device=device,
         )
+        self._base_entity: RobotEntityCfg | None = None
         super().__init__(
             robot_spec=robot_spec,
             control_dt=control_dt,
@@ -555,10 +556,6 @@ class Go2Task(ManagerBasedTask):
             task_config=resolved_params,
             observation_shapes=observation_shapes,
         )
-
-    @property
-    def command_source(self) -> CommandSource:
-        return super().command_source
 
     @property
     def schema(self) -> SessionSchema:
@@ -641,8 +638,11 @@ class Go2Task(ManagerBasedTask):
         metrics: dict[str, torch.Tensor | float] = dict(super().collect_metrics(context, terminations))
         if self.robot_spec is None:
             return metrics
-        base = RobotEntityCfg(body_names="base")
-        base.resolve(self.robot_spec)
+        if self._base_entity is None:
+            base = RobotEntityCfg(body_names="base")
+            base.resolve(self.robot_spec)
+            self._base_entity = base
+        base = self._base_entity
         vel_b = mdp_metrics.body_lin_vel_b(context, entity=base)
         ang_b = mdp_metrics.body_ang_vel_b(context, entity=base)
         cmd = _published_command(context)

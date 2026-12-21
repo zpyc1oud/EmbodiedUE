@@ -57,16 +57,26 @@ def create_play_controller(
                 code="CONFIG_OUT_OF_RANGE",
                 path="controller",
             )
-        config = getattr(task, "phantomx_config", None)
-        if config is None:
+        from ..core.direct.manager_task import ManagerBasedTask
+
+        if not isinstance(task, ManagerBasedTask):
             raise ConfigError(
-                "player control requires the task command speed limits",
+                "player control requires a ManagerBasedTask with planar_locomotion control_interface metadata",
+                code="CONFIG_MISSING_FIELD",
+                path="controller",
+            )
+        interface = task.control_interface
+        locomotion = interface.locomotion
+        velocity_channel = next((c for c in interface.channels if c.name == "velocity"), None)
+        if locomotion is None or velocity_channel is None:
+            raise ConfigError(
+                "player control requires planar_locomotion control_interface metadata for the velocity channel",
                 code="CONFIG_MISSING_FIELD",
                 path="controller",
             )
         return PlayerVelocityController(
-            speed_mps=float(config.command.initial_speed_max),
-            max_yaw_rate=float(config.max_yaw_rate),
+            speed_mps=float(velocity_channel.recommended_max[locomotion.forward_index]),
+            max_yaw_rate=float(velocity_channel.recommended_max[locomotion.yaw_rate_index]),
             batch_size=batch_size,
         )
     if name == "fixed":

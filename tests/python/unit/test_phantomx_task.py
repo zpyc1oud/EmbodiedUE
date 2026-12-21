@@ -270,7 +270,7 @@ def test_align_batch_lets_reset_use_the_session_slot_count() -> None:
 
 
 def test_published_planar_command_is_the_terrain_curriculum_command() -> None:
-    from kinegen.core.direct.env import _planar_command
+    from kinegen.core.direct.env_helpers import planar_command
 
     task = _task()
     state = _state(task, initial_command=torch.tensor([[0.6, 0.8]]))
@@ -279,7 +279,7 @@ def test_published_planar_command_is_the_terrain_curriculum_command() -> None:
 
     assert planar is not None
     assert torch.allclose(planar, torch.tensor([1.0]))
-    command = _planar_command(task.published_velocity(), 1, torch.device("cpu"))
+    command = planar_command(task.published_velocity(), 1, torch.device("cpu"))
     assert torch.allclose(command, torch.tensor([[0.6, 0.8]]))
 
 

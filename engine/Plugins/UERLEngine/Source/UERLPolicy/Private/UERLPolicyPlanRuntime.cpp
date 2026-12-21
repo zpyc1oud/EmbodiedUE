@@ -37,6 +37,13 @@ namespace UERLPolicyPlanRuntimePrivate
 				OutError,
 				FString::Printf(TEXT("ops[%d] %s missing params.width"), OpIndex, *PlanOp.Op.ToString()));
 		}
+		if (!FMath::IsFinite(*WidthParam) || FMath::FloorToDouble(*WidthParam) != *WidthParam
+			|| *WidthParam < 1.0 || *WidthParam > static_cast<double>(TNumericLimits<int32>::Max()))
+		{
+			return Fail(
+				OutError,
+				FString::Printf(TEXT("ops[%d] %s params.width must be a positive integer"), OpIndex, *PlanOp.Op.ToString()));
+		}
 		const int32 Derived = static_cast<int32>(*WidthParam);
 		if (Derived != PlanOp.Width)
 		{
@@ -341,6 +348,39 @@ bool FUERLPlanRuntime::CompileOps(
 							Default->Num(),
 							InputWidths[0]));
 				}
+				for (double Entry : *Default)
+				{
+					if (!FMath::IsFinite(Entry))
+					{
+						return Fail(OutError, FString::Printf(TEXT("ops[%d] joint_pos_rel default must be finite"), OpIndex));
+					}
+				}
+			}
+			else if (PlanOp.Op == FName(TEXT("projected_gravity")))
+			{
+				if (InputWidths.Num() != 1 || InputWidths[0] != 4)
+				{
+					return Fail(
+						OutError,
+						FString::Printf(TEXT("ops[%d] projected_gravity expects one quaternion input of width 4"), OpIndex));
+				}
+				const TArray<double>* Gravity = PlanOp.Params.Vectors.Find(TEXT("gravity"));
+				if (Gravity == nullptr || Gravity->Num() != 3
+					|| !FMath::IsFinite((*Gravity)[0]) || !FMath::IsFinite((*Gravity)[1]) || !FMath::IsFinite((*Gravity)[2]))
+				{
+					return Fail(
+						OutError,
+						FString::Printf(TEXT("ops[%d] projected_gravity params.gravity must have 3 finite entries"), OpIndex));
+				}
+			}
+			else if (PlanOp.Op == FName(TEXT("rotate_inverse")))
+			{
+				if (InputWidths.Num() != 2 || InputWidths[0] != 4 || InputWidths[1] != 3)
+				{
+					return Fail(
+						OutError,
+						FString::Printf(TEXT("ops[%d] rotate_inverse expects inputs of widths 4 and 3"), OpIndex));
+				}
 			}
 			else if (PlanOp.Op == FName(TEXT("scale")))
 			{
@@ -355,8 +395,22 @@ bool FUERLPlanRuntime::CompileOps(
 								Factor->Num(),
 								InputWidths[0]));
 					}
+					for (double Entry : *Factor)
+					{
+						if (!FMath::IsFinite(Entry))
+						{
+							return Fail(OutError, FString::Printf(TEXT("ops[%d] scale factor must be finite"), OpIndex));
+						}
+					}
 				}
-				else if (!PlanOp.Params.Scalars.Contains(TEXT("factor")))
+				else if (const double* ScalarFactor = PlanOp.Params.Scalars.Find(TEXT("factor")))
+				{
+					if (!FMath::IsFinite(*ScalarFactor))
+					{
+						return Fail(OutError, FString::Printf(TEXT("ops[%d] scale factor must be finite"), OpIndex));
+					}
+				}
+				else
 				{
 					return Fail(
 						OutError,
@@ -376,8 +430,22 @@ bool FUERLPlanRuntime::CompileOps(
 								Bias->Num(),
 								InputWidths[0]));
 					}
+					for (double Entry : *Bias)
+					{
+						if (!FMath::IsFinite(Entry))
+						{
+							return Fail(OutError, FString::Printf(TEXT("ops[%d] offset bias must be finite"), OpIndex));
+						}
+					}
 				}
-				else if (!PlanOp.Params.Scalars.Contains(TEXT("bias")))
+				else if (const double* ScalarBias = PlanOp.Params.Scalars.Find(TEXT("bias")))
+				{
+					if (!FMath::IsFinite(*ScalarBias))
+					{
+						return Fail(OutError, FString::Printf(TEXT("ops[%d] offset bias must be finite"), OpIndex));
+					}
+				}
+				else
 				{
 					return Fail(
 						OutError,
@@ -393,6 +461,10 @@ bool FUERLPlanRuntime::CompileOps(
 					return Fail(
 						OutError,
 						FString::Printf(TEXT("ops[%d] clip missing params.low or params.high"), OpIndex));
+				}
+				if (!FMath::IsFinite(*Low) || !FMath::IsFinite(*High))
+				{
+					return Fail(OutError, FString::Printf(TEXT("ops[%d] clip bounds must be finite"), OpIndex));
 				}
 				if (*Low > *High)
 				{
@@ -414,9 +486,12 @@ bool FUERLPlanRuntime::CompileOps(
 						OutError,
 						FString::Printf(TEXT("ops[%d] slice missing params.start or params.width"), OpIndex));
 				}
-				const int32 Start = static_cast<int32>(*StartParam);
-				const int32 Width = static_cast<int32>(*WidthParam);
-				if (*StartParam != Start || *WidthParam != Width || Start < 0 || Width <= 0)
+				if (!FMath::IsFinite(*StartParam) || !FMath::IsFinite(*WidthParam)
+					|| FMath::FloorToDouble(*StartParam) != *StartParam
+					|| FMath::FloorToDouble(*WidthParam) != *WidthParam
+					|| *StartParam < 0.0 || *WidthParam <= 0.0
+					|| *StartParam > static_cast<double>(TNumericLimits<int32>::Max())
+					|| *WidthParam > static_cast<double>(TNumericLimits<int32>::Max()))
 				{
 					return Fail(
 						OutError,
@@ -424,7 +499,9 @@ bool FUERLPlanRuntime::CompileOps(
 							TEXT("ops[%d] slice start/width must be non-negative integers with width > 0"),
 							OpIndex));
 				}
-				if (Start + Width > InputWidths[0])
+				const int32 Start = static_cast<int32>(*StartParam);
+				const int32 Width = static_cast<int32>(*WidthParam);
+				if (Width > InputWidths[0] || Start > InputWidths[0] - Width)
 				{
 					return Fail(
 						OutError,

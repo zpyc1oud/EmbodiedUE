@@ -56,6 +56,8 @@ def audit_policy(values: Mapping[str, Any]) -> None:
 
 
 def audit_actions(plan: Mapping[str, Any], actions: Any, commands: Mapping[str, Any]) -> None:
+    from ..core.direct.robot_action import ROBOT_ACTUATOR_TARGET_FIELD
+
     slots: dict[str, Any] = {}
     for operation in plan["ops"]:
         name, params = operation["op"], operation["params"]
@@ -70,11 +72,13 @@ def audit_actions(plan: Mapping[str, Any], actions: Any, commands: Mapping[str, 
             result = value * np.asarray(params["factor"])
         elif name == "offset":
             result = value + np.asarray(params["bias"])
+        elif name == "concat":
+            result = np.concatenate([slots[key] for key in operation["inputs"]], axis=-1)
         else:
             raise ValueError(f"unsupported action audit operator: {name}")
         slots[operation["output"]] = result
     packed = np.concatenate([slots[key] for key in plan["command_fields"]], axis=-1)
-    _same("physical action targets", commands, {"robot.actuator.target": packed})
+    _same("physical action targets", commands, {ROBOT_ACTUATOR_TARGET_FIELD: packed})
 
 
 def audit_returns(values: Mapping[str, Any]) -> None:

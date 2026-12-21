@@ -5,7 +5,7 @@ import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import torch
 
@@ -27,6 +27,11 @@ class CurriculumStep:
     episode_lengths: torch.Tensor
     transition_dt: float
     command_velocity: torch.Tensor
+
+
+@runtime_checkable
+class TerrainLevelProvider(Protocol):
+    def levels(self) -> torch.Tensor: ...
 
 
 class CurriculumTerm(ManagerTermBase):
@@ -98,10 +103,8 @@ class CurriculumManager(ManagerBase):
     def terrain_levels(self) -> torch.Tensor | None:
         if self._fixed_levels is not None:
             return self._fixed_levels
-        from kinegen.core.mdp.lib.curriculum import TerrainLevelTerm
-
         for term in self._terms.values():
-            if isinstance(term, TerrainLevelTerm):
+            if isinstance(term, TerrainLevelProvider):
                 return term.levels()
         return None
 

@@ -59,12 +59,10 @@ _COMMANDS: dict[str, CommandEntry] = {name: _make_lazy_command(name) for name in
 
 
 def _package_version() -> str:
-    for dist_name in ("kinegen", "embodied-ue", "kinegen"):
-        try:
-            return importlib.metadata.version(dist_name)
-        except importlib.metadata.PackageNotFoundError:
-            continue
-    return "0.0.0-dev"
+    try:
+        return importlib.metadata.version("kinegen")
+    except importlib.metadata.PackageNotFoundError:
+        return "0.0.0-dev"
 
 
 def _format_root_help() -> str:

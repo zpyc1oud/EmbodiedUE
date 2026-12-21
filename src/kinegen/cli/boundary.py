@@ -28,7 +28,7 @@ _SAVED_RUN_COMMON_OVERRIDE_PATHS = frozenset(
 )
 _SAVED_RUN_OVERRIDE_PATHS = {
     "play": _SAVED_RUN_COMMON_OVERRIDE_PATHS | {"worker.run_seed"},
-    "export": _SAVED_RUN_COMMON_OVERRIDE_PATHS,
+    "export": frozenset({"worker.slot_count", "runner.device"}),
 }
 
 

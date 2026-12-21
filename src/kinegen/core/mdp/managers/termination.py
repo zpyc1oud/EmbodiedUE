@@ -136,28 +136,10 @@ class TerminationManager(ManagerBase):
 
     def compute(self, ctx: StepContext) -> TerminationResult:
         result = combine_termination_terms(self._terms, ctx)
-        if (
-            self._terminated_buf is not None
-            and self._terminated_buf.shape == result.terminated.shape
-            and self._terminated_buf.device == result.terminated.device
-        ):
-            self._terminated_buf.copy_(result.terminated)
-        else:
-            self._terminated_buf = result.terminated.clone()
-        if (
-            self._truncated_buf is not None
-            and self._truncated_buf.shape == result.truncated.shape
-            and self._truncated_buf.device == result.truncated.device
-        ):
-            self._truncated_buf.copy_(result.truncated)
-        else:
-            self._truncated_buf = result.truncated.clone()
+        self._terminated_buf = result.terminated.clone()
+        self._truncated_buf = result.truncated.clone()
         for name, val in result.reason.items():
-            existing = self._term_dones.get(name)
-            if existing is not None and existing.shape == val.shape and existing.device == val.device:
-                existing.copy_(val)
-            else:
-                self._term_dones[name] = val.clone()
+            self._term_dones[name] = val.clone()
         return result
 
     def _reset_stateful_terms(self, mask: torch.Tensor | None) -> dict[str, Any]:

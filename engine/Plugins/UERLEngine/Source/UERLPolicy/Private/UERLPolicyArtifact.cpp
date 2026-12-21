@@ -688,20 +688,37 @@ namespace
 			FOnnxFields Entry(Data);
 			TConstArrayView<uint8> Parts[2];
 			bool Seen[2] = {};
+			bool bValidKeyValue = true;
 			while (!Entry.AtEnd())
 			{
 				TConstArrayView<uint8> Part;
-				if (!Entry.Read(Field, Wire, Part) || Field > 2 || Wire != 2 || Seen[Field - 1])
+				uint32 EntryField = 0;
+				uint32 EntryWire = 0;
+				if (!Entry.Read(EntryField, EntryWire, Part))
 				{
-					return ArtifactFail(OutError, TEXT("invalid ONNX metadata entry"));
+					bValidKeyValue = false;
+					break;
 				}
-				Seen[Field - 1] = true;
-				Parts[Field - 1] = Part;
+				if (EntryField == 1 || EntryField == 2)
+				{
+					if (EntryWire != 2 || Seen[EntryField - 1])
+					{
+						bValidKeyValue = false;
+						break;
+					}
+					Seen[EntryField - 1] = true;
+					Parts[EntryField - 1] = Part;
+				}
 			}
 			constexpr ANSICHAR Key[] = "kinegen.policy";
-			if (Parts[0].Num() != static_cast<int32>(sizeof(Key) - 1) || FMemory::Memcmp(Parts[0].GetData(), Key, sizeof(Key) - 1))
+			if (!Seen[0] || Parts[0].Num() != static_cast<int32>(sizeof(Key) - 1)
+				|| FMemory::Memcmp(Parts[0].GetData(), Key, sizeof(Key) - 1))
 			{
 				continue;
+			}
+			if (!bValidKeyValue)
+			{
+				return ArtifactFail(OutError, TEXT("invalid kinegen.policy metadata entry"));
 			}
 			if (Contract.End)
 			{
@@ -848,12 +865,35 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 		return ArtifactFail(OutError, TEXT("missing required field 'action_plan'"));
 	}
 
+	const TSharedPtr<FJsonObject>* MetadataObject = nullptr;
+	if (!Root->TryGetObjectField(TEXT("metadata"), MetadataObject)
+		|| !MetadataObject
+		|| !MetadataObject->IsValid())
+	{
+		return ArtifactFail(OutError, TEXT("missing required field 'metadata'"));
+	}
+	static constexpr const TCHAR* MetadataKeys[] = {
+		TEXT("run_hash"),
+		TEXT("git_identity"),
+	};
+	if (!RejectUnknownKeys(*MetadataObject, MetadataKeys, TEXT("metadata"), OutError))
+	{
+		return false;
+	}
+
 	const TSharedPtr<FJsonObject>* RobotRuntimeObject = nullptr;
 	if (!Root->TryGetObjectField(TEXT("robot_runtime"), RobotRuntimeObject)
 		|| !RobotRuntimeObject
 		|| !RobotRuntimeObject->IsValid())
 	{
 		return ArtifactFail(OutError, TEXT("missing required field 'robot_runtime'"));
+	}
+	static constexpr const TCHAR* RobotRuntimeKeys[] = {
+		TEXT("actuators"),
+	};
+	if (!RejectUnknownKeys(*RobotRuntimeObject, RobotRuntimeKeys, TEXT("robot_runtime"), OutError))
+	{
+		return false;
 	}
 
 	const TSharedPtr<FJsonObject>* ControlInterfaceObject = nullptr;
@@ -873,6 +913,15 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	if (!Root->TryGetObjectField(TEXT("timing"), TimingObject) || !TimingObject || !TimingObject->IsValid())
 	{
 		return ArtifactFail(OutError, TEXT("missing required field 'timing'"));
+	}
+	static constexpr const TCHAR* TimingKeys[] = {
+		TEXT("physics_dt"),
+		TEXT("decimation_min"),
+		TEXT("decimation_max"),
+	};
+	if (!RejectUnknownKeys(*TimingObject, TimingKeys, TEXT("timing"), OutError))
+	{
+		return false;
 	}
 	double PhysicsDt = 0.0;
 	double DecimationMinNumber = 0.0;
@@ -957,6 +1006,17 @@ bool FUERLPolicyArtifact::LoadFromBytes(TConstArrayView<uint8> Bytes, FString& O
 	if (!ParsedObservation.ParseJson(ObservationObject->ToSharedRef(), OutError))
 	{
 		return false;
+	}
+	for (const TPair<FName, TArray<FName>>& GroupPair : ParsedObservation.Groups)
+	{
+		if (GroupPair.Key != FName(TEXT("policy")))
+		{
+			return ArtifactFail(
+				OutError,
+				FString::Printf(
+					TEXT("deployable policy artifact must only contain the 'policy' observation group, got '%s'"),
+					*GroupPair.Key.ToString()));
+		}
 	}
 	if (!ParsedAction.ParseJson(ActionObject->ToSharedRef(), OutError))
 	{

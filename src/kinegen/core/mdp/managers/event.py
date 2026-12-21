@@ -157,12 +157,6 @@ class EventManager(ManagerBase):
     def available_modes(self) -> frozenset[str]:
         return frozenset(mode for mode, terms in self._by_mode.items() if terms)
 
-    @property
-    def next_interval_s(self) -> torch.Tensor:
-        if not self._interval_countdowns:
-            return torch.zeros(self._batch_size, dtype=torch.float32, device=self._device)
-        return torch.stack(tuple(self._interval_countdowns.values())).amin(dim=0)
-
     def get_term_cfg(self, term_name: str) -> EventTermCfg:
         cfg = self._term_cfgs.get(term_name)
         if cfg is None:

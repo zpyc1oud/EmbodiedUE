@@ -13,7 +13,7 @@ from kinegen.core.config.snapshot import resolved_config_to_yaml
 from kinegen.tasks.cartpole import CARTPOLE_TASK_ID
 from kinegen.tasks.phantomx import PHANTOMX_TASK_ID
 from kinegen.training import build_rsl_rl_train_config, build_run_config, run_training
-from kinegen.training.rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+from kinegen.training.rsl_rl.time_aware_ppo import PHYSICAL_TIME_OBJECTIVE
 
 ALGORITHM = "runner.parameters.algorithm_class_name"
 PPO = "rsl_rl.algorithms.ppo:PPO"
@@ -99,7 +99,7 @@ def test_invalid_recorded_algorithm_rejected_before_resume_or_debug_output(
     ("task", "configured", "effective", "debug", "objective", "dt"),
     [
         (CARTPOLE_TASK_ID, PPO, FAST, "DebugPPO", "per_step", None),
-        (PHANTOMX_TASK_ID, TIMED, TIMED, "DebugTimeAwarePPO", PHANTOMX_PHYSICAL_TIME_OBJECTIVE, 0.02),
+        (PHANTOMX_TASK_ID, TIMED, TIMED, "DebugTimeAwarePPO", PHYSICAL_TIME_OBJECTIVE, 0.02),
     ],
 )
 def test_report_matches_training_and_debug_without_changing_the_recipe(

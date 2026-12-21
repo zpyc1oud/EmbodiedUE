@@ -2,7 +2,6 @@
 
 #include "UERLJson.h"
 #include "UERLProtocol.h"
-#include "UERLTransportAdapter.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -618,7 +617,7 @@ namespace UERLSocketBridgeCodecInternal
 			}
 			if (Out.Width > 1048576 / Extent)
 			{
-				OutError = TEXT("field shape exceeds the MVP0 element limit");
+				OutError = TEXT("field shape exceeds the element limit");
 				return false;
 			}
 			Out.Shape.Add(Extent);

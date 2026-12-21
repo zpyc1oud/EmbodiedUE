@@ -424,7 +424,7 @@ class UEWorkerSession:
         reset_values: torch.Tensor | None,
     ) -> bytes:
         payload = bytearray(encode_reset_mask(layout, reset_mask))
-        terrain_segment = next((item for item in layout.segments if item.name == "terrain_level"), None)
+        terrain_segment = layout.get_segment("terrain_level")
         if terrain_segment is None:
             if self._terrain_enabled:
                 raise SessionError("reset_request layout is missing terrain_level")
@@ -444,7 +444,7 @@ class UEWorkerSession:
                     raise SessionError("terrain levels are outside the configured range")
             raw = np.asarray(levels.tolist(), dtype=NUMPY_DTYPES["uint16"]).tobytes(order="C")
             payload[terrain_segment.offset : terrain_segment.offset + terrain_segment.byte_length] = raw
-        reset_segment = next((item for item in layout.segments if item.name == "robot.reset.values"), None)
+        reset_segment = layout.get_segment("robot.reset.values")
         if reset_segment is not None:
             if reset_values is None:
                 raise SessionError("reset_request layout requires Robot reset values")

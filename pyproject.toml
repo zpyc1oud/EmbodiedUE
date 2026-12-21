@@ -88,10 +88,6 @@ line-length = 120
 target-version = "py311"
 force-exclude = true
 
-[tool.ruff.format]
-# Preserve the formatting of the standalone Direct CartPole package.
-exclude = ["examples/external-direct-cartpole/**", "*.md"]
-
 [tool.ruff.lint]
 select = [
     "E", "F", "I", "UP", "B", "ARG",
@@ -116,20 +112,15 @@ mypy_path = ["src", "."]
 files = [
     "src",
     "tests",
-    "scripts/checks/check_arch_boundaries.py",
-    "scripts/checks/check_docs.py",
-    "scripts/dev.py",
-    "scripts/reports/generate_pr_evidence.py",
-    "scripts/build_tools/package_plugin.py",
-    "scripts/testing/select_impacted_tests.py",
+    "scripts",
 ]
 
-[tool.pyright]
-extraPaths = ["src", "."]
-executionEnvironments = [{ root = ".", extraPaths = ["src", "."] }]
+[[tool.mypy.overrides]]
+module = ["kinegen.training.rsl_rl.*"]
+disallow_subclassing_any = false
 
 [tool.basedpyright]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 extraPaths = ["src", "."]
 executionEnvironments = [{ root = ".", extraPaths = ["src", "."] }]
 

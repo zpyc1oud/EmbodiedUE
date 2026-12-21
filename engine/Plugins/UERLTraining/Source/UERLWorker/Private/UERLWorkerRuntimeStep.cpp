@@ -1,8 +1,5 @@
 #include "UERLWorkerRuntime.h"
-#include "UERLHostInputs.h"
 
-#include "UERLRegistry.h"
-#include "UERLFrameGate.h"
 #include "UERLStepPipeline.h"
 #include "UERLWorkerLog.h"
 
@@ -10,7 +7,9 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
 #include "Tests/UERLPhysicalFeedbackCapture.h"
+#endif
 
 #include <limits>
 

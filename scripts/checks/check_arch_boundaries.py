@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -89,7 +90,7 @@ _PLUGIN_FORBIDDEN_REF_UTF16_RE = re.compile(
     rb"/\x00(?:G\x00a\x00m\x00e\x00|U\x00E\x00R\x00L\x00T\x00r\x00a\x00i\x00n\x00i\x00n\x00g\x00)/\x00(?:[A-Za-z0-9_./-]\x00)+"
 )
 _STALE_SURFACE_RE = re.compile(
-    r"\.uerlpol2\b|"
+    r"\.uerlpol2?\b|"
     r"\bUERLPOL2\b|"
     r"\binstall_into_project\.py\b|"
     r"\bUERLEgyptChaseGameMode\b|"
@@ -169,13 +170,7 @@ _UE_BP_EXPOSED_SPEC_RE = re.compile(
 )
 _DEFAULT_MAX_CAST_PER_FILE = 4
 _DEFAULT_MAX_TYPE_IGNORE_PER_FILE = 0
-_LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {
-    "src/kinegen/training/rsl_rl/debug_ppo.py": (4, 1),
-    "src/kinegen/training/rsl_rl/fast_ppo.py": (4, 1),
-    "src/kinegen/training/rsl_rl/offline_vecenv.py": (4, 1),
-    "src/kinegen/training/rsl_rl/runner.py": (4, 1),
-    "src/kinegen/training/rsl_rl/vecenv.py": (4, 1),
-}
+_LEGACY_ESCAPE_HATCH_CAPS: dict[str, tuple[int, int]] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -531,31 +526,33 @@ def _check_python_package_direction(repo_root: Path) -> list[BoundaryViolation]:
 
 def _check_stale_surface_ban(repo_root: Path) -> list[BoundaryViolation]:
     violations: list[BoundaryViolation] = []
-    for path in sorted(repo_root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in _STALE_SCAN_SUFFIXES:
-            continue
-        rel = _rel(repo_root, path)
-        if rel in _STALE_SCAN_SKIP_FILES:
-            continue
-        if any(part in _STALE_SCAN_SKIP_DIRS for part in Path(rel).parts):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8-sig")
-        except UnicodeDecodeError:
-            continue
-        for line_no, line in enumerate(text.splitlines(), 1):
-            match = _STALE_SURFACE_RE.search(line)
-            if match:
-                violations.append(
-                    BoundaryViolation(
-                        RULE_STALE_SURFACE_BAN,
-                        "error",
-                        rel,
-                        line_no,
-                        f"Retired pre-v0.1 surface token '{match.group(0)}' found.",
-                        "Use current interfaces (.onnx, kinegen deploy/diagnose); remove legacy references.",
+    for current_root, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _STALE_SCAN_SKIP_DIRS)
+        root_path = Path(current_root)
+        for filename in sorted(filenames):
+            path = root_path / filename
+            if path.suffix.lower() not in _STALE_SCAN_SUFFIXES:
+                continue
+            rel = _rel(repo_root, path)
+            if rel in _STALE_SCAN_SKIP_FILES:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError:
+                continue
+            for line_no, line in enumerate(text.splitlines(), 1):
+                match = _STALE_SURFACE_RE.search(line)
+                if match:
+                    violations.append(
+                        BoundaryViolation(
+                            RULE_STALE_SURFACE_BAN,
+                            "error",
+                            rel,
+                            line_no,
+                            f"Retired pre-v0.1 surface token '{match.group(0)}' found.",
+                            "Use current interfaces (.onnx, kinegen deploy/diagnose); remove legacy references.",
+                        )
                     )
-                )
     return violations
 
 

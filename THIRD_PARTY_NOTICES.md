@@ -16,7 +16,9 @@ Dependencies are declared in [pyproject.toml](pyproject.toml) and resolved in [u
 | PyYAML 6.0.3 | MIT |
 | imageio-ffmpeg 0.6.0 | BSD-2-Clause (Python wrapper; FFmpeg binary retains its own license) |
 | Pillow 12.3.0 | MIT-CMU |
-| ONNX Runtime 1.29.0 (development dependency) | MIT |
+| ONNX 1.16+ | Apache-2.0 |
+| ONNX Runtime 1.29.0 | MIT |
+| TensorBoard 2.16+ | Apache-2.0 |
 
 ## Engine
 

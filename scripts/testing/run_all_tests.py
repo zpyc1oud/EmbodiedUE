@@ -58,18 +58,18 @@ E2E_AUTOMATION_CASES = {
 
 
 def selected_automation_cases() -> tuple[tuple[str, ...], ...]:
+    from scripts.checks.check_arch_boundaries import _strip_cpp_comments_preserving_lines
+
     sources = (
         REPO_ROOT / "engine/Plugins/UERLEngine/Source",
         REPO_ROOT / "engine/Plugins/UERLTraining/Source",
     )
+    pattern = re.compile(r'IMPLEMENT_\w+_AUTOMATION_TEST\s*\(\s*\w+\s*(?:,\s*\w+\s*)?,\s*"([^"]+)"')
     names = [
         name
         for source in sources
         for path in source.rglob("*.cpp")
-        for name in re.findall(
-            r'IMPLEMENT_\w+_AUTOMATION_TEST\s*\(\s*\w+\s*,\s*"([^"]+)"',
-            path.read_text(encoding="utf-8-sig"),
-        )
+        for name in pattern.findall(_strip_cpp_comments_preserving_lines(path.read_text(encoding="utf-8-sig")))
     ]
     if not names or len(set(names)) != len(names):
         raise ValueError("native Automation registrations are empty or duplicated")

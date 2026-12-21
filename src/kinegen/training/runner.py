@@ -25,7 +25,7 @@ from .configuration import ENVIRONMENT_DEVICE, TERRAIN_CURRICULUM_TERM, build_ru
 from .export_contract import ActorRecipe, ExportContract, record_training_contract
 from .rsl_rl import KineGenOnPolicyRunner, KineGenVecEnvWrapper
 from .rsl_rl.config import build_rsl_rl_train_config, resolve_runner_device
-from .rsl_rl.time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+from .rsl_rl.time_aware_ppo import PHYSICAL_TIME_OBJECTIVE
 
 if TYPE_CHECKING:
     from .debug_trace import TrainingDebugRecorder
@@ -68,10 +68,10 @@ def _validate_resume_and_workers(
         checkpoint_info = torch.load(resume_checkpoint, map_location="cpu", weights_only=False).get("infos")
         if (
             not isinstance(checkpoint_info, Mapping)
-            or checkpoint_info.get("kinegen_training_objective") != PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+            or checkpoint_info.get("kinegen_training_objective") != PHYSICAL_TIME_OBJECTIVE
         ):
             raise ValueError(
-                "PhantomX physical-time training requires a checkpoint from the same objective; "
+                "physical-time training requires a checkpoint from the same objective; "
                 "start a new Run for pre-change checkpoints"
             )
     checkpoint_path = config.logging.run_directory / "model_final.pt"

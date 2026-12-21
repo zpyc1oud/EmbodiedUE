@@ -43,7 +43,7 @@ def test_write_read_round_trip_is_bitwise_equal(tmp_path: Path) -> None:
     assert restored.control_interface == original.control_interface
     assert restored.timing == original.timing
     assert restored.metadata == original.metadata
-    assert restored.onnx == original.onnx
+    assert restored.onnx == path.read_bytes()
     assert restored.onnx is not original.onnx
     assert path.read_bytes() == second.read_bytes()
 
@@ -164,8 +164,10 @@ def test_artifact_timing_rejects_non_finite_or_bad_endpoints(values: tuple[float
 
 
 def _rewrite_json_payload(artifact: PolicyArtifact, payload: dict[str, object]) -> bytes:
-
     model = onnx.load_model_from_string(artifact.onnx)
+    for index in range(len(model.metadata_props) - 1, -1, -1):
+        if model.metadata_props[index].key == "kinegen.policy":
+            del model.metadata_props[index]
     model.metadata_props.add(key="kinegen.policy", value=json.dumps(payload))
     return bytes(model.SerializeToString())
 

@@ -16,7 +16,7 @@ from ..export_contract import EXPORT_BINDING_KEY, ActorRecipe, ExportContract
 from .config import build_rsl_rl_train_config, resolve_runner_device
 
 
-class _ContractVecEnv(VecEnv):  # type: ignore[misc]  # rsl_rl.env.VecEnv is untyped
+class _ContractVecEnv(VecEnv):
     num_envs = 1
     max_episode_length = 1
     device = ENVIRONMENT_DEVICE

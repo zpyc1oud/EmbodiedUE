@@ -60,8 +60,6 @@ from .types import (
     TransitionState,
 )
 
-_planar_command = planar_command
-
 
 def _snapshot_command_channels(task: DirectTask) -> dict[str, torch.Tensor]:
     return {name: tensor.clone() for name, tensor in task.command_source.current().items()}
@@ -365,7 +363,7 @@ class KineGenDirectEnv:
                 truncated=scored.truncated,
                 episode_lengths=terminal_episode_length,
                 transition_dt=transition_dt,
-                command_velocity=_planar_command(command_velocity, self.num_envs, self.device),
+                command_velocity=planar_command(command_velocity, self.num_envs, self.device),
             )
         )
         metrics = {**metrics, **curriculum_metrics}

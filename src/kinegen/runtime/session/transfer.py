@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -74,10 +73,9 @@ def descriptor_shape(descriptor: Mapping[str, Any], num_slots: int) -> tuple[int
 
 
 def require_segment(layout: Layout, name: str, dtype: str, shape: tuple[int, ...]) -> Segment:
-    try:
-        segment = layout.segment(name)
-    except StopIteration as exc:
-        raise SessionError(f"{layout.kind} layout is missing required segment {name}") from exc
+    segment = layout.get_segment(name)
+    if segment is None:
+        raise SessionError(f"{layout.kind} layout is missing required segment {name}")
     if segment.dtype != dtype or segment.shape != shape:
         raise SessionError(f"{layout.kind} segment {name} does not match the typed schema")
     return segment
@@ -100,8 +98,9 @@ def compile_transfer_plans(
             "system.episode_index",
             "system.reset_mask",
         ):
-            with contextlib.suppress(StopIteration):
-                meta[sys_name] = field_plan(layout.segment(sys_name))
+            segment = layout.get_segment(sys_name)
+            if segment is not None:
+                meta[sys_name] = field_plan(segment)
         meta_decode[kind] = meta
     step_action = layouts["step_action"]
     return TransferPlans(

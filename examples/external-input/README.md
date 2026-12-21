@@ -25,8 +25,4 @@ Run `ExampleInput.Integration.RegisteredPublication` through UE Automation in
 that Editor build. It checks startup registration, two distinct configured
 outputs, sparse Slot reset and release through the public input API.
 
-The current core slice does not yet load these declarations through a Task or
-policy artifact. An installed Python test establishes packaging and declaration
-compilation only. The native Automation case checks plugin publication separately.
-Worker/game selection and packaged inference remain integration work. Do not treat this example as a
-working end-to-end deployment command.
+Core training, session contracts, and `.onnx` policy metadata support loading declared numeric inputs via `worker.inputs` and `input_contract`. This example demonstrates standalone packaging and native plugin publication separately.

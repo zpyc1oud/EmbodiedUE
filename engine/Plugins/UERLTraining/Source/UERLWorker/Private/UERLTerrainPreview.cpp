@@ -207,7 +207,7 @@ namespace
 		}
 
 		UE_LOG(LogUERLWorker, Log,
-			TEXT("[terrain-preview] spawned %d terrain tiers along +Y (L0 plane, L1 heightfield, L2 boxes, L3 hand-placed obstacles)"),
+			TEXT("[terrain-preview] spawned %d terrain tiers along +X (L0 plane, L1 heightfield, L2 boxes, L3 hand-placed obstacles)"),
 			SpawnedActors);
 	}
 

@@ -53,12 +53,14 @@ def test_cli_json_output_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
             "run_boundary_check": True,
         }
     assert main(["--files", "scripts/dev.py", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["pytest_targets"] == ["tests/tooling"]
+    dev_plan = json.loads(capsys.readouterr().out)
+    assert dev_plan["pytest_targets"] == ["tests/tooling"]
+    assert dev_plan["run_docs_check"] is True
 
 
-@pytest.mark.parametrize("name", ["SKILL.md", "references/probe.yaml"])
+@pytest.mark.parametrize("name", ["guide.md", "notes/probe.yaml"])
 def test_dotted_documentation_paths_keep_their_identity(name: str) -> None:
-    path = f".agents/skills/foo/{name}"
+    path = f"docs/sub.dir/{name}"
     plan = plan_impacted_tests([path, "./" + path])
     assert plan.changed_files == (path,)
     assert plan.run_docs_check and not plan.pytest_targets

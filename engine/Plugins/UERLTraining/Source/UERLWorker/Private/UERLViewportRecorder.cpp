@@ -20,7 +20,10 @@
 #include "Widgets/SWindow.h"
 
 FUERLViewportRecorder::FUERLViewportRecorder() = default;
-FUERLViewportRecorder::~FUERLViewportRecorder() = default;
+FUERLViewportRecorder::~FUERLViewportRecorder()
+{
+	Stop();
+}
 
 bool FUERLViewportRecorder::Start(
 	UWorld& World,
@@ -84,6 +87,11 @@ bool FUERLViewportRecorder::Start(
 	RawWriteTask.Reset();
 	bRawWriterStopping = false;
 	RawWriterEvent = FPlatformProcess::GetSynchEventFromPool(false);
+	if (!RawWriterEvent)
+	{
+		UE_LOG(LogUERLWorker, Error, TEXT("[RECORD] failed to allocate raw writer sync event"));
+		return false;
+	}
 	{
 		FScopeLock Lock(&CapturedFramesMutex);
 		PendingFrames.Reset();

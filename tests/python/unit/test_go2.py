@@ -30,3 +30,51 @@ def test_go2_recipe(task_id: str, iterations: int, air: float, orientation: floa
     if cfg.rough:
         offsets = worker.inputs[0].parameters["offsets_m"]
         assert isinstance(offsets, tuple) and len(offsets) == 187
+
+
+def test_player_controller_uses_go2_control_interface() -> None:
+    from kinegen.assets.robots.go2 import GO2_BODIES, GO2_CFG, GO2_JOINTS
+    from kinegen.core.config.robot import ConstraintFrame, JointTopology, ObsType, RobotTopology, merge_robot_spec
+    from kinegen.core.direct.robot_observation import ObservationShapeTable
+    from kinegen.tasks.controllers import PlayerVelocityController, create_play_controller
+    from kinegen.tasks.go2.task import Go2Task
+
+    topology = RobotTopology(
+        body_names=GO2_BODIES,
+        body_motion_types=tuple("simulated" for _ in GO2_BODIES),
+        root_body_index=0,
+        fixed_base=False,
+        joints=tuple(
+            JointTopology(
+                name=name,
+                parent_body_index=0,
+                child_body_index=1 + (i % (len(GO2_BODIES) - 1)),
+                degrees_of_freedom=1,
+                coordinate="twist",
+                coordinate_type="revolute",
+                unit="rad",
+                lower_limit=-3.14,
+                upper_limit=3.14,
+                child_frame=ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)),
+                parent_frame=ConstraintFrame((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)),
+                default_position=0.0,
+            )
+            for i, name in enumerate(GO2_JOINTS)
+        ),
+    )
+    spec = merge_robot_spec(GO2_CFG.to_robot_config(), topology)
+    shapes = ObservationShapeTable(
+        {
+            ObsType.BODY_POSE: (7,),
+            ObsType.BODY_LINEAR_VELOCITY: (3,),
+            ObsType.BODY_ANGULAR_VELOCITY: (3,),
+            ObsType.JOINT_POSITION: (1,),
+            ObsType.JOINT_VELOCITY: (1,),
+            ObsType.CONTACT_FORCE: (1,),
+            ObsType.CONTACT: (1,),
+            ObsType.GROUND_CLEARANCE: (1,),
+        }
+    )
+    task = Go2Task(Go2TaskConfig(), robot_spec=spec, observation_shapes=shapes)
+    controller = create_play_controller("player", task, batch_size=2)
+    assert isinstance(controller, PlayerVelocityController)

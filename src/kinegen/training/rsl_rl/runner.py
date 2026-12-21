@@ -10,7 +10,7 @@ from rsl_rl.runners import OnPolicyRunner
 from ...core.config import ResolvedRunConfig
 from ...core.config.snapshot import CHECKPOINT_CONFIG_KEY, resolved_config_to_yaml
 from ..export_contract import EXPORT_BINDING_KEY
-from .time_aware_ppo import PHANTOMX_PHYSICAL_TIME_OBJECTIVE, TimeAwarePPO
+from .time_aware_ppo import PHYSICAL_TIME_OBJECTIVE, TimeAwarePPO
 from .vecenv import KineGenVecEnvWrapper
 
 _LOG = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ def aggregate_episode_extras(ep_extras: Sequence[Mapping[str, Any]]) -> dict[str
     return {key: sums[key] / counts[key] for key in sums if counts[key] > 0}
 
 
-class KineGenOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnPolicyRunner is untyped
+class KineGenOnPolicyRunner(OnPolicyRunner):
     env: KineGenVecEnvWrapper
     training_options: Mapping[str, object] | None = None
     resolved_config: ResolvedRunConfig | None = None
@@ -109,7 +109,7 @@ class KineGenOnPolicyRunner(OnPolicyRunner):  # type: ignore[misc]  # rsl_rl OnP
         if self.training_options is not None:
             checkpoint_infos[TRAINING_OPTIONS_KEY] = dict(self.training_options)
         if isinstance(self.alg, TimeAwarePPO):
-            checkpoint_infos[_TRAINING_OBJECTIVE_KEY] = PHANTOMX_PHYSICAL_TIME_OBJECTIVE
+            checkpoint_infos[_TRAINING_OBJECTIVE_KEY] = PHYSICAL_TIME_OBJECTIVE
         curriculum_state = self.env.direct_env.curriculum_state_dict()
         if curriculum_state:
             checkpoint_infos[_CURRICULUM_CHECKPOINT_KEY] = curriculum_state

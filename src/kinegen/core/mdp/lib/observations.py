@@ -26,8 +26,9 @@ def body_pose(
     pose_name: str = "pose",
     quat_name: str = "quat",
 ) -> dict[str, ObsTermCfg]:
+    body_key = body.lower()
     return {
-        pose_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body}.body_pose"}),
+        pose_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body_key}.body_pose"}),
         quat_name: ObsTermCfg(op="slice", inputs=(pose_name,), params={"start": 3, "width": 4}),
     }
 
@@ -40,8 +41,9 @@ def base_lin_vel_b(
     quat_term: str = "quat",
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
+    body_key = body.lower()
     return {
-        raw_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body}.body_linear_velocity"}),
+        raw_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body_key}.body_linear_velocity"}),
         name: ObsTermCfg(op="rotate_inverse", inputs=(quat_term, raw_name), noise=noise),
     }
 
@@ -54,8 +56,9 @@ def base_ang_vel_b(
     quat_term: str = "quat",
     noise: ObsNoiseCfg | None = None,
 ) -> dict[str, ObsTermCfg]:
+    body_key = body.lower()
     return {
-        raw_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body}.body_angular_velocity"}),
+        raw_name: ObsTermCfg(op="select", params={"field": f"robot.body.{body_key}.body_angular_velocity"}),
         name: ObsTermCfg(op="rotate_inverse", inputs=(quat_term, raw_name), noise=noise),
     }
 
@@ -89,8 +92,9 @@ def joint_pos_rel(
     terms: dict[str, ObsTermCfg] = {}
     slots: list[str] = []
     for joint in joints:
-        slot = f"{slot_prefix}{joint}"
-        terms[slot] = ObsTermCfg(op="select", params={"field": f"robot.joint.{joint}.joint_position"})
+        joint_key = joint.lower()
+        slot = f"{slot_prefix}{joint_key}"
+        terms[slot] = ObsTermCfg(op="select", params={"field": f"robot.joint.{joint_key}.joint_position"})
         slots.append(slot)
     terms[raw_name] = ObsTermCfg(op="concat", inputs=tuple(slots))
     terms[name] = ObsTermCfg(
@@ -112,8 +116,9 @@ def joint_vel(
     terms: dict[str, ObsTermCfg] = {}
     slots: list[str] = []
     for joint in joints:
-        slot = f"{slot_prefix}{joint}"
-        terms[slot] = ObsTermCfg(op="select", params={"field": f"robot.joint.{joint}.joint_velocity"})
+        joint_key = joint.lower()
+        slot = f"{slot_prefix}{joint_key}"
+        terms[slot] = ObsTermCfg(op="select", params={"field": f"robot.joint.{joint_key}.joint_velocity"})
         slots.append(slot)
     terms[name] = ObsTermCfg(op="concat", inputs=tuple(slots), noise=noise)
     return terms
@@ -145,8 +150,9 @@ def body_contacts(
     terms: dict[str, ObsTermCfg] = {}
     slots: list[str] = []
     for body in bodies:
-        slot = f"{slot_prefix}{body}"
-        terms[slot] = ObsTermCfg(op="select", params={"field": f"robot.body.{body}.contact"})
+        body_key = body.lower()
+        slot = f"{slot_prefix}{body_key}"
+        terms[slot] = ObsTermCfg(op="select", params={"field": f"robot.body.{body_key}.contact"})
         slots.append(slot)
     terms[name] = ObsTermCfg(op="concat", inputs=tuple(slots))
     return terms

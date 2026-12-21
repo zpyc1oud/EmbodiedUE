@@ -157,11 +157,11 @@ namespace
 			}
 			if (WorstTier == EUERLPhysicsCompatibilityTier::TimingWarning)
 			{
-				OutIssues.Add(TEXT("Physics timing warning: solver step exceeds training physics_dt slightly (policy will run; tune AsyncFixedTimeStepSize or Substepping for tighter parity)."));
+				OutIssues.Add(TEXT("Physics timing warning: solver step exceeds training physics_dt slightly (policy will run; enable synchronous Substepping for tighter parity)."));
 			}
 			else if (WorstTier == EUERLPhysicsCompatibilityTier::InstabilityRisk)
 			{
-				OutIssues.Add(TEXT("Physics instability risk: solver step is much larger than training physics_dt (policy will still run in non-strict mode, but consider tuning AsyncFixedTimeStepSize or Substepping)."));
+				OutIssues.Add(TEXT("Physics instability risk: solver step is much larger than training physics_dt (policy will still run in non-strict mode, but enable synchronous Substepping)."));
 			}
 			else
 			{

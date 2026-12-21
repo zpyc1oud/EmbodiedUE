@@ -173,10 +173,8 @@ namespace
 
 			FMemory::Memcpy(InputScratch.GetData(), Observation.GetData(), CachedInputWidth * sizeof(float));
 
-			TArray<UE::NNE::FTensorBindingCPU> Inputs;
-			TArray<UE::NNE::FTensorBindingCPU> Outputs;
-			Inputs.Add({InputScratch.GetData(), static_cast<uint64>(CachedInputWidth * sizeof(float))});
-			Outputs.Add({OutputScratch.GetData(), static_cast<uint64>(CachedOutputWidth * sizeof(float))});
+			UE::NNE::FTensorBindingCPU Inputs[1] = {{InputScratch.GetData(), static_cast<uint64>(CachedInputWidth * sizeof(float))}};
+			UE::NNE::FTensorBindingCPU Outputs[1] = {{OutputScratch.GetData(), static_cast<uint64>(CachedOutputWidth * sizeof(float))}};
 
 			if (ModelInstance->RunSync(Inputs, Outputs) != UE::NNE::IModelInstanceCPU::ERunSyncStatus::Ok)
 			{
@@ -207,24 +205,14 @@ namespace
 		static int32 FeatureWidthFromDesc(const UE::NNE::FTensorDesc& Desc, FString& OutError)
 		{
 			const TConstArrayView<int32> Dims = Desc.GetShape().GetData();
-			if (Dims.Num() == 0)
+			if (Dims.Num() != 2 || Dims[1] <= 0)
 			{
-				OutError = TEXT("model tensor descriptor has empty shape");
+				OutError = FString::Printf(
+					TEXT("model tensor '%s' must have rank 2 with a concrete positive feature dimension"),
+					*Desc.GetName());
 				return 0;
 			}
-
-			for (int32 Index = Dims.Num() - 1; Index >= 0; --Index)
-			{
-				if (Dims[Index] > 0)
-				{
-					return Dims[Index];
-				}
-			}
-
-			OutError = FString::Printf(
-				TEXT("model tensor '%s' has no concrete feature dimension"),
-				*Desc.GetName());
-			return 0;
+			return Dims[1];
 		}
 
 		TSharedPtr<UE::NNE::IModelInstanceCPU> ModelInstance;

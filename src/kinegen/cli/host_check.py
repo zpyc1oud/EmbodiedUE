@@ -40,7 +40,7 @@ def run_host_check(args: argparse.Namespace) -> int:
         "sources": profile.sources,
     }
     scope = (
-        "Static filesystem checks for the bundled Windows/UE 5.8 CartPole host only. "
+        "Static filesystem checks for the configured Windows/UE 5.8 host only. "
         "No UE process was launched. Asset loading, build compatibility, devices and runtime readiness are unverified."
     )
     if args.json:

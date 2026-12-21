@@ -1498,6 +1498,7 @@ namespace UERLTerrainInternal
 		}
 		OutPatch.Meshes.Add(MoveTemp(Mesh));
 		OutPatch.ResetHeights = MoveTemp(ResetHeights);
+		OutPatch.ResetCenters = MoveTemp(ResetCenters);
 		OutError.Reset();
 		return true;
 	}

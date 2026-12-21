@@ -14,9 +14,11 @@ def _probe_duration_s(video_path: Path) -> float:
     if ffprobe is None:
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
-            candidate = Path(ffmpeg).with_name("ffprobe.exe")
-            if candidate.is_file():
-                ffprobe = str(candidate)
+            for name in ("ffprobe", "ffprobe.exe"):
+                candidate = Path(ffmpeg).with_name(name)
+                if candidate.is_file():
+                    ffprobe = str(candidate)
+                    break
     if ffprobe is None:
         return 0.0
     out = subprocess.check_output(
@@ -56,7 +58,9 @@ def build_contact_sheet(
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         timestamps: list[float] = []
-        if duration_s > 0.1:
+        frame_files: list[Path] = []
+        has_duration = duration_s > 0.1
+        if has_duration:
             for idx in range(total_frames):
                 frac = (idx + 0.5) / float(total_frames)
                 t = round(duration_s * frac, 3)
@@ -80,6 +84,7 @@ def build_contact_sheet(
                     ],
                     check=True,
                 )
+                frame_files.append(frame_file)
         else:
             subprocess.run(
                 [
@@ -100,8 +105,8 @@ def build_contact_sheet(
                 raise RuntimeError(f"ffmpeg extracted zero frames from {video_path}")
             for idx in range(total_frames):
                 src_idx = min(len(raw_files) - 1, int((idx + 0.5) * len(raw_files) / total_frames))
-                raw_files[src_idx].replace(tmp_dir / f"frame_{idx:02d}.png")
-                timestamps.append(float(idx))
+                frame_files.append(raw_files[src_idx])
+                timestamps.append(float(src_idx + 1))
 
         pad = 12
         sheet_w = cols * tile_width + (cols + 1) * pad
@@ -109,17 +114,17 @@ def build_contact_sheet(
         canvas = Image.new("RGB", (sheet_w, sheet_h), (18, 22, 28))
         draw = ImageDraw.Draw(canvas)
 
-        for idx in range(total_frames):
-            frame_file = tmp_dir / f"frame_{idx:02d}.png"
+        for idx, frame_file in enumerate(frame_files):
             if not frame_file.is_file():
                 continue
-            tile = Image.open(frame_file).convert("RGB")
+            with Image.open(frame_file) as opened:
+                tile = opened.convert("RGB")
             col = idx % cols
             row = idx // cols
             x = pad + col * (tile_width + pad)
             y = pad + row * (tile_height + pad)
             canvas.paste(tile, (x, y))
-            label = f"#{idx + 1} t={timestamps[idx]:.2f}s"
+            label = f"#{idx + 1} t={timestamps[idx]:.2f}s" if has_duration else f"#{int(timestamps[idx])}"
             draw.rectangle([x + 6, y + 6, x + 150, y + 30], fill=(12, 16, 22))
             draw.text((x + 12, y + 11), label, fill=(245, 225, 140))
 

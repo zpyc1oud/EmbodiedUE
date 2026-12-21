@@ -91,10 +91,6 @@ class CartPoleTrainingConfig(TaskTrainingConfig[CartPoleTaskConfig]):
     pass
 
 
-CartPoleTaskCfg = CartPoleTaskConfig
-CartPoleTrainingCfg = CartPoleTrainingConfig
-
-
 def load_cartpole_training_config(path: Path | None = None) -> CartPoleTrainingConfig:
     config_path = DEFAULT_CARTPOLE_TRAINING_CONFIG if path is None else path
     text = read_training_yaml_text(config_path, label="Cart-Pole training config")
@@ -269,9 +265,7 @@ __all__ = [
     "CARTPOLE_TERRAIN_CONFIG_PATH",
     "DEFAULT_CARTPOLE_TERRAIN_CONFIG",
     "DEFAULT_CARTPOLE_TRAINING_CONFIG",
-    "CartPoleTaskCfg",
     "CartPoleTaskConfig",
-    "CartPoleTrainingCfg",
     "CartPoleTrainingConfig",
     "load_cartpole_terrain_config",
     "load_cartpole_training_config",
