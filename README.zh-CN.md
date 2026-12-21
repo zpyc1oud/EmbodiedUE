@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="440">
+  <img src="docs/assets/logo-banner.png" alt="KineGen: Physics is the game" width="820">
 </p>
 
 <p>
@@ -46,13 +46,9 @@
 <a id="how-it-works"></a>
 ## 工作原理
 
-```mermaid
-flowchart LR
-    T["Python 任务<br/>(src/kinegen)"] -->|rsl-rl| W["无头 UE 5.8<br/>Chaos Worker"]
-    W -->|checkpoint| E["kinegen export"]
-    E -->|".onnx + metadata_props"| I["编辑器导入<br/>(UERLEngine)"]
-    I --> G["打包后的 Win64 游戏<br/>NNERuntimeORT"]
-```
+<p align="center">
+  <img src="docs/assets/how-it-works.svg" alt="KineGen 工作原理：在 Unreal 中训练（UE 5.8 Chaos、rsl-rl）→ checkpoint → 导出单文件 ONNX（模型 + 内嵌元数据）→ .onnx → 游戏内运行（Win64、NNE、零 Python）" width="820">
+</p>
 
 训练与部署只通过 `.onnx` 文件衔接，Python 训练栈不会随游戏发布。
 
