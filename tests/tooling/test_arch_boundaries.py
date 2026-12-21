@@ -10,7 +10,6 @@ from scripts.checks.check_arch_boundaries import (
     RULE_CPP_POLICY_CORE_CONFINEMENT,
     RULE_CPP_ROBOT_HARDCODE,
     RULE_CPP_TEST_LAYOUT_PARITY,
-    RULE_OPERATOR_REGISTRY_PARITY,
     RULE_PLUGIN_GAME_REF,
     RULE_PY_ESCAPE_HATCH_BUDGET,
     RULE_PY_PACKAGE_DIRECTION,
@@ -134,38 +133,6 @@ def test_plugin_game_ref_catches_ascii_utf16_and_lfs_pointers_but_allows_plugin_
     assert by_name["BadUtf16.uasset"].severity == "error"
     assert "/UERLTraining/Maps/Train" in by_name["BadUtf16.uasset"].message
     assert by_name["Pointer.uasset"].severity == "warning"
-
-
-def test_operator_registry_parity_catches_drift_and_missing_fixture(tmp_path: Path) -> None:
-    py_ops = tmp_path / "src/kinegen/core/mdp/operators.py"
-    cpp_ops = tmp_path / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
-    cases = tmp_path / "tests/parity/cases/scale"
-    py_ops.parent.mkdir(parents=True)
-    cpp_ops.parent.mkdir(parents=True)
-    cases.mkdir(parents=True)
-
-    py_ops.write_text(
-        'register_operator(OperatorSpec(name="scale", arity=1))\n'
-        'register_operator(OperatorSpec(name="only_py", arity=1))\n',
-        encoding="utf-8",
-    )
-    cpp_ops.write_text(
-        "FUERLPlanOperator Scale;\n"
-        'Scale.Name = TEXT("scale");\n'
-        "RegisterPlanOperator(Scale);\n"
-        "FUERLPlanOperator OnlyCpp;\n"
-        'OnlyCpp.Name = TEXT("only_cpp");\n'
-        "RegisterPlanOperator(OnlyCpp);\n",
-        encoding="utf-8",
-    )
-    (cases / "basic.json").write_text(json.dumps({"plan": {"ops": [{"op": "scale"}]}}), encoding="utf-8")
-
-    report = run_boundary_checks(tmp_path, only_rules=frozenset({RULE_OPERATOR_REGISTRY_PARITY}))
-    assert not report.ok
-    messages = [item.message for item in report.violations]
-    assert any("only_py" in msg and "missing in C++" in msg for msg in messages)
-    assert any("only_cpp" in msg and "missing in Python" in msg for msg in messages)
-    assert not any("'scale'" in msg for msg in messages)
 
 
 def test_cpp_chaos_confinement_blocks_policy_and_public_headers_but_allows_robot_private(

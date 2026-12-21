@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime as ort
 import torch
 import torch.nn as nn
+from onnx import TensorProto, helper
 
 from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from kinegen.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
     ControlInterface,
@@ -18,6 +19,7 @@ from kinegen.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
+from kinegen.policy.e2e_graph import build_e2e_artifact
 
 _OUT = Path(__file__).resolve().parent
 _PHANTOMX_POLICY = (
@@ -125,15 +127,14 @@ def _write_artifact(
     onnx_bytes: bytes,
     timing: ArtifactTiming = _SYNTHETIC_TIMING,
 ) -> None:
-    artifact = PolicyArtifact(
-        format_version=ARTIFACT_FORMAT_VERSION,
+    artifact = build_e2e_artifact(
         task_id="policynet.fixture",
         robot_id="fixture",
         observation_plan=_observation_plan(obs),
         action_plan=_action_plan(act),
         robot_runtime=_robot_runtime(actuator_count=act),
         control_interface=ControlInterface(kind="custom", channels=()),
-        onnx=onnx_bytes,
+        actor_onnx=onnx_bytes,
         metadata=_metadata(),
         timing=timing,
     )
@@ -221,15 +222,37 @@ def _seeded_mlp(
 
 def _run_onnx(onnx_bytes: bytes, values: np.ndarray) -> np.ndarray:
     session = ort.InferenceSession(onnx_bytes, providers=["CPUExecutionProvider"])
-    (result,) = session.run(None, {"obs": values.reshape(1, -1).astype(np.float32)})
-    return np.asarray(result).reshape(-1)
+    input_name = session.get_inputs()[0].name
+    outputs = session.run(None, {input_name: values.reshape(1, -1).astype(np.float32)})
+    return np.asarray(outputs[0]).reshape(-1)
+
+
+def _extract_actor_onnx(e2e_onnx: bytes, in_width: int, out_width: int) -> bytes:
+    model = onnx.load_from_string(e2e_onnx)
+    actor_nodes = [node for node in model.graph.node if node.name.startswith("actor/")]
+    referenced = {inp for node in actor_nodes for inp in node.input}
+    actor_inits = [init for init in model.graph.initializer if init.name in referenced]
+    graph = helper.make_graph(
+        actor_nodes,
+        "extracted_actor",
+        [helper.make_tensor_value_info("obs/policy_input", TensorProto.FLOAT, [1, in_width])],
+        [helper.make_tensor_value_info("policy_action", TensorProto.FLOAT, [1, out_width])],
+        initializer=actor_inits,
+    )
+    extracted = helper.make_model(
+        graph,
+        opset_imports=list(model.opset_import),
+        ir_version=model.ir_version,
+    )
+    onnx.checker.check_model(extracted)
+    return bytes(extracted.SerializeToString())
 
 
 def generate_phantomx_fixture() -> None:
     if not _PHANTOMX_POLICY.is_file():
         raise FileNotFoundError(_PHANTOMX_POLICY)
     source = PolicyArtifact.read(_PHANTOMX_POLICY)
-    onnx_p = source.onnx
+    onnx_p = _extract_actor_onnx(source.onnx, 115, 18)
     actual = _run_onnx(onnx_p, np.zeros(115, dtype=np.float32))
     expected_p = np.asarray(_PHANTOMX_EXPECTED, dtype=np.float32)
     max_err = float(np.max(np.abs(actual - expected_p)))

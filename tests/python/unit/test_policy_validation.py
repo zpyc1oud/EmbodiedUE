@@ -4,7 +4,6 @@ import math
 from types import MappingProxyType
 from typing import Any
 
-import onnx
 import pytest
 from onnx import TensorProto, helper
 
@@ -50,7 +49,7 @@ def test_parse_onnx_model_accepts_valid_and_rejects_corrupt_or_invalid_graph() -
 
 
 def test_feature_dim_extracts_last_static_axis_and_rejects_invalid_shapes() -> None:
-    valid_info = helper.make_tensor_value_info("obs", TensorProto.FLOAT, ["batch", 12])
+    valid_info = helper.make_tensor_value_info("frame", TensorProto.FLOAT, [1, 12])
     assert _feature_dim([valid_info], path="onnx.inputs") == 12
 
     with pytest.raises(ConfigError, match="no inputs") as empty_infos:
@@ -58,20 +57,30 @@ def test_feature_dim_extracts_last_static_axis_and_rejects_invalid_shapes() -> N
     assert empty_infos.value.code == "ARTIFACT_ONNX_INVALID"
     assert empty_infos.value.path == "onnx.inputs"
 
-    scalar_info = helper.make_tensor_value_info("obs", TensorProto.FLOAT, [])
-    with pytest.raises(ConfigError, match="empty shape") as empty_shape:
+    int_info = helper.make_tensor_value_info("frame", TensorProto.INT32, [1, 12])
+    with pytest.raises(ConfigError, match="float32") as int_exc:
+        _feature_dim([int_info], path="onnx.outputs")
+    assert int_exc.value.code == "ARTIFACT_ONNX_INVALID"
+
+    scalar_info = helper.make_tensor_value_info("frame", TensorProto.FLOAT, [])
+    with pytest.raises(ConfigError, match="rank 2") as empty_shape:
         _feature_dim([scalar_info], path="onnx.outputs")
     assert empty_shape.value.code == "ARTIFACT_ONNX_INVALID"
     assert empty_shape.value.path == "onnx.outputs"
 
-    dynamic_feature = helper.make_tensor_value_info("obs", TensorProto.FLOAT, [1, "dyn"])
+    for bad_batch in (("batch", 12), (2, 12)):
+        bad_info = helper.make_tensor_value_info("frame", TensorProto.FLOAT, bad_batch)
+        with pytest.raises(ConfigError, match="batch dimension must be 1") as batch_exc:
+            _feature_dim([bad_info], path="onnx.outputs")
+        assert batch_exc.value.code == "ARTIFACT_ONNX_INVALID"
+
+    dynamic_feature = helper.make_tensor_value_info("frame", TensorProto.FLOAT, [1, "dyn"])
     with pytest.raises(ConfigError, match="not a positive static value") as dyn_exc:
         _feature_dim([dynamic_feature], path="onnx.inputs")
     assert dyn_exc.value.code == "ARTIFACT_ONNX_INVALID"
     assert dyn_exc.value.path == "onnx.inputs"
 
-    zero_feature = onnx.ValueInfoProto()
-    zero_feature.type.tensor_type.shape.dim.add().dim_value = 0
+    zero_feature = helper.make_tensor_value_info("frame", TensorProto.FLOAT, [1, 0])
     with pytest.raises(ConfigError, match="not a positive static value") as zero_exc:
         _feature_dim([zero_feature], path="onnx.outputs")
     assert zero_exc.value.code == "ARTIFACT_ONNX_INVALID"

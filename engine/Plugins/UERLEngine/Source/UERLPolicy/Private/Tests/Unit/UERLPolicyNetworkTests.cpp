@@ -121,7 +121,8 @@ namespace UERLPolicyNetworkTestsPrivate
 		ExpectedObject->TryGetNumberField(TEXT("tolerance"), Tolerance);
 
 		TArray<float> Actual;
-		if (!Network.Evaluate(Input, Actual, Error))
+		TArray<float> Targets;
+		if (!Network.Evaluate(Input, Actual, Targets, Error))
 		{
 			Test.AddError(FString::Printf(TEXT("%s evaluate: %s"), *Stem, *Error));
 			return false;
@@ -283,7 +284,8 @@ bool FUERLPolicyNetworkWrongInputWidthTest::RunTest(const FString& Parameters)
 	TArray<float> Wrong;
 	Wrong.SetNumZeroed(Network.InputWidth() + 3);
 	TArray<float> Action;
-	TestFalse(TEXT("wrong width evaluate fails"), Network.Evaluate(Wrong, Action, Error));
+	TArray<float> Targets;
+	TestFalse(TEXT("wrong width evaluate fails"), Network.Evaluate(Wrong, Action, Targets, Error));
 	TestTrue(
 		TEXT("error mentions observation width"),
 		Error.Contains(FString::Printf(TEXT("%d"), Wrong.Num())));

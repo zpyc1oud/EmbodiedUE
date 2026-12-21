@@ -70,6 +70,6 @@
     "channels": [],
     "locomotion": null
   },
-  "onnx_nbytes": 1796,
-  "onnx_sha256": "dc710c9542f78cf6598fcf483fe4e3e9042ce186703ef585edc1686f0e6d96e3"
+  "onnx_nbytes": 2808,
+  "onnx_sha256": "b27855fd51c8fc1fe2dc86296fe0a9b070d5ef7ce5c6535aa69ede597045ff35"
 }

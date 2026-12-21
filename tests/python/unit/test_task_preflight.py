@@ -8,6 +8,7 @@ from kinegen.cli.check import _task_report, main
 from kinegen.core.config.snapshot import resolved_config_to_yaml
 from kinegen.errors import ConfigError
 from kinegen.policy.artifact import ArtifactTiming
+from kinegen.policy.e2e_graph import build_output_layout
 from kinegen.training import build_run_config, robot_runtime_from_config
 from tests.python.builders import build_sample_policy_artifact
 
@@ -46,11 +47,14 @@ def test_saved_run_uses_recorded_timing_and_refuses_override(tmp_path: Path) -> 
 
 def test_artifact_matching_and_timing_mismatch_use_real_file(tmp_path: Path) -> None:
     config = build_run_config(TASK)
+    base = build_sample_policy_artifact(act_width=18)
+    runtime = robot_runtime_from_config(config)
     artifact = replace(
-        build_sample_policy_artifact(act_width=18),
+        base,
         task_id=TASK,
         robot_id=config.worker.robot_id,
-        robot_runtime=robot_runtime_from_config(config),
+        robot_runtime=runtime,
+        output_layout=build_output_layout(base.action_plan, runtime),
         timing=ArtifactTiming(config.worker.physics_dt, *config.worker.decimation),
     )
     path = tmp_path / "policy.onnx"
@@ -66,11 +70,14 @@ def test_artifact_matching_and_timing_mismatch_use_real_file(tmp_path: Path) -> 
 @pytest.mark.parametrize("field", ["task_id", "robot_id", "robot_runtime"])
 def test_artifact_identity_or_actuator_mismatch_names_field(tmp_path: Path, field: str) -> None:
     config = build_run_config(TASK)
+    base = build_sample_policy_artifact(act_width=18)
+    runtime = robot_runtime_from_config(config)
     artifact = replace(
-        build_sample_policy_artifact(act_width=18),
+        base,
         task_id=TASK,
         robot_id=config.worker.robot_id,
-        robot_runtime=robot_runtime_from_config(config),
+        robot_runtime=runtime,
+        output_layout=build_output_layout(base.action_plan, runtime),
         timing=ArtifactTiming(config.worker.physics_dt, *config.worker.decimation),
     )
     if field == "task_id":

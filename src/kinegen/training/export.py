@@ -15,7 +15,6 @@ from kinegen.core.inputs import ResolvedInput
 from kinegen.core.mdp.plan import ActionPlan, ObservationPlan
 from kinegen.errors import ConfigError
 from kinegen.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
     ControlInterface,
@@ -23,6 +22,7 @@ from kinegen.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
+from kinegen.policy.e2e_graph import build_e2e_artifact
 from kinegen.training.export_contract import EXPORT_CONTRACT_FILENAME, ExportContract
 
 _DEFAULT_ONNX_FILENAME = "policy.onnx"
@@ -266,38 +266,23 @@ def _export_policy_artifact(
             for requirement in input_requirements
             if any(field.name in referenced_state_fields for field in requirement.fields)
         )
-        artifact = PolicyArtifact(
-            format_version=ARTIFACT_FORMAT_VERSION,
+        _verify_exported_onnx(
+            onnx_bytes=raw_onnx_bytes,
+            obs_width=observation_plan.group_widths["policy"],
+            action_width=action_plan.policy_width,
+            runner=runner,
+        )
+        artifact = build_e2e_artifact(
             task_id=task_id,
             robot_id=robot_id,
             observation_plan=observation_plan,
             action_plan=action_plan,
             robot_runtime=robot_runtime,
             control_interface=control_interface,
-            onnx=raw_onnx_bytes,
-            metadata=metadata,
             timing=timing,
+            actor_onnx=raw_onnx_bytes,
+            metadata=metadata,
             input_requirements=policy_input_requirements,
-        )
-        embedded_bytes = artifact.to_bytes()
-        artifact = PolicyArtifact(
-            format_version=artifact.format_version,
-            task_id=artifact.task_id,
-            robot_id=artifact.robot_id,
-            observation_plan=artifact.observation_plan,
-            action_plan=artifact.action_plan,
-            robot_runtime=artifact.robot_runtime,
-            control_interface=artifact.control_interface,
-            onnx=embedded_bytes,
-            metadata=artifact.metadata,
-            timing=artifact.timing,
-            input_requirements=artifact.input_requirements,
-        )
-        _verify_exported_onnx(
-            onnx_bytes=embedded_bytes,
-            obs_width=observation_plan.group_widths["policy"],
-            action_width=action_plan.policy_width,
-            runner=runner,
         )
         if output is not None:
             artifact.write(Path(output))

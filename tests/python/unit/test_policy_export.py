@@ -20,7 +20,6 @@ from kinegen.core.mdp.executor import PlanExecutor, PlanInputs
 from kinegen.core.mdp.terms import ObservationCfg
 from kinegen.errors import ConfigError
 from kinegen.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
     ArtifactTiming,
     ControlChannelSpec,
     ControlInterface,
@@ -248,7 +247,7 @@ def test_artifact_read_validate_matches_plan_widths(tmp_path: Path) -> None:
     restored = PolicyArtifact.read(output)
     restored.validate()
 
-    assert written.format_version == ARTIFACT_FORMAT_VERSION
+    assert written.frame_layout and written.output_layout
     assert restored.onnx == written.onnx
     assert restored.onnx == output.read_bytes()
     assert restored.timing == _timing()

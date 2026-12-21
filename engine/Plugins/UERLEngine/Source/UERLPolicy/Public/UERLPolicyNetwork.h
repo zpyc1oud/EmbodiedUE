@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Templates/UniquePtr.h"
-#include "UERLInferenceBackend.h"
 #include "UERLPolicyArtifact.h"
 
 class UNNEModelData;
@@ -13,7 +12,6 @@ class UERLPOLICY_API FUERLPolicyNetwork
 {
 public:
 	FUERLPolicyNetwork();
-	explicit FUERLPolicyNetwork(TUniquePtr<IUERLInferenceBackend> InBackend);
 	~FUERLPolicyNetwork();
 
 	FUERLPolicyNetwork(FUERLPolicyNetwork&&) noexcept;
@@ -26,7 +24,13 @@ public:
 		FString& OutError,
 		UNNEModelData* CookedModelData = nullptr);
 
-	bool Evaluate(TConstArrayView<float> Observation, TArray<float>& OutAction, FString& OutError) const;
+	bool Evaluate(
+		TConstArrayView<float> Frame,
+		TArray<float>& OutPolicyAction,
+		TArray<float>& OutActuatorTargets,
+		FString& OutError) const;
+	int32 PolicyActionWidth() const;
+	int32 ActuatorTargetsWidth() const;
 
 	int32 InputWidth() const;
 	int32 OutputWidth() const;
@@ -35,5 +39,6 @@ public:
 	void Reset();
 
 private:
-	TUniquePtr<IUERLInferenceBackend> Backend;
+	struct FImpl;
+	TUniquePtr<FImpl> Impl;
 };

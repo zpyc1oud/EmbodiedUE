@@ -1,0 +1,35 @@
+{
+  "description": "Current shipped E2E ONNX artifact hashes; frozen legacy oracle remains in manifest.json.",
+  "artifacts": [
+    {
+      "artifact": "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx",
+      "role": "shipped_phantomx_dt_phase",
+      "case_file": "da_phantomx_flatwalk.json",
+      "bytes": 277394,
+      "sha256": "1289ce95cd0116786d700ed076df32281e2f20a808cdd6794db6af97103947b1",
+      "frame_width": 115,
+      "policy_width": 18,
+      "actuator_count": 18
+    },
+    {
+      "artifact": "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx",
+      "role": "shipped_phantomx_no_dt",
+      "case_file": "phantomx_continuous_smooth.json",
+      "bytes": 252355,
+      "sha256": "a76f8c3ec63d31660c2becac3088a96dcf6dd684fa90b06dc3471904e67c5c84",
+      "frame_width": 119,
+      "policy_width": 18,
+      "actuator_count": 18
+    },
+    {
+      "artifact": "tests/parity/cases/controller/cartpole_controller.onnx",
+      "role": "minimal_single_actuator_position_fixture",
+      "case_file": "cartpole_controller.json",
+      "bytes": 3653,
+      "sha256": "f4110a3162d6d2d97f01bff0a268396b1a2f2de774a7e2e81d967d82d2ebcbc2",
+      "frame_width": 3,
+      "policy_width": 1,
+      "actuator_count": 1
+    }
+  ]
+}

@@ -34,7 +34,6 @@ from kinegen.core.direct import (
 from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from kinegen.errors import ConfigError
 from kinegen.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
     ControlInterface,
@@ -42,6 +41,7 @@ from kinegen.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
+from kinegen.policy.e2e_graph import build_e2e_artifact
 
 
 def _make_tiny_onnx(input_width: int, output_width: int) -> bytes:
@@ -83,8 +83,7 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
     dec_max = rng.randint(dec_min, 7)
     physics_dt = rng.choice((1.0 / 240.0, 1.0 / 120.0, 1.0 / 100.0, 1.0 / 60.0))
 
-    artifact = PolicyArtifact(
-        format_version=ARTIFACT_FORMAT_VERSION,
+    artifact = build_e2e_artifact(
         task_id=f"prop.task_{seed}",
         robot_id=f"robot_{seed}",
         observation_plan=ObservationPlan(
@@ -135,7 +134,7 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
             )
         ),
         control_interface=ControlInterface(kind="custom", channels=()),
-        onnx=_make_tiny_onnx(obs_width, act_width),
+        actor_onnx=_make_tiny_onnx(obs_width, act_width),
         metadata=ArtifactMetadata(
             run_hash=f"{seed:064x}",
             git_identity={"commit": f"{seed:08x}", "ref": "main", "dirty": False},
@@ -158,8 +157,7 @@ def test_property_artifact_round_trip_preserves_timing_and_bytes(tmp_path: Path,
 def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, seed: int) -> None:
 
     rng = random.Random(20_000 + seed)
-    baseline = PolicyArtifact(
-        format_version=ARTIFACT_FORMAT_VERSION,
+    baseline = build_e2e_artifact(
         task_id="fuzz.task",
         robot_id="fuzz_robot",
         observation_plan=ObservationPlan(
@@ -215,7 +213,7 @@ def test_fuzz_corrupted_or_truncated_artifact_bytes_fail_loudly(tmp_path: Path, 
             )
         ),
         control_interface=ControlInterface(kind="custom", channels=()),
-        onnx=_make_tiny_onnx(3, 2),
+        actor_onnx=_make_tiny_onnx(3, 2),
         metadata=ArtifactMetadata(
             run_hash="f" * 64,
             git_identity={"commit": "deadbeef", "ref": "main", "dirty": False},

@@ -12,7 +12,6 @@ from kinegen.core.direct.robot_observation import ObservationShapeTable, robot_o
 from kinegen.core.direct.types import PhysicalCommandBatch, StepContext
 from kinegen.core.mdp.plan import PLAN_VERSION, ActionPlan, ObservationPlan, PlanOp
 from kinegen.policy.artifact import (
-    ARTIFACT_FORMAT_VERSION,
     ArtifactMetadata,
     ArtifactTiming,
     ControlInterface,
@@ -20,6 +19,7 @@ from kinegen.policy.artifact import (
     RobotRuntime,
     RobotRuntimeActuator,
 )
+from kinegen.policy.e2e_graph import build_e2e_artifact
 from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_JOINTS,
@@ -344,8 +344,7 @@ def build_sample_policy_artifact(
     control_interface: ControlInterface | None = None,
     observation_plan: ObservationPlan | None = None,
 ) -> PolicyArtifact:
-    return PolicyArtifact(
-        format_version=ARTIFACT_FORMAT_VERSION,
+    return build_e2e_artifact(
         task_id="cartpole.balance",
         robot_id="cartpole",
         observation_plan=observation_plan if observation_plan is not None else build_sample_observation_plan(obs_width),
@@ -354,7 +353,7 @@ def build_sample_policy_artifact(
         control_interface=(
             control_interface if control_interface is not None else ControlInterface(kind="custom", channels=())
         ),
-        onnx=onnx_bytes if onnx_bytes is not None else build_tiny_mlp_onnx(obs_width, act_width),
+        actor_onnx=onnx_bytes if onnx_bytes is not None else build_tiny_mlp_onnx(obs_width, act_width),
         metadata=build_sample_policy_metadata(),
         timing=ArtifactTiming(1.0 / 60.0, 1, 1),
     )

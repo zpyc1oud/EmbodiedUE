@@ -2,7 +2,6 @@
 
 #include "UERLInterfaceTypes.h"
 #include "UERLPolicyCore.h"
-#include "UERLPolicyOperators.h"
 
 #include "Engine/World.h"
 #include "Misc/FileHelper.h"

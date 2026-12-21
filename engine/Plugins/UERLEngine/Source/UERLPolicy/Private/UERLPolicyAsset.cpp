@@ -216,8 +216,9 @@ bool UUERLPolicyAsset::SetImportedBytes(TConstArrayView<uint8> Bytes, FString& O
 	{
 		return false;
 	}
-	const int32* Width = Parsed.ObservationPlan().GroupWidths.Find(TEXT("policy"));
-	if (!Width || *Width != Candidate.InputWidth() || Parsed.ActionPlan().PolicyWidth != Candidate.OutputWidth())
+	if (Parsed.FrameWidth() != Candidate.InputWidth()
+		|| Parsed.ActionPlan().PolicyWidth != Candidate.PolicyActionWidth()
+		|| Parsed.RobotRuntime().Actuators.Num() != Candidate.ActuatorTargetsWidth())
 	{
 		OutError = TEXT("ONNX tensor widths disagree with deployment metadata");
 		return false;

@@ -7,7 +7,7 @@
 #include "UERLInterfaceTypes.h"
 #include "UERLPolicyArtifact.h"
 #include "UERLPolicyNetwork.h"
-#include "UERLPolicyPlanRuntime.h"
+#include "UERLPolicyCore.h"
 #include "UERLPolicyTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -112,17 +112,10 @@ namespace UERLPolicyDeployParityTestsPrivate
 			return false;
 		}
 
-		FUERLPolicyArtifact Artifact;
-		if (!Artifact.Load(ArtifactPath, Error))
+		FUERLPolicyCore Core;
+		if (!Core.Artifact.Load(ArtifactPath, Error))
 		{
 			Test.AddError(FString::Printf(TEXT("%s load artifact: %s"), *CasePath, *Error));
-			return false;
-		}
-
-		FUERLPolicyNetwork Network;
-		if (!Network.Build(Artifact, Error))
-		{
-			Test.AddError(FString::Printf(TEXT("%s build network: %s"), *CasePath, *Error));
 			return false;
 		}
 
@@ -141,51 +134,16 @@ namespace UERLPolicyDeployParityTestsPrivate
 
 		TArray<FUERLFieldDescriptor> StateFields;
 		TArray<float> ScratchFlat;
-		if (!PackRawStateFromNamed(Artifact.ObservationPlan(), *FirstRaw, StateFields, ScratchFlat, Error))
+		if (!PackRawStateFromNamed(Core.Artifact.ObservationPlan(), *FirstRaw, StateFields, ScratchFlat, Error))
 		{
 			Test.AddError(FString::Printf(TEXT("%s layout: %s"), *CasePath, *Error));
 			return false;
 		}
-
-		TMap<FName, int32> CommandWidths;
-		for (const FUERLPlanOp& Op : Artifact.ObservationPlan().Ops)
+		if (!Core.Compile(StateFields, Core.Artifact.RobotRuntime().Actuators.Num(), Error))
 		{
-			if (Op.Op == FName(TEXT("command")))
-			{
-				const FString* ChannelText = Op.Params.Strings.Find(TEXT("channel"));
-				const double* WidthParam = Op.Params.Scalars.Find(TEXT("width"));
-				if (ChannelText != nullptr && WidthParam != nullptr)
-				{
-					CommandWidths.Add(FName(*ChannelText), static_cast<int32>(*WidthParam));
-				}
-				else if (ChannelText != nullptr)
-				{
-					CommandWidths.Add(FName(*ChannelText), Op.Width);
-				}
-			}
-		}
-
-		FUERLPlanRuntime ObservationRuntime;
-		if (!ObservationRuntime.Compile(Artifact.ObservationPlan(), StateFields, CommandWidths, Error))
-		{
-			Test.AddError(FString::Printf(TEXT("%s compile obs: %s"), *CasePath, *Error));
+			Test.AddError(FString::Printf(TEXT("%s compile core: %s"), *CasePath, *Error));
 			return false;
 		}
-
-		TMap<FName, int32> ActionCommandWidths;
-		if (Artifact.ActionPlan().CommandFields.Num() == 1)
-		{
-			ActionCommandWidths.Add(Artifact.ActionPlan().CommandFields[0], Network.OutputWidth());
-		}
-		FUERLPlanRuntime ActionRuntime;
-		if (!ActionRuntime.Compile(Artifact.ActionPlan(), ActionCommandWidths, Error))
-		{
-			Test.AddError(FString::Printf(TEXT("%s compile action: %s"), *CasePath, *Error));
-			return false;
-		}
-
-		TArray<float> PreviousAction;
-		PreviousAction.SetNumZeroed(Network.OutputWidth());
 
 		bool bAllOk = true;
 		for (int32 StepIndex = 0; StepIndex < StepsValues->Num(); ++StepIndex)
@@ -196,42 +154,32 @@ namespace UERLPolicyDeployParityTestsPrivate
 				Test.AddError(FString::Printf(TEXT("%s step %d not an object"), *CasePath, StepIndex));
 				return false;
 			}
-
 			const TSharedPtr<FJsonObject>* RawObject = nullptr;
 			if (!Step->TryGetObjectField(TEXT("raw_state"), RawObject) || !RawObject || !RawObject->IsValid())
 			{
 				Test.AddError(FString::Printf(TEXT("%s step %d missing raw_state"), *CasePath, StepIndex));
 				return false;
 			}
-
 			TArray<FUERLFieldDescriptor> StepFields;
 			TArray<float> RawFlat;
-			if (!PackRawStateFromNamed(Artifact.ObservationPlan(), *RawObject, StepFields, RawFlat, Error))
+			if (!PackRawStateFromNamed(Core.Artifact.ObservationPlan(), *RawObject, StepFields, RawFlat, Error))
 			{
 				Test.AddError(FString::Printf(TEXT("%s step %d pack: %s"), *CasePath, StepIndex, *Error));
 				return false;
 			}
-
 			const TSharedPtr<FJsonObject>* CommandsObject = nullptr;
 			if (!Step->TryGetObjectField(TEXT("commands"), CommandsObject) || !CommandsObject || !CommandsObject->IsValid())
 			{
 				Test.AddError(FString::Printf(TEXT("%s step %d missing commands"), *CasePath, StepIndex));
 				return false;
 			}
-
-			FUERLPlanInputs ObsInputs;
-			ObsInputs.RawState = RawFlat;
-			ObsInputs.PreviousAction = PreviousAction;
-			for (const TPair<FName, int32>& Channel : CommandWidths)
+			FUERLPolicyCommands Commands;
+			for (const FUERLPolicyCommandChannel& Channel : Core.RequiredCommandChannels)
 			{
 				const TArray<TSharedPtr<FJsonValue>>* ChannelValues = nullptr;
-				if (!(*CommandsObject)->TryGetArrayField(Channel.Key.ToString(), ChannelValues))
+				if (!(*CommandsObject)->TryGetArrayField(Channel.Name.ToString(), ChannelValues))
 				{
-					Test.AddError(FString::Printf(
-						TEXT("%s step %d missing command '%s'"),
-						*CasePath,
-						StepIndex,
-						*Channel.Key.ToString()));
+					Test.AddError(FString::Printf(TEXT("%s step %d missing command '%s'"), *CasePath, StepIndex, *Channel.Name.ToString()));
 					return false;
 				}
 				TArray<float> ChannelFloats;
@@ -240,33 +188,13 @@ namespace UERLPolicyDeployParityTestsPrivate
 					Test.AddError(Error);
 					return false;
 				}
-				ObsInputs.Commands.Add(Channel.Key, ChannelFloats);
+				Commands.Set(Channel.Name, ChannelFloats);
 			}
-
-			TArray<float> Observation;
-			if (!ObservationRuntime.Execute(ObsInputs, Observation, Error))
+			if (!Core.Step(RawFlat, Commands, Core.Artifact.Timing().DtMin(), 0.0, Error))
 			{
-				Test.AddError(FString::Printf(TEXT("%s step %d obs: %s"), *CasePath, StepIndex, *Error));
+				Test.AddError(FString::Printf(TEXT("%s step %d core: %s"), *CasePath, StepIndex, *Error));
 				return false;
 			}
-
-			TArray<float> Action;
-			if (!Network.Evaluate(Observation, Action, Error))
-			{
-				Test.AddError(FString::Printf(TEXT("%s step %d net: %s"), *CasePath, StepIndex, *Error));
-				return false;
-			}
-
-			FUERLPlanInputs ActionInputs;
-			ActionInputs.PolicyAction = Action;
-			ActionInputs.PreviousAction = PreviousAction;
-			TArray<float> Targets;
-			if (!ActionRuntime.Execute(ActionInputs, Targets, Error))
-			{
-				Test.AddError(FString::Printf(TEXT("%s step %d action: %s"), *CasePath, StepIndex, *Error));
-				return false;
-			}
-
 			TArray<float> ExpectedAction;
 			TArray<float> ExpectedTargets;
 			const TArray<TSharedPtr<FJsonValue>>* ExpectedActionValues = nullptr;
@@ -276,26 +204,16 @@ namespace UERLPolicyDeployParityTestsPrivate
 				|| !ParseFloatArray(ExpectedActionValues, ExpectedAction, Error)
 				|| !ParseFloatArray(ExpectedTargetsValues, ExpectedTargets, Error))
 			{
-				Test.AddError(FString::Printf(
-					TEXT("%s step %d expected_action/targets: %s"), *CasePath, StepIndex, *Error));
+				Test.AddError(FString::Printf(TEXT("%s step %d expected_action/targets: %s"), *CasePath, StepIndex, *Error));
 				return false;
 			}
-
 			const FString ActionLabel = FString::Printf(TEXT("%s step %d action"), *CasePath, StepIndex);
 			const FString TargetsLabel = FString::Printf(TEXT("%s step %d targets"), *CasePath, StepIndex);
-			bAllOk = AssertFloatCloseAtolRtol(
-						Test, ActionLabel, Action, ExpectedAction, static_cast<float>(Tolerance))
-				&& bAllOk;
-			bAllOk = AssertFloatCloseAtolRtol(
-						Test, TargetsLabel, Targets, ExpectedTargets, static_cast<float>(Tolerance))
-				&& bAllOk;
-
-			PreviousAction = Action;
+			bAllOk = AssertFloatCloseAtolRtol(Test, ActionLabel, Core.Action, ExpectedAction, static_cast<float>(Tolerance)) && bAllOk;
+			bAllOk = AssertFloatCloseAtolRtol(Test, TargetsLabel, Core.Targets, ExpectedTargets, static_cast<float>(Tolerance)) && bAllOk;
+			Core.CommitActionHistory();
 		}
 
-		Test.AddInfo(TEXT(
-			"[VERIFY] AC_PARITY_DEPLOY_001/002/003/004: multi-step UE NNE and Python ONNX actions + "
-			"physical targets match reviewed expected within atol/rtol 2e-5"));
 		return bAllOk;
 	}
 }

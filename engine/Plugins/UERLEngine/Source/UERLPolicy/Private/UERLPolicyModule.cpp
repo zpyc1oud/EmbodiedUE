@@ -1,7 +1,6 @@
 #include "Modules/ModuleManager.h"
 
 #include "UERLPolicyLog.h"
-#include "UERLPolicyOperators.h"
 
 #if WITH_GAMEPLAY_DEBUGGER
 #include "GameplayDebugger.h"
@@ -15,8 +14,6 @@ class FUERLPolicyModule final : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		RegisterBuiltinPlanOperators();
-
 #if WITH_GAMEPLAY_DEBUGGER
 		IGameplayDebugger& GameplayDebuggerModule = IGameplayDebugger::Get();
 		GameplayDebuggerModule.RegisterCategory(
