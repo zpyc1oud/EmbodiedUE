@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,18 @@ import torch
 
 from kinegen.policy.artifact import PolicyArtifact
 from kinegen.policy.reference import ReferencePolicyRunner
+
+ROOT = Path(__file__).resolve().parents[4]
+OUT = Path(__file__).resolve().parent
+TOLERANCE = 2.0e-5
+
+FLATWALK_REL = "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx"
+SMOOTH_REL = "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx"
+CARTPOLE_REL = "tests/parity/cases/controller/cartpole_controller.onnx"
+
+
+def _git_head_sha() -> str:
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
 
 def flatten_command_targets(
@@ -22,16 +35,6 @@ def flatten_command_targets(
     for field in command_fields:
         values.extend(result[field].detach().cpu().reshape(-1).numpy().astype(np.float32).tolist())
     return values
-
-
-ROOT = Path(__file__).resolve().parents[4]
-OUT = Path(__file__).resolve().parent
-BASELINE_COMMIT = "27e97f50aa35036cbb2f135342263b007f48c5c3"
-TOLERANCE = 2.0e-5
-
-FLATWALK_REL = "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx"
-SMOOTH_REL = "engine/Content/UERLHost/Policies/PhantomXContinuousSmooth.onnx"
-CARTPOLE_REL = "tests/parity/cases/controller/cartpole_controller.onnx"
 
 
 def _unit_quat(qx: float, qy: float, qz: float, qw: float) -> list[float]:
@@ -89,6 +92,8 @@ def _build_phantomx_state(
 def _record_steps(
     artifact_rel: str,
     step_specs: list[dict[str, Any]],
+    *,
+    generated_from_commit: str,
 ) -> dict[str, Any]:
     artifact = PolicyArtifact.read(ROOT / artifact_rel)
     runner = ReferencePolicyRunner(artifact)
@@ -132,14 +137,16 @@ def _record_steps(
         recorded.append(entry)
 
     return {
-        "baseline_commit": BASELINE_COMMIT,
+        "oracle_source": "python_reference_ort_v2",
+        "ue_cpp_golden_recorded": False,
+        "generated_from_commit": generated_from_commit,
         "artifact": artifact_rel,
         "tolerance": TOLERANCE,
         "steps": recorded,
     }
 
 
-def _flatwalk_payload() -> dict[str, Any]:
+def _flatwalk_payload(generated_from_commit: str) -> dict[str, Any]:
     artifact = PolicyArtifact.read(ROOT / FLATWALK_REL)
     q0 = _unit_quat(0.08, -0.11, 0.19, 0.97)
     q0_neg = [-v for v in q0]
@@ -230,7 +237,7 @@ def _flatwalk_payload() -> dict[str, Any]:
             "history_reset": False,
         },
         {
-            "label": "quarter_cycle_10000s",
+            "label": "post_wrap_var_dt_020",
             "raw_state": _build_phantomx_state(
                 artifact,
                 step_idx=5,
@@ -242,7 +249,7 @@ def _flatwalk_payload() -> dict[str, Any]:
             ),
             "commands": {"velocity": [0.25, -0.05, 0.0]},
             "control_frame_dt": 0.020,
-            "episode_elapsed_s": 10000.125,
+            "episode_elapsed_s": 10000.024,
             "history_reset": False,
         },
         {
@@ -258,14 +265,14 @@ def _flatwalk_payload() -> dict[str, Any]:
             ),
             "commands": {"velocity": [0.0, 0.0, 0.0]},
             "control_frame_dt": 0.005,
-            "episode_elapsed_s": 10000.130,
+            "episode_elapsed_s": 10000.029,
             "history_reset": False,
         },
     ]
-    return _record_steps(FLATWALK_REL, specs)
+    return _record_steps(FLATWALK_REL, specs, generated_from_commit=generated_from_commit)
 
 
-def _smooth_payload() -> dict[str, Any]:
+def _smooth_payload(generated_from_commit: str) -> dict[str, Any]:
     artifact = PolicyArtifact.read(ROOT / SMOOTH_REL)
     q0 = _unit_quat(0.05, -0.09, 0.14, 0.98)
     q0_neg = [-v for v in q0]
@@ -345,10 +352,10 @@ def _smooth_payload() -> dict[str, Any]:
             "history_reset": False,
         },
     ]
-    return _record_steps(SMOOTH_REL, specs)
+    return _record_steps(SMOOTH_REL, specs, generated_from_commit=generated_from_commit)
 
 
-def _cartpole_payload() -> dict[str, Any]:
+def _cartpole_payload(generated_from_commit: str) -> dict[str, Any]:
     specs = [
         {
             "label": "bootstrap_positive_angle",
@@ -387,16 +394,17 @@ def _cartpole_payload() -> dict[str, Any]:
             "history_reset": False,
         },
     ]
-    return _record_steps(CARTPOLE_REL, specs)
+    return _record_steps(CARTPOLE_REL, specs, generated_from_commit=generated_from_commit)
 
 
-def _artifact_record(rel: str, *, case_file: str) -> dict[str, Any]:
+def _artifact_record(rel: str, *, case_file: str, role: str) -> dict[str, Any]:
     path = ROOT / rel
     raw = path.read_bytes()
     artifact = PolicyArtifact.read(path)
     return {
         "artifact": rel,
         "case_file": case_file,
+        "role": role,
         "bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "format_version": artifact.format_version,
@@ -409,38 +417,50 @@ def _artifact_record(rel: str, *, case_file: str) -> dict[str, Any]:
         "target_modes": sorted({a.target_mode for a in artifact.robot_runtime.actuators}),
         "timing": artifact.timing.to_json(),
         "checkpoint_tracked_in_repo": False,
+        "local_checkpoint_status": "unverified_outside_git",
     }
 
 
-def build_all() -> dict[str, dict[str, Any]]:
+def build_all(*, generated_from_commit: str) -> dict[str, dict[str, Any]]:
     manifest = {
-        "baseline_commit": BASELINE_COMMIT,
+        "oracle_source": "python_reference_ort_v2",
+        "ue_cpp_golden_recorded": False,
+        "generated_from_commit": generated_from_commit,
         "tolerance": {"atol": TOLERANCE, "rtol": TOLERANCE},
         "target_format_version": 3,
         "artifacts": [
-            _artifact_record(FLATWALK_REL, case_file="da_phantomx_flatwalk.json"),
-            _artifact_record(SMOOTH_REL, case_file="phantomx_continuous_smooth.json"),
-            _artifact_record(CARTPOLE_REL, case_file="cartpole_controller.json"),
+            _artifact_record(FLATWALK_REL, case_file="da_phantomx_flatwalk.json", role="shipped_phantomx_dt_phase"),
+            _artifact_record(SMOOTH_REL, case_file="phantomx_continuous_smooth.json", role="shipped_phantomx_no_dt"),
+            _artifact_record(
+                CARTPOLE_REL,
+                case_file="cartpole_controller.json",
+                role="minimal_single_actuator_position_fixture",
+            ),
         ],
     }
     return {
         "manifest.json": manifest,
-        "da_phantomx_flatwalk.json": _flatwalk_payload(),
-        "phantomx_continuous_smooth.json": _smooth_payload(),
-        "cartpole_controller.json": _cartpole_payload(),
+        "da_phantomx_flatwalk.json": _flatwalk_payload(generated_from_commit),
+        "phantomx_continuous_smooth.json": _smooth_payload(generated_from_commit),
+        "cartpole_controller.json": _cartpole_payload(generated_from_commit),
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Freeze or verify PR-0 deploy baseline golden corpus.")
+    parser = argparse.ArgumentParser(description="Freeze or verify PR-0 Python reference baseline golden corpus.")
     parser.add_argument(
         "--check", action="store_true", help="Fail if committed JSON files drift from current baseline."
     )
     args = parser.parse_args(argv)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    outputs = build_all()
     if args.check:
+        manifest_path = OUT / "manifest.json"
+        if not manifest_path.is_file():
+            raise SystemExit(f"missing manifest: {manifest_path}")
+        committed_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        recorded_commit = str(committed_manifest.get("generated_from_commit", ""))
+        outputs = build_all(generated_from_commit=recorded_commit)
         for name, payload in outputs.items():
             target = OUT / name
             expected_text = json.dumps(payload, indent=2) + "\n"
@@ -448,6 +468,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(f"baseline mismatch: {target}")
         return 0
 
+    head_sha = _git_head_sha()
+    outputs = build_all(generated_from_commit=head_sha)
     for name, payload in outputs.items():
         (OUT / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return 0

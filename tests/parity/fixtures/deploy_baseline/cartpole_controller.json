@@ -1,5 +1,7 @@
 {
-  "baseline_commit": "27e97f50aa35036cbb2f135342263b007f48c5c3",
+  "oracle_source": "python_reference_ort_v2",
+  "ue_cpp_golden_recorded": false,
+  "generated_from_commit": "3048228ad39d1bf2b215c8f2dbb116d7e5f3df59",
   "artifact": "tests/parity/cases/controller/cartpole_controller.onnx",
   "tolerance": 2e-05,
   "steps": [

@@ -53,6 +53,8 @@ def _quat_rotate_inverse_numpy(q_xyzw: np.ndarray, vec: np.ndarray) -> np.ndarra
 
 def test_baseline_manifest_matches_shipped_artifacts() -> None:
     manifest = _load_manifest()
+    assert manifest["oracle_source"] == "python_reference_ort_v2"
+    assert manifest["ue_cpp_golden_recorded"] is False
     artifacts = manifest["artifacts"]
     assert isinstance(artifacts, list) and len(artifacts) >= 3
 
@@ -73,6 +75,7 @@ def test_baseline_manifest_matches_shipped_artifacts() -> None:
         assert list(artifact.action_plan.command_fields) == list(entry["command_fields"])
         assert len(artifact.robot_runtime.actuators) == int(entry["actuator_count"])
         assert artifact.timing.to_json() == dict(entry["timing"])
+        assert entry["local_checkpoint_status"] == "unverified_outside_git"
         assert (_BASELINE_DIR / str(entry["case_file"])).is_file()
 
 
@@ -91,10 +94,20 @@ def test_frozen_multistep_golden_matches_reference_runner(case_file: str) -> Non
     runner = ReferencePolicyRunner(artifact)
     runner.reset()
 
+    assert payload["oracle_source"] == "python_reference_ort_v2"
     steps = payload["steps"]
     assert isinstance(steps, list) and len(steps) >= 4
+    prev_elapsed: float | None = None
 
     for idx, step in enumerate(steps):
+        if "episode_elapsed_s" in step:
+            elapsed = float(step["episode_elapsed_s"])
+            if prev_elapsed is not None and not bool(step["history_reset"]) and "control_frame_dt" in step:
+                expected_elapsed = prev_elapsed + float(step["control_frame_dt"])
+                assert math.isclose(elapsed, expected_elapsed, abs_tol=1e-9), (
+                    f"{case_file}[{idx}:{step['label']}]: elapsed {elapsed} != {expected_elapsed}"
+                )
+            prev_elapsed = elapsed
         result = runner.step(
             {k: torch.tensor([v], dtype=torch.float32) for k, v in step["raw_state"].items()},
             {k: torch.tensor([v], dtype=torch.float32) for k, v in step["commands"].items()},
