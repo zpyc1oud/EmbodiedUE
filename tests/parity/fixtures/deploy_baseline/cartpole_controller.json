@@ -1,7 +1,7 @@
 {
   "oracle_source": "python_reference_ort_v2",
   "ue_cpp_golden_recorded": false,
-  "generated_from_commit": "1dc69bbf05897cd31cc359bbb8c2a7394cafe6e1",
+  "generated_from_commit": "01ef21a4297e3314c54c97a020281aec12ab4b63",
   "artifact": "tests/parity/cases/controller/cartpole_controller.onnx",
   "raw_state_fields": [
     {
@@ -31,6 +31,11 @@
         ]
       },
       "history_reset": true,
+      "expected_observation": [
+        0.11999999731779099,
+        0.07999999821186066,
+        0.25
+      ],
       "expected_action": [
         0.11999999731779099
       ],
@@ -54,6 +59,11 @@
         ]
       },
       "history_reset": false,
+      "expected_observation": [
+        -0.18000000715255737,
+        -0.14000000059604645,
+        -0.30000001192092896
+      ],
       "expected_action": [
         -0.18000000715255737
       ],
@@ -77,6 +87,11 @@
         ]
       },
       "history_reset": true,
+      "expected_observation": [
+        0.44999998807907104,
+        0.2199999988079071,
+        0.800000011920929
+      ],
       "expected_action": [
         0.44999998807907104
       ],
@@ -100,6 +115,11 @@
         ]
       },
       "history_reset": false,
+      "expected_observation": [
+        0.009999999776482582,
+        -0.019999999552965164,
+        0.0
+      ],
       "expected_action": [
         0.009999999776482582
       ],

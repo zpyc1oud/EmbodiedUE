@@ -158,6 +158,32 @@ namespace
 					OutError,
 					FString::Printf(TEXT("SetInputTensorShapes failed for frame width %d"), InWidth));
 			}
+			const TConstArrayView<UE::NNE::FTensorShape> ResolvedOutputs = ModelInstance->GetOutputTensorShapes();
+			if (ResolvedOutputs.Num() != 2)
+			{
+				Reset();
+				return PolicyNetworkFail(
+					OutError,
+					FString::Printf(TEXT("resolved output tensor count %d != 2"), ResolvedOutputs.Num()));
+			}
+			for (int32 OutIdx = 0; OutIdx < 2; ++OutIdx)
+			{
+				const UE::NNE::FTensorShape& ResolvedShape = ResolvedOutputs[OutIdx];
+				const TConstArrayView<uint32> ResolvedDims = ResolvedShape.GetData();
+				if (ResolvedDims.Num() != 2
+					|| ResolvedDims[0] != 1u
+					|| ResolvedDims[1] != static_cast<uint32>(OutWidths[OutIdx])
+					|| ResolvedShape.Volume() != static_cast<uint64>(OutWidths[OutIdx]))
+				{
+					Reset();
+					return PolicyNetworkFail(
+						OutError,
+						FString::Printf(
+							TEXT("resolved output tensor '%s' shape disagrees with expected [1, %d] float32 buffer"),
+							*OutputDescs[OutIdx].GetName(),
+							OutWidths[OutIdx]));
+				}
+			}
 			PolicyActionOutIdx = ActionIdx;
 			ActuatorTargetsOutIdx = TargetsIdx;
 			CachedInputWidth = InWidth;
@@ -227,11 +253,18 @@ namespace
 	private:
 		static int32 FeatureWidthFromDesc(const UE::NNE::FTensorDesc& Desc, FString& OutError)
 		{
-			const TConstArrayView<int32> Dims = Desc.GetShape().GetData();
-			if (Dims.Num() != 2 || Dims[1] <= 0)
+			if (Desc.GetDataType() != ENNETensorDataType::Float)
 			{
 				OutError = FString::Printf(
-					TEXT("model tensor '%s' must have rank 2 with a concrete positive feature dimension"),
+					TEXT("model tensor '%s' must have float32 element type"),
+					*Desc.GetName());
+				return 0;
+			}
+			const TConstArrayView<int32> Dims = Desc.GetShape().GetData();
+			if (Dims.Num() != 2 || Dims[0] != 1 || Dims[1] <= 0)
+			{
+				OutError = FString::Printf(
+					TEXT("model tensor '%s' must have concrete shape [1, width] with width > 0"),
 					*Desc.GetName());
 				return 0;
 			}

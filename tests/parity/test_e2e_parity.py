@@ -262,3 +262,48 @@ def test_e2e_effort_mode_and_rough_heightmap_input_contract_roundtrip() -> None:
     )
     expected_target = np.clip(out["action"].numpy(), -1.0, 1.0) * 12.5
     np.testing.assert_allclose(out["actuator_targets"].numpy(), expected_target, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("mutate_kind",),
+    [
+        ("output_int32",),
+        ("output_batch2",),
+        ("input_int32",),
+        ("input_batch2",),
+    ],
+)
+def test_e2e_rejects_invalid_onnx_abi(mutate_kind: str) -> None:
+    artifact = PolicyArtifact.read(_REPO / "tests/parity/cases/artifact/tiny_mlp.onnx")
+    model = onnx.load_from_string(artifact.onnx)
+    if mutate_kind == "output_int32":
+        model.graph.output[0].type.tensor_type.elem_type = TensorProto.INT32
+    elif mutate_kind == "output_batch2":
+        model.graph.output[0].type.tensor_type.shape.dim[0].dim_value = 2
+    elif mutate_kind == "input_int32":
+        model.graph.input[0].type.tensor_type.elem_type = TensorProto.INT32
+    elif mutate_kind == "input_batch2":
+        model.graph.input[0].type.tensor_type.shape.dim[0].dim_value = 2
+    with pytest.raises(ConfigError) as exc_info:
+        PolicyArtifact.from_bytes(model.SerializeToString())
+    assert exc_info.value.code == "ARTIFACT_ONNX_INVALID"
+
+
+def test_e2e_rejects_frame_layout_phase_frequency_drift() -> None:
+    artifact = PolicyArtifact.read(
+        _REPO / "engine/Plugins/UERLEngine/Content/Samples/PhantomX/DA_PhantomX_FlatWalk.onnx"
+    )
+    model = onnx.load_from_string(artifact.onnx)
+    for prop in model.metadata_props:
+        if prop.key == "kinegen.policy":
+            meta = json.loads(prop.value)
+            mutated = False
+            for slot in meta["frame_layout"]:
+                if slot["kind"] == "phase_clock":
+                    slot["frequency_hz"] = float(slot["frequency_hz"]) + 1.0
+                    mutated = True
+            assert mutated
+            prop.value = json.dumps(meta)
+    with pytest.raises(ConfigError) as exc_info:
+        PolicyArtifact.from_bytes(model.SerializeToString())
+    assert exc_info.value.code == "ARTIFACT_OBS_WIDTH_MISMATCH"

@@ -43,6 +43,7 @@ from .e2e_graph import (
     E2E_POLICY_ACTION_OUTPUT,
     FrameSlot,
     OutputColumn,
+    build_frame_layout,
 )
 from .schema import (
     ArtifactMetadata as ArtifactMetadata,
@@ -424,6 +425,14 @@ class PolicyArtifact:
         if tuple(state_fields) != self.observation_plan.state_requirements:
             raise ConfigError(
                 "frame_layout state fields must match observation_plan.state_requirements in order",
+                code="ARTIFACT_OBS_WIDTH_MISMATCH",
+                path="frame_layout",
+            )
+        channel_units = {channel.name: channel.units for channel in self.control_interface.channels}
+        expected_frame_layout = build_frame_layout(self.observation_plan, self.action_plan, channel_units)
+        if self.frame_layout != expected_frame_layout:
+            raise ConfigError(
+                "frame_layout disagrees with observation_plan, action_plan, or control_interface",
                 code="ARTIFACT_OBS_WIDTH_MISMATCH",
                 path="frame_layout",
             )

@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 import onnx
-from onnx import ModelProto
+from onnx import ModelProto, TensorProto
 
 from kinegen.errors import ConfigError
 
@@ -32,14 +32,27 @@ def _feature_dim(value_infos: Any, *, path: str) -> int:
             code="ARTIFACT_ONNX_INVALID",
             path=path,
         )
-    dims = list(value_infos[0].type.tensor_type.shape.dim)
-    if not dims:
+    tensor_type = value_infos[0].type.tensor_type
+    if tensor_type.elem_type != TensorProto.FLOAT:
         raise ConfigError(
-            f"ONNX {path} has empty shape",
+            f"ONNX {path} must have float32 element type (got elem_type={tensor_type.elem_type})",
             code="ARTIFACT_ONNX_INVALID",
             path=path,
         )
-    feature = dims[-1]
+    dims = list(tensor_type.shape.dim)
+    if len(dims) != 2:
+        raise ConfigError(
+            f"ONNX {path} must have rank 2 [1, width], got rank {len(dims)}",
+            code="ARTIFACT_ONNX_INVALID",
+            path=path,
+        )
+    batch, feature = dims[0], dims[1]
+    if batch.dim_value != 1:
+        raise ConfigError(
+            f"ONNX {path} batch dimension must be 1, got dim_value={batch.dim_value} dim_param={batch.dim_param!r}",
+            code="ARTIFACT_ONNX_INVALID",
+            path=path,
+        )
     if feature.dim_value <= 0:
         raise ConfigError(
             f"ONNX {path} feature dim is not a positive static value",

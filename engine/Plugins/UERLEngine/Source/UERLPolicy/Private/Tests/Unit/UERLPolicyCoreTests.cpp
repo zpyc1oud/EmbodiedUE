@@ -511,7 +511,7 @@ bool FUERLPolicyCoreEndToEndStepTest::RunTest(const FString& Parameters)
 		TestFalse(
 			TEXT("NaN observation rejected before network inference"),
 			Core.Evaluate(NaNCommands, 0.02, 0.0, false, UnusedDiag, InferenceMs, NaNObsErr));
-		TestTrue(TEXT("NaN observation error mentions observation"), NaNObsErr.Contains(TEXT("observation")));
+		TestTrue(TEXT("NaN command error mentions not finite"), NaNObsErr.Contains(TEXT("not finite")));
 		TestEqual(TEXT("Network.Evaluate not called on NaN observation"), InferenceMs, 0.0);
 	}
 

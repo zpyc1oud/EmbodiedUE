@@ -19,6 +19,7 @@ from tests.parity.helpers import flatten_command_targets
 _REPO = Path(__file__).resolve().parents[2]
 _BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "deploy_baseline"
 _MANIFEST_PATH = _BASELINE_DIR / "manifest.json"
+_CURRENT_ARTIFACTS_PATH = _BASELINE_DIR / "current_artifacts.json"
 
 
 def _load_manifest() -> dict[str, Any]:
@@ -40,6 +41,8 @@ def _assert_close_vector(
     arr_expected = np.asarray(expected, dtype=np.float32)
     if not np.all(np.isfinite(arr_actual)):
         raise AssertionError(f"{label}: non-finite values in actual output")
+    if not np.all(np.isfinite(arr_expected)):
+        raise AssertionError(f"{label}: non-finite values in expected golden")
     np.testing.assert_allclose(arr_actual, arr_expected, atol=atol, rtol=rtol, err_msg=label)
 
 
@@ -53,6 +56,9 @@ def _quat_rotate_inverse_numpy(q_xyzw: np.ndarray, vec: np.ndarray) -> np.ndarra
 
 def test_baseline_manifest_matches_shipped_artifacts() -> None:
     manifest = _load_manifest()
+    current_manifest: dict[str, Any] = json.loads(_CURRENT_ARTIFACTS_PATH.read_text(encoding="utf-8"))
+    current_by_rel = {str(item["artifact"]): item for item in current_manifest["artifacts"]}
+
     assert manifest["oracle_source"] == "python_reference_ort_v2"
     assert manifest["ue_cpp_golden_recorded"] is False
     artifacts = manifest["artifacts"]
@@ -63,11 +69,16 @@ def test_baseline_manifest_matches_shipped_artifacts() -> None:
         path = _REPO / rel
         assert path.is_file(), f"missing baseline artifact: {rel}"
         raw = path.read_bytes()
-        assert len(raw) == int(entry["bytes"]), f"{rel}: byte size drift"
-        assert hashlib.sha256(raw).hexdigest() == str(entry["sha256"]), f"{rel}: sha256 drift"
+        current_entry = current_by_rel[rel]
+        assert len(raw) == int(current_entry["bytes"]), f"{rel}: current E2E byte size drift"
+        assert hashlib.sha256(raw).hexdigest() == str(current_entry["sha256"]), f"{rel}: current E2E sha256 drift"
+        assert str(entry["sha256"]) != str(current_entry["sha256"]), (
+            f"{rel}: frozen legacy manifest hash should remain distinct from E2E hash"
+        )
 
         artifact = PolicyArtifact.read(path)
         assert artifact.frame_layout and artifact.output_layout
+        assert sum(slot.width for slot in artifact.frame_layout) == int(current_entry["frame_width"])
         assert artifact.task_id == str(entry["task_id"])
         assert artifact.robot_id == str(entry["robot_id"])
         assert dict(artifact.observation_plan.group_widths) == dict(entry["obs_width"])

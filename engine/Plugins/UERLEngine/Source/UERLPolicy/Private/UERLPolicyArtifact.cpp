@@ -904,6 +904,73 @@ namespace
 		{
 			return ArtifactFail(OutError, TEXT("frame_layout state fields must match observation_plan.state_requirements in order"));
 		}
+		TArray<FName> ExpectedCommands;
+		bool bPlanHasPrevAction = false;
+		bool bPlanHasControlDt = false;
+		TMap<FName, double> ExpectedPhaseFreqs;
+		for (const FUERLPlanOp& Op : ObsPlan.Ops)
+		{
+			if (Op.Op == FName(TEXT("command")))
+			{
+				if (const FString* Ch = Op.Params.Strings.Find(FName(TEXT("channel"))))
+				{
+					ExpectedCommands.AddUnique(FName(**Ch));
+				}
+			}
+			else if (Op.Op == FName(TEXT("previous_action")))
+			{
+				bPlanHasPrevAction = true;
+			}
+			else if (Op.Op == FName(TEXT("control_frame_dt")))
+			{
+				bPlanHasControlDt = true;
+			}
+			else if (Op.Op == FName(TEXT("phase_clock")))
+			{
+				const double* FreqPtr = Op.Params.Scalars.Find(FName(TEXT("frequency_hz")));
+				const double Freq = (FreqPtr != nullptr) ? *FreqPtr : 1.0;
+				ExpectedPhaseFreqs.Add(Op.Output, Freq);
+			}
+		}
+		TArray<FName> SeenCommands;
+		bool bLayoutHasPrevAction = false;
+		bool bLayoutHasControlDt = false;
+		int32 SeenPhaseSlots = 0;
+		for (const FUERLFrameSlot& Slot : OutSlots)
+		{
+			if (Slot.Kind == EUERLFrameSlotKind::Command)
+			{
+				SeenCommands.Add(Slot.Source);
+			}
+			else if (Slot.Kind == EUERLFrameSlotKind::PreviousAction)
+			{
+				bLayoutHasPrevAction = true;
+			}
+			else if (Slot.Kind == EUERLFrameSlotKind::ControlFrameDt)
+			{
+				bLayoutHasControlDt = true;
+			}
+			else if (Slot.Kind == EUERLFrameSlotKind::PhaseClock)
+			{
+				const double* ExpectedFreq = ExpectedPhaseFreqs.Find(Slot.Source);
+				if (ExpectedFreq == nullptr || !FMath::IsNearlyEqual(Slot.FrequencyHz, *ExpectedFreq, 1e-9))
+				{
+					return ArtifactFail(
+						OutError,
+						FString::Printf(
+							TEXT("frame_layout phase_clock '%s' frequency_hz disagrees with observation_plan"),
+							*Slot.Source.ToString()));
+				}
+				++SeenPhaseSlots;
+			}
+		}
+		if (SeenCommands != ExpectedCommands
+			|| bLayoutHasPrevAction != bPlanHasPrevAction
+			|| bLayoutHasControlDt != bPlanHasControlDt
+			|| SeenPhaseSlots != ExpectedPhaseFreqs.Num())
+		{
+			return ArtifactFail(OutError, TEXT("frame_layout slots disagree with observation_plan"));
+		}
 		OutFrameWidth = ExpectedOffset;
 		return true;
 	}
@@ -952,7 +1019,7 @@ namespace
 				return ArtifactFail(OutError, FString::Printf(TEXT("output_layout[%d] has invalid fields"), Idx));
 			}
 			const FUERLPolicyRobotRuntimeActuator& Act = Runtime.Actuators[Idx];
-			if (IndexVal != Idx || FName(*JointStr) != Act.Joint || FName(*ModeStr) != Act.TargetMode || FName(*UnitStr) != Act.Unit)
+			if (IndexVal != Idx || FName(*JointStr) != Act.JointName || ModeStr != Act.TargetMode || UnitStr != Act.Unit)
 			{
 				return ArtifactFail(OutError, FString::Printf(TEXT("output_layout[%d] disagrees with robot_runtime.actuators[%d]"), Idx, Idx));
 			}

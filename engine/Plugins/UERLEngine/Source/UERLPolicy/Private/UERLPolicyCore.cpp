@@ -127,7 +127,7 @@ bool FUERLPolicyCore::Evaluate(
 	double& InOutInferenceMs,
 	FString& OutError)
 {
-	if (!ValidateUERLFiniteValues(RawState, TEXT("raw state"), OutError))
+	if (!ValidateUERLFiniteValues(RawState, TEXT("raw_state"), OutError))
 	{
 		return false;
 	}

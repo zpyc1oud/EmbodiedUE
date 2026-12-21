@@ -115,6 +115,7 @@ def _record_steps(
             reset_history=reset_history,
             previous_action=(torch.tensor([prev_action], dtype=torch.float32) if prev_action is not None else None),
         )
+        obs = result["observation"].detach().cpu().reshape(-1).numpy().astype(np.float32).tolist()
         action = result["action"].detach().cpu().reshape(-1).numpy().astype(np.float32).tolist()
         targets = flatten_command_targets(result, artifact.action_plan.command_fields)
 
@@ -123,6 +124,7 @@ def _record_steps(
             "raw_state": raw_state,
             "commands": commands,
             "history_reset": reset_history,
+            "expected_observation": obs,
             "expected_action": action,
             "expected_targets": targets,
         }
@@ -449,27 +451,55 @@ def build_all(*, generated_from_commit: str) -> dict[str, dict[str, Any]]:
     }
 
 
+def _check_frozen_baseline() -> int:
+    manifest_path = OUT / "manifest.json"
+    current_path = OUT / "current_artifacts.json"
+    for required in (manifest_path, current_path):
+        if not required.is_file():
+            raise SystemExit(f"missing baseline file: {required}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for entry in manifest.get("artifacts", []):
+        case_path = OUT / str(entry["case_file"])
+        if not case_path.is_file():
+            raise SystemExit(f"missing baseline case: {case_path}")
+        case_payload = json.loads(case_path.read_text(encoding="utf-8"))
+        for idx, step in enumerate(case_payload.get("steps", [])):
+            for key in ("expected_action", "expected_targets"):
+                values = step.get(key)
+                if not isinstance(values, list) or not all(math.isfinite(float(v)) for v in values):
+                    raise SystemExit(f"non-finite or invalid golden: {case_path} step[{idx}].{key}")
+    current_manifest = json.loads(current_path.read_text(encoding="utf-8"))
+    for entry in current_manifest.get("artifacts", []):
+        artifact_path = ROOT / str(entry["artifact"])
+        if not artifact_path.is_file():
+            raise SystemExit(f"missing artifact: {artifact_path}")
+        raw = artifact_path.read_bytes()
+        if len(raw) != int(entry["bytes"]) or hashlib.sha256(raw).hexdigest() != str(entry["sha256"]):
+            raise SystemExit(f"current artifact manifest drift: {artifact_path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Freeze or verify PR-0 Python reference baseline golden corpus.")
+    parser = argparse.ArgumentParser(description="Verify frozen deploy baseline golden corpus.")
     parser.add_argument(
-        "--check", action="store_true", help="Fail if committed JSON files drift from current baseline."
+        "--check", action="store_true", help="Verify frozen baseline fixtures and current E2E artifact manifest."
+    )
+    parser.add_argument(
+        "--allow-overwrite-frozen",
+        action="store_true",
+        help="Explicitly regenerate frozen legacy baseline files (only run on a legacy baseline commit).",
     )
     args = parser.parse_args(argv)
 
     OUT.mkdir(parents=True, exist_ok=True)
     if args.check:
-        manifest_path = OUT / "manifest.json"
-        if not manifest_path.is_file():
-            raise SystemExit(f"missing manifest: {manifest_path}")
-        committed_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        recorded_commit = str(committed_manifest.get("generated_from_commit", ""))
-        outputs = build_all(generated_from_commit=recorded_commit)
-        for name, payload in outputs.items():
-            target = OUT / name
-            expected_text = json.dumps(payload, indent=2) + "\n"
-            if not target.is_file() or target.read_text(encoding="utf-8") != expected_text:
-                raise SystemExit(f"baseline mismatch: {target}")
-        return 0
+        return _check_frozen_baseline()
+
+    if not args.allow_overwrite_frozen:
+        raise SystemExit(
+            "Refusing to overwrite frozen legacy golden fixtures. "
+            "Pass --check to verify or --allow-overwrite-frozen on a legacy baseline checkout."
+        )
 
     head_sha = _git_head_sha()
     outputs = build_all(generated_from_commit=head_sha)

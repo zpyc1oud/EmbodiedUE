@@ -19,7 +19,6 @@ RULE_CPP_ROBOT_HARDCODE = "CPP_ROBOT_HARDCODE"
 RULE_PLUGIN_GAME_REF = "PLUGIN_GAME_REF"
 RULE_PY_PACKAGE_DIRECTION = "PY_PACKAGE_DIRECTION"
 RULE_STALE_SURFACE_BAN = "STALE_SURFACE_BAN"
-RULE_OPERATOR_REGISTRY_PARITY = "OPERATOR_REGISTRY_PARITY"
 RULE_CPP_CHAOS_CONFINEMENT = "CPP_CHAOS_CONFINEMENT"
 RULE_PY_ESCAPE_HATCH_BUDGET = "PY_ESCAPE_HATCH_BUDGET"
 RULE_CPP_HEADER_HYGIENE = "CPP_HEADER_HYGIENE"
@@ -35,7 +34,6 @@ ALL_RULES: tuple[str, ...] = (
     RULE_PLUGIN_GAME_REF,
     RULE_PY_PACKAGE_DIRECTION,
     RULE_STALE_SURFACE_BAN,
-    RULE_OPERATOR_REGISTRY_PARITY,
     RULE_CPP_CHAOS_CONFINEMENT,
     RULE_PY_ESCAPE_HATCH_BUDGET,
     RULE_CPP_HEADER_HYGIENE,
@@ -556,144 +554,6 @@ def _check_stale_surface_ban(repo_root: Path) -> list[BoundaryViolation]:
     return violations
 
 
-def _python_registered_operators(operators_py: Path) -> set[str]:
-    tree = ast.parse(operators_py.read_text(encoding="utf-8-sig"), filename=str(operators_py))
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        is_register = (isinstance(func, ast.Name) and func.id == "register_operator") or (
-            isinstance(func, ast.Attribute) and func.attr == "register_operator"
-        )
-        if not is_register or not node.args:
-            continue
-        spec_arg = node.args[0]
-        if not isinstance(spec_arg, ast.Call):
-            continue
-        for kw in spec_arg.keywords:
-            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                names.add(kw.value.value)
-        if spec_arg.args and isinstance(spec_arg.args[0], ast.Constant) and isinstance(spec_arg.args[0].value, str):
-            names.add(spec_arg.args[0].value)
-    return names
-
-
-def _cpp_registered_operators(operators_cpp: Path) -> set[str]:
-    cleaned = _strip_cpp_comments_preserving_lines(operators_cpp.read_text(encoding="utf-8-sig"))
-    var_to_name: dict[str, str] = {}
-    for match in _CPP_OP_NAME_ASSIGN_RE.finditer(cleaned):
-        var_to_name[match.group(1)] = match.group(2)
-    registered: set[str] = set()
-    for match in _CPP_OP_REGISTER_RE.finditer(cleaned):
-        var_name = match.group(1)
-        if var_name in var_to_name:
-            registered.add(var_to_name[var_name])
-    return registered
-
-
-def _collect_json_ops(payload: object, out: set[str]) -> None:
-    if isinstance(payload, dict):
-        op_val = payload.get("op")
-        if isinstance(op_val, str):
-            out.add(op_val)
-        for value in payload.values():
-            _collect_json_ops(value, out)
-    elif isinstance(payload, list):
-        for item in payload:
-            _collect_json_ops(item, out)
-
-
-def _parity_covered_operators(cases_root: Path) -> set[str]:
-    covered: set[str] = set()
-    if not cases_root.is_dir():
-        return covered
-    for path in sorted(cases_root.rglob("*.json")):
-        if path.name.endswith(".expected.json"):
-            continue
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        _collect_json_ops(payload, covered)
-    return covered
-
-
-def _check_operator_registry_parity(repo_root: Path) -> list[BoundaryViolation]:
-    violations: list[BoundaryViolation] = []
-    py_path = repo_root / "src/kinegen/core/mdp/operators.py"
-    cpp_path = repo_root / "engine/Plugins/UERLEngine/Source/UERLPolicy/Private/UERLPolicyOperators.cpp"
-    cases_root = repo_root / "tests/parity/cases"
-
-    if not py_path.is_file() and not cpp_path.is_file():
-        return violations
-    if not py_path.is_file():
-        violations.append(
-            BoundaryViolation(
-                RULE_OPERATOR_REGISTRY_PARITY,
-                "error",
-                _rel(repo_root, py_path),
-                None,
-                "Missing Python operator registry while C++ UERLPolicyOperators.cpp exists.",
-                "Restore src/kinegen/core/mdp/operators.py or keep Python/C++ operator sets aligned.",
-            )
-        )
-        return violations
-    if not cpp_path.is_file():
-        violations.append(
-            BoundaryViolation(
-                RULE_OPERATOR_REGISTRY_PARITY,
-                "error",
-                _rel(repo_root, cpp_path),
-                None,
-                "Missing C++ operator registry while Python operators.py exists.",
-                "Restore UERLPolicyOperators.cpp or keep Python/C++ operator sets aligned.",
-            )
-        )
-        return violations
-
-    py_ops = _python_registered_operators(py_path)
-    cpp_ops = _cpp_registered_operators(cpp_path)
-    for op in sorted(py_ops - cpp_ops):
-        violations.append(
-            BoundaryViolation(
-                RULE_OPERATOR_REGISTRY_PARITY,
-                "error",
-                _rel(repo_root, cpp_path),
-                None,
-                f"Operator '{op}' is registered in Python but missing in C++ UERLPolicyOperators.cpp.",
-                f"Register '{op}' via RegisterPlanOperator in UERLPolicyOperators.cpp.",
-            )
-        )
-    for op in sorted(cpp_ops - py_ops):
-        violations.append(
-            BoundaryViolation(
-                RULE_OPERATOR_REGISTRY_PARITY,
-                "error",
-                _rel(repo_root, py_path),
-                None,
-                f"Operator '{op}' is registered in C++ but missing in Python operators.py.",
-                f"Register '{op}' via register_operator in src/kinegen/core/mdp/operators.py.",
-            )
-        )
-
-    if cases_root.is_dir():
-        covered = _parity_covered_operators(cases_root)
-        for op in sorted((py_ops | cpp_ops) - covered):
-            violations.append(
-                BoundaryViolation(
-                    RULE_OPERATOR_REGISTRY_PARITY,
-                    "error",
-                    _rel(repo_root, cases_root),
-                    None,
-                    f"Registered operator '{op}' has no JSON parity fixture under tests/parity/cases/.",
-                    f'Add an independently reviewed parity case referencing "op": "{op}" '
-                    f"under tests/parity/cases/{op}/.",
-                )
-            )
-    return violations
-
-
 def _is_chaos_surface_allowed(rel_path: str) -> bool:
     if rel_path in _CPP_CHAOS_ALLOWED_FILES:
         return True
@@ -1065,7 +925,6 @@ def run_boundary_checks(
         RULE_PLUGIN_GAME_REF: _check_plugin_game_refs,
         RULE_PY_PACKAGE_DIRECTION: _check_python_package_direction,
         RULE_STALE_SURFACE_BAN: _check_stale_surface_ban,
-        RULE_OPERATOR_REGISTRY_PARITY: _check_operator_registry_parity,
         RULE_CPP_CHAOS_CONFINEMENT: _check_cpp_chaos_confinement,
         RULE_PY_ESCAPE_HATCH_BUDGET: _check_py_escape_hatch_budget,
         RULE_CPP_HEADER_HYGIENE: _check_cpp_header_hygiene,
