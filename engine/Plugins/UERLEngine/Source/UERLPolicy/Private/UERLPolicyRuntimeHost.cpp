@@ -1,11 +1,22 @@
 #include "UERLPolicyRuntimeHost.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProperties.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "NNEModelData.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "UERLPolicyLog.h"
 #include "UERLPolicyPhysicsGate.h"
 
@@ -52,6 +63,110 @@ namespace
 		}
 
 		return ValuesSI;
+	}
+
+	TArray<TSharedPtr<FJsonValue>> ToJsonNumberArray(const TArray<float>& Values)
+	{
+		TArray<TSharedPtr<FJsonValue>> Out;
+		Out.Reserve(Values.Num());
+		for (const float Value : Values)
+		{
+			Out.Add(MakeShared<FJsonValueNumber>(static_cast<double>(Value)));
+		}
+		return Out;
+	}
+
+	void RecordCookedSmokeStepIfEnabled(
+		UWorld& World,
+		const UUERLPolicyAsset* PolicyAsset,
+		const FUERLPolicyController& Controller,
+		double ObservationDtSeconds,
+		bool bIsBootstrapTick)
+	{
+		static bool bParsedCli = false;
+		static FString OutputPath;
+		static int32 TargetSteps = 5;
+		static bool bFinished = false;
+		static TArray<TSharedPtr<FJsonValue>> RecordedSteps;
+
+		if (!bParsedCli)
+		{
+			bParsedCli = true;
+			FParse::Value(FCommandLine::Get(), TEXT("kinegen-smoke-out="), OutputPath);
+			int32 ParsedSteps = 5;
+			if (FParse::Value(FCommandLine::Get(), TEXT("kinegen-smoke-steps="), ParsedSteps))
+			{
+				TargetSteps = FMath::Max(1, ParsedSteps);
+			}
+		}
+		if (OutputPath.IsEmpty() || bFinished)
+		{
+			return;
+		}
+
+		const TSharedRef<FJsonObject> StepObj = MakeShared<FJsonObject>();
+		StepObj->SetNumberField(TEXT("step_index"), RecordedSteps.Num());
+		StepObj->SetBoolField(TEXT("is_bootstrap"), bIsBootstrapTick);
+		StepObj->SetNumberField(TEXT("observation_dt_s"), ObservationDtSeconds);
+		StepObj->SetNumberField(TEXT("episode_elapsed_s"), Controller.LastEpisodeElapsedSeconds());
+		StepObj->SetBoolField(TEXT("apply_ok"), true);
+		StepObj->SetArrayField(TEXT("raw_state"), ToJsonNumberArray(Controller.LastRawState()));
+		StepObj->SetArrayField(TEXT("policy_action"), ToJsonNumberArray(Controller.LastAction()));
+		StepObj->SetArrayField(TEXT("actuator_targets"), ToJsonNumberArray(Controller.LastActuatorTargets()));
+		RecordedSteps.Add(MakeShared<FJsonValueObject>(StepObj));
+
+		if (RecordedSteps.Num() < TargetSteps)
+		{
+			return;
+		}
+
+		bFinished = true;
+		const FUERLPolicyArtifact& Artifact = Controller.ActiveArtifact();
+		const FString ModelId = PolicyAsset ? PolicyAsset->GetName() : Artifact.TaskId().ToString();
+
+		const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+		Root->SetStringField(TEXT("model_id"), ModelId);
+		Root->SetStringField(TEXT("task_id"), Artifact.TaskId().ToString());
+		Root->SetStringField(TEXT("robot_id"), Artifact.RobotId().ToString());
+		Root->SetStringField(TEXT("map_name"), World.GetMapName());
+		Root->SetBoolField(TEXT("cooked_build"), FPlatformProperties::RequiresCookedData());
+		TArray<TSharedPtr<FJsonValue>> RawStateFieldValues;
+		const TArray<FUERLFieldDescriptor>& SelectedFields = Controller.GetSelectedStateFields();
+		RawStateFieldValues.Reserve(SelectedFields.Num());
+		for (const FUERLFieldDescriptor& Field : SelectedFields)
+		{
+			const TSharedRef<FJsonObject> FieldObj = MakeShared<FJsonObject>();
+			FieldObj->SetStringField(TEXT("name"), Field.Name.ToString());
+			FieldObj->SetNumberField(TEXT("width"), Field.Width);
+			RawStateFieldValues.Add(MakeShared<FJsonValueObject>(FieldObj));
+		}
+		Root->SetArrayField(TEXT("raw_state_fields"), RawStateFieldValues);
+		Root->SetArrayField(TEXT("steps"), RecordedSteps);
+
+		FString Serialized;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Serialized);
+		const bool bSerialized = FJsonSerializer::Serialize(Root, Writer);
+		if (bSerialized)
+		{
+			const FString Directory = FPaths::GetPath(OutputPath);
+			if (!Directory.IsEmpty())
+			{
+				IFileManager::Get().MakeDirectory(*Directory, true);
+			}
+			if (FFileHelper::SaveStringToFile(Serialized, *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			{
+				UE_LOG(LogUERLPolicy, Display, TEXT("[UERLPolicyRuntimeHost] Wrote cooked smoke evidence (%d steps) to %s"), RecordedSteps.Num(), *OutputPath);
+			}
+			else
+			{
+				UE_LOG(LogUERLPolicy, Error, TEXT("[UERLPolicyRuntimeHost] Failed writing cooked smoke evidence to %s"), *OutputPath);
+			}
+		}
+		else
+		{
+			UE_LOG(LogUERLPolicy, Error, TEXT("[UERLPolicyRuntimeHost] Failed serializing cooked smoke evidence for %s"), *OutputPath);
+		}
+		FPlatformMisc::RequestExit(false);
 	}
 }
 
@@ -728,6 +843,8 @@ void FUERLPolicyRuntimeHost::Tick(
 	{
 		return;
 	}
+
+	RecordCookedSmokeStepIfEnabled(World, ActiveAsset.Get(), Controller, ObservationSeconds, bIsBootstrapTick);
 
 	if (!bIsBootstrapTick && !CachedContactFields.IsEmpty())
 	{

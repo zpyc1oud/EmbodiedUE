@@ -114,6 +114,7 @@ public:
 	FName GetRootBodyName() const { return Robot.GetRootBodyName(); }
 	bool IsFixedBase() const { return Robot.IsFixedBase(); }
 	double LastInferenceTimeMs() const { return LastInferenceMilliseconds; }
+	double LastEpisodeElapsedSeconds() const { return EpisodeElapsedSeconds; }
 
 	const TArray<FUERLFieldDescriptor>& GetSelectedStateFields() const;
 	const TArray<float>& LastRawState() const;

@@ -1,0 +1,131 @@
+{
+  "oracle_source": "python_reference_ort_v2",
+  "ue_cpp_golden_recorded": false,
+  "generated_from_commit": "01ef21a4297e3314c54c97a020281aec12ab4b63",
+  "artifact": "tests/parity/cases/controller/cartpole_controller.onnx",
+  "raw_state_fields": [
+    {
+      "name": "robot.joint.cart.joint_position",
+      "width": 1
+    },
+    {
+      "name": "robot.joint.pole.joint_position",
+      "width": 1
+    }
+  ],
+  "tolerance": 2e-05,
+  "steps": [
+    {
+      "label": "bootstrap_positive_angle",
+      "raw_state": {
+        "robot.joint.cart.joint_position": [
+          0.12
+        ],
+        "robot.joint.pole.joint_position": [
+          0.08
+        ]
+      },
+      "commands": {
+        "velocity": [
+          0.25
+        ]
+      },
+      "history_reset": true,
+      "expected_observation": [
+        0.11999999731779099,
+        0.07999999821186066,
+        0.25
+      ],
+      "expected_action": [
+        0.11999999731779099
+      ],
+      "expected_targets": [
+        0.11999999731779099
+      ]
+    },
+    {
+      "label": "negative_angle",
+      "raw_state": {
+        "robot.joint.cart.joint_position": [
+          -0.18
+        ],
+        "robot.joint.pole.joint_position": [
+          -0.14
+        ]
+      },
+      "commands": {
+        "velocity": [
+          -0.3
+        ]
+      },
+      "history_reset": false,
+      "expected_observation": [
+        -0.18000000715255737,
+        -0.14000000059604645,
+        -0.30000001192092896
+      ],
+      "expected_action": [
+        -0.18000000715255737
+      ],
+      "expected_targets": [
+        -0.18000000715255737
+      ]
+    },
+    {
+      "label": "reset_extreme_command",
+      "raw_state": {
+        "robot.joint.cart.joint_position": [
+          0.45
+        ],
+        "robot.joint.pole.joint_position": [
+          0.22
+        ]
+      },
+      "commands": {
+        "velocity": [
+          0.8
+        ]
+      },
+      "history_reset": true,
+      "expected_observation": [
+        0.44999998807907104,
+        0.2199999988079071,
+        0.800000011920929
+      ],
+      "expected_action": [
+        0.44999998807907104
+      ],
+      "expected_targets": [
+        0.44999998807907104
+      ]
+    },
+    {
+      "label": "near_zero",
+      "raw_state": {
+        "robot.joint.cart.joint_position": [
+          0.01
+        ],
+        "robot.joint.pole.joint_position": [
+          -0.02
+        ]
+      },
+      "commands": {
+        "velocity": [
+          0.0
+        ]
+      },
+      "history_reset": false,
+      "expected_observation": [
+        0.009999999776482582,
+        -0.019999999552965164,
+        0.0
+      ],
+      "expected_action": [
+        0.009999999776482582
+      ],
+      "expected_targets": [
+        0.009999999776482582
+      ]
+    }
+  ]
+}
