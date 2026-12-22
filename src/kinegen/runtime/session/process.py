@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from ...core.config.models import LaunchMode, SessionConfig
 from ...errors import SessionError
+from .power_qos import configure_training_worker
 
 
 class WorkerOwnership(StrEnum):
@@ -102,6 +103,8 @@ class WorkerProcessController:
         except Exception:
             self._cleanup_port_file()
             raise
+        if isinstance(process, subprocess.Popen):
+            configure_training_worker(process.pid)
         self._handle = ProcessHandle(WorkerOwnership.PROCESS, process)
         return self._handle
 

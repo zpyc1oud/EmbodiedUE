@@ -1,4 +1,6 @@
+import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -9,7 +11,52 @@ import pytest
 from kinegen.core.config import LaunchMode, SessionConfig
 from kinegen.errors import SessionError
 from kinegen.runtime.session import WorkerOwnership, WorkerProcessController
+from kinegen.runtime.session.power_qos import training_qos
 from kinegen.runtime.session.process import PopenFactory
+
+
+def _power_policy(pid: int) -> tuple[int, int]:
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, pid))
+        assert handle
+        try:
+            state = (ctypes.c_uint32 * 3)(1, 0, 0)
+            assert kernel.GetProcessInformation(handle, 4, ctypes.byref(state), ctypes.sizeof(state))
+            return state[1], state[2]
+        finally:
+            kernel.CloseHandle(handle)
+    pytest.skip("Windows process power throttling")
+
+
+def test_training_qos_applies_to_owned_worker_and_restores_on_error() -> None:
+    pid = os.getpid()
+    initial = _power_policy(pid)
+    controller = WorkerProcessController()
+    config = SessionConfig(
+        mode=LaunchMode.LAUNCH,
+        worker_executable=Path(sys.executable),
+        worker_args=("-c", "import time; time.sleep(30)"),
+    )
+
+    def interrupt_training() -> None:
+        with training_qos():
+            child = controller.launch(config).process
+            assert child is not None
+            for target in (pid, child.pid):
+                control, state = _power_policy(target)
+                assert control & 1 and not state & 1
+            raise RuntimeError("interrupted")
+
+    try:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            interrupt_training()
+        assert _power_policy(pid) == initial
+    finally:
+        controller.abort()
 
 
 class _FakeProcess:

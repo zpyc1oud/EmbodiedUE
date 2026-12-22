@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -234,7 +235,9 @@ class MultiWorkerDirectSession:
             start, end = ranges[idx]
             return _WorkerSlice(idx, start, end, sub_cfg, adapter)
 
-        futures: list[Future[_WorkerSlice]] = [executor.submit(_open_one, i) for i in range(num_workers)]
+        futures: list[Future[_WorkerSlice]] = [
+            executor.submit(copy_context().run, _open_one, i) for i in range(num_workers)
+        ]
         done, not_done = wait(futures, return_when=FIRST_EXCEPTION)
         first_error: BaseException | None = None
         workers: list[_WorkerSlice] = []
