@@ -19,7 +19,7 @@ from kinegen.core.mdp.terms import (
     UniformNoiseCfg,
 )
 from kinegen.errors import ConfigError
-from kinegen.tasks.phantomx.composed import build_phantomx_observation_cfg
+from kinegen.tasks.phantomx.env_cfg import build_phantomx_observation_cfg
 from tests.python.builders import build_chain_topology, build_phantomx_robot_spec
 from tests.python.unit.robot_shape_fixtures import (
     generic_robot_observation_shapes,

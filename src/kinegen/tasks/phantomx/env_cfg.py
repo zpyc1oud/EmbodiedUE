@@ -1,17 +1,30 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import lru_cache
+from typing import TYPE_CHECKING
 
+import torch
+
+if TYPE_CHECKING:
+    from kinegen.core.direct.robot_observation import ObservationShapeTable
+    from kinegen.tasks.phantomx.task import PhantomXRoughTask
+
+from kinegen.core.config import RslRlRunnerConfig, WorkerConfig
 from kinegen.core.config.entity import RobotEntityCfg
+from kinegen.core.config.models import DirectTaskConfig
 from kinegen.core.config.robot import ObsType, RobotSpec
 from kinegen.core.direct.task import DirectTaskCfg
+from kinegen.core.inputs import HeightMap
 from kinegen.core.mdp import lib as mdp
+from kinegen.core.mdp.managers.curriculum import CurriculumManager
+from kinegen.core.mdp.managers.event import EventManager
 from kinegen.core.mdp.terms import (
     ActionCfg,
-    ActionTermCfg,
     CurriculumCfg,
     CurrTermCfg,
     DoneTermCfg,
+    EventCfg,
     GaussianNoiseCfg,
     ObservationCfg,
     ObsGroupCfg,
@@ -20,15 +33,33 @@ from kinegen.core.mdp.terms import (
     RewTermCfg,
     TerminationCfg,
 )
-from kinegen.policy.artifact import ControlChannelSpec, ControlInterface, LocomotionMapping
+from kinegen.tasks.locomotion import (
+    ATLAS_ID,
+    ROUGH_ATLAS_ENV_CONFIG,
+    build_planar_locomotion_interface,
+    build_position_action_cfg,
+    build_rsl_rl_ppo_cfg,
+    rough_atlas_session_config,
+    rough_spawn_event,
+    rough_terrain_levels,
+    tile_complete_mask,
+)
 from kinegen.tasks.phantomx.config import (
     PHANTOMX_CONTROL_FRAME_DT_SCALE,
     PHANTOMX_FEET,
     PHANTOMX_JOINTS,
+    PhantomXCommandSampling,
     PhantomXObservationNoiseConfig,
     PhantomXTaskConfig,
+    PhantomXTrainingConfig,
+    load_phantomx_training_config,
 )
 from kinegen.tasks.phantomx.curriculum import PhantomXCommandCurriculum
+from kinegen.tasks.registry import TaskRegistration
+
+PHANTOMX_ROUGH_TASK_ID = "KineGen-PhantomX-Rough"
+PHANTOMX_ROUGH_SCAN = HeightMap().resolve("height_map")
+PHANTOMX_POSE_FIELD = "robot.body.base_link.body_pose"
 
 
 def build_phantomx_observation_cfg(
@@ -58,8 +89,7 @@ def build_phantomx_observation_cfg(
         {
             "terrain": ObsTermCfg(
                 op="select",
-                params={"field": height_field or "robot.body.base_link.terrain_height"},
-                clip=(-1.0, 1.0) if height_field else None,
+                params={"field": "robot.body.base_link.terrain_height"},
             ),
             "clearance": ObsTermCfg(
                 op="select",
@@ -85,8 +115,10 @@ def build_phantomx_observation_cfg(
 
     if height_field is not None:
         terms["joint_vel"] = replace(terms["joint_vel"], scale=0.05)
-        for key in ("clearance", "control_frame_dt", "gait_phase"):
+        for key in ("terrain", "clearance", "control_frame_dt", "gait_phase"):
             del terms[key]
+        terms["scan_clearance"] = ObsTermCfg(op="select", params={"field": height_field})
+        terms["terrain"] = ObsTermCfg(op="offset", inputs=("scan_clearance",), params={"bias": -0.5}, clip=(-1.0, 1.0))
         rough_members = (
             "lin_vel_b",
             "ang_vel_b",
@@ -147,32 +179,14 @@ def build_phantomx_observation_cfg(
 
     return ObservationCfg(
         groups={
-            "policy": ObsGroupCfg(
-                terms=terms,
-                members=policy_members,
-                enable_corruption=True,
-            ),
-            "critic": ObsGroupCfg(
-                terms=critic_terms,
-                members=critic_members,
-                enable_corruption=False,
-            ),
+            "policy": ObsGroupCfg(terms=terms, members=policy_members, enable_corruption=True),
+            "critic": ObsGroupCfg(terms=critic_terms, members=critic_members, enable_corruption=False),
         }
     )
 
 
 def build_phantomx_action_cfg(robot_spec: RobotSpec, *, action_clip: float) -> ActionCfg:
-    clip = (-action_clip, action_clip)
-    terms: dict[str, ActionTermCfg] = {}
-    for actuator in robot_spec.actuators:
-        terms[actuator.joint] = ActionTermCfg(
-            entity=RobotEntityCfg(joint_names=actuator.joint),
-            target_mode="position",
-            clip=clip,
-            scale=actuator.action_scale,
-            use_default_offset=True,
-        )
-    return ActionCfg(terms=terms)
+    return build_position_action_cfg(robot_spec, action_clip=action_clip)
 
 
 def build_phantomx_walk_cfg(
@@ -190,10 +204,7 @@ def build_phantomx_walk_cfg(
         terms={
             "base_contact": DoneTermCfg(
                 func=mdp.terminations.contact_force_exceeds,
-                params={
-                    "entity": base,
-                    "threshold_n": params.base_contact_force_threshold,
-                },
+                params={"entity": base, "threshold_n": params.base_contact_force_threshold},
             ),
             "timeout": DoneTermCfg(
                 func=mdp.terminations.time_out_seconds,
@@ -210,21 +221,13 @@ def build_phantomx_walk_cfg(
                 func=mdp.rewards.track_lin_vel_xy,
                 weight=params.track_lin_vel_xy_weight,
                 time_mode="rate",
-                params={
-                    "entity": base,
-                    "command_channel": "velocity",
-                    "std": params.velocity_tracking_std,
-                },
+                params={"entity": base, "command_channel": "velocity", "std": params.velocity_tracking_std},
             ),
             "track_ang_vel_z": RewTermCfg(
                 func=mdp.rewards.track_ang_vel_z,
                 weight=params.track_ang_vel_z_weight,
                 time_mode="rate",
-                params={
-                    "entity": base,
-                    "command_channel": "velocity",
-                    "std": params.yaw_rate_tracking_std,
-                },
+                params={"entity": base, "command_channel": "velocity", "std": params.yaw_rate_tracking_std},
             ),
             "lin_vel_z_l2": RewTermCfg(
                 func=mdp.rewards.lin_vel_z_l2,
@@ -281,30 +284,6 @@ def build_phantomx_walk_cfg(
     max_lin = max(params.command.initial_speed_max, params.command.post_turn_speed_max)
     max_lat = max(abs(params.command.lateral_speed_min), abs(params.command.lateral_speed_max))
     max_yaw = max(params.max_yaw_rate, abs(params.command.yaw_rate_min), abs(params.command.yaw_rate_max))
-    control_interface = ControlInterface(
-        kind="planar_locomotion",
-        channels=(
-            ControlChannelSpec(
-                name="velocity",
-                width=3,
-                default_values=(0.0, 0.0, 0.0),
-                recommended_min=(
-                    -max_lin if max_lin else 0.0,
-                    -max_lat if max_lat else 0.0,
-                    -max_yaw if max_yaw else 0.0,
-                ),
-                recommended_max=(max_lin, max_lat, max_yaw),
-                units=("m/s", "m/s", "rad/s"),
-            ),
-        ),
-        locomotion=LocomotionMapping(
-            channel="velocity",
-            forward_index=0,
-            lateral_index=1,
-            yaw_rate_index=2,
-        ),
-    )
-
     return DirectTaskCfg(
         task=params,
         actions=build_phantomx_action_cfg(robot_spec, action_clip=params.action_clip),
@@ -317,12 +296,179 @@ def build_phantomx_walk_cfg(
         terminations=terminations,
         rewards=rewards,
         curriculum=CurriculumCfg(terms={"command": CurrTermCfg(term_class=PhantomXCommandCurriculum, params={})}),
-        control_interface=control_interface,
+        control_interface=build_planar_locomotion_interface(
+            lin_x_range=(-max_lin if max_lin else 0.0, max_lin),
+            lin_y_range=(-max_lat if max_lat else 0.0, max_lat),
+            ang_z_range=(-max_yaw if max_yaw else 0.0, max_yaw),
+        ),
+    )
+
+
+@lru_cache(maxsize=1)
+def _base_phantomx_training_config() -> PhantomXTrainingConfig:
+    return load_phantomx_training_config()
+
+
+def create_phantomx_rough_task_config() -> PhantomXTaskConfig:
+    base = _base_phantomx_training_config().task
+    return replace(
+        base,
+        slot_fault_reward=-0.5,
+        track_lin_vel_xy_weight=1.5 * 0.02,
+        track_ang_vel_z_weight=0.75 * 0.02,
+        lin_vel_z_l2_weight=-2.0 * 0.02,
+        ang_vel_xy_l2_weight=-0.05 * 0.02,
+        action_rate_l2_weight=-0.01 * 0.02,
+        dof_acc_l2_weight=-2.5e-7 * 0.02,
+        velocity_tracking_std=0.5,
+        flat_orientation_l2_weight=0.0,
+        dof_vel_l2_weight=0.0,
+        gait_phase_contact_weight=0.0,
+        command=replace(
+            base.command,
+            sampling=PhantomXCommandSampling.UNIFORM_VELOCITY,
+            initial_speed_min=0.25,
+            initial_speed_max=0.55,
+            post_turn_speed_min=0.25,
+            post_turn_speed_max=0.55,
+            lateral_speed_min=-0.08,
+            lateral_speed_max=0.08,
+            yaw_rate_min=-0.12,
+            yaw_rate_max=0.12,
+            heading_command=False,
+            standing_probability=0.0,
+            resampling_time_min_s=20.0,
+            resampling_time_max_s=20.0,
+        ),
+    )
+
+
+def create_phantomx_rough_worker_config() -> WorkerConfig:
+    worker = _base_phantomx_training_config().worker
+    robot = worker.robot_semantics
+    if robot is None:
+        raise ValueError("PhantomX Rough requires robot semantics")
+    actuators = tuple(replace(a, action_scale=0.445) for a in robot.actuators)
+    return replace(
+        worker,
+        robot_semantics=replace(robot, actuators=actuators),
+        environment_id=ATLAS_ID,
+        environment_config=dict(ROUGH_ATLAS_ENV_CONFIG),
+        inputs=(PHANTOMX_ROUGH_SCAN.spec,),
+        slot_count=1024,
+        decimation=(4, 4),
+        run_seed=114107,
+    )
+
+
+def create_phantomx_rough_runner_config() -> RslRlRunnerConfig:
+    base = _base_phantomx_training_config().runner
+    return build_rsl_rl_ppo_cfg(
+        experiment_name="phantomx_rough",
+        run_name="phantomx_rough",
+        max_iterations=1500,
+        hidden_dims=(512, 256, 128),
+        rollout_length=24,
+        device=base.device,
+        save_interval=25,
+        init_std=0.35,
+        obs_normalization=False,
+        extra_parameters={
+            **base.parameters,
+            "experiment_name": "phantomx_rough",
+            "run_name": "phantomx_rough",
+            "hidden_dims": [512, 256, 128],
+            "num_mini_batches": 4,
+            "num_learning_epochs": 5,
+            "learning_rate": 0.001,
+            "entropy_coef": 0.01,
+            "gamma": 0.99,
+            "lam": 0.95,
+            "init_std": 0.35,
+            "save_interval": 25,
+            "obs_normalization": False,
+        },
+    )
+
+
+def phantomx_tile_complete(xy: torch.Tensor) -> torch.Tensor:
+    return tile_complete_mask(xy, edge_margin_m=0.03)
+
+
+def create_phantomx_rough_curriculum(
+    config: DirectTaskConfig, num_envs: int, device: str, run_seed: int
+) -> CurriculumManager:
+    duration = PhantomXTaskConfig.from_direct(config).max_episode_duration_s
+    if duration is None:
+        raise ValueError("Rough terrain progression requires an episode duration")
+    return rough_terrain_levels(
+        num_envs=num_envs,
+        device=device,
+        run_seed=run_seed,
+        max_episode_length_s=duration,
+        pose_field=PHANTOMX_POSE_FIELD,
+        completion=phantomx_tile_complete,
+    )
+
+
+def create_phantomx_rough_events(
+    config: DirectTaskConfig, spec: RobotSpec, *, batch_size: int, device: str | torch.device, run_seed: int
+) -> EventManager:
+    del config
+    return EventManager(
+        EventCfg(terms={"spawn": rough_spawn_event(spec)}),
+        spec,
+        batch_size=batch_size,
+        device=device,
+        generator=torch.Generator().manual_seed(run_seed),
+    )
+
+
+def _create_phantomx_rough_task(
+    config: DirectTaskConfig,
+    *,
+    robot_spec: RobotSpec | None = None,
+    observation_shapes: ObservationShapeTable | None = None,
+) -> PhantomXRoughTask:
+    from kinegen.tasks.phantomx.task import PhantomXRoughTask
+
+    worker = create_phantomx_rough_worker_config()
+    return PhantomXRoughTask(
+        config,
+        robot_spec=robot_spec,
+        observation_shapes=observation_shapes,
+        control_dt=worker.physics_dt * worker.decimation[0],
+        batch_size=worker.slot_count,
+    )
+
+
+def create_phantomx_rough_registration(walk: TaskRegistration) -> TaskRegistration:
+    return replace(
+        walk,
+        task_id=PHANTOMX_ROUGH_TASK_ID,
+        environment_id=ATLAS_ID,
+        task_factory=_create_phantomx_rough_task,
+        worker_config_factory=create_phantomx_rough_worker_config,
+        task_config_factory=create_phantomx_rough_task_config,
+        runner_config_factory=create_phantomx_rough_runner_config,
+        session_config=rough_atlas_session_config(),
+        curriculum_factory=create_phantomx_rough_curriculum,
+        event_manager_factory=create_phantomx_rough_events,
     )
 
 
 __all__ = [
+    "PHANTOMX_POSE_FIELD",
+    "PHANTOMX_ROUGH_SCAN",
+    "PHANTOMX_ROUGH_TASK_ID",
     "build_phantomx_action_cfg",
     "build_phantomx_observation_cfg",
     "build_phantomx_walk_cfg",
+    "create_phantomx_rough_curriculum",
+    "create_phantomx_rough_events",
+    "create_phantomx_rough_registration",
+    "create_phantomx_rough_runner_config",
+    "create_phantomx_rough_task_config",
+    "create_phantomx_rough_worker_config",
+    "phantomx_tile_complete",
 ]

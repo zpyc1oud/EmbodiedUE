@@ -33,17 +33,17 @@ def test_phantomx_rough_map_reset(tmp_path: Path) -> None:
             assert info["terrain_level"].long().max().item() <= 5
             pose = env.direct_env._current_state.values["robot.body.base_link.body_pose"]
             torch.testing.assert_close(pose[:, 2], torch.full((40,), 0.18), atol=0.001, rtol=0.0)
-            scan = env.direct_env._current_state.values["input.height_map.height"]
+            scan = env.direct_env._current_state.values["input.height_map.clearance"]
             assert scan.shape == (40, 187)
             assert torch.isfinite(scan).all()
             assert torch.allclose(
-                -scan[:, 93],
+                scan[:, 93],
                 env.direct_env._current_state.values["robot.body.base_link.ground_clearance"].flatten(),
                 atol=0.01,
             )
             assert obs["policy"].shape == (40, 259)
             torch.testing.assert_close(obs["policy"], obs["critic"])
-            torch.testing.assert_close(obs["policy"][:, -187:], scan)
+            torch.testing.assert_close(obs["policy"][:, -187:], (scan - 0.5).clamp(-1.0, 1.0))
             assert torch.isfinite(obs["policy"]).all()
             for i in range(4):
                 obs, reward, done, _ = env.step(torch.zeros(40, 18))

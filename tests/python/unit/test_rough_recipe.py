@@ -4,7 +4,11 @@ import torch
 
 from kinegen.core.mdp.managers.curriculum import CurriculumStep
 from kinegen.tasks.phantomx.config import PHANTOMX_FEET
-from kinegen.tasks.phantomx.rough import RoughTask, _levels, _task_config
+from kinegen.tasks.phantomx.env_cfg import (
+    create_phantomx_rough_curriculum,
+    create_phantomx_rough_task_config,
+)
+from kinegen.tasks.phantomx.task import PhantomXRoughTask
 from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
@@ -12,8 +16,8 @@ from tests.python.unit.robot_shape_fixtures import generic_robot_observation_sha
 def test_edge_completion_promotes_only_upright_slots() -> None:
     spec = build_phantomx_robot_spec()
     shapes = generic_robot_observation_shapes()
-    cfg = _task_config()
-    task = RoughTask(cfg, batch_size=5, robot_spec=spec, observation_shapes=shapes)
+    cfg = create_phantomx_rough_task_config()
+    task = PhantomXRoughTask(cfg, batch_size=5, robot_spec=spec, observation_shapes=shapes)
     pose = torch.tensor([[3.97, 0.0, 0.18, 0.0, 0.0, 0.0, 1.0]] * 5)
     pose[1, 0] = 3.96
     pose[2, :2] = 3.0
@@ -31,7 +35,7 @@ def test_edge_completion_promotes_only_upright_slots() -> None:
     result = task.compute_terminations(ctx)
     assert result.terminated.tolist() == [False, False, False, True, True]
     assert result.truncated.tolist() == [True, False, True, False, False]
-    levels = _levels(cfg, 5, "cpu", 42)
+    levels = create_phantomx_rough_curriculum(cfg, 5, "cpu", 42)
 
     metrics = levels.update(
         CurriculumStep(
@@ -51,7 +55,9 @@ def test_edge_completion_promotes_only_upright_slots() -> None:
 def test_landing_bonus_paid_once_and_reset_by_slot() -> None:
     spec = build_phantomx_robot_spec()
     shapes = generic_robot_observation_shapes()
-    task = RoughTask(_task_config(), batch_size=2, robot_spec=spec, observation_shapes=shapes)
+    task = PhantomXRoughTask(
+        create_phantomx_rough_task_config(), batch_size=2, robot_spec=spec, observation_shapes=shapes
+    )
     state = build_phantomx_state(spec, shapes, num_envs=2)
     ctx = build_step_context(
         rows=2,

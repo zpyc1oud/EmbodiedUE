@@ -576,7 +576,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
 
 
 def test_passive_joint_observation_reference_uses_reflected_default() -> None:
-    from kinegen.tasks.phantomx.composed import build_phantomx_observation_cfg
+    from kinegen.tasks.phantomx.env_cfg import build_phantomx_observation_cfg
 
     reference = _robot_spec()
     config = PHANTOMX_CFG.to_robot_config()

@@ -11,21 +11,14 @@ import torch
 from kinegen.core.direct.task import CommandSource
 from kinegen.core.mdp.managers.command import CommandTerm, normalize_command_reset_mask
 from kinegen.errors import ConfigError
+from kinegen.tasks.locomotion.commands import quat_heading as _quat_heading
+from kinegen.tasks.locomotion.commands import yaw_rate_from_heading_error
 from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PhantomXCommandConfig,
     PhantomXCommandSampling,
     PhantomXTaskConfig,
 )
-
-
-def yaw_rate_from_heading_error(
-    heading_error: torch.Tensor,
-    *,
-    stiffness: float,
-    max_yaw_rate: float,
-) -> torch.Tensor:
-    return torch.clamp(stiffness * heading_error, -max_yaw_rate, max_yaw_rate)
 
 
 def velocity_command_from_latches(
@@ -399,11 +392,6 @@ def _require_pose(raw_state: Mapping[str, torch.Tensor]) -> torch.Tensor:
         )
     pose = raw_state[pose_names[0]]
     return pose.reshape(int(pose.shape[0]), -1)
-
-
-def _quat_heading(rotation: torch.Tensor) -> torch.Tensor:
-    x, y, z, w = rotation.unbind(dim=1)
-    return torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y.square() + z.square()))
 
 
 __all__ = [

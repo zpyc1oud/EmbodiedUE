@@ -13,6 +13,7 @@ from .config import (
     parse_phantomx_training_config,
 )
 from .curriculum import PhantomXCommandCurriculum
+from .env_cfg import PHANTOMX_ROUGH_TASK_ID
 from .registration import (
     create_phantomx_registration,
     create_phantomx_runner_config,
@@ -21,8 +22,7 @@ from .registration import (
     create_phantomx_worker_config,
     register_phantomx,
 )
-from .rough import PHANTOMX_ROUGH_TASK_ID
-from .task import PhantomXTask
+from .task import PhantomXRoughTask, PhantomXTask
 
 __all__ = [
     "PHANTOMX_COMMAND_FIELDS",
@@ -35,6 +35,7 @@ __all__ = [
     "PhantomXCommandConfig",
     "PhantomXCommandCurriculum",
     "PhantomXCurriculumConfig",
+    "PhantomXRoughTask",
     "PhantomXTask",
     "PhantomXTaskConfig",
     "PhantomXTrainingConfig",

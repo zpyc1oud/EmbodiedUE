@@ -707,8 +707,8 @@ def test_export_policy_offline_matches_pytorch_actor_with_obs_normalization(
 
 def test_phantomx_composed_cfg_declares_planar_locomotion_control_interface() -> None:
 
-    from kinegen.tasks.phantomx.composed import build_phantomx_walk_cfg
     from kinegen.tasks.phantomx.config import PhantomXCommandConfig, PhantomXTaskConfig
+    from kinegen.tasks.phantomx.env_cfg import build_phantomx_walk_cfg
     from tests.python.builders import build_phantomx_robot_spec
 
     spec = build_phantomx_robot_spec()
