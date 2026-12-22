@@ -20,19 +20,19 @@ namespace UERLChaosMath
 
 	struct FSimDriveActuator
 	{
-		int32 SlotIdx = 0;
-		int32 FlatJointIndex = INDEX_NONE;
+		FQuat ChildRefRotation = FQuat::Identity;
+		FQuat ParentRefRotation = FQuat::Identity;
 		Chaos::FJointConstraintPhysicsProxy* JointProxy = nullptr;
 		FPhysicsActorHandle Child = nullptr;
 		FPhysicsActorHandle Parent = nullptr;
-		FTransform ChildRefFrame = FTransform::Identity;
-		FTransform ParentRefFrame = FTransform::Identity;
-		EUERLJointCoordinate Coordinate = EUERLJointCoordinate::None;
-		bool bTwist = false;
 		double Stiffness = 0.0;
 		double Damping = 0.0;
 		double EffortLimit = 0.0;
+		int32 SlotIdx = 0;
+		int32 FlatJointIndex = INDEX_NONE;
 		int32 FlatTargetIndex = INDEX_NONE;
+		EUERLJointCoordinate Coordinate = EUERLJointCoordinate::None;
+		bool bTwist = false;
 	};
 
 	struct FSimEffortActuator

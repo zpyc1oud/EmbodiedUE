@@ -634,8 +634,8 @@ namespace
 				Drive.JointProxy = JointProxy;
 				Drive.Child = ChildHandle;
 				Drive.Parent = ParentHandle;
-				Drive.ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
-				Drive.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+				Drive.ChildRefRotation = Constraint->GetRefFrame(EConstraintFrame::Frame1).GetRotation();
+				Drive.ParentRefRotation = Constraint->GetRefFrame(EConstraintFrame::Frame2).GetRotation();
 				Drive.Coordinate = Joint->Coordinate;
 				Drive.bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
 				Drive.Stiffness = EffStiffness;

@@ -85,10 +85,9 @@ namespace UERLChaosMath
 		{
 			return 0.0f;
 		}
-		const FTransform ChildFrame = ComposeGenericConstraintFrameWorld(
-			Drive.ChildRefFrame, FTransform(Child->R(), Child->X()));
-		const FTransform ParentFrame = ComposeGenericConstraintFrameWorld(
-			Drive.ParentRefFrame, FTransform(Parent->R(), Parent->X()));
+		// Revolute drives only need the orientation of each constraint frame.
+		const FTransform ChildFrame(Child->R() * Drive.ChildRefRotation);
+		const FTransform ParentFrame(Parent->R() * Drive.ParentRefRotation);
 		const FVector AxisWorld = ChildFrame.TransformVectorNoScale(
 			GenericJointCoordinateAxis(Drive.Coordinate)).GetSafeNormal();
 		if (AxisWorld.IsNearlyZero())
