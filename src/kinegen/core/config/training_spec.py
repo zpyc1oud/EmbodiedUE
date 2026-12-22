@@ -95,7 +95,11 @@ class RslRlRunnerParametersCfg:
     num_mini_batches: int = spec_field(default=4, gt=0, integral=True)
     clip_param: float = spec_field(default=0.2, gt=0.0, finite=True)
     entropy_coef: float = spec_field(default=0.001, finite=True)
+    value_loss_coef: float = spec_field(default=1.0, ge=0.0, finite=True)
+    use_clipped_value_loss: bool = True
+    schedule: Literal["adaptive", "fixed"] = "adaptive"
     desired_kl: float = spec_field(default=0.01, gt=0.0, finite=True)
+    max_grad_norm: float = spec_field(default=1.0, gt=0.0, finite=True)
     obs_normalization: bool = True
     obs_groups: RslRlObsGroupsCfg = spec_field(
         default_factory=lambda: RslRlObsGroupsCfg(actor=("policy",), critic=("critic",))
