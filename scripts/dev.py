@@ -39,6 +39,8 @@ _ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "plugin": ("scripts.build_tools.package_plugin", "Package the standalone UERLEngine plugin archive."),
     },
     "bench": {
+        "sweep": ("scripts.reports.benchmark_sweep", "Run independent environment counts and compare JSON results."),
+        "train": ("scripts.reports.benchmark_train", "Profile PPO training and process memory."),
         "runtime": ("scripts.reports.benchmark_runtime", "Run the manual UE runtime throughput benchmark."),
     },
     "import": {
