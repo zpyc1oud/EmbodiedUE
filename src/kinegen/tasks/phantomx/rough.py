@@ -214,14 +214,17 @@ def _events(
     )
 
 
+_baked_task = partial(_task, scan=_BAKED_SCAN)
+_baked_worker = partial(_worker, scan=_BAKED_SCAN)
+
+
 def rough_registration(walk: TaskRegistration, *, baked: bool = False) -> TaskRegistration:
-    scan = _BAKED_SCAN if baked else _SCAN
     return replace(
         walk,
         task_id=PHANTOMX_ROUGH_TASK_ID + ("-HeightField" if baked else ""),
         environment_id=ATLAS_ID,
-        task_factory=partial(_task, scan=scan),
-        worker_config_factory=partial(_worker, scan=scan),
+        task_factory=_baked_task if baked else _task,
+        worker_config_factory=_baked_worker if baked else _worker,
         task_config_factory=_task_config,
         runner_config_factory=_runner,
         session_config=rough_atlas_session_config(),

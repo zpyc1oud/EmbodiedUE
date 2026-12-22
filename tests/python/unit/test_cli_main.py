@@ -77,7 +77,11 @@ def test_tasks_json_lists_stable_filtered_rows(capsys: pytest.CaptureFixture[str
     assert tasks_cli.main(["--filter", "phantomx", "--json"]) == 0
 
     rows = json.loads(capsys.readouterr().out)
-    assert [row["task_id"] for row in rows] == ["KineGen-PhantomX-Rough", "KineGen-PhantomX-Walk"]
+    assert [row["task_id"] for row in rows] == [
+        "KineGen-PhantomX-Rough",
+        "KineGen-PhantomX-Rough-HeightField",
+        "KineGen-PhantomX-Walk",
+    ]
     assert {"task_id", "robot_id", "environment_id", "slot_count", "map_path"} <= set(rows[0])
 
 
