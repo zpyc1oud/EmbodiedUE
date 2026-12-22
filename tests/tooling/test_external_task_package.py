@@ -104,7 +104,8 @@ from kinegen.core.direct.capabilities import CapabilityStatus
 assert repository_config_root().is_relative_to(Path(sys.argv[1]))
 registry = create_default_registry(external_tasks=())
 bundled = {
-    'KineGen-CartPole-Direct', 'KineGen-Go2-Flat', 'KineGen-Go2-Rough',
+    'KineGen-CartPole-Direct', 'KineGen-G1-Flat', 'KineGen-G1-Rough',
+    'KineGen-Go2-Flat', 'KineGen-Go2-Rough',
     'KineGen-PhantomX-Rough', 'KineGen-PhantomX-Walk',
 }
 assert {entry.task_id for entry in registry.list()} == bundled
