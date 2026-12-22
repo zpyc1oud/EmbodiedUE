@@ -111,7 +111,15 @@ Watch `walk.mp4` before exporting. A finished run does not guarantee a stable ga
 | `KineGen-PhantomX-Rough` | Traverse stairs, blocks and slopes on a 10 × 20 map with 1,024 parallel environments. |
 | `KineGen-Go2-Flat` | Track velocity commands on level ground with a quadruped. |
 | `KineGen-Go2-Rough` | Train Go2 across terrain levels with a yaw-aligned 187-point height map. |
+| `KineGen-G1-Flat` | Train G1 to follow velocity commands on flat ground. |
+| `KineGen-G1-Rough` | Train G1 with a torso-mounted scanner. |
 | `KineGen-CartPole-Direct` | Lightweight balance task for verifying the training setup. |
+
+Go2, PhantomX and G1 Rough tasks use baked HeightFields. Bake and verify the atlas before training and after changing map collision.
+
+```powershell
+uv run python scripts/build_tools/bake_height_fields.py --map /Game/Go2Rough/L_Go2Rough --atlas
+```
 
 Run `uv run kinegen tasks` to list all registered tasks, or `uv run kinegen config --task KineGen-PhantomX-Walk` to inspect resolved defaults.
 
@@ -155,7 +163,7 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 
 | Path | Contents |
 | --- | --- |
-| `src/kinegen/` | Python package: tasks, MDP terms, training, export, deploy, and the `kinegen` CLI. |
+| `src/kinegen/` | Python package: tasks (`tasks/locomotion/` shared base + `g1/`, `go2/`, `phantomx/`, `cartpole/`), MDP terms, training, export, deploy, and the `kinegen` CLI. |
 | `engine/Plugins/UERLEngine/` | Runtime plugin: robot physics, policy inference, and Editor import tools. |
 | `engine/Plugins/UERLTraining/` | Headless Chaos worker and transport used only for training. |
 | `engine/UERLHost.uproject` | Sample host project with the PhantomX QuickStart level. |

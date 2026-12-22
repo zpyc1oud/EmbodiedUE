@@ -112,7 +112,15 @@ uv run kinegen play --run $run --record "$run/walk.mp4"
 | `KineGen-PhantomX-Rough` | 六足机器人在 10 × 20 个地块上学习跨越台阶、方块和坡面。默认 1024 个并行环境。 |
 | `KineGen-Go2-Flat` | 四足机器人平地速度跟踪。 |
 | `KineGen-Go2-Rough` | Go2 多地形课程，使用随偏航旋转的 187 点高度图。 |
+| `KineGen-G1-Flat` | G1 双足机器人在平地上学习跟踪速度指令。 |
+| `KineGen-G1-Rough` | G1 双足机器人在复杂地形上训练，扫描器挂在躯干上。 |
 | `KineGen-CartPole-Direct` | 轻量级倒立摆平衡任务，用于验证训练链路。 |
+
+Go2、PhantomX 和 G1 的 Rough 任务默认读取烘焙的 HeightField。首次训练前或修改地图碰撞后，请烘焙并校验地形。
+
+```powershell
+uv run python scripts/build_tools/bake_height_fields.py --map /Game/Go2Rough/L_Go2Rough --atlas
+```
 
 运行 `uv run kinegen tasks` 列出全部任务，或 `uv run kinegen config --task KineGen-PhantomX-Walk` 查看解析后的默认配置。
 
@@ -156,7 +164,7 @@ uv run kinegen deploy --project $project --artifact 'runs/phantomx-first/phantom
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/kinegen/` | Python 包：任务、MDP 项、训练、导出、部署与 `kinegen` CLI。 |
+| `src/kinegen/` | Python 包：任务（`tasks/locomotion/` 公共基类 + `g1/`、`go2/`、`phantomx/`、`cartpole/`）、MDP 项、训练、导出、部署与 `kinegen` CLI。 |
 | `engine/Plugins/UERLEngine/` | 运行时插件：机器人物理、策略推理与编辑器导入工具。 |
 | `engine/Plugins/UERLTraining/` | 仅训练使用的无头 Chaos Worker 与传输层。 |
 | `engine/UERLHost.uproject` | 带 PhantomX QuickStart 关卡的示例宿主项目。 |
