@@ -165,6 +165,7 @@ uv run kinegen deploy --project $project --artifact 'runs/phantomx-first/phantom
 | 路径 | 内容 |
 | --- | --- |
 | `src/kinegen/` | Python 包：任务（`tasks/locomotion/` 公共基类 + `g1/`、`go2/`、`phantomx/`、`cartpole/`）、MDP 项、训练、导出、部署与 `kinegen` CLI。 |
+| `checkpoints/` | Go2 和 PhantomX Rough 的训练检查点、ONNX 策略、训练配置和评估结果。 |
 | `engine/Plugins/UERLEngine/` | 运行时插件：机器人物理、策略推理与编辑器导入工具。 |
 | `engine/Plugins/UERLTraining/` | 仅训练使用的无头 Chaos Worker 与传输层。 |
 | `engine/UERLHost.uproject` | 带 PhantomX QuickStart 关卡的示例宿主项目。 |

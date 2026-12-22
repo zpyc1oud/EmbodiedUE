@@ -164,6 +164,7 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 | Path | Contents |
 | --- | --- |
 | `src/kinegen/` | Python package: tasks (`tasks/locomotion/` shared base + `g1/`, `go2/`, `phantomx/`, `cartpole/`), MDP terms, training, export, deploy, and the `kinegen` CLI. |
+| `checkpoints/` | Go2 and PhantomX Rough checkpoints, ONNX policies, training settings and evaluation results. |
 | `engine/Plugins/UERLEngine/` | Runtime plugin: robot physics, policy inference, and Editor import tools. |
 | `engine/Plugins/UERLTraining/` | Headless Chaos worker and transport used only for training. |
 | `engine/UERLHost.uproject` | Sample host project with the PhantomX QuickStart level. |

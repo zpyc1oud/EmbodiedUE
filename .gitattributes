@@ -1,5 +1,7 @@
 *.uasset filter=lfs diff=lfs merge=lfs -text
 *.umap filter=lfs diff=lfs merge=lfs -text
+checkpoints/**/*.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/**/*.onnx filter=lfs diff=lfs merge=lfs -text
 
 # Keep the external Direct CartPole package on LF on Windows.
 examples/external-direct-cartpole/** text eol=lf
