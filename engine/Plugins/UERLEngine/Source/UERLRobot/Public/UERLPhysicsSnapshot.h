@@ -5,7 +5,17 @@
 
 class AActor;
 class UPrimitiveComponent;
+class USkeletalMeshComponent;
 class UWorld;
+
+struct UERLROBOT_API FUERLSimulatedBodyMassSnapshot
+{
+	double MassKg = 0.0;
+	FVector InertiaTensor = FVector::ZeroVector;
+	FQuat MassSpaceLocalRotation = FQuat::Identity;
+	FVector LocalCenterOfMass = FVector::ZeroVector;
+	bool bInertiaConditioningEnabled = false;
+};
 
 struct UERLROBOT_API FUERLPhysicsSnapshot
 {
@@ -55,3 +65,8 @@ UERLROBOT_API bool MeasureUERLWorldStaticClearanceMeters(
 UERLROBOT_API void NeutralizeUERLGroundFriction(UPrimitiveComponent& Ground);
 
 UERLROBOT_API bool IsUERLValidPhysicsPrimitive(const UPrimitiveComponent* Component);
+
+UERLROBOT_API bool ReadUERLSimulatedBodyMass(
+	const USkeletalMeshComponent& Component,
+	FName BoneName,
+	FUERLSimulatedBodyMassSnapshot& OutSnapshot);
