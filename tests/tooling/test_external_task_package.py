@@ -106,6 +106,7 @@ registry = create_default_registry(external_tasks=())
 bundled = {
     'KineGen-CartPole-Direct', 'KineGen-Go2-Flat', 'KineGen-Go2-Rough',
     'KineGen-PhantomX-Rough', 'KineGen-PhantomX-Walk',
+    'KineGen-Go2-Rough-HeightField', 'KineGen-PhantomX-Rough-HeightField',
 }
 assert {entry.task_id for entry in registry.list()} == bundled
 for entry in registry.list():

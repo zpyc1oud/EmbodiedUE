@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from ...core.config.models import DirectTaskConfig
 from ...core.inputs import HeightMap
 
-SCAN = HeightMap().resolve("height_map")
+SCAN = HeightMap().resolve("height_map", backend="ray")
+BAKED_SCAN = HeightMap().resolve("height_map")
 
 
 @dataclass(frozen=True, slots=True)

@@ -42,6 +42,9 @@ public:
 
 	UPROPERTY(EditInstanceOnly, Category="KineGen|Height Field") TObjectPtr<UUERLStaticHeightField> HeightField;
 
+	// Snapshot of successfully baked actors; object references remap correctly in PIE and cooked levels.
+	UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> BakedGroundSources;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditInstanceOnly, Category="KineGen|Height Field") TArray<TObjectPtr<AStaticMeshActor>> GroundSources;
 	UPROPERTY(EditInstanceOnly, Category="KineGen|Height Field") FIntPoint Cells = FIntPoint(80, 80);

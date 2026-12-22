@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Any
 
 import torch
@@ -10,7 +10,7 @@ from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
 from ...core.direct.robot_observation import ObservationShapeTable
 from ...core.direct.types import StepContext, TerminationResult
-from ...core.inputs import HeightMap
+from ...core.inputs import HeightMap, ResolvedInput
 from ...core.mdp.managers.curriculum import CurriculumManager
 from ...core.mdp.managers.event import EventManager
 from ...core.mdp.terms import EventCfg
@@ -33,7 +33,9 @@ from .config import (
 from .task import PhantomXTask
 
 PHANTOMX_ROUGH_TASK_ID = "KineGen-PhantomX-Rough"
-_SCAN = HeightMap(output="height", start_height_m=0.6, end_depth_m=1.0).resolve("height_map")
+_GRID = HeightMap(output="height", start_height_m=0.6, end_depth_m=1.0)
+_SCAN = _GRID.resolve("height_map", backend="ray")
+_BAKED_SCAN = _GRID.resolve("height_map")
 _POSE = "robot.body.base_link.body_pose"
 
 
@@ -76,7 +78,7 @@ def _task_config() -> PhantomXTaskConfig:
     )
 
 
-def _worker() -> WorkerConfig:
+def _worker(scan: ResolvedInput = _SCAN) -> WorkerConfig:
     worker = _base_phantomx_training_config().worker
     robot = worker.robot_semantics
     if robot is None:
@@ -87,7 +89,7 @@ def _worker() -> WorkerConfig:
         robot_semantics=replace(robot, actuators=actuators),
         environment_id=ATLAS_ID,
         environment_config=dict(ROUGH_ATLAS_ENV_CONFIG),
-        inputs=(_SCAN.spec,),
+        inputs=(scan.spec,),
         slot_count=1024,
         decimation=(4, 4),
         run_seed=114107,
@@ -124,9 +126,8 @@ def _tile_complete(xy: torch.Tensor) -> torch.Tensor:
 
 
 class RoughTask(PhantomXTask):
-    height_field = _SCAN.fields[0]
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, scan: ResolvedInput = _SCAN, **kwargs: Any) -> None:
+        self.height_field = scan.fields[0]
         self._air_time: torch.Tensor | None = None
         super().__init__(*args, **kwargs)
 
@@ -173,12 +174,14 @@ def _task(
     *,
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
+    scan: ResolvedInput = _SCAN,
 ) -> RoughTask:
     worker = _worker()
     return RoughTask(
         config,
         robot_spec=robot_spec,
         observation_shapes=observation_shapes,
+        scan=scan,
         control_dt=worker.physics_dt * worker.decimation[0],
         batch_size=worker.slot_count,
     )
@@ -211,13 +214,14 @@ def _events(
     )
 
 
-def rough_registration(walk: TaskRegistration) -> TaskRegistration:
+def rough_registration(walk: TaskRegistration, *, baked: bool = False) -> TaskRegistration:
+    scan = _BAKED_SCAN if baked else _SCAN
     return replace(
         walk,
-        task_id=PHANTOMX_ROUGH_TASK_ID,
+        task_id=PHANTOMX_ROUGH_TASK_ID + ("-HeightField" if baked else ""),
         environment_id=ATLAS_ID,
-        task_factory=_task,
-        worker_config_factory=_worker,
+        task_factory=partial(_task, scan=scan),
+        worker_config_factory=partial(_worker, scan=scan),
         task_config_factory=_task_config,
         runner_config_factory=_runner,
         session_config=rough_atlas_session_config(),

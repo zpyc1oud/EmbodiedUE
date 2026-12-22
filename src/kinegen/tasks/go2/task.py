@@ -15,6 +15,7 @@ from kinegen.core.direct.manager_task import ManagerBasedTask
 from kinegen.core.direct.robot_observation import ObservationShapeTable
 from kinegen.core.direct.task import DirectTaskCfg
 from kinegen.core.direct.types import SessionSchema, StepContext, TerminationResult
+from kinegen.core.inputs import ResolvedInput
 from kinegen.core.mdp import lib as mdp
 from kinegen.core.mdp.lib import metrics as mdp_metrics
 from kinegen.core.mdp.lib.commands import UniformVelocityCommand, UniformVelocityCommandCfg
@@ -278,7 +279,9 @@ class Go2Task(ManagerBasedTask):
         device: str = "cpu",
         robot_spec: RobotSpec | None = None,
         observation_shapes: ObservationShapeTable | None = None,
+        scan: ResolvedInput = SCAN,
     ) -> None:
+        self._terrain_field = scan.fields[0]
         self._control_dt = float(control_dt)
         self.go2_config = resolved_params
         self._velocity_source = UniformVelocityCommand(
@@ -295,7 +298,9 @@ class Go2Task(ManagerBasedTask):
             device=device,
             command_source=self._velocity_source,
             cfg_factory=lambda spec: build_go2_walk_cfg(resolved_params, spec),
-            extra_field_widths={SCAN.fields[0].name: SCAN.fields[0].shape[0]} if resolved_params.rough else None,
+            extra_field_widths=(
+                {self._terrain_field.name: self._terrain_field.shape[0]} if resolved_params.rough else None
+            ),
             task_config=resolved_params,
             observation_shapes=observation_shapes,
         )
@@ -305,7 +310,7 @@ class Go2Task(ManagerBasedTask):
         schema = super().schema
         if not self.go2_config.rough or self.robot_spec is None:
             return schema
-        return SessionSchema((*schema.state_requirements, SCAN.fields[0].to_mapping()), schema.action_schema)
+        return SessionSchema((*schema.state_requirements, self._terrain_field.to_mapping()), schema.action_schema)
 
     def compute_terminations(self, context: StepContext) -> TerminationResult:
         result = super().compute_terminations(context)

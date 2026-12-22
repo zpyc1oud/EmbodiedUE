@@ -132,6 +132,7 @@ def register_phantomx(registry: TaskRegistry) -> None:
     walk = create_phantomx_registration()
     registry.register(walk)
     registry.register(rough_registration(walk))
+    registry.register(rough_registration(walk, baked=True))
 
 
 __all__ = [

@@ -10,6 +10,7 @@ from ...core.config.models import DirectTaskConfig
 from ...core.config.robot import RobotSpec
 from ...core.config.training_spec import SharedWorldLayoutCfg
 from ...core.direct.robot_observation import ObservationShapeTable
+from ...core.inputs import ResolvedInput
 from ...core.mdp.lib.events import randomize_ground_friction
 from ...core.mdp.managers.curriculum import CurriculumManager
 from ...core.mdp.managers.event import EventManager
@@ -22,7 +23,7 @@ from ..rough_atlas import (
     rough_spawn_event,
     rough_terrain_levels,
 )
-from .config import SCAN, Go2TaskConfig
+from .config import BAKED_SCAN, SCAN, Go2TaskConfig
 from .task import Go2Evaluator, Go2Task, format_go2_evaluation
 
 FLAT_ID = "KineGen-Go2-Flat"
@@ -36,7 +37,7 @@ def _config(rough: bool) -> Go2TaskConfig:
     return cfg if rough else replace(cfg, reward=replace(cfg.reward, flat_orientation_l2=-2.5, feet_air_time=0.25))
 
 
-def _worker(rough: bool) -> WorkerConfig:
+def _worker(rough: bool, scan: ResolvedInput = SCAN) -> WorkerConfig:
     layout = SharedWorldLayoutCfg(
         spacing_x_m=0.75, spacing_y_m=0.75, columns=64, origin_x_m=-23.625, origin_y_m=-23.625
     )
@@ -50,7 +51,7 @@ def _worker(rough: bool) -> WorkerConfig:
         robot_config_path=Path("go2"),
         robot_semantics=GO2_CFG.to_robot_config(),
         environment_id=ATLAS_ID if rough else _FLAT,
-        inputs=(SCAN.spec,) if rough else (),
+        inputs=(scan.spec,) if rough else (),
         environment_config=dict(ROUGH_ATLAS_ENV_CONFIG) if rough else layout.to_environment_config(),
     )
 
@@ -90,10 +91,11 @@ def _task(
     *,
     robot_spec: RobotSpec | None = None,
     observation_shapes: ObservationShapeTable | None = None,
+    scan: ResolvedInput = SCAN,
 ) -> Go2Task:
     if not isinstance(config, Go2TaskConfig):
         raise TypeError("Go2 requires Go2TaskConfig")
-    return Go2Task(config, robot_spec=robot_spec, observation_shapes=observation_shapes)
+    return Go2Task(config, robot_spec=robot_spec, observation_shapes=observation_shapes, scan=scan)
 
 
 def _levels(config: DirectTaskConfig, num_envs: int, device: str, run_seed: int) -> CurriculumManager:
@@ -135,12 +137,12 @@ def _events(
 
 _TASKS = tuple(
     TaskRegistration(
-        task_id=ROUGH_ID if rough else FLAT_ID,
+        task_id=(ROUGH_ID + ("-HeightField" if baked else "")) if rough else FLAT_ID,
         task_version="1.0.0",
         environment_id=ATLAS_ID if rough else _FLAT,
         robot_id=_ROBOT,
-        task_factory=_task,
-        worker_config_factory=partial(_worker, rough),
+        task_factory=partial(_task, scan=BAKED_SCAN if baked else SCAN),
+        worker_config_factory=partial(_worker, rough, BAKED_SCAN if baked else SCAN),
         task_config_factory=partial(_config, rough),
         runner_config_factory=partial(_runner, rough),
         session_config=rough_atlas_session_config() if rough else SessionConfig(map_path="/Game/Maps/NewMap"),
@@ -150,7 +152,7 @@ _TASKS = tuple(
         evaluation_factory=Go2Evaluator,
         evaluation_formatter=format_go2_evaluation,
     )
-    for rough in (False, True)
+    for rough, baked in ((False, False), (True, False), (True, True))
 )
 
 

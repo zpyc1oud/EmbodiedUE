@@ -209,6 +209,12 @@ bool AUERLHeightFieldBaker::Bake(FString& Error)
 		HeightField->Grid = MoveTemp(Candidate);
 		HeightField->MarkPackageDirty();
 	}
+	if (BakedGroundSources != GroundSources)
+	{
+		Modify();
+		BakedGroundSources = GroundSources;
+		MarkPackageDirty();
+	}
 	return true;
 }
 
@@ -218,7 +224,7 @@ EDataValidationResult AUERLHeightFieldBaker::IsDataValid(FDataValidationContext&
 	if (Inherited == EDataValidationResult::Invalid) { return Inherited; }
 	FUERLBakedHeightGrid Candidate;
 	FString Error;
-	if (!HeightField || !BuildGrid(Candidate, Error) || !SameBake(Candidate, HeightField->Grid))
+	if (!HeightField || BakedGroundSources != GroundSources || !BuildGrid(Candidate, Error) || !SameBake(Candidate, HeightField->Grid))
 	{
 		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("Missing or stale height field: bake and save the map and asset.") : Error));
 		return EDataValidationResult::Invalid;
