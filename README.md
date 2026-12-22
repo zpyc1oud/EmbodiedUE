@@ -171,6 +171,7 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 | [External task package](examples/external-cartpole/README.md) | Register a custom task package outside this repository. |
 | [External DirectTask package](examples/external-direct-cartpole/README.md) | Implement public `DirectTask` hooks in a standalone package. |
 | [Custom native UE input](examples/external-input/README.md) | Publish a custom numeric input provider from a UE plugin. |
+| [Bake static terrain heights](docs/static-height-fields.md) | Author a map-owned collision height field without changing running policies. |
 | [Contributing](CONTRIBUTING.md) | Development workflow, static gates, and release checks. |
 | [Changelog](CHANGELOG.md) | Release history. |
 
