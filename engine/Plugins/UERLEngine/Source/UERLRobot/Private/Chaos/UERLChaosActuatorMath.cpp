@@ -1,6 +1,7 @@
 #include "Chaos/UERLChaosActuatorMath.h"
 
 #include "Chaos/ChaosConstraintSettings.h"
+#include "Chaos/Collision/CollisionConstraintAllocator.h"
 #include "Chaos/Collision/PBDCollisionConstraint.h"
 #include "Chaos/Collision/ParticleCollisions.h"
 #include "Chaos/PBDJointConstraintData.h"

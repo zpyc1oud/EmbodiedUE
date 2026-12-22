@@ -1,5 +1,6 @@
 #include "Chaos/UERLChaosSimCallback.h"
 
+#include "Async/ParallelFor.h"
 #include "Chaos/ChaosEngineInterface.h"
 #include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/PBDJointConstraints.h"
@@ -16,6 +17,8 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "UERLGenericRobotCommandApplier.h"
 #include "UERLGenericRobotKinematics.h"
 
 #include <limits>
@@ -424,6 +427,7 @@ namespace
 			Output.JointAppliedTorque = LatestJointTorques;
 
 			const int32 TotalBodies = NumSlots * BodiesPerSlot;
+			CSV_SCOPED_TIMING_STAT_GLOBAL(UERLPostSolveContacts);
 			Output.BodyImpulses.SetNumZeroed(TotalBodies);
 			Output.bBodyGroundSupported.SetNumZeroed(TotalBodies);
 			if (TotalBodies <= 0 || BodyProxies.Num() < TotalBodies)
@@ -432,12 +436,11 @@ namespace
 			}
 
 			const double InvCmDt = 1.0 / (100.0 * StepDt);
-			TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>> SlotParticles;
-			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+			ParallelFor(TEXT("UERLPostSolveContacts"), NumSlots, 16, [this, &Output, InvCmDt](int32 SlotIdx)
 			{
 				if (SlotInvalidatedPT.IsValidIndex(SlotIdx) && SlotInvalidatedPT[SlotIdx] != 0)
 				{
-					continue;
+					return;
 				}
 				const int32 SlotBase = SlotIdx * BodiesPerSlot;
 				const EUERLCollisionIsolationMode Mode = SlotIsolationModes.IsValidIndex(SlotIdx)
@@ -448,14 +451,12 @@ namespace
 					: FVector::UpVector;
 				const bool bRequireGroundWhitelist = SlotRequireGroundWhitelist.IsValidIndex(SlotIdx)
 					&& SlotRequireGroundWhitelist[SlotIdx] != 0;
-				SlotParticles.Reset();
+				TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>> SlotParticles;
+				SlotParticles.SetNumUninitialized(BodiesPerSlot);
 				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
 				{
 					FPhysicsActorHandle Proxy = BodyProxies[SlotBase + BodyIdx];
-					if (Chaos::FGeometryParticleHandle* Handle = Proxy ? Proxy->GetHandle_LowLevel() : nullptr)
-					{
-						SlotParticles.Add(Handle);
-					}
+					SlotParticles[BodyIdx] = Proxy ? Proxy->GetHandle_LowLevel() : nullptr;
 				}
 				TConstArrayView<Chaos::FUniqueIdx> SlotGroundIds;
 				if (SlotGroundOffsets.IsValidIndex(SlotIdx + 1))
@@ -471,8 +472,7 @@ namespace
 				}
 				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
 				{
-					FPhysicsActorHandle Proxy = BodyProxies[SlotBase + BodyIdx];
-					Chaos::FGeometryParticleHandle* Handle = Proxy ? Proxy->GetHandle_LowLevel() : nullptr;
+					Chaos::FGeometryParticleHandle* Handle = SlotParticles[BodyIdx];
 					Chaos::FPBDRigidParticleHandle* Rigid = Handle ? Handle->CastToRigidParticle() : nullptr;
 					FVector NetImpulse = FVector::ZeroVector;
 					bool bGroundSupported = false;
@@ -489,7 +489,7 @@ namespace
 					Output.BodyImpulses[SlotBase + BodyIdx] = NetImpulse;
 					Output.bBodyGroundSupported[SlotBase + BodyIdx] = bGroundSupported ? 1 : 0;
 				}
-			}
+			});
 		}
 
 		int32 NumSlots = 0;
