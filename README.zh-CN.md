@@ -26,10 +26,10 @@
 </p>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="KineGen PhantomX teaser showing six legs and eighteen joints" width="820">
+  <img src="docs/assets/teaser.webp" alt="PhantomX 救援无人机、G1 走过起伏地面、Go2 下楼梯" width="820">
 </p>
 
-<p><em>六条腿，十八个关节，每一步都由 Chaos 实时求解。</em></p>
+<p><em>两条腿、四条腿、六条腿，都能用同一个蓝图移动节点控制。画面来自 UE 5.8 实录。</em></p>
 
 </div>
 

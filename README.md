@@ -26,10 +26,10 @@
 </p>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="KineGen PhantomX teaser showing six legs and eighteen joints" width="820">
+  <img src="docs/assets/teaser.webp" alt="PhantomX rescues a drone, G1 crosses uneven ground and Go2 walks down stairs" width="820">
 </p>
 
-<p><em>Six legs. Eighteen joints. Every step solved live in Chaos.</em></p>
+<p><em>One Blueprint movement node. Two, four or six legs. Captured in Unreal Engine 5.8.</em></p>
 
 </div>
 
