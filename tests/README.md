@@ -861,6 +861,30 @@ The profiler returns stage metrics in memory. The benchmark does not create a
 new client stage JSONL stream. Existing Worker/Session logs retain their normal
 formats in the Run directory.
 
+### Compare runtime and PPO training
+
+Use a new output directory. Each case starts a fresh Python process and a local UE worker.
+The sweep runs serially and reverses the environment counts on alternate repeats.
+
+```powershell
+uv run python scripts/dev.py bench train --task KineGen-Go2-Rough --num-envs 128 --iterations 8 --warmup-iterations 2 --run-dir .scratch/go2-train
+uv run python scripts/dev.py bench sweep --task KineGen-Go2-Rough --num-envs 16 64 128 256 512 --mode both --iterations 8 --repeats 2 --output .scratch/go2-sweep
+```
+
+Select `--mode runtime` or `--mode train` to run one part. Training defaults to CPU and seed 42.
+The sweep writes `summary.json` after each successful case. Each training run writes `benchmark.json`.
+Training throughput divides completed slot transitions by collection plus PPO update time.
+It excludes warmup iterations, startup, logging and checkpoint saves.
+Stage means are seconds per batched control step. The PPO update is amortized over a rollout.
+Worker times nest inside the step roundtrip. Physics frame time includes the UE physics tick window.
+State collection includes contact sampling. Client receive time includes waiting for UE.
+
+`memory.jsonl` samples process counters every 200 ms. Windows private bytes measure committed
+private memory. RSS measures resident pages and can include shared pages. Training samples
+become active after the first rollout and include shutdown while the worker is present.
+Runtime samples cover the step loop including warmup. Sampled peaks can miss short spikes.
+CUDA counters cover PyTorch allocations and reservations when initialized.
+
 <a id="runtime-benchmark-read-the-report"></a>
 ### Read the report
 

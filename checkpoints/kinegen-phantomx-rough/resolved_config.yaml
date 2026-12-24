@@ -1,0 +1,1030 @@
+schema_version: 1
+resolved_config:
+  task_id: KineGen-PhantomX-Rough
+  task_version: 2.0.0
+  session:
+    mode: launch
+    worker_executable: E:/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe
+    worker_args:
+    - E:\EmbodiedUE\engine\UERLHost.uproject
+    - /Game/Go2Rough/L_Go2Rough
+    - -game
+    - -uerlport=0
+    - -uerlpresentation=none
+    - -nullrhi
+    - -unattended
+    - -nosound
+    - -notraceserver
+    - -trace=none
+    - -traceautostart=false
+    - -nopause
+    - -nosplash
+    - -stdout
+    - -FullStdOutLogOutput
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bTickPhysicsAsync=False
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bSubstepping=False
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bSubsteppingAsync=False
+    - -ini:Engine:[ConsoleVariables]:p.Chaos.Solver.IslandGroups.WorkerMultiplier=4
+    map_path: /Game/Go2Rough/L_Go2Rough
+    host: 127.0.0.1
+    port: 0
+    connect_timeout_s: 120.0
+    request_timeout_s: 120.0
+    presentation_mode: none
+    protocol:
+      major: 2
+      min_minor: 0
+      max_minor: 0
+  worker:
+    slot_count: 1024
+    physics_dt: 0.005
+    decimation:
+    - 4
+    - 4
+    environment_id: uerl.environment.authored_terrain_atlas
+    robot_id: uerl.robot.skeletal_mesh
+    environment_config:
+      atlas.rows: 10.0
+      atlas.columns: 20.0
+      atlas.allow_shared_static: 1.0
+      atlas_column: -1.0
+    robot_config: {}
+    robot_asset_path: /Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX
+    robot_config_path: phantomx
+    robot_semantics:
+      actuators:
+      - joint: c1_rf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_rf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_rf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_rm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_rm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_rm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_rr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_rr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_rr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_lf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_lf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_lf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_lm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_lm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_lm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_lr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_lr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_lr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      observations:
+      - type: joint_position
+        target: c1_rf
+        target_kind: joint
+      - type: joint_position
+        target: thigh_rf
+        target_kind: joint
+      - type: joint_position
+        target: tibia_rf
+        target_kind: joint
+      - type: joint_position
+        target: c1_rm
+        target_kind: joint
+      - type: joint_position
+        target: thigh_rm
+        target_kind: joint
+      - type: joint_position
+        target: tibia_rm
+        target_kind: joint
+      - type: joint_position
+        target: c1_rr
+        target_kind: joint
+      - type: joint_position
+        target: thigh_rr
+        target_kind: joint
+      - type: joint_position
+        target: tibia_rr
+        target_kind: joint
+      - type: joint_position
+        target: c1_lf
+        target_kind: joint
+      - type: joint_position
+        target: thigh_lf
+        target_kind: joint
+      - type: joint_position
+        target: tibia_lf
+        target_kind: joint
+      - type: joint_position
+        target: c1_lm
+        target_kind: joint
+      - type: joint_position
+        target: thigh_lm
+        target_kind: joint
+      - type: joint_position
+        target: tibia_lm
+        target_kind: joint
+      - type: joint_position
+        target: c1_lr
+        target_kind: joint
+      - type: joint_position
+        target: thigh_lr
+        target_kind: joint
+      - type: joint_position
+        target: tibia_lr
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_rf
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_rf
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_rf
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_rm
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_rm
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_rm
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_rr
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_rr
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_rr
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_lf
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_lf
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_lf
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_lm
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_lm
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_lm
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_lr
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_lr
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_lr
+        target_kind: joint
+      - type: body_pose
+        target: base_link
+        target_kind: body
+      - type: body_linear_velocity
+        target: base_link
+        target_kind: body
+      - type: body_angular_velocity
+        target: base_link
+        target_kind: body
+      - type: ground_clearance
+        target: base_link
+        target_kind: body
+      - type: terrain_height
+        target: base_link
+        target_kind: body
+      - type: contact
+        target: tibia_rf
+        target_kind: body
+      - type: contact
+        target: tibia_rm
+        target_kind: body
+      - type: contact
+        target: tibia_rr
+        target_kind: body
+      - type: contact
+        target: tibia_lf
+        target_kind: body
+      - type: contact
+        target: tibia_lm
+        target_kind: body
+      - type: contact
+        target: tibia_lr
+        target_kind: body
+      - type: contact_force
+        target: base_link
+        target_kind: body
+      - type: contact_force
+        target: tibia_rf
+        target_kind: body
+      - type: contact_force
+        target: tibia_rm
+        target_kind: body
+      - type: contact_force
+        target: tibia_rr
+        target_kind: body
+      - type: contact_force
+        target: tibia_lf
+        target_kind: body
+      - type: contact_force
+        target: tibia_lm
+        target_kind: body
+      - type: contact_force
+        target: tibia_lr
+        target_kind: body
+      reset:
+        distributions:
+        - target_type: root_pose
+          joint: null
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.root_pose
+          lower_values:
+          - 0.0
+          - 0.0
+          - 0.18
+          - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+          upper_values:
+          - 0.0
+          - 0.0
+          - 0.18
+          - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+        - target_type: joint_position
+          joint: c1_rf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_rf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_rf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_rf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_rf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_rf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_rm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_rm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_rm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_rm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_rm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_rm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_rr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_rr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_rr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_rr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_rr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_rr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_lf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_lf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_lf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_lf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_lf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_lf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_lm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_lm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_lm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_lm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_lm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_lm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_lr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_lr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_lr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_lr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_lr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_lr
+          lower_values: []
+          upper_values: []
+    terrain_config: {}
+    terrain_config_path: null
+    run_seed: 114107
+    inputs:
+    - name: height_map
+      provider_id: uerl.ray_ground
+      provider_version: 1
+      parameters:
+        offsets_m:
+        - - -0.8
+          - -0.5
+        - - -0.7000000000000001
+          - -0.5
+        - - -0.6000000000000001
+          - -0.5
+        - - -0.5
+          - -0.5
+        - - -0.4
+          - -0.5
+        - - -0.30000000000000004
+          - -0.5
+        - - -0.2
+          - -0.5
+        - - -0.1
+          - -0.5
+        - - 0.0
+          - -0.5
+        - - 0.1
+          - -0.5
+        - - 0.2
+          - -0.5
+        - - 0.30000000000000004
+          - -0.5
+        - - 0.4
+          - -0.5
+        - - 0.5
+          - -0.5
+        - - 0.6000000000000001
+          - -0.5
+        - - 0.7000000000000001
+          - -0.5
+        - - 0.8
+          - -0.5
+        - - -0.8
+          - -0.4
+        - - -0.7000000000000001
+          - -0.4
+        - - -0.6000000000000001
+          - -0.4
+        - - -0.5
+          - -0.4
+        - - -0.4
+          - -0.4
+        - - -0.30000000000000004
+          - -0.4
+        - - -0.2
+          - -0.4
+        - - -0.1
+          - -0.4
+        - - 0.0
+          - -0.4
+        - - 0.1
+          - -0.4
+        - - 0.2
+          - -0.4
+        - - 0.30000000000000004
+          - -0.4
+        - - 0.4
+          - -0.4
+        - - 0.5
+          - -0.4
+        - - 0.6000000000000001
+          - -0.4
+        - - 0.7000000000000001
+          - -0.4
+        - - 0.8
+          - -0.4
+        - - -0.8
+          - -0.30000000000000004
+        - - -0.7000000000000001
+          - -0.30000000000000004
+        - - -0.6000000000000001
+          - -0.30000000000000004
+        - - -0.5
+          - -0.30000000000000004
+        - - -0.4
+          - -0.30000000000000004
+        - - -0.30000000000000004
+          - -0.30000000000000004
+        - - -0.2
+          - -0.30000000000000004
+        - - -0.1
+          - -0.30000000000000004
+        - - 0.0
+          - -0.30000000000000004
+        - - 0.1
+          - -0.30000000000000004
+        - - 0.2
+          - -0.30000000000000004
+        - - 0.30000000000000004
+          - -0.30000000000000004
+        - - 0.4
+          - -0.30000000000000004
+        - - 0.5
+          - -0.30000000000000004
+        - - 0.6000000000000001
+          - -0.30000000000000004
+        - - 0.7000000000000001
+          - -0.30000000000000004
+        - - 0.8
+          - -0.30000000000000004
+        - - -0.8
+          - -0.2
+        - - -0.7000000000000001
+          - -0.2
+        - - -0.6000000000000001
+          - -0.2
+        - - -0.5
+          - -0.2
+        - - -0.4
+          - -0.2
+        - - -0.30000000000000004
+          - -0.2
+        - - -0.2
+          - -0.2
+        - - -0.1
+          - -0.2
+        - - 0.0
+          - -0.2
+        - - 0.1
+          - -0.2
+        - - 0.2
+          - -0.2
+        - - 0.30000000000000004
+          - -0.2
+        - - 0.4
+          - -0.2
+        - - 0.5
+          - -0.2
+        - - 0.6000000000000001
+          - -0.2
+        - - 0.7000000000000001
+          - -0.2
+        - - 0.8
+          - -0.2
+        - - -0.8
+          - -0.1
+        - - -0.7000000000000001
+          - -0.1
+        - - -0.6000000000000001
+          - -0.1
+        - - -0.5
+          - -0.1
+        - - -0.4
+          - -0.1
+        - - -0.30000000000000004
+          - -0.1
+        - - -0.2
+          - -0.1
+        - - -0.1
+          - -0.1
+        - - 0.0
+          - -0.1
+        - - 0.1
+          - -0.1
+        - - 0.2
+          - -0.1
+        - - 0.30000000000000004
+          - -0.1
+        - - 0.4
+          - -0.1
+        - - 0.5
+          - -0.1
+        - - 0.6000000000000001
+          - -0.1
+        - - 0.7000000000000001
+          - -0.1
+        - - 0.8
+          - -0.1
+        - - -0.8
+          - 0.0
+        - - -0.7000000000000001
+          - 0.0
+        - - -0.6000000000000001
+          - 0.0
+        - - -0.5
+          - 0.0
+        - - -0.4
+          - 0.0
+        - - -0.30000000000000004
+          - 0.0
+        - - -0.2
+          - 0.0
+        - - -0.1
+          - 0.0
+        - - 0.0
+          - 0.0
+        - - 0.1
+          - 0.0
+        - - 0.2
+          - 0.0
+        - - 0.30000000000000004
+          - 0.0
+        - - 0.4
+          - 0.0
+        - - 0.5
+          - 0.0
+        - - 0.6000000000000001
+          - 0.0
+        - - 0.7000000000000001
+          - 0.0
+        - - 0.8
+          - 0.0
+        - - -0.8
+          - 0.1
+        - - -0.7000000000000001
+          - 0.1
+        - - -0.6000000000000001
+          - 0.1
+        - - -0.5
+          - 0.1
+        - - -0.4
+          - 0.1
+        - - -0.30000000000000004
+          - 0.1
+        - - -0.2
+          - 0.1
+        - - -0.1
+          - 0.1
+        - - 0.0
+          - 0.1
+        - - 0.1
+          - 0.1
+        - - 0.2
+          - 0.1
+        - - 0.30000000000000004
+          - 0.1
+        - - 0.4
+          - 0.1
+        - - 0.5
+          - 0.1
+        - - 0.6000000000000001
+          - 0.1
+        - - 0.7000000000000001
+          - 0.1
+        - - 0.8
+          - 0.1
+        - - -0.8
+          - 0.2
+        - - -0.7000000000000001
+          - 0.2
+        - - -0.6000000000000001
+          - 0.2
+        - - -0.5
+          - 0.2
+        - - -0.4
+          - 0.2
+        - - -0.30000000000000004
+          - 0.2
+        - - -0.2
+          - 0.2
+        - - -0.1
+          - 0.2
+        - - 0.0
+          - 0.2
+        - - 0.1
+          - 0.2
+        - - 0.2
+          - 0.2
+        - - 0.30000000000000004
+          - 0.2
+        - - 0.4
+          - 0.2
+        - - 0.5
+          - 0.2
+        - - 0.6000000000000001
+          - 0.2
+        - - 0.7000000000000001
+          - 0.2
+        - - 0.8
+          - 0.2
+        - - -0.8
+          - 0.30000000000000004
+        - - -0.7000000000000001
+          - 0.30000000000000004
+        - - -0.6000000000000001
+          - 0.30000000000000004
+        - - -0.5
+          - 0.30000000000000004
+        - - -0.4
+          - 0.30000000000000004
+        - - -0.30000000000000004
+          - 0.30000000000000004
+        - - -0.2
+          - 0.30000000000000004
+        - - -0.1
+          - 0.30000000000000004
+        - - 0.0
+          - 0.30000000000000004
+        - - 0.1
+          - 0.30000000000000004
+        - - 0.2
+          - 0.30000000000000004
+        - - 0.30000000000000004
+          - 0.30000000000000004
+        - - 0.4
+          - 0.30000000000000004
+        - - 0.5
+          - 0.30000000000000004
+        - - 0.6000000000000001
+          - 0.30000000000000004
+        - - 0.7000000000000001
+          - 0.30000000000000004
+        - - 0.8
+          - 0.30000000000000004
+        - - -0.8
+          - 0.4
+        - - -0.7000000000000001
+          - 0.4
+        - - -0.6000000000000001
+          - 0.4
+        - - -0.5
+          - 0.4
+        - - -0.4
+          - 0.4
+        - - -0.30000000000000004
+          - 0.4
+        - - -0.2
+          - 0.4
+        - - -0.1
+          - 0.4
+        - - 0.0
+          - 0.4
+        - - 0.1
+          - 0.4
+        - - 0.2
+          - 0.4
+        - - 0.30000000000000004
+          - 0.4
+        - - 0.4
+          - 0.4
+        - - 0.5
+          - 0.4
+        - - 0.6000000000000001
+          - 0.4
+        - - 0.7000000000000001
+          - 0.4
+        - - 0.8
+          - 0.4
+        - - -0.8
+          - 0.5
+        - - -0.7000000000000001
+          - 0.5
+        - - -0.6000000000000001
+          - 0.5
+        - - -0.5
+          - 0.5
+        - - -0.4
+          - 0.5
+        - - -0.30000000000000004
+          - 0.5
+        - - -0.2
+          - 0.5
+        - - -0.1
+          - 0.5
+        - - 0.0
+          - 0.5
+        - - 0.1
+          - 0.5
+        - - 0.2
+          - 0.5
+        - - 0.30000000000000004
+          - 0.5
+        - - 0.4
+          - 0.5
+        - - 0.5
+          - 0.5
+        - - 0.6000000000000001
+          - 0.5
+        - - 0.7000000000000001
+          - 0.5
+        - - 0.8
+          - 0.5
+        start_height_m: 0.6
+        end_depth_m: 1.0
+        alignment: yaw
+        output: height
+      attachment: root
+      scene_bindings:
+      - ground
+      sampling: completed_window
+      missing_data: fault
+  task:
+    state_requirements: []
+    action_schema: []
+    parameters: {}
+    max_episode_steps: 0
+    max_episode_duration_s: 20.0
+    reference_dt_s: 0.02
+    slot_fault_reward: -0.5
+    action_clip: 1.0
+    velocity_tracking_std: 0.5
+    yaw_rate_tracking_std: 0.5
+    gait_frequency_hz: 2.0
+    track_lin_vel_xy_weight: 0.03
+    track_ang_vel_z_weight: 0.015
+    lin_vel_z_l2_weight: -0.04
+    ang_vel_xy_l2_weight: -0.001
+    flat_orientation_l2_weight: 0.0
+    action_rate_l2_weight: -0.0002
+    dof_vel_l2_weight: 0.0
+    dof_acc_l2_weight: -5.0e-09
+    gait_phase_contact_weight: 0.0
+    heading_control_stiffness: 0.5
+    max_yaw_rate: 1.0
+    turn_start_distance: 0.5
+    turn_completion_tolerance: 0.1
+    command:
+      sampling: uniform_velocity
+      lateral_speed_min: -0.08
+      lateral_speed_max: 0.08
+      initial_speed_min: 0.25
+      initial_speed_max: 0.55
+      post_turn_speed_min: 0.25
+      post_turn_speed_max: 0.55
+      heading_delta_min: -3.141592653589793
+      heading_delta_max: 3.141592653589793
+      resampling_time_min_s: 20.0
+      resampling_time_max_s: 20.0
+      standing_probability: 0.0
+      heading_command: false
+      yaw_rate_min: -0.12
+      yaw_rate_max: 0.12
+      turn_in_place_probability: 0.0
+    curriculum:
+      window_episodes: 512
+      minimum_episodes: 128
+      promotion_success_rate: 0.6
+      velocity_error_threshold: 0.2
+    base_contact_force_threshold: 1.0
+    observation_noise:
+      lin_vel_b: 0.05
+      ang_vel_b: 0.1
+      gravity_b: 0.025
+      joint_pos_rel: 0.01
+      joint_vel: 0.05
+    events:
+      static_friction_min: 0.7
+      static_friction_max: 1.1
+      dynamic_friction_min: 0.5
+      dynamic_friction_max: 0.9
+      push_velocity_min_mps: -0.2
+      push_velocity_max_mps: 0.2
+      push_interval_min_s: 1.0
+      push_interval_max_s: 1.5
+  runner:
+    rollout_length: 24
+    max_iterations: 400
+    device: cpu
+    checkpoint: null
+    parameters:
+      experiment_name: phantomx_rough
+      run_name: phantomx_rough
+      hidden_dims:
+      - 512
+      - 256
+      - 128
+      activation: elu
+      learning_rate: 0.001
+      gamma: 0.99
+      lam: 0.95
+      save_interval: 25
+      init_std: 0.35
+      num_learning_epochs: 5
+      num_mini_batches: 4
+      clip_param: 0.2
+      entropy_coef: 0.01
+      obs_normalization: false
+      value_loss_coef: 1.0
+      use_clipped_value_loss: true
+      schedule: adaptive
+      desired_kl: 0.01
+      max_grad_norm: 1.0
+      obs_groups:
+        actor:
+        - policy
+        critic:
+        - critic
+      actor_class_name: rsl_rl.models.mlp_model:MLPModel
+      critic_class_name: rsl_rl.models.mlp_model:MLPModel
+      algorithm_class_name: kinegen.training.rsl_rl.time_aware_ppo:TimeAwarePPO
+      check_for_nan: true
+      rnd_cfg: null
+      symmetry_cfg: null
+  logging:
+    run_directory: e:/EmbodiedUE/.scratch/release_train/kinegen-phantomx-rough
+    save_metrics: true
+    enable_perf_log: false
+    parameters: {}
+  normalized_hash: 914d518d500b1f97b07669c56b223fd8f86ffafb846f6d2c638571dae6a6e403

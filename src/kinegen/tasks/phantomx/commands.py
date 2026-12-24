@@ -11,21 +11,15 @@ import torch
 from kinegen.core.direct.task import CommandSource
 from kinegen.core.mdp.managers.command import CommandTerm, normalize_command_reset_mask
 from kinegen.errors import ConfigError
+from kinegen.tasks.locomotion.commands import quat_heading as _quat_heading
+from kinegen.tasks.locomotion.commands import yaw_rate_from_heading_error
 from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
+    PHANTOMX_POSE_FIELD,
     PhantomXCommandConfig,
     PhantomXCommandSampling,
     PhantomXTaskConfig,
 )
-
-
-def yaw_rate_from_heading_error(
-    heading_error: torch.Tensor,
-    *,
-    stiffness: float,
-    max_yaw_rate: float,
-) -> torch.Tensor:
-    return torch.clamp(stiffness * heading_error, -max_yaw_rate, max_yaw_rate)
 
 
 def velocity_command_from_latches(
@@ -390,20 +384,14 @@ class PhantomXVelocityCommandSource(CommandTerm):
 
 
 def _require_pose(raw_state: Mapping[str, torch.Tensor]) -> torch.Tensor:
-    pose_names = [name for name in raw_state if name.endswith(".body_pose")]
-    if len(pose_names) != 1:
+    if PHANTOMX_POSE_FIELD not in raw_state:
         raise ConfigError(
-            f"expected exactly one body_pose field, found {len(pose_names)}",
+            f"missing PhantomX base pose {PHANTOMX_POSE_FIELD}",
             code="CONFIG_MISSING_FIELD",
-            path="raw_state.body_pose",
+            path=PHANTOMX_POSE_FIELD,
         )
-    pose = raw_state[pose_names[0]]
+    pose = raw_state[PHANTOMX_POSE_FIELD]
     return pose.reshape(int(pose.shape[0]), -1)
-
-
-def _quat_heading(rotation: torch.Tensor) -> torch.Tensor:
-    x, y, z, w = rotation.unbind(dim=1)
-    return torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y.square() + z.square()))
 
 
 __all__ = [

@@ -1,0 +1,1375 @@
+schema_version: 4
+task_id: KineGen-Go2-Rough
+robot_id: uerl.robot.skeletal_mesh
+observation_plan:
+  plan_version: 1
+  state_requirements:
+  - robot.body.base.body_pose
+  - robot.body.base.body_linear_velocity
+  - robot.body.base.body_angular_velocity
+  - robot.joint.fl_hip_joint.joint_position
+  - robot.joint.fr_hip_joint.joint_position
+  - robot.joint.rl_hip_joint.joint_position
+  - robot.joint.rr_hip_joint.joint_position
+  - robot.joint.fl_thigh_joint.joint_position
+  - robot.joint.fr_thigh_joint.joint_position
+  - robot.joint.rl_thigh_joint.joint_position
+  - robot.joint.rr_thigh_joint.joint_position
+  - robot.joint.fl_calf_joint.joint_position
+  - robot.joint.fr_calf_joint.joint_position
+  - robot.joint.rl_calf_joint.joint_position
+  - robot.joint.rr_calf_joint.joint_position
+  - robot.joint.fl_hip_joint.joint_velocity
+  - robot.joint.fr_hip_joint.joint_velocity
+  - robot.joint.rl_hip_joint.joint_velocity
+  - robot.joint.rr_hip_joint.joint_velocity
+  - robot.joint.fl_thigh_joint.joint_velocity
+  - robot.joint.fr_thigh_joint.joint_velocity
+  - robot.joint.rl_thigh_joint.joint_velocity
+  - robot.joint.rr_thigh_joint.joint_velocity
+  - robot.joint.fl_calf_joint.joint_velocity
+  - robot.joint.fr_calf_joint.joint_velocity
+  - robot.joint.rl_calf_joint.joint_velocity
+  - robot.joint.rr_calf_joint.joint_velocity
+  - input.height_map.clearance
+  ops:
+  - op: select
+    inputs: []
+    output: pose
+    width: 7
+    params:
+      field: robot.body.base.body_pose
+  - op: slice
+    inputs:
+    - pose
+    output: quat
+    width: 4
+    params:
+      start: 3
+      width: 4
+  - op: select
+    inputs: []
+    output: lin_vel_w
+    width: 3
+    params:
+      field: robot.body.base.body_linear_velocity
+  - op: rotate_inverse
+    inputs:
+    - quat
+    - lin_vel_w
+    output: lin_vel_b
+    width: 3
+    params: {}
+  - op: select
+    inputs: []
+    output: ang_vel_w
+    width: 3
+    params:
+      field: robot.body.base.body_angular_velocity
+  - op: rotate_inverse
+    inputs:
+    - quat
+    - ang_vel_w
+    output: ang_vel_b
+    width: 3
+    params: {}
+  - op: projected_gravity
+    inputs:
+    - quat
+    output: gravity_b
+    width: 3
+    params:
+      gravity:
+      - 0.0
+      - 0.0
+      - -1.0
+  - op: command
+    inputs: []
+    output: velocity_cmd
+    width: 3
+    params:
+      channel: velocity
+      width: 3
+  - op: select
+    inputs: []
+    output: jp_fl_hip_joint
+    width: 1
+    params:
+      field: robot.joint.fl_hip_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_fr_hip_joint
+    width: 1
+    params:
+      field: robot.joint.fr_hip_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_rl_hip_joint
+    width: 1
+    params:
+      field: robot.joint.rl_hip_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_rr_hip_joint
+    width: 1
+    params:
+      field: robot.joint.rr_hip_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_fl_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.fl_thigh_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_fr_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.fr_thigh_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_rl_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.rl_thigh_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_rr_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.rr_thigh_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_fl_calf_joint
+    width: 1
+    params:
+      field: robot.joint.fl_calf_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_fr_calf_joint
+    width: 1
+    params:
+      field: robot.joint.fr_calf_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_rl_calf_joint
+    width: 1
+    params:
+      field: robot.joint.rl_calf_joint.joint_position
+  - op: select
+    inputs: []
+    output: jp_rr_calf_joint
+    width: 1
+    params:
+      field: robot.joint.rr_calf_joint.joint_position
+  - op: concat
+    inputs:
+    - jp_fl_hip_joint
+    - jp_fr_hip_joint
+    - jp_rl_hip_joint
+    - jp_rr_hip_joint
+    - jp_fl_thigh_joint
+    - jp_fr_thigh_joint
+    - jp_rl_thigh_joint
+    - jp_rr_thigh_joint
+    - jp_fl_calf_joint
+    - jp_fr_calf_joint
+    - jp_rl_calf_joint
+    - jp_rr_calf_joint
+    output: joint_pos
+    width: 12
+    params: {}
+  - op: joint_pos_rel
+    inputs:
+    - joint_pos
+    output: joint_pos_rel
+    width: 12
+    params:
+      default:
+      - 0.1
+      - -0.1
+      - 0.1
+      - -0.1
+      - -0.15994993046159356
+      - -0.15994993046159356
+      - -1.0071498951479292
+      - -1.0071498951479292
+      - 0.28022997807981787
+      - 0.28022997807981787
+      - 0.28022997807981787
+      - 0.28022997807981787
+  - op: select
+    inputs: []
+    output: jv_fl_hip_joint
+    width: 1
+    params:
+      field: robot.joint.fl_hip_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_fr_hip_joint
+    width: 1
+    params:
+      field: robot.joint.fr_hip_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_rl_hip_joint
+    width: 1
+    params:
+      field: robot.joint.rl_hip_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_rr_hip_joint
+    width: 1
+    params:
+      field: robot.joint.rr_hip_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_fl_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.fl_thigh_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_fr_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.fr_thigh_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_rl_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.rl_thigh_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_rr_thigh_joint
+    width: 1
+    params:
+      field: robot.joint.rr_thigh_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_fl_calf_joint
+    width: 1
+    params:
+      field: robot.joint.fl_calf_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_fr_calf_joint
+    width: 1
+    params:
+      field: robot.joint.fr_calf_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_rl_calf_joint
+    width: 1
+    params:
+      field: robot.joint.rl_calf_joint.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_rr_calf_joint
+    width: 1
+    params:
+      field: robot.joint.rr_calf_joint.joint_velocity
+  - op: concat
+    inputs:
+    - jv_fl_hip_joint
+    - jv_fr_hip_joint
+    - jv_rl_hip_joint
+    - jv_rr_hip_joint
+    - jv_fl_thigh_joint
+    - jv_fr_thigh_joint
+    - jv_rl_thigh_joint
+    - jv_rr_thigh_joint
+    - jv_fl_calf_joint
+    - jv_fr_calf_joint
+    - jv_rl_calf_joint
+    - jv_rr_calf_joint
+    output: joint_vel
+    width: 12
+    params: {}
+  - op: previous_action
+    inputs: []
+    output: prev_action
+    width: 12
+    params:
+      width: 12
+  - op: select
+    inputs: []
+    output: clearance
+    width: 187
+    params:
+      field: input.height_map.clearance
+  - op: offset
+    inputs:
+    - clearance
+    output: terrain.core
+    width: 187
+    params:
+      bias: -0.5
+  - op: clip
+    inputs:
+    - terrain.core
+    output: terrain
+    width: 187
+    params:
+      low: -1.0
+      high: 1.0
+  groups:
+    policy:
+    - lin_vel_b
+    - ang_vel_b
+    - gravity_b
+    - velocity_cmd
+    - joint_pos_rel
+    - joint_vel
+    - prev_action
+    - terrain
+  group_widths:
+    policy: 235
+action_plan:
+  plan_version: 1
+  ops:
+  - op: policy_action
+    inputs: []
+    output: raw
+    width: 12
+    params:
+      width: 12
+  - op: slice
+    inputs:
+    - raw
+    output: FL_hip_joint.raw
+    width: 1
+    params:
+      start: 0
+      width: 1
+  - op: clip
+    inputs:
+    - FL_hip_joint.raw
+    output: FL_hip_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - FL_hip_joint.clipped
+    output: FL_hip_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - FL_hip_joint.scaled
+    output: FL_hip_joint.offset
+    width: 1
+    params:
+      bias:
+      - 0.1
+  - op: scale
+    inputs:
+    - FL_hip_joint.offset
+    output: robot.actuator.FL_hip_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: FR_hip_joint.raw
+    width: 1
+    params:
+      start: 1
+      width: 1
+  - op: clip
+    inputs:
+    - FR_hip_joint.raw
+    output: FR_hip_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - FR_hip_joint.clipped
+    output: FR_hip_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - FR_hip_joint.scaled
+    output: FR_hip_joint.offset
+    width: 1
+    params:
+      bias:
+      - -0.1
+  - op: scale
+    inputs:
+    - FR_hip_joint.offset
+    output: robot.actuator.FR_hip_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: RL_hip_joint.raw
+    width: 1
+    params:
+      start: 2
+      width: 1
+  - op: clip
+    inputs:
+    - RL_hip_joint.raw
+    output: RL_hip_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - RL_hip_joint.clipped
+    output: RL_hip_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - RL_hip_joint.scaled
+    output: RL_hip_joint.offset
+    width: 1
+    params:
+      bias:
+      - 0.1
+  - op: scale
+    inputs:
+    - RL_hip_joint.offset
+    output: robot.actuator.RL_hip_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: RR_hip_joint.raw
+    width: 1
+    params:
+      start: 3
+      width: 1
+  - op: clip
+    inputs:
+    - RR_hip_joint.raw
+    output: RR_hip_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - RR_hip_joint.clipped
+    output: RR_hip_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - RR_hip_joint.scaled
+    output: RR_hip_joint.offset
+    width: 1
+    params:
+      bias:
+      - -0.1
+  - op: scale
+    inputs:
+    - RR_hip_joint.offset
+    output: robot.actuator.RR_hip_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: FL_thigh_joint.raw
+    width: 1
+    params:
+      start: 4
+      width: 1
+  - op: clip
+    inputs:
+    - FL_thigh_joint.raw
+    output: FL_thigh_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - FL_thigh_joint.clipped
+    output: FL_thigh_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - FL_thigh_joint.scaled
+    output: FL_thigh_joint.offset
+    width: 1
+    params:
+      bias:
+      - -0.15994993046159356
+  - op: scale
+    inputs:
+    - FL_thigh_joint.offset
+    output: robot.actuator.FL_thigh_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: FR_thigh_joint.raw
+    width: 1
+    params:
+      start: 5
+      width: 1
+  - op: clip
+    inputs:
+    - FR_thigh_joint.raw
+    output: FR_thigh_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - FR_thigh_joint.clipped
+    output: FR_thigh_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - FR_thigh_joint.scaled
+    output: FR_thigh_joint.offset
+    width: 1
+    params:
+      bias:
+      - -0.15994993046159356
+  - op: scale
+    inputs:
+    - FR_thigh_joint.offset
+    output: robot.actuator.FR_thigh_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: RL_thigh_joint.raw
+    width: 1
+    params:
+      start: 6
+      width: 1
+  - op: clip
+    inputs:
+    - RL_thigh_joint.raw
+    output: RL_thigh_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - RL_thigh_joint.clipped
+    output: RL_thigh_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - RL_thigh_joint.scaled
+    output: RL_thigh_joint.offset
+    width: 1
+    params:
+      bias:
+      - -1.0071498951479292
+  - op: scale
+    inputs:
+    - RL_thigh_joint.offset
+    output: robot.actuator.RL_thigh_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: RR_thigh_joint.raw
+    width: 1
+    params:
+      start: 7
+      width: 1
+  - op: clip
+    inputs:
+    - RR_thigh_joint.raw
+    output: RR_thigh_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - RR_thigh_joint.clipped
+    output: RR_thigh_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - RR_thigh_joint.scaled
+    output: RR_thigh_joint.offset
+    width: 1
+    params:
+      bias:
+      - -1.0071498951479292
+  - op: scale
+    inputs:
+    - RR_thigh_joint.offset
+    output: robot.actuator.RR_thigh_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: FL_calf_joint.raw
+    width: 1
+    params:
+      start: 8
+      width: 1
+  - op: clip
+    inputs:
+    - FL_calf_joint.raw
+    output: FL_calf_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - FL_calf_joint.clipped
+    output: FL_calf_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - FL_calf_joint.scaled
+    output: FL_calf_joint.offset
+    width: 1
+    params:
+      bias:
+      - 0.28022997807981787
+  - op: scale
+    inputs:
+    - FL_calf_joint.offset
+    output: robot.actuator.FL_calf_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: FR_calf_joint.raw
+    width: 1
+    params:
+      start: 9
+      width: 1
+  - op: clip
+    inputs:
+    - FR_calf_joint.raw
+    output: FR_calf_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - FR_calf_joint.clipped
+    output: FR_calf_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - FR_calf_joint.scaled
+    output: FR_calf_joint.offset
+    width: 1
+    params:
+      bias:
+      - 0.28022997807981787
+  - op: scale
+    inputs:
+    - FR_calf_joint.offset
+    output: robot.actuator.FR_calf_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: RL_calf_joint.raw
+    width: 1
+    params:
+      start: 10
+      width: 1
+  - op: clip
+    inputs:
+    - RL_calf_joint.raw
+    output: RL_calf_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - RL_calf_joint.clipped
+    output: RL_calf_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - RL_calf_joint.scaled
+    output: RL_calf_joint.offset
+    width: 1
+    params:
+      bias:
+      - 0.28022997807981787
+  - op: scale
+    inputs:
+    - RL_calf_joint.offset
+    output: robot.actuator.RL_calf_joint
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: RR_calf_joint.raw
+    width: 1
+    params:
+      start: 11
+      width: 1
+  - op: clip
+    inputs:
+    - RR_calf_joint.raw
+    output: RR_calf_joint.clipped
+    width: 1
+    params:
+      low: -10.0
+      high: 10.0
+  - op: scale
+    inputs:
+    - RR_calf_joint.clipped
+    output: RR_calf_joint.scaled
+    width: 1
+    params:
+      factor: 0.25
+  - op: offset
+    inputs:
+    - RR_calf_joint.scaled
+    output: RR_calf_joint.offset
+    width: 1
+    params:
+      bias:
+      - 0.28022997807981787
+  - op: scale
+    inputs:
+    - RR_calf_joint.offset
+    output: robot.actuator.RR_calf_joint
+    width: 1
+    params:
+      factor: 1.0
+  command_fields:
+  - robot.actuator.FL_hip_joint
+  - robot.actuator.FR_hip_joint
+  - robot.actuator.RL_hip_joint
+  - robot.actuator.RR_hip_joint
+  - robot.actuator.FL_thigh_joint
+  - robot.actuator.FR_thigh_joint
+  - robot.actuator.RL_thigh_joint
+  - robot.actuator.RR_thigh_joint
+  - robot.actuator.FL_calf_joint
+  - robot.actuator.FR_calf_joint
+  - robot.actuator.RL_calf_joint
+  - robot.actuator.RR_calf_joint
+  policy_width: 12
+input_contract:
+  version: 1
+  requirements:
+  - spec:
+      name: height_map
+      provider_id: uerl.ray_ground
+      provider_version: 1
+      parameters:
+        offsets_m:
+        - - -0.8
+          - -0.5
+        - - -0.7000000000000001
+          - -0.5
+        - - -0.6000000000000001
+          - -0.5
+        - - -0.5
+          - -0.5
+        - - -0.4
+          - -0.5
+        - - -0.30000000000000004
+          - -0.5
+        - - -0.2
+          - -0.5
+        - - -0.1
+          - -0.5
+        - - 0
+          - -0.5
+        - - 0.1
+          - -0.5
+        - - 0.2
+          - -0.5
+        - - 0.30000000000000004
+          - -0.5
+        - - 0.4
+          - -0.5
+        - - 0.5
+          - -0.5
+        - - 0.6000000000000001
+          - -0.5
+        - - 0.7000000000000001
+          - -0.5
+        - - 0.8
+          - -0.5
+        - - -0.8
+          - -0.4
+        - - -0.7000000000000001
+          - -0.4
+        - - -0.6000000000000001
+          - -0.4
+        - - -0.5
+          - -0.4
+        - - -0.4
+          - -0.4
+        - - -0.30000000000000004
+          - -0.4
+        - - -0.2
+          - -0.4
+        - - -0.1
+          - -0.4
+        - - 0
+          - -0.4
+        - - 0.1
+          - -0.4
+        - - 0.2
+          - -0.4
+        - - 0.30000000000000004
+          - -0.4
+        - - 0.4
+          - -0.4
+        - - 0.5
+          - -0.4
+        - - 0.6000000000000001
+          - -0.4
+        - - 0.7000000000000001
+          - -0.4
+        - - 0.8
+          - -0.4
+        - - -0.8
+          - -0.30000000000000004
+        - - -0.7000000000000001
+          - -0.30000000000000004
+        - - -0.6000000000000001
+          - -0.30000000000000004
+        - - -0.5
+          - -0.30000000000000004
+        - - -0.4
+          - -0.30000000000000004
+        - - -0.30000000000000004
+          - -0.30000000000000004
+        - - -0.2
+          - -0.30000000000000004
+        - - -0.1
+          - -0.30000000000000004
+        - - 0
+          - -0.30000000000000004
+        - - 0.1
+          - -0.30000000000000004
+        - - 0.2
+          - -0.30000000000000004
+        - - 0.30000000000000004
+          - -0.30000000000000004
+        - - 0.4
+          - -0.30000000000000004
+        - - 0.5
+          - -0.30000000000000004
+        - - 0.6000000000000001
+          - -0.30000000000000004
+        - - 0.7000000000000001
+          - -0.30000000000000004
+        - - 0.8
+          - -0.30000000000000004
+        - - -0.8
+          - -0.2
+        - - -0.7000000000000001
+          - -0.2
+        - - -0.6000000000000001
+          - -0.2
+        - - -0.5
+          - -0.2
+        - - -0.4
+          - -0.2
+        - - -0.30000000000000004
+          - -0.2
+        - - -0.2
+          - -0.2
+        - - -0.1
+          - -0.2
+        - - 0
+          - -0.2
+        - - 0.1
+          - -0.2
+        - - 0.2
+          - -0.2
+        - - 0.30000000000000004
+          - -0.2
+        - - 0.4
+          - -0.2
+        - - 0.5
+          - -0.2
+        - - 0.6000000000000001
+          - -0.2
+        - - 0.7000000000000001
+          - -0.2
+        - - 0.8
+          - -0.2
+        - - -0.8
+          - -0.1
+        - - -0.7000000000000001
+          - -0.1
+        - - -0.6000000000000001
+          - -0.1
+        - - -0.5
+          - -0.1
+        - - -0.4
+          - -0.1
+        - - -0.30000000000000004
+          - -0.1
+        - - -0.2
+          - -0.1
+        - - -0.1
+          - -0.1
+        - - 0
+          - -0.1
+        - - 0.1
+          - -0.1
+        - - 0.2
+          - -0.1
+        - - 0.30000000000000004
+          - -0.1
+        - - 0.4
+          - -0.1
+        - - 0.5
+          - -0.1
+        - - 0.6000000000000001
+          - -0.1
+        - - 0.7000000000000001
+          - -0.1
+        - - 0.8
+          - -0.1
+        - - -0.8
+          - 0
+        - - -0.7000000000000001
+          - 0
+        - - -0.6000000000000001
+          - 0
+        - - -0.5
+          - 0
+        - - -0.4
+          - 0
+        - - -0.30000000000000004
+          - 0
+        - - -0.2
+          - 0
+        - - -0.1
+          - 0
+        - - 0
+          - 0
+        - - 0.1
+          - 0
+        - - 0.2
+          - 0
+        - - 0.30000000000000004
+          - 0
+        - - 0.4
+          - 0
+        - - 0.5
+          - 0
+        - - 0.6000000000000001
+          - 0
+        - - 0.7000000000000001
+          - 0
+        - - 0.8
+          - 0
+        - - -0.8
+          - 0.1
+        - - -0.7000000000000001
+          - 0.1
+        - - -0.6000000000000001
+          - 0.1
+        - - -0.5
+          - 0.1
+        - - -0.4
+          - 0.1
+        - - -0.30000000000000004
+          - 0.1
+        - - -0.2
+          - 0.1
+        - - -0.1
+          - 0.1
+        - - 0
+          - 0.1
+        - - 0.1
+          - 0.1
+        - - 0.2
+          - 0.1
+        - - 0.30000000000000004
+          - 0.1
+        - - 0.4
+          - 0.1
+        - - 0.5
+          - 0.1
+        - - 0.6000000000000001
+          - 0.1
+        - - 0.7000000000000001
+          - 0.1
+        - - 0.8
+          - 0.1
+        - - -0.8
+          - 0.2
+        - - -0.7000000000000001
+          - 0.2
+        - - -0.6000000000000001
+          - 0.2
+        - - -0.5
+          - 0.2
+        - - -0.4
+          - 0.2
+        - - -0.30000000000000004
+          - 0.2
+        - - -0.2
+          - 0.2
+        - - -0.1
+          - 0.2
+        - - 0
+          - 0.2
+        - - 0.1
+          - 0.2
+        - - 0.2
+          - 0.2
+        - - 0.30000000000000004
+          - 0.2
+        - - 0.4
+          - 0.2
+        - - 0.5
+          - 0.2
+        - - 0.6000000000000001
+          - 0.2
+        - - 0.7000000000000001
+          - 0.2
+        - - 0.8
+          - 0.2
+        - - -0.8
+          - 0.30000000000000004
+        - - -0.7000000000000001
+          - 0.30000000000000004
+        - - -0.6000000000000001
+          - 0.30000000000000004
+        - - -0.5
+          - 0.30000000000000004
+        - - -0.4
+          - 0.30000000000000004
+        - - -0.30000000000000004
+          - 0.30000000000000004
+        - - -0.2
+          - 0.30000000000000004
+        - - -0.1
+          - 0.30000000000000004
+        - - 0
+          - 0.30000000000000004
+        - - 0.1
+          - 0.30000000000000004
+        - - 0.2
+          - 0.30000000000000004
+        - - 0.30000000000000004
+          - 0.30000000000000004
+        - - 0.4
+          - 0.30000000000000004
+        - - 0.5
+          - 0.30000000000000004
+        - - 0.6000000000000001
+          - 0.30000000000000004
+        - - 0.7000000000000001
+          - 0.30000000000000004
+        - - 0.8
+          - 0.30000000000000004
+        - - -0.8
+          - 0.4
+        - - -0.7000000000000001
+          - 0.4
+        - - -0.6000000000000001
+          - 0.4
+        - - -0.5
+          - 0.4
+        - - -0.4
+          - 0.4
+        - - -0.30000000000000004
+          - 0.4
+        - - -0.2
+          - 0.4
+        - - -0.1
+          - 0.4
+        - - 0
+          - 0.4
+        - - 0.1
+          - 0.4
+        - - 0.2
+          - 0.4
+        - - 0.30000000000000004
+          - 0.4
+        - - 0.4
+          - 0.4
+        - - 0.5
+          - 0.4
+        - - 0.6000000000000001
+          - 0.4
+        - - 0.7000000000000001
+          - 0.4
+        - - 0.8
+          - 0.4
+        - - -0.8
+          - 0.5
+        - - -0.7000000000000001
+          - 0.5
+        - - -0.6000000000000001
+          - 0.5
+        - - -0.5
+          - 0.5
+        - - -0.4
+          - 0.5
+        - - -0.30000000000000004
+          - 0.5
+        - - -0.2
+          - 0.5
+        - - -0.1
+          - 0.5
+        - - 0
+          - 0.5
+        - - 0.1
+          - 0.5
+        - - 0.2
+          - 0.5
+        - - 0.30000000000000004
+          - 0.5
+        - - 0.4
+          - 0.5
+        - - 0.5
+          - 0.5
+        - - 0.6000000000000001
+          - 0.5
+        - - 0.7000000000000001
+          - 0.5
+        - - 0.8
+          - 0.5
+        start_height_m: 2
+        end_depth_m: 4
+        alignment: yaw
+        output: clearance
+      attachment: root
+      scene_bindings:
+      - ground
+      sampling: completed_window
+      missing_data: fault
+    fields:
+    - name: input.height_map.clearance
+      shape:
+      - 187
+      dtype: float32
+      unit: m
+      frame: world/z-relative
+      semantic: ground_clearance
+      source: uerl.ray_ground
+observation_group_widths:
+  policy: 235
+num_actions: 12
+control_interface:
+  kind: planar_locomotion
+  coordinate_frame: ue_left_handed_z_up
+  channels:
+  - name: velocity
+    width: 3
+    default_values:
+    - 0.0
+    - 0.0
+    - 0.0
+    recommended_min:
+    - -1.0
+    - -1.0
+    - -1.0
+    recommended_max:
+    - 1.0
+    - 1.0
+    - 1.0
+    units:
+    - m/s
+    - m/s
+    - rad/s
+  locomotion:
+    channel: velocity
+    forward_index: 0
+    lateral_index: 1
+    yaw_rate_index: 2
+robot_runtime:
+  actuators:
+  - index: 0
+    joint: FL_hip_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: 0.1
+  - index: 1
+    joint: FR_hip_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: -0.1
+  - index: 2
+    joint: RL_hip_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: 0.1
+  - index: 3
+    joint: RR_hip_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: -0.1
+  - index: 4
+    joint: FL_thigh_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: -0.15994993046159356
+  - index: 5
+    joint: FR_thigh_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: -0.15994993046159356
+  - index: 6
+    joint: RL_thigh_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: -1.0071498951479292
+  - index: 7
+    joint: RR_thigh_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: -1.0071498951479292
+  - index: 8
+    joint: FL_calf_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: 0.28022997807981787
+  - index: 9
+    joint: FR_calf_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: 0.28022997807981787
+  - index: 10
+    joint: RL_calf_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: 0.28022997807981787
+  - index: 11
+    joint: RR_calf_joint
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 25.0
+    damping: 0.5
+    effort_limit: 23.5
+    default_position: 0.28022997807981787
+timing:
+  physics_dt: 0.005
+  decimation_min: 4
+  decimation_max: 4
+actor:
+  class_name: rsl_rl.models.mlp_model:MLPModel
+  hidden_dims:
+  - 512
+  - 256
+  - 128
+  activation: elu
+  obs_normalization: false
+  obs_groups:
+  - policy
+binding_sha256: 8dc1071e3fccabaed091e627ead1602694bfdeb6feffc76ed45588c48aa72c46

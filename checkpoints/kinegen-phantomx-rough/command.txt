@@ -1,0 +1,1 @@
+uv run kinegen train --task KineGen-PhantomX-Rough --num-envs 1024 --max-iterations 400 --seed 114107 --device cpu --presentation none --run-dir runs/repro-kinegen-phantomx-rough

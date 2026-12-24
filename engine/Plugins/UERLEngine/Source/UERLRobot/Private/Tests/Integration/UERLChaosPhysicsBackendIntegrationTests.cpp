@@ -1711,7 +1711,7 @@ bool FUERLChaosBackendSamePhysicsAssetForceReinitSafetyTest::RunTest(const FStri
 	FString WriteErr;
 	TestFalse(TEXT("WriteTargets rejects stale slot 1 across batch before CaptureState"),
 		Batch.WriteTargets({ -0.45f, 0.45f }, {}, WriteErr));
-	TestFalse(TEXT("SetTorqueScales stale-binding error is non-empty"), WriteErr.IsEmpty());
+	TestFalse(TEXT("WriteTargets stale-binding error is non-empty"), WriteErr.IsEmpty());
 
 	TestTrue(TEXT("WriteTargets on healthy slot 0 still succeeds"),
 		Batch.WriteTargets({ -0.45f, 0.45f }, { 0 }, Error));

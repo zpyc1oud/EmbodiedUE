@@ -20,8 +20,8 @@ from .config import (
     load_phantomx_training_config,
 )
 from .curriculum import create_phantomx_curriculum
+from .env_cfg import create_phantomx_rough_registration
 from .evaluation import PhantomXEvaluator, format_phantomx_evaluation
-from .rough import rough_registration
 from .task import PhantomXTask
 
 
@@ -131,7 +131,7 @@ def create_phantomx_registration() -> TaskRegistration:
 def register_phantomx(registry: TaskRegistry) -> None:
     walk = create_phantomx_registration()
     registry.register(walk)
-    registry.register(rough_registration(walk))
+    registry.register(create_phantomx_rough_registration(walk))
 
 
 __all__ = [

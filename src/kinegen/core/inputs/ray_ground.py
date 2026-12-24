@@ -7,23 +7,24 @@ from ...errors import ConfigError
 from .contracts import InputField, InputSpec, ResolvedInput
 
 
-class RayGroundFactory:
-    provider_id = "uerl.ray_ground"
+class _GroundProbeFactory:
+    provider_id: str
+    error_code: str
     version = 1
 
     def validate(self, spec: InputSpec) -> ResolvedInput:
         path = f"inputs.{spec.name}"
 
         def fail(field: str, message: str) -> ConfigError:
-            return ConfigError(message, path=f"{path}.{field}", code="RAY_GROUND_INVALID")
+            return ConfigError(message, path=f"{path}.{field}", code=self.error_code)
 
         if spec.provider_id != self.provider_id or spec.provider_version != self.version:
-            raise fail("provider_id", "expected uerl.ray_ground version 1")
+            raise fail("provider_id", f"expected {self.provider_id} version 1")
         if spec.attachment is None:
-            raise fail("attachment", "ground rays require a logical attachment frame")
+            raise fail("attachment", "ground probes require a logical attachment frame")
         bindings = spec.scene_bindings or ("ground",)
         if len(bindings) != 1:
-            raise fail("scene_bindings", "ground rays require exactly one logical ground binding")
+            raise fail("scene_bindings", "ground probes require exactly one logical ground binding")
         allowed = {"offsets_m", "start_height_m", "end_depth_m", "alignment", "output"}
         unknown = set(spec.parameters) - allowed
         if unknown:
@@ -69,3 +70,13 @@ class RayGroundFactory:
                 ),
             ),
         )
+
+
+class RayGroundFactory(_GroundProbeFactory):
+    provider_id = "uerl.ray_ground"
+    error_code = "RAY_GROUND_INVALID"
+
+
+class HeightFieldFactory(_GroundProbeFactory):
+    provider_id = "uerl.height_field"
+    error_code = "HEIGHT_FIELD_INVALID"

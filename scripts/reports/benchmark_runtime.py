@@ -20,6 +20,8 @@ from kinegen.core.direct.profiling import StageProfiler
 from kinegen.runtime.session import WorkerProcessController
 from kinegen.tasks.registry import create_default_registry
 from kinegen.training import build_launch_overrides, build_run_config
+from scripts.reports.benchmark_memory import record_memory
+from scripts.reports.benchmark_stats import memory_stats, worker_stats
 
 
 def summarize(
@@ -143,7 +145,11 @@ def main(argv: list[str] | None = None) -> int:
     if output.exists() or run_directory.exists():
         parser.error("select new output and Run paths; existing evidence is not overwritten")
     host = resolve_host_flags(args)
-    overrides = {"worker.slot_count": str(args.num_envs), "logging.run_directory": str(run_directory)}
+    overrides = {
+        "logging.enable_perf_log": "true",
+        "worker.slot_count": str(args.num_envs),
+        "logging.run_directory": str(run_directory),
+    }
     if args.decimation is not None:
         overrides["worker.decimation"] = f"[{args.decimation},{args.decimation}]"
     if args.map_name:
@@ -191,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         handle = controller.handle
         report["worker_pid"] = handle.process.pid if handle and handle.process else None
         print(f"[BENCHMARK] ready python_pid={os.getpid()} worker_pid={report['worker_pid']}", flush=True)
-        report.update(measure(env, steps=args.steps, warmup_steps=args.warmup_steps))
+        with record_memory(run_directory):
+            report.update(measure(env, steps=args.steps, warmup_steps=args.warmup_steps))
+        report["memory"] = memory_stats(run_directory)
         report["status"] = "PASS"
         exit_code = 0
     except KeyboardInterrupt:
@@ -213,6 +221,13 @@ def main(argv: list[str] | None = None) -> int:
             report["status"] = "FAIL"
             exit_code = 1
         report["shutdown_seconds"] = perf_counter() - start
+        if exit_code == 0:
+            try:
+                report["worker_mean_s"] = worker_stats(run_directory, args.warmup_steps, args.steps)
+            except (OSError, ValueError, KeyError) as error:
+                report["error"] = f"{type(error).__name__}: {error}"
+                report["status"] = "FAIL"
+                exit_code = 1
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("x", encoding="utf-8") as stream:
             yaml.safe_dump(report, stream, allow_unicode=True, sort_keys=False)

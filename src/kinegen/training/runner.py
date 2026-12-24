@@ -18,6 +18,7 @@ from ..runtime.session import (
     MultiWorkerDirectSession,
     UEWorkerSession,
 )
+from ..runtime.session.power_qos import training_qos
 from ..tasks.evaluation import EvaluationSummary, TaskEvaluator
 from ..tasks.registry import TaskRegistry, create_default_registry
 from .checkpoint import TrainingOptions
@@ -214,6 +215,7 @@ def _run_environment(
         owner.close(reason)
 
 
+@training_qos()
 def run_training(
     config: ResolvedRunConfig,
     *,

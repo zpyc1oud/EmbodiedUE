@@ -1,0 +1,1 @@
+uv run kinegen train --task KineGen-Go2-Rough --num-envs 1024 --max-iterations 500 --seed 42 --device cpu --presentation none --run-dir runs/repro-kinegen-go2-rough

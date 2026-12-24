@@ -124,7 +124,7 @@ void FUERLPolicyAssetOverview::ReadFrom(const FUERLPolicyArtifact& Artifact)
 	{
 		for (const FUERLResolvedInput& Input : Artifact.InputRequirements())
 		{
-			if (Input.Spec.ProviderId == TEXT("uerl.ray_ground"))
+			if (Input.Spec.ProviderId == TEXT("uerl.ray_ground") || Input.Spec.ProviderId == TEXT("uerl.height_field"))
 			{
 				bUsesTerrainScan = true;
 				break;

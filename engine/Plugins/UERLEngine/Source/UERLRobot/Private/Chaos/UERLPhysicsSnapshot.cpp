@@ -1,11 +1,13 @@
 #include "UERLPhysicsSnapshot.h"
 
 #include "CollisionQueryParams.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 namespace
@@ -132,5 +134,24 @@ bool MeasureUERLWorldStaticClearanceMeters(
 		OutMeters = 0.0;
 		return PhysicsSnapshotFail(OutError, TEXT("measured start clearance is not a positive finite height"));
 	}
+	return true;
+}
+
+bool ReadUERLSimulatedBodyMass(
+	const USkeletalMeshComponent& Component,
+	FName BoneName,
+	FUERLSimulatedBodyMassSnapshot& OutSnapshot)
+{
+	OutSnapshot = FUERLSimulatedBodyMassSnapshot();
+	const FBodyInstance* Instance = Component.GetBodyInstance(BoneName);
+	if (!Instance)
+	{
+		return false;
+	}
+	OutSnapshot.MassKg = Instance->GetBodyMass();
+	OutSnapshot.InertiaTensor = Instance->GetBodyInertiaTensor();
+	OutSnapshot.MassSpaceLocalRotation = Instance->GetMassSpaceLocal().GetRotation();
+	OutSnapshot.LocalCenterOfMass = Instance->GetUnrealWorldTransform().InverseTransformPosition(Instance->GetCOMPosition());
+	OutSnapshot.bInertiaConditioningEnabled = Instance->IsInertiaConditioningEnabled();
 	return true;
 }

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from .contracts import InputSpec, ResolvedInput
-from .ray_ground import RayGroundFactory
+from .ray_ground import HeightFieldFactory, RayGroundFactory
 
 if TYPE_CHECKING:
     import numpy as np
@@ -35,11 +35,21 @@ class HeightMap:
         xs, ys = map(axis, self.size)
         return tuple((x, y) for y in ys for x in xs)
 
-    def resolve(self, name: str, *, attachment: str = "root", ground: str = "ground") -> ResolvedInput:
-        return RayGroundFactory().validate(
+    def resolve(
+        self,
+        name: str,
+        *,
+        attachment: str = "root",
+        ground: str = "ground",
+        backend: Literal["height_field", "ray"] = "height_field",
+    ) -> ResolvedInput:
+        if backend not in ("height_field", "ray"):
+            raise ValueError(f"unknown height-map backend: {backend}")
+        factory = HeightFieldFactory() if backend == "height_field" else RayGroundFactory()
+        return factory.validate(
             InputSpec(
                 name,
-                "uerl.ray_ground",
+                factory.provider_id,
                 1,
                 attachment=attachment,
                 scene_bindings=(ground,),

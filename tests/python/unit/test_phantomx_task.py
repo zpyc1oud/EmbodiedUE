@@ -20,6 +20,7 @@ from kinegen.tasks.phantomx.commands import PhantomXVelocityCommandSource
 from kinegen.tasks.phantomx.config import (
     PHANTOMX_COMMAND_FIELDS,
     PHANTOMX_ENVIRONMENT_ID,
+    PHANTOMX_FEET,
     PHANTOMX_JOINTS,
     PHANTOMX_ROBOT_ID,
     PhantomXCommandConfig,
@@ -27,7 +28,7 @@ from kinegen.tasks.phantomx.config import (
     load_phantomx_training_config,
     parse_phantomx_training_config,
 )
-from kinegen.tasks.phantomx.task import PhantomXTask
+from kinegen.tasks.phantomx.task import PhantomXRoughTask, PhantomXTask
 from tests.python.builders import build_phantomx_robot_spec, build_phantomx_state, build_step_context
 from tests.python.unit.robot_shape_fixtures import generic_robot_observation_shapes
 
@@ -101,6 +102,18 @@ def _context(
         episode_elapsed_s=torch.full((num_envs,), steps * 0.02, dtype=torch.float64),
         transition_dt=0.02,
     )
+
+
+def test_rough_reward_after_binding_robot_with_multiple_body_poses() -> None:
+    task = PhantomXRoughTask()
+    task.bind_robot_spec(_robot_spec(), observation_shapes=SHAPES)
+    state = _state(task)
+    for foot in PHANTOMX_FEET:
+        state[f"robot.body.{foot}.body_pose"] = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]])
+    task.on_reset(torch.ones(1, dtype=torch.bool), state)
+    done = torch.zeros(1, dtype=torch.bool)
+    reward = task.compute_rewards(_context(task, state), TerminationResult(done, done, {"base_contact": done}))
+    assert reward.shape == (1,) and torch.isfinite(reward).all()
 
 
 def test_phantomx_training_config_uses_generic_robot_and_shared_map() -> None:
@@ -576,7 +589,7 @@ def test_relative_joint_observations_use_configured_defaults_by_joint_name(rever
 
 
 def test_passive_joint_observation_reference_uses_reflected_default() -> None:
-    from kinegen.tasks.phantomx.composed import build_phantomx_observation_cfg
+    from kinegen.tasks.phantomx.env_cfg import build_phantomx_observation_cfg
 
     reference = _robot_spec()
     config = PHANTOMX_CFG.to_robot_config()

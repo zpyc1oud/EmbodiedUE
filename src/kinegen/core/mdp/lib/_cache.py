@@ -16,6 +16,18 @@ def _gravity_vec(dtype: torch.dtype, device: torch.device) -> torch.Tensor:
     return torch.tensor((0.0, 0.0, -1.0), dtype=dtype, device=device).unsqueeze(0)
 
 
+def yaw_quat(quat_xyzw: torch.Tensor) -> torch.Tensor:
+    """Extract the pure Z-yaw unit quaternion from an xyzw batch (exact for arbitrary roll/pitch)."""
+    qx = quat_xyzw[:, 0:1]
+    qy = quat_xyzw[:, 1:2]
+    qz = quat_xyzw[:, 2:3]
+    qw = quat_xyzw[:, 3:4]
+    yaw = torch.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy.square() + qz.square()))
+    half = 0.5 * yaw
+    zeros = torch.zeros_like(half)
+    return torch.cat((zeros, zeros, torch.sin(half), torch.cos(half)), dim=1)
+
+
 def quat_rotate_inverse(quat_xyzw: torch.Tensor, vector: torch.Tensor) -> torch.Tensor:
     xyz = quat_xyzw[:, :3]
     w = quat_xyzw[:, 3:4]
@@ -90,6 +102,28 @@ def body_lin_vel_b(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
     pose = body_pose(ctx, entity)
     world_vel = cached_state_fields(ctx, "transition", entity.body_field_names, "body_linear_velocity")
     result = quat_rotate_inverse(pose[:, 3:7], world_vel[:, :3])
+    ctx._cache[key] = result
+    return result
+
+
+def body_lin_vel_yaw(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
+    key = ("body_lin_vel_yaw", entity.body_field_names)
+    cached = ctx._cache.get(key)
+    if isinstance(cached, torch.Tensor):
+        return cached
+    pose = body_pose(ctx, entity)
+    world_vel = cached_state_fields(ctx, "transition", entity.body_field_names, "body_linear_velocity")
+    result = quat_rotate_inverse(yaw_quat(pose[:, 3:7]), world_vel[:, :3])
+    ctx._cache[key] = result
+    return result
+
+
+def body_ang_vel_w(ctx: StepContext, entity: RobotEntityCfg) -> torch.Tensor:
+    key = ("body_ang_vel_w", entity.body_field_names)
+    cached = ctx._cache.get(key)
+    if isinstance(cached, torch.Tensor):
+        return cached
+    result = cached_state_fields(ctx, "transition", entity.body_field_names, "body_angular_velocity")[:, :3]
     ctx._cache[key] = result
     return result
 

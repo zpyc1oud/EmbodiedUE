@@ -13,12 +13,14 @@ from .base import (
     replace_actuators,
 )
 from .cartpole import CARTPOLE_ASSET_PATH, CARTPOLE_ASSET_REF, CARTPOLE_CFG
+from .g1 import G1_ASSET_PATH, G1_ASSET_REF, G1_CFG
 from .go2 import GO2_ASSET_PATH, GO2_ASSET_REF, GO2_CFG
 from .phantomx import PHANTOMX_ASSET_PATH, PHANTOMX_ASSET_REF, PHANTOMX_CFG
 
 ROBOT_ASSETS = MappingProxyType(
     {
         CARTPOLE_ASSET_REF: CARTPOLE_CFG,
+        G1_ASSET_REF: G1_CFG,
         GO2_ASSET_REF: GO2_CFG,
         PHANTOMX_ASSET_REF: PHANTOMX_CFG,
     }
@@ -46,6 +48,9 @@ __all__ = [
     "CARTPOLE_ASSET_PATH",
     "CARTPOLE_ASSET_REF",
     "CARTPOLE_CFG",
+    "G1_ASSET_PATH",
+    "G1_ASSET_REF",
+    "G1_CFG",
     "GO2_ASSET_PATH",
     "GO2_ASSET_REF",
     "GO2_CFG",

@@ -4,6 +4,7 @@
 #include "UERLRobotLog.h"
 #include "UERLRegistry.h"
 #include "UERLRayGroundInput.h"
+#include "UERLHeightFieldInput.h"
 
 DEFINE_LOG_CATEGORY(LogUERLRobot);
 
@@ -24,11 +25,21 @@ public:
 		{
 			UE_LOG(LogUERLRobot, Error, TEXT("ground input registration failed: %s"), *Error);
 		}
+		bHeightFieldRegistered = FUERLInputRegistry::Get().RegisterFactory(MakeUERLHeightFieldInputFactory(), Error);
+		if (!bHeightFieldRegistered)
+		{
+			UE_LOG(LogUERLRobot, Error, TEXT("height field input registration failed: %s"), *Error);
+		}
 		UE_LOG(LogUERLRobot, Display, TEXT("[FLOW] registered %s"), *UERLGenericRobot::RobotId.ToString());
 	}
 
 	virtual void ShutdownModule() override
 	{
+		if (bHeightFieldRegistered)
+		{
+			FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.height_field"), 1);
+			bHeightFieldRegistered = false;
+		}
 		if (bRayRegistered)
 		{
 			FUERLInputRegistry::Get().UnregisterFactory(TEXT("uerl.ray_ground"), 1);
@@ -44,6 +55,7 @@ public:
 private:
 	bool bRegistered = false;
 	bool bRayRegistered = false;
+	bool bHeightFieldRegistered = false;
 };
 
 IMPLEMENT_MODULE(FUERLRobotModule, UERLRobot);

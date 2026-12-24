@@ -50,6 +50,46 @@ def track_ang_vel_z(
     return torch.exp(-error / (std * std))
 
 
+def track_lin_vel_xy_yaw_frame(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    command_channel: str,
+    std: float,
+) -> torch.Tensor:
+    """Reward tracking planar linear velocity commands in the gravity-aligned yaw frame."""
+    if std <= 0.0:
+        raise ConfigError(
+            f"track_lin_vel_xy_yaw_frame std must be positive, got {std}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="std",
+        )
+    vel_yaw = _cache.body_lin_vel_yaw(ctx, entity)
+    command = _command_tensor(ctx, command_channel)
+    error = (vel_yaw[:, :2] - command[:, :2]).pow(2).sum(dim=1)
+    return torch.exp(-error / (std * std))
+
+
+def track_ang_vel_z_world(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    command_channel: str,
+    std: float,
+) -> torch.Tensor:
+    """Reward tracking yaw angular velocity commands in the world frame."""
+    if std <= 0.0:
+        raise ConfigError(
+            f"track_ang_vel_z_world std must be positive, got {std}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="std",
+        )
+    ang_vel_w = _cache.body_ang_vel_w(ctx, entity)
+    command = _command_tensor(ctx, command_channel)
+    error = (ang_vel_w[:, 2] - command[:, 2]).square()
+    return torch.exp(-error / (std * std))
+
+
 def lin_vel_z_l2(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
     return _cache.body_lin_vel_b(ctx, entity)[:, 2].square()
 
@@ -298,6 +338,14 @@ def feet_slide(
     return result
 
 
+def _grow_slot_buffer(buffer: torch.Tensor, slots: int) -> torch.Tensor:
+    if slots <= buffer.shape[0]:
+        return buffer
+    grown = buffer.new_zeros((slots, buffer.shape[1]))
+    grown[: buffer.shape[0]] = buffer
+    return grown
+
+
 class FeetAirTime:
     def __init__(self, *, batch_size: int | None = None) -> None:
         self._batch_size = batch_size
@@ -309,18 +357,24 @@ class FeetAirTime:
         if (
             self._current_air_time is None
             or self._was_in_contact is None
-            or self._current_air_time.shape != (total_slots, num_feet)
+            or self._current_air_time.shape[1] != num_feet
             or self._current_air_time.device != device
         ):
             self._current_air_time = torch.zeros((total_slots, num_feet), dtype=torch.float32, device=device)
             self._was_in_contact = torch.zeros((total_slots, num_feet), dtype=torch.bool, device=device)
+            return
+        self._current_air_time = _grow_slot_buffer(self._current_air_time, total_slots)
+        self._was_in_contact = _grow_slot_buffer(self._was_in_contact, total_slots)
 
     def reset(self, mask: torch.Tensor) -> None:
         if self._current_air_time is None or self._was_in_contact is None:
             return
         bool_mask = mask.to(device=self._current_air_time.device, dtype=torch.bool).reshape(-1)
-        self._current_air_time[bool_mask] = 0.0
-        self._was_in_contact[bool_mask] = False
+        target_slots = bool_mask.numel()
+        if target_slots > self._current_air_time.shape[0]:
+            self._ensure_buffers(target_slots, self._current_air_time.shape[1], self._current_air_time.device)
+        self._current_air_time[:target_slots][bool_mask] = 0.0
+        self._was_in_contact[:target_slots][bool_mask] = False
 
     def __call__(
         self,
@@ -385,6 +439,157 @@ class FeetAirTime:
 
 
 feet_air_time = FeetAirTime
+
+
+class BipedFeetAirTime:
+    """Reward alternating single-stance swing/stance duration for bipeds."""
+
+    def __init__(self, *, batch_size: int | None = None) -> None:
+        self._batch_size = batch_size
+        self._current_air_time: torch.Tensor | None = None
+        self._current_contact_time: torch.Tensor | None = None
+
+    def _ensure_buffers(self, rows: int, num_feet: int, device: torch.device) -> None:
+        total_slots = max(rows, self._batch_size or rows)
+        if (
+            self._current_air_time is None
+            or self._current_contact_time is None
+            or self._current_air_time.shape[1] != num_feet
+            or self._current_air_time.device != device
+        ):
+            self._current_air_time = torch.zeros((total_slots, num_feet), dtype=torch.float32, device=device)
+            self._current_contact_time = torch.zeros((total_slots, num_feet), dtype=torch.float32, device=device)
+            return
+        self._current_air_time = _grow_slot_buffer(self._current_air_time, total_slots)
+        self._current_contact_time = _grow_slot_buffer(self._current_contact_time, total_slots)
+
+    def reset(self, mask: torch.Tensor) -> None:
+        if self._current_air_time is None or self._current_contact_time is None:
+            return
+        bool_mask = mask.to(device=self._current_air_time.device, dtype=torch.bool).reshape(-1)
+        target_slots = bool_mask.numel()
+        if target_slots > self._current_air_time.shape[0]:
+            self._ensure_buffers(target_slots, self._current_air_time.shape[1], self._current_air_time.device)
+        self._current_air_time[:target_slots][bool_mask] = 0.0
+        self._current_contact_time[:target_slots][bool_mask] = 0.0
+
+    def __call__(
+        self,
+        ctx: StepContext,
+        *,
+        entity: RobotEntityCfg,
+        threshold_s: float,
+        command_channel: str | None = None,
+        command_threshold: float = 0.1,
+        contact_semantic: str = "contact_force",
+        contact_threshold: float = 0.25,
+        overstay_scale: float = 0.0,
+    ) -> torch.Tensor:
+        if not math.isfinite(threshold_s) or threshold_s < 0.0:
+            raise ConfigError(
+                f"feet_air_time_positive_biped threshold_s must be finite and non-negative, got {threshold_s}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="threshold_s",
+            )
+        if not math.isfinite(overstay_scale) or overstay_scale < 0.0:
+            raise ConfigError(
+                f"feet_air_time_positive_biped overstay_scale must be finite and non-negative, got {overstay_scale}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="overstay_scale",
+            )
+        dt = float(ctx.transition_dt) if ctx.transition_dt is not None else 0.02
+        if not math.isfinite(dt) or dt < 0.0:
+            raise ConfigError(
+                f"feet_air_time_positive_biped requires finite non-negative transition_dt, got {dt}",
+                code="CONFIG_OUT_OF_RANGE",
+                path="transition_dt",
+            )
+        magnitudes = _body_contact_magnitudes(ctx, entity, contact_semantic)
+        in_contact = magnitudes > float(contact_threshold)
+        rows, num_feet = int(in_contact.shape[0]), int(in_contact.shape[1])
+
+        slot_ids = ctx.slot_ids
+        max_slot = rows if slot_ids is None or slot_ids.numel() == 0 else max(rows, int(slot_ids.max().item()) + 1)
+        self._ensure_buffers(max_slot, num_feet, in_contact.device)
+        assert self._current_air_time is not None
+        assert self._current_contact_time is not None
+
+        if slot_ids is None or ctx._all_slots_contiguous:
+            prev_air = self._current_air_time[:rows]
+            prev_contact = self._current_contact_time[:rows]
+        else:
+            prev_air = self._current_air_time[slot_ids]
+            prev_contact = self._current_contact_time[slot_ids]
+
+        contact_time = torch.where(in_contact, prev_contact + dt, torch.zeros_like(prev_contact))
+        air_time = torch.where(in_contact, torch.zeros_like(prev_air), prev_air + dt)
+
+        if slot_ids is None or ctx._all_slots_contiguous:
+            self._current_air_time[:rows] = air_time
+            self._current_contact_time[:rows] = contact_time
+        else:
+            self._current_air_time[slot_ids] = air_time
+            self._current_contact_time[slot_ids] = contact_time
+
+        in_mode_time = torch.where(in_contact, contact_time, air_time)
+        single_stance = in_contact.sum(dim=1) == 1
+        reward = torch.where(single_stance.unsqueeze(-1), in_mode_time, torch.zeros_like(in_mode_time)).amin(dim=1)
+        reward = reward.clamp(max=float(threshold_s))
+        if overstay_scale > 0.0:
+            reward = reward - float(overstay_scale) * (air_time - float(threshold_s)).clamp(min=0.0).sum(dim=1)
+        if command_channel is not None:
+            cmd_speed = _command_speed(_command_tensor(ctx, command_channel))
+            moving = cmd_speed > float(command_threshold)
+            reward = torch.where(moving, reward, torch.zeros_like(reward))
+        return reward
+
+
+feet_air_time_positive_biped = BipedFeetAirTime
+
+
+def feet_flight(
+    ctx: StepContext,
+    *,
+    entity: RobotEntityCfg,
+    contact_semantic: str = "contact_force",
+    contact_threshold: float = 0.25,
+) -> torch.Tensor:
+    """Penalize simultaneous flight of all selected feet."""
+    if not math.isfinite(contact_threshold) or contact_threshold < 0.0:
+        raise ConfigError(
+            f"feet_flight contact_threshold must be finite and non-negative, got {contact_threshold}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="contact_threshold",
+        )
+    in_contact = _body_contact_magnitudes(ctx, entity, contact_semantic) > float(contact_threshold)
+    return (~in_contact).all(dim=1).to(dtype=torch.float32)
+
+
+def feet_lateral_distance_l2(
+    ctx: StepContext,
+    *,
+    root_entity: RobotEntityCfg,
+    feet_entity: RobotEntityCfg,
+    target_distance_m: float,
+) -> torch.Tensor:
+    """Penalize squared error from the desired signed lateral separation between left and right feet."""
+    if len(feet_entity.body_field_names) != 2:
+        raise ConfigError(
+            "feet_lateral_distance_l2 requires feet_entity with exactly two feet in left-to-right order",
+            code="CONFIG_OUT_OF_RANGE",
+            path="feet_entity",
+        )
+    if not math.isfinite(target_distance_m):
+        raise ConfigError(
+            f"feet_lateral_distance_l2 target_distance_m must be finite, got {target_distance_m}",
+            code="CONFIG_OUT_OF_RANGE",
+            path="target_distance_m",
+        )
+    root_pose = _cache.body_pose(ctx, root_entity)
+    feet_pose = _cache.body_pose(ctx, feet_entity).reshape(root_pose.shape[0], 2, 7)
+    delta_w = feet_pose[:, 0, :3] - feet_pose[:, 1, :3]
+    separation = _cache.quat_rotate_inverse(_cache.yaw_quat(root_pose[:, 3:7]), delta_w)
+    return (separation[:, 1] - float(target_distance_m)).square()
 
 
 def joint_vel_l1(ctx: StepContext, *, entity: RobotEntityCfg) -> torch.Tensor:
@@ -492,12 +697,16 @@ def _command_tensor(ctx: StepContext, channel: str) -> torch.Tensor:
 
 
 __all__ = [
+    "BipedFeetAirTime",
     "FeetAirTime",
     "action_l2",
     "action_rate_l2",
     "ang_vel_xy_l2",
     "base_height_l2",
     "feet_air_time",
+    "feet_air_time_positive_biped",
+    "feet_flight",
+    "feet_lateral_distance_l2",
     "feet_slide",
     "flat_orientation_l2",
     "gait_phase_contact",
@@ -515,6 +724,8 @@ __all__ = [
     "lin_vel_z_l2",
     "stand_still_joint_deviation",
     "track_ang_vel_z",
+    "track_ang_vel_z_world",
     "track_lin_vel_xy",
+    "track_lin_vel_xy_yaw_frame",
     "undesired_contacts",
 ]

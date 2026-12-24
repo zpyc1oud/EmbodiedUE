@@ -613,8 +613,7 @@ bool FUERLChaosSlotRegistry::AreSlotBindingsValid() const
 	FString IgnoredError;
 	for (int32 SlotIdx = 0; SlotIdx < SlotCaches.Num(); ++SlotIdx)
 	{
-		if (SlotCaches[SlotIdx].bBindingInvalidated
-			|| !ValidateSlotBinding(SlotIdx, TEXT("AreSlotBindingsValid"), IgnoredError))
+		if (!ValidateSlotBinding(SlotIdx, TEXT("AreSlotBindingsValid"), IgnoredError))
 		{
 			return false;
 		}

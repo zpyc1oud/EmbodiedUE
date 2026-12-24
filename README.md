@@ -5,18 +5,18 @@
 </p>
 
 <p>
-  <strong>Train a physical robot in Unreal Engine 5.8 Chaos, export one <code>.onnx</code> file, and run it natively in your game with zero Python.</strong>
+  <strong>You pick the target. I’ll handle the footwork.</strong>
 </p>
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-111318?style=flat-square&labelColor=0b0d10" alt="Apache 2.0 License"></a>
   <img src="https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-111318?style=flat-square&logo=unrealengine&logoColor=c8ff00&labelColor=0b0d10" alt="Unreal Engine 5.8 Chaos">
-  <img src="https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-111318?style=flat-square&logo=python&logoColor=c8ff00&labelColor=0b0d10" alt="Python 3.11 and rsl-rl">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-111318?style=flat-square&labelColor=0b0d10" alt="Windows x64">
   <a href="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml"><img src="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml/badge.svg" alt="Static checks"></a>
 </p>
 
 <p>
+  <a href="#blueprint">Blueprint setup</a> &nbsp;·&nbsp;
   <a href="#quickstart">QuickStart</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#train-your-own-policy">Train</a> &nbsp;·&nbsp;
@@ -26,22 +26,29 @@
 </p>
 
 <p>
-  <img src="docs/assets/teaser.webp" alt="KineGen PhantomX teaser showing six legs and eighteen joints" width="820">
+  <img src="docs/assets/teaser.webp" alt="PhantomX rescues a drone, G1 crosses uneven ground and Go2 walks down stairs" width="820">
 </p>
 
-<p><em>Six legs. Eighteen joints. Every step solved live in Chaos.</em></p>
+<p><em>One Blueprint movement node. Two, four or six legs. Captured in Unreal Engine 5.8.</em></p>
 
 </div>
 
-Baked walk cycles break when a character gets shoved, turns hard, or steps across uneven ground. KineGen trains reinforcement learning policies inside Unreal Engine 5.8 Chaos, so the solver you train on is the solver your game runs.
+Build a six-legged companion that follows the player, chases a cursor or brings downed drones home. Your Blueprint picks the target and handles the mission. KineGen turns movement input into joint commands while Unreal Engine 5.8 Chaos solves each step.
 
-## Features
+**Try it first.** [Open the sample project](#quickstart), load `L_UERLQuickStart`, press **Play** and run away. PhantomX follows you. The sample includes a trained model. The game runs without Python.
 
-- **One solver for training and shipping.** Policies train against the same Chaos physics your game uses, with fixed physics steps and per-step variable decimation.
-- **One file to deploy.** `kinegen export` writes a standard `.onnx` file. Observation and action layouts, joint bindings, units, and timing travel in its `metadata_props`. There is no sidecar file.
-- **Zero Python at runtime.** `UERLEngine` runs inference through `NNERuntimeORT` inside a packaged Win64 game, on standard `APawn`, `AIController`, NavMesh, and Enhanced Input.
-- **Isaac-Lab-style training in pure Python.** Define tasks in Python 3.11, train with `rsl-rl`, and register custom robots and tasks from external packages.
-- **Strict import.** The Editor importer rejects missing, duplicate, or mismatched deployment metadata and never replaces a valid policy asset with a bad one.
+**Try another robot.** Import [G1](models/G1-Rough.onnx) or [Go2](models/Go2-Rough.onnx) from the repo, pair it with `SK_G1` or `SK_Go2`, and try it on the baked terrain in `L_Go2Rough`. See [setup and gameplay tests](models/README.md).
+
+<a id="blueprint"></a>
+
+## Drive a robot from Blueprint
+
+1. **Import a behavior.** With `UERLEngine` enabled, choose **Tools > KineGen (UERL) > Import ONNX Policy...** and select a KineGen-exported `.onnx`. Open the new asset under `/Game/Policies`, set **Target Mesh** and save. Dragging the file into the Content Browser uses Unreal’s generic ONNX importer.
+2. **Create a robot Pawn.** Base a Blueprint on `AUERLRobotPawn`. Set **Robot Mesh** to the same skeletal mesh. Under **Robot Movement → Default Behavior**, select your imported asset. Keep **Standard Movement** input enabled.
+3. **Use your existing input.** Possess the Pawn with a Player Controller. Feed the world direction and stick strength from Enhanced Input into **World Direction** and **Scale Value** on **Add Movement Input**. For an AI companion, an AIController can request movement through NavMesh instead.
+4. **Press Play.** Try moving, turning and releasing the stick before testing the level. Rough policies also need a baked HeightField covering the playable area. Rebuild it when terrain collision changes.
+
+Keep your player character and add the robot as a separate Pawn. [Physics settings](#from-training-to-gameplay) affect the whole project, so check existing vehicles and physics props. [Training a policy](#train-your-own-policy) is optional.
 
 ## How it works
 
@@ -111,7 +118,15 @@ Watch `walk.mp4` before exporting. A finished run does not guarantee a stable ga
 | `KineGen-PhantomX-Rough` | Traverse stairs, blocks and slopes on a 10 × 20 map with 1,024 parallel environments. |
 | `KineGen-Go2-Flat` | Track velocity commands on level ground with a quadruped. |
 | `KineGen-Go2-Rough` | Train Go2 across terrain levels with a yaw-aligned 187-point height map. |
+| `KineGen-G1-Flat` | Train G1 to follow velocity commands on flat ground. |
+| `KineGen-G1-Rough` | Train G1 with a torso-mounted scanner. |
 | `KineGen-CartPole-Direct` | Lightweight balance task for verifying the training setup. |
+
+Go2, PhantomX and G1 Rough tasks use baked HeightFields. Bake and verify the atlas before training and after changing map collision.
+
+```powershell
+uv run python scripts/build_tools/bake_height_fields.py --map /Game/Go2Rough/L_Go2Rough --atlas
+```
 
 Run `uv run kinegen tasks` to list all registered tasks, or `uv run kinegen config --task KineGen-PhantomX-Walk` to inspect resolved defaults.
 
@@ -129,10 +144,8 @@ uv run kinegen export --run $run --output "$run/phantomx.onnx"
 
 ## Ship in a Win64 game
 
-Verify the exported file in QuickStart first, then package:
-
-1. Choose **Tools > KineGen (UERL) > Import ONNX Policy...** and select `phantomx.onnx`. Open the new policy asset in `/Game/Policies`, set **Target Mesh**, and save. Dragging an ONNX file into the Content Browser uses Unreal's generic importer.
-2. In `L_UERLQuickStart`, select the robot, assign the imported **Policy Asset** on its **Physical Control** component, and save the asset and the map.
+1. Follow [Blueprint setup](#blueprint) to import the model and bind it to the robot Pawn.
+2. Place the Pawn in your test level and connect player input or an AI controller.
 3. In **Project Settings > Engine > Physics**, turn off **Tick Physics Async**, turn on **Substepping**, and set **Max Substep Delta Time** to `0.005` seconds or lower for PhantomX.
 4. Run `UERL.CheckProject` in the Editor console to confirm the project physics settings.
 5. Test in **Play In Editor**, set the test level as **Game Default Map**, package for Win64, and repeat the same player input in the packaged build.
@@ -155,7 +168,8 @@ If the target project is Blueprint-only and lacks prebuilt game binaries for `UE
 
 | Path | Contents |
 | --- | --- |
-| `src/kinegen/` | Python package: tasks, MDP terms, training, export, deploy, and the `kinegen` CLI. |
+| `src/kinegen/` | Python package: tasks (`tasks/locomotion/` shared base + `g1/`, `go2/`, `phantomx/`, `cartpole/`), MDP terms, training, export, deploy, and the `kinegen` CLI. |
+| `checkpoints/` | Go2 and PhantomX Rough checkpoints, ONNX policies, training settings and evaluation results. |
 | `engine/Plugins/UERLEngine/` | Runtime plugin: robot physics, policy inference, and Editor import tools. |
 | `engine/Plugins/UERLTraining/` | Headless Chaos worker and transport used only for training. |
 | `engine/UERLHost.uproject` | Sample host project with the PhantomX QuickStart level. |

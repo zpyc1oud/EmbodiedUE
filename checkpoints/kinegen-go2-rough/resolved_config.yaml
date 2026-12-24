@@ -1,0 +1,859 @@
+schema_version: 1
+resolved_config:
+  task_id: KineGen-Go2-Rough
+  task_version: 1.0.0
+  session:
+    mode: launch
+    worker_executable: E:/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe
+    worker_args:
+    - E:\EmbodiedUE\engine\UERLHost.uproject
+    - /Game/Go2Rough/L_Go2Rough
+    - -game
+    - -uerlport=0
+    - -uerlpresentation=none
+    - -nullrhi
+    - -unattended
+    - -nosound
+    - -notraceserver
+    - -trace=none
+    - -traceautostart=false
+    - -nopause
+    - -nosplash
+    - -stdout
+    - -FullStdOutLogOutput
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bTickPhysicsAsync=False
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bSubstepping=False
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bSubsteppingAsync=False
+    - -ini:Engine:[ConsoleVariables]:p.Chaos.Solver.IslandGroups.WorkerMultiplier=4
+    map_path: /Game/Go2Rough/L_Go2Rough
+    host: 127.0.0.1
+    port: 0
+    connect_timeout_s: 120.0
+    request_timeout_s: 120.0
+    presentation_mode: none
+    protocol:
+      major: 2
+      min_minor: 0
+      max_minor: 0
+  worker:
+    slot_count: 1024
+    physics_dt: 0.005
+    decimation:
+    - 4
+    - 4
+    environment_id: uerl.environment.authored_terrain_atlas
+    robot_id: uerl.robot.skeletal_mesh
+    environment_config:
+      atlas.rows: 10.0
+      atlas.columns: 20.0
+      atlas.allow_shared_static: 1.0
+      atlas_column: -1.0
+    robot_config: {}
+    robot_asset_path: /Game/Robots/Go2/SK_Go2.SK_Go2
+    robot_config_path: go2
+    robot_semantics:
+      actuators:
+      - joint: FL_hip_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: 0.1
+        action_scale: 0.25
+      - joint: FR_hip_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: -0.1
+        action_scale: 0.25
+      - joint: RL_hip_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: 0.1
+        action_scale: 0.25
+      - joint: RR_hip_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: -0.1
+        action_scale: 0.25
+      - joint: FL_thigh_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: -0.15994993046159356
+        action_scale: 0.25
+      - joint: FR_thigh_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: -0.15994993046159356
+        action_scale: 0.25
+      - joint: RL_thigh_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: -1.0071498951479292
+        action_scale: 0.25
+      - joint: RR_thigh_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: -1.0071498951479292
+        action_scale: 0.25
+      - joint: FL_calf_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: 0.28022997807981787
+        action_scale: 0.25
+      - joint: FR_calf_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: 0.28022997807981787
+        action_scale: 0.25
+      - joint: RL_calf_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: 0.28022997807981787
+        action_scale: 0.25
+      - joint: RR_calf_joint
+        target_mode: position
+        coordinate: twist
+        stiffness: 25.0
+        damping: 0.5
+        effort_limit: 23.5
+        default_pos: 0.28022997807981787
+        action_scale: 0.25
+      observations:
+      - type: joint_position
+        target: FL_hip_joint
+        target_kind: joint
+      - type: joint_position
+        target: FR_hip_joint
+        target_kind: joint
+      - type: joint_position
+        target: RL_hip_joint
+        target_kind: joint
+      - type: joint_position
+        target: RR_hip_joint
+        target_kind: joint
+      - type: joint_position
+        target: FL_thigh_joint
+        target_kind: joint
+      - type: joint_position
+        target: FR_thigh_joint
+        target_kind: joint
+      - type: joint_position
+        target: RL_thigh_joint
+        target_kind: joint
+      - type: joint_position
+        target: RR_thigh_joint
+        target_kind: joint
+      - type: joint_position
+        target: FL_calf_joint
+        target_kind: joint
+      - type: joint_position
+        target: FR_calf_joint
+        target_kind: joint
+      - type: joint_position
+        target: RL_calf_joint
+        target_kind: joint
+      - type: joint_position
+        target: RR_calf_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: FL_hip_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: FR_hip_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: RL_hip_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: RR_hip_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: FL_thigh_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: FR_thigh_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: RL_thigh_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: RR_thigh_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: FL_calf_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: FR_calf_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: RL_calf_joint
+        target_kind: joint
+      - type: joint_velocity
+        target: RR_calf_joint
+        target_kind: joint
+      - type: body_pose
+        target: base
+        target_kind: body
+      - type: body_linear_velocity
+        target: base
+        target_kind: body
+      - type: body_angular_velocity
+        target: base
+        target_kind: body
+      - type: ground_clearance
+        target: base
+        target_kind: body
+      - type: contact
+        target: FL_calf
+        target_kind: body
+      - type: contact
+        target: FR_calf
+        target_kind: body
+      - type: contact
+        target: RL_calf
+        target_kind: body
+      - type: contact
+        target: RR_calf
+        target_kind: body
+      - type: contact_force
+        target: base
+        target_kind: body
+      - type: contact_force
+        target: FL_calf
+        target_kind: body
+      - type: contact_force
+        target: FR_calf
+        target_kind: body
+      - type: contact_force
+        target: RL_calf
+        target_kind: body
+      - type: contact_force
+        target: RR_calf
+        target_kind: body
+      reset:
+        distributions:
+        - target_type: root_pose
+          joint: null
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.root_pose
+          lower_values:
+          - 0.0
+          - 0.0
+          - 0.4
+          - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+          upper_values:
+          - 0.0
+          - 0.0
+          - 0.4
+          - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+        - target_type: joint_position
+          joint: FL_hip_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.FL_hip_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: FR_hip_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.FR_hip_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: RL_hip_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.RL_hip_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: RR_hip_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.RR_hip_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: FL_thigh_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.FL_thigh_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: FR_thigh_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.FR_thigh_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: RL_thigh_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.RL_thigh_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: RR_thigh_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.RR_thigh_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: FL_calf_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.FL_calf_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: FR_calf_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.FR_calf_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: RL_calf_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.RL_calf_joint
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: RR_calf_joint
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.go2.RR_calf_joint
+          lower_values: []
+          upper_values: []
+    terrain_config: {}
+    terrain_config_path: null
+    run_seed: 42
+    inputs:
+    - name: height_map
+      provider_id: uerl.ray_ground
+      provider_version: 1
+      parameters:
+        offsets_m:
+        - - -0.8
+          - -0.5
+        - - -0.7000000000000001
+          - -0.5
+        - - -0.6000000000000001
+          - -0.5
+        - - -0.5
+          - -0.5
+        - - -0.4
+          - -0.5
+        - - -0.30000000000000004
+          - -0.5
+        - - -0.2
+          - -0.5
+        - - -0.1
+          - -0.5
+        - - 0.0
+          - -0.5
+        - - 0.1
+          - -0.5
+        - - 0.2
+          - -0.5
+        - - 0.30000000000000004
+          - -0.5
+        - - 0.4
+          - -0.5
+        - - 0.5
+          - -0.5
+        - - 0.6000000000000001
+          - -0.5
+        - - 0.7000000000000001
+          - -0.5
+        - - 0.8
+          - -0.5
+        - - -0.8
+          - -0.4
+        - - -0.7000000000000001
+          - -0.4
+        - - -0.6000000000000001
+          - -0.4
+        - - -0.5
+          - -0.4
+        - - -0.4
+          - -0.4
+        - - -0.30000000000000004
+          - -0.4
+        - - -0.2
+          - -0.4
+        - - -0.1
+          - -0.4
+        - - 0.0
+          - -0.4
+        - - 0.1
+          - -0.4
+        - - 0.2
+          - -0.4
+        - - 0.30000000000000004
+          - -0.4
+        - - 0.4
+          - -0.4
+        - - 0.5
+          - -0.4
+        - - 0.6000000000000001
+          - -0.4
+        - - 0.7000000000000001
+          - -0.4
+        - - 0.8
+          - -0.4
+        - - -0.8
+          - -0.30000000000000004
+        - - -0.7000000000000001
+          - -0.30000000000000004
+        - - -0.6000000000000001
+          - -0.30000000000000004
+        - - -0.5
+          - -0.30000000000000004
+        - - -0.4
+          - -0.30000000000000004
+        - - -0.30000000000000004
+          - -0.30000000000000004
+        - - -0.2
+          - -0.30000000000000004
+        - - -0.1
+          - -0.30000000000000004
+        - - 0.0
+          - -0.30000000000000004
+        - - 0.1
+          - -0.30000000000000004
+        - - 0.2
+          - -0.30000000000000004
+        - - 0.30000000000000004
+          - -0.30000000000000004
+        - - 0.4
+          - -0.30000000000000004
+        - - 0.5
+          - -0.30000000000000004
+        - - 0.6000000000000001
+          - -0.30000000000000004
+        - - 0.7000000000000001
+          - -0.30000000000000004
+        - - 0.8
+          - -0.30000000000000004
+        - - -0.8
+          - -0.2
+        - - -0.7000000000000001
+          - -0.2
+        - - -0.6000000000000001
+          - -0.2
+        - - -0.5
+          - -0.2
+        - - -0.4
+          - -0.2
+        - - -0.30000000000000004
+          - -0.2
+        - - -0.2
+          - -0.2
+        - - -0.1
+          - -0.2
+        - - 0.0
+          - -0.2
+        - - 0.1
+          - -0.2
+        - - 0.2
+          - -0.2
+        - - 0.30000000000000004
+          - -0.2
+        - - 0.4
+          - -0.2
+        - - 0.5
+          - -0.2
+        - - 0.6000000000000001
+          - -0.2
+        - - 0.7000000000000001
+          - -0.2
+        - - 0.8
+          - -0.2
+        - - -0.8
+          - -0.1
+        - - -0.7000000000000001
+          - -0.1
+        - - -0.6000000000000001
+          - -0.1
+        - - -0.5
+          - -0.1
+        - - -0.4
+          - -0.1
+        - - -0.30000000000000004
+          - -0.1
+        - - -0.2
+          - -0.1
+        - - -0.1
+          - -0.1
+        - - 0.0
+          - -0.1
+        - - 0.1
+          - -0.1
+        - - 0.2
+          - -0.1
+        - - 0.30000000000000004
+          - -0.1
+        - - 0.4
+          - -0.1
+        - - 0.5
+          - -0.1
+        - - 0.6000000000000001
+          - -0.1
+        - - 0.7000000000000001
+          - -0.1
+        - - 0.8
+          - -0.1
+        - - -0.8
+          - 0.0
+        - - -0.7000000000000001
+          - 0.0
+        - - -0.6000000000000001
+          - 0.0
+        - - -0.5
+          - 0.0
+        - - -0.4
+          - 0.0
+        - - -0.30000000000000004
+          - 0.0
+        - - -0.2
+          - 0.0
+        - - -0.1
+          - 0.0
+        - - 0.0
+          - 0.0
+        - - 0.1
+          - 0.0
+        - - 0.2
+          - 0.0
+        - - 0.30000000000000004
+          - 0.0
+        - - 0.4
+          - 0.0
+        - - 0.5
+          - 0.0
+        - - 0.6000000000000001
+          - 0.0
+        - - 0.7000000000000001
+          - 0.0
+        - - 0.8
+          - 0.0
+        - - -0.8
+          - 0.1
+        - - -0.7000000000000001
+          - 0.1
+        - - -0.6000000000000001
+          - 0.1
+        - - -0.5
+          - 0.1
+        - - -0.4
+          - 0.1
+        - - -0.30000000000000004
+          - 0.1
+        - - -0.2
+          - 0.1
+        - - -0.1
+          - 0.1
+        - - 0.0
+          - 0.1
+        - - 0.1
+          - 0.1
+        - - 0.2
+          - 0.1
+        - - 0.30000000000000004
+          - 0.1
+        - - 0.4
+          - 0.1
+        - - 0.5
+          - 0.1
+        - - 0.6000000000000001
+          - 0.1
+        - - 0.7000000000000001
+          - 0.1
+        - - 0.8
+          - 0.1
+        - - -0.8
+          - 0.2
+        - - -0.7000000000000001
+          - 0.2
+        - - -0.6000000000000001
+          - 0.2
+        - - -0.5
+          - 0.2
+        - - -0.4
+          - 0.2
+        - - -0.30000000000000004
+          - 0.2
+        - - -0.2
+          - 0.2
+        - - -0.1
+          - 0.2
+        - - 0.0
+          - 0.2
+        - - 0.1
+          - 0.2
+        - - 0.2
+          - 0.2
+        - - 0.30000000000000004
+          - 0.2
+        - - 0.4
+          - 0.2
+        - - 0.5
+          - 0.2
+        - - 0.6000000000000001
+          - 0.2
+        - - 0.7000000000000001
+          - 0.2
+        - - 0.8
+          - 0.2
+        - - -0.8
+          - 0.30000000000000004
+        - - -0.7000000000000001
+          - 0.30000000000000004
+        - - -0.6000000000000001
+          - 0.30000000000000004
+        - - -0.5
+          - 0.30000000000000004
+        - - -0.4
+          - 0.30000000000000004
+        - - -0.30000000000000004
+          - 0.30000000000000004
+        - - -0.2
+          - 0.30000000000000004
+        - - -0.1
+          - 0.30000000000000004
+        - - 0.0
+          - 0.30000000000000004
+        - - 0.1
+          - 0.30000000000000004
+        - - 0.2
+          - 0.30000000000000004
+        - - 0.30000000000000004
+          - 0.30000000000000004
+        - - 0.4
+          - 0.30000000000000004
+        - - 0.5
+          - 0.30000000000000004
+        - - 0.6000000000000001
+          - 0.30000000000000004
+        - - 0.7000000000000001
+          - 0.30000000000000004
+        - - 0.8
+          - 0.30000000000000004
+        - - -0.8
+          - 0.4
+        - - -0.7000000000000001
+          - 0.4
+        - - -0.6000000000000001
+          - 0.4
+        - - -0.5
+          - 0.4
+        - - -0.4
+          - 0.4
+        - - -0.30000000000000004
+          - 0.4
+        - - -0.2
+          - 0.4
+        - - -0.1
+          - 0.4
+        - - 0.0
+          - 0.4
+        - - 0.1
+          - 0.4
+        - - 0.2
+          - 0.4
+        - - 0.30000000000000004
+          - 0.4
+        - - 0.4
+          - 0.4
+        - - 0.5
+          - 0.4
+        - - 0.6000000000000001
+          - 0.4
+        - - 0.7000000000000001
+          - 0.4
+        - - 0.8
+          - 0.4
+        - - -0.8
+          - 0.5
+        - - -0.7000000000000001
+          - 0.5
+        - - -0.6000000000000001
+          - 0.5
+        - - -0.5
+          - 0.5
+        - - -0.4
+          - 0.5
+        - - -0.30000000000000004
+          - 0.5
+        - - -0.2
+          - 0.5
+        - - -0.1
+          - 0.5
+        - - 0.0
+          - 0.5
+        - - 0.1
+          - 0.5
+        - - 0.2
+          - 0.5
+        - - 0.30000000000000004
+          - 0.5
+        - - 0.4
+          - 0.5
+        - - 0.5
+          - 0.5
+        - - 0.6000000000000001
+          - 0.5
+        - - 0.7000000000000001
+          - 0.5
+        - - 0.8
+          - 0.5
+        start_height_m: 2.0
+        end_depth_m: 4.0
+        alignment: yaw
+        output: clearance
+      attachment: root
+      scene_bindings:
+      - ground
+      sampling: completed_window
+      missing_data: fault
+  task:
+    state_requirements: []
+    action_schema: []
+    parameters: {}
+    max_episode_steps: 0
+    max_episode_duration_s: 20.0
+    reference_dt_s: null
+    slot_fault_reward: -10.0
+    rough: true
+    action_clip: 10.0
+    base_contact_force_threshold: 1.0
+    foot_contact_force_threshold: 1.0
+    feet_air_time_threshold_s: 0.5
+    moving_command_threshold: 0.1
+    command:
+      lin_vel_x_min: -1.0
+      lin_vel_x_max: 1.0
+      lin_vel_y_min: -1.0
+      lin_vel_y_max: 1.0
+      ang_vel_z_min: -1.0
+      ang_vel_z_max: 1.0
+      heading_min: -3.141592653589793
+      heading_max: 3.141592653589793
+      heading_command: true
+      heading_control_stiffness: 0.5
+      standing_probability: 0.02
+      resampling_time_s: 10.0
+    observation_noise:
+      lin_vel_b: 0.1
+      ang_vel_b: 0.2
+      gravity_b: 0.05
+      joint_pos_rel: 0.01
+      joint_vel: 1.5
+      terrain: 0.1
+    events:
+      static_friction_min: 0.8
+      static_friction_max: 0.8
+      dynamic_friction_min: 0.6
+      dynamic_friction_max: 0.6
+    reward:
+      track_lin_vel_xy_exp: 1.5
+      track_ang_vel_z_exp: 0.75
+      tracking_std: 0.5
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      dof_torques_l2: -0.0002
+      dof_acc_l2: -2.5e-07
+      action_rate_l2: -0.01
+      feet_air_time: 0.01
+      flat_orientation_l2: 0.0
+  runner:
+    rollout_length: 24
+    max_iterations: 500
+    device: cpu
+    checkpoint: null
+    parameters:
+      experiment_name: unitree_go2_rough
+      run_name: unitree_go2_rough
+      hidden_dims:
+      - 512
+      - 256
+      - 128
+      activation: elu
+      learning_rate: 0.001
+      gamma: 0.99
+      lam: 0.95
+      save_interval: 50
+      init_std: 1.0
+      num_learning_epochs: 5
+      num_mini_batches: 4
+      clip_param: 0.2
+      entropy_coef: 0.01
+      obs_normalization: false
+      value_loss_coef: 1.0
+      use_clipped_value_loss: true
+      schedule: adaptive
+      desired_kl: 0.01
+      max_grad_norm: 1.0
+  logging:
+    run_directory: e:/EmbodiedUE/.scratch/release_train/kinegen-go2-rough
+    save_metrics: true
+    enable_perf_log: false
+    parameters: {}
+  normalized_hash: 3375f0757e69cbd89474843ac0c5035eb4043ccddec57665b0eb01b5385e058b

@@ -355,14 +355,9 @@ public:
 	{
 	}
 
-	~FImpl()
-	{
-		Registry.Unbind();
-	}
-
 	TWeakObjectPtr<UWorld> BoundWorld;
-	FUERLChaosSlotRegistry Registry;
 	FUERLPhysicsFrame PublishedFrame;
+	FUERLChaosSlotRegistry Registry;
 };
 
 FUERLBoundRobotBatch::FUERLBoundRobotBatch(UWorld* InWorld)
@@ -792,12 +787,8 @@ bool FUERLBoundRobotBatch::SampleContacts(
 		OutError = TEXT("Chaos batch SampleContacts called before Bind");
 		return false;
 	}
-	if (!Impl->Registry.SimCallback().ConsumeContacts(
-		SlotIndices, SolverStepSeconds, Impl->Registry.Slots(), Impl->PublishedFrame.Contacts, OutError))
-	{
-		return false;
-	}
-	return true;
+	return Impl->Registry.SimCallback().ConsumeContacts(
+		SlotIndices, SolverStepSeconds, Impl->Registry.Slots(), Impl->PublishedFrame.Contacts, OutError);
 }
 
 void FUERLBoundRobotBatch::ClearContacts()

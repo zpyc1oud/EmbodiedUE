@@ -4,15 +4,15 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from ..core.config import SessionConfig
-from ..core.config.atlas import ATLAS_ID
-from ..core.config.robot import RobotSpec
-from ..core.mdp.terms import EventTermCfg
+from kinegen.core.config import SessionConfig
+from kinegen.core.config.atlas import ATLAS_ID
+from kinegen.core.config.robot import RobotSpec
+from kinegen.core.mdp.terms import EventTermCfg
 
 if TYPE_CHECKING:
     import torch
 
-    from ..core.mdp.managers.curriculum import CurriculumManager
+    from kinegen.core.mdp.managers.curriculum import CurriculumManager
 
 ROUGH_ATLAS_MAP_PATH = "/Game/Go2Rough/L_Go2Rough"
 ROUGH_ATLAS_ROWS = 10
@@ -41,8 +41,8 @@ def rough_terrain_levels(
     run_seed: int,
     completion: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> CurriculumManager:
-    from ..core.mdp.lib.curriculum import MapTerrainLevels
-    from ..core.mdp.managers.curriculum import CurriculumManager
+    from kinegen.core.mdp.lib.curriculum import MapTerrainLevels
+    from kinegen.core.mdp.managers.curriculum import CurriculumManager
 
     return CurriculumManager(
         {
@@ -62,7 +62,7 @@ def rough_terrain_levels(
 
 
 def rough_spawn_event(spec: RobotSpec, *, yaw_limit: float = math.pi) -> EventTermCfg:
-    from ..core.mdp.lib.events import reset_root_state_uniform
+    from kinegen.core.mdp.lib.events import reset_root_state_uniform
 
     return EventTermCfg(
         func=reset_root_state_uniform,

@@ -1,0 +1,2915 @@
+resolved_config:
+  task_id: KineGen-PhantomX-Rough
+  task_version: 2.0.0
+  session:
+    mode: launch
+    worker_executable: E:/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe
+    worker_args:
+    - E:\EmbodiedUE\engine\UERLHost.uproject
+    - /Game/Go2Rough/L_Go2Rough
+    - -game
+    - -uerlport=0
+    - -uerlpresentation=none
+    - -nullrhi
+    - -unattended
+    - -nosound
+    - -notraceserver
+    - -trace=none
+    - -traceautostart=false
+    - -nopause
+    - -nosplash
+    - -stdout
+    - -FullStdOutLogOutput
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bTickPhysicsAsync=False
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bSubstepping=False
+    - -ini:Engine:[/Script/Engine.PhysicsSettings]:bSubsteppingAsync=False
+    - -ini:Engine:[ConsoleVariables]:p.Chaos.Solver.IslandGroups.WorkerMultiplier=4
+    map_path: /Game/Go2Rough/L_Go2Rough
+    host: 127.0.0.1
+    port: 0
+    connect_timeout_s: 120.0
+    request_timeout_s: 120.0
+    presentation_mode: none
+    protocol:
+      major: 2
+      min_minor: 0
+      max_minor: 0
+  worker:
+    slot_count: 1024
+    physics_dt: 0.005
+    decimation:
+    - 4
+    - 4
+    environment_id: uerl.environment.authored_terrain_atlas
+    robot_id: uerl.robot.skeletal_mesh
+    environment_config:
+      atlas.rows: 10.0
+      atlas.columns: 20.0
+      atlas.allow_shared_static: 1.0
+      atlas_column: -1.0
+    robot_config: {}
+    robot_asset_path: /Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX
+    robot_config_path: phantomx
+    robot_semantics:
+      actuators:
+      - joint: c1_rf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_rf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_rf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_rm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_rm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_rm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_rr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_rr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_rr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_lf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_lf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_lf
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_lm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_lm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_lm
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      - joint: c1_lr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.0
+        action_scale: 0.445
+      - joint: thigh_lr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: 0.15
+        action_scale: 0.445
+      - joint: tibia_lr
+        target_mode: position
+        coordinate: twist
+        stiffness: 18.0
+        damping: 0.45
+        effort_limit: 2.8
+        default_pos: -0.3
+        action_scale: 0.445
+      observations:
+      - type: joint_position
+        target: c1_rf
+        target_kind: joint
+      - type: joint_position
+        target: thigh_rf
+        target_kind: joint
+      - type: joint_position
+        target: tibia_rf
+        target_kind: joint
+      - type: joint_position
+        target: c1_rm
+        target_kind: joint
+      - type: joint_position
+        target: thigh_rm
+        target_kind: joint
+      - type: joint_position
+        target: tibia_rm
+        target_kind: joint
+      - type: joint_position
+        target: c1_rr
+        target_kind: joint
+      - type: joint_position
+        target: thigh_rr
+        target_kind: joint
+      - type: joint_position
+        target: tibia_rr
+        target_kind: joint
+      - type: joint_position
+        target: c1_lf
+        target_kind: joint
+      - type: joint_position
+        target: thigh_lf
+        target_kind: joint
+      - type: joint_position
+        target: tibia_lf
+        target_kind: joint
+      - type: joint_position
+        target: c1_lm
+        target_kind: joint
+      - type: joint_position
+        target: thigh_lm
+        target_kind: joint
+      - type: joint_position
+        target: tibia_lm
+        target_kind: joint
+      - type: joint_position
+        target: c1_lr
+        target_kind: joint
+      - type: joint_position
+        target: thigh_lr
+        target_kind: joint
+      - type: joint_position
+        target: tibia_lr
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_rf
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_rf
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_rf
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_rm
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_rm
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_rm
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_rr
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_rr
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_rr
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_lf
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_lf
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_lf
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_lm
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_lm
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_lm
+        target_kind: joint
+      - type: joint_velocity
+        target: c1_lr
+        target_kind: joint
+      - type: joint_velocity
+        target: thigh_lr
+        target_kind: joint
+      - type: joint_velocity
+        target: tibia_lr
+        target_kind: joint
+      - type: body_pose
+        target: base_link
+        target_kind: body
+      - type: body_linear_velocity
+        target: base_link
+        target_kind: body
+      - type: body_angular_velocity
+        target: base_link
+        target_kind: body
+      - type: ground_clearance
+        target: base_link
+        target_kind: body
+      - type: terrain_height
+        target: base_link
+        target_kind: body
+      - type: contact
+        target: tibia_rf
+        target_kind: body
+      - type: contact
+        target: tibia_rm
+        target_kind: body
+      - type: contact
+        target: tibia_rr
+        target_kind: body
+      - type: contact
+        target: tibia_lf
+        target_kind: body
+      - type: contact
+        target: tibia_lm
+        target_kind: body
+      - type: contact
+        target: tibia_lr
+        target_kind: body
+      - type: contact_force
+        target: base_link
+        target_kind: body
+      - type: contact_force
+        target: tibia_rf
+        target_kind: body
+      - type: contact_force
+        target: tibia_rm
+        target_kind: body
+      - type: contact_force
+        target: tibia_rr
+        target_kind: body
+      - type: contact_force
+        target: tibia_lf
+        target_kind: body
+      - type: contact_force
+        target: tibia_lm
+        target_kind: body
+      - type: contact_force
+        target: tibia_lr
+        target_kind: body
+      reset:
+        distributions:
+        - target_type: root_pose
+          joint: null
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.root_pose
+          lower_values:
+          - 0.0
+          - 0.0
+          - 0.18
+          - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+          upper_values:
+          - 0.0
+          - 0.0
+          - 0.18
+          - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+        - target_type: joint_position
+          joint: c1_rf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_rf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_rf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_rf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_rf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_rf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_rm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_rm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_rm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_rm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_rm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_rm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_rr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_rr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_rr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_rr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_rr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_rr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_lf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_lf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_lf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_lf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_lf
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_lf
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_lm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_lm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_lm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_lm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_lm
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_lm
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: c1_lr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.c1_lr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: thigh_lr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.thigh_lr
+          lower_values: []
+          upper_values: []
+        - target_type: joint_position
+          joint: tibia_lr
+          distribution_type: constant
+          lower: 0.0
+          upper: 0.0
+          stream_id: reset.phantomx.tibia_lr
+          lower_values: []
+          upper_values: []
+    terrain_config: {}
+    terrain_config_path: null
+    run_seed: 114107
+    inputs:
+    - name: height_map
+      provider_id: uerl.ray_ground
+      provider_version: 1
+      parameters:
+        offsets_m:
+        - - -0.8
+          - -0.5
+        - - -0.7000000000000001
+          - -0.5
+        - - -0.6000000000000001
+          - -0.5
+        - - -0.5
+          - -0.5
+        - - -0.4
+          - -0.5
+        - - -0.30000000000000004
+          - -0.5
+        - - -0.2
+          - -0.5
+        - - -0.1
+          - -0.5
+        - - 0.0
+          - -0.5
+        - - 0.1
+          - -0.5
+        - - 0.2
+          - -0.5
+        - - 0.30000000000000004
+          - -0.5
+        - - 0.4
+          - -0.5
+        - - 0.5
+          - -0.5
+        - - 0.6000000000000001
+          - -0.5
+        - - 0.7000000000000001
+          - -0.5
+        - - 0.8
+          - -0.5
+        - - -0.8
+          - -0.4
+        - - -0.7000000000000001
+          - -0.4
+        - - -0.6000000000000001
+          - -0.4
+        - - -0.5
+          - -0.4
+        - - -0.4
+          - -0.4
+        - - -0.30000000000000004
+          - -0.4
+        - - -0.2
+          - -0.4
+        - - -0.1
+          - -0.4
+        - - 0.0
+          - -0.4
+        - - 0.1
+          - -0.4
+        - - 0.2
+          - -0.4
+        - - 0.30000000000000004
+          - -0.4
+        - - 0.4
+          - -0.4
+        - - 0.5
+          - -0.4
+        - - 0.6000000000000001
+          - -0.4
+        - - 0.7000000000000001
+          - -0.4
+        - - 0.8
+          - -0.4
+        - - -0.8
+          - -0.30000000000000004
+        - - -0.7000000000000001
+          - -0.30000000000000004
+        - - -0.6000000000000001
+          - -0.30000000000000004
+        - - -0.5
+          - -0.30000000000000004
+        - - -0.4
+          - -0.30000000000000004
+        - - -0.30000000000000004
+          - -0.30000000000000004
+        - - -0.2
+          - -0.30000000000000004
+        - - -0.1
+          - -0.30000000000000004
+        - - 0.0
+          - -0.30000000000000004
+        - - 0.1
+          - -0.30000000000000004
+        - - 0.2
+          - -0.30000000000000004
+        - - 0.30000000000000004
+          - -0.30000000000000004
+        - - 0.4
+          - -0.30000000000000004
+        - - 0.5
+          - -0.30000000000000004
+        - - 0.6000000000000001
+          - -0.30000000000000004
+        - - 0.7000000000000001
+          - -0.30000000000000004
+        - - 0.8
+          - -0.30000000000000004
+        - - -0.8
+          - -0.2
+        - - -0.7000000000000001
+          - -0.2
+        - - -0.6000000000000001
+          - -0.2
+        - - -0.5
+          - -0.2
+        - - -0.4
+          - -0.2
+        - - -0.30000000000000004
+          - -0.2
+        - - -0.2
+          - -0.2
+        - - -0.1
+          - -0.2
+        - - 0.0
+          - -0.2
+        - - 0.1
+          - -0.2
+        - - 0.2
+          - -0.2
+        - - 0.30000000000000004
+          - -0.2
+        - - 0.4
+          - -0.2
+        - - 0.5
+          - -0.2
+        - - 0.6000000000000001
+          - -0.2
+        - - 0.7000000000000001
+          - -0.2
+        - - 0.8
+          - -0.2
+        - - -0.8
+          - -0.1
+        - - -0.7000000000000001
+          - -0.1
+        - - -0.6000000000000001
+          - -0.1
+        - - -0.5
+          - -0.1
+        - - -0.4
+          - -0.1
+        - - -0.30000000000000004
+          - -0.1
+        - - -0.2
+          - -0.1
+        - - -0.1
+          - -0.1
+        - - 0.0
+          - -0.1
+        - - 0.1
+          - -0.1
+        - - 0.2
+          - -0.1
+        - - 0.30000000000000004
+          - -0.1
+        - - 0.4
+          - -0.1
+        - - 0.5
+          - -0.1
+        - - 0.6000000000000001
+          - -0.1
+        - - 0.7000000000000001
+          - -0.1
+        - - 0.8
+          - -0.1
+        - - -0.8
+          - 0.0
+        - - -0.7000000000000001
+          - 0.0
+        - - -0.6000000000000001
+          - 0.0
+        - - -0.5
+          - 0.0
+        - - -0.4
+          - 0.0
+        - - -0.30000000000000004
+          - 0.0
+        - - -0.2
+          - 0.0
+        - - -0.1
+          - 0.0
+        - - 0.0
+          - 0.0
+        - - 0.1
+          - 0.0
+        - - 0.2
+          - 0.0
+        - - 0.30000000000000004
+          - 0.0
+        - - 0.4
+          - 0.0
+        - - 0.5
+          - 0.0
+        - - 0.6000000000000001
+          - 0.0
+        - - 0.7000000000000001
+          - 0.0
+        - - 0.8
+          - 0.0
+        - - -0.8
+          - 0.1
+        - - -0.7000000000000001
+          - 0.1
+        - - -0.6000000000000001
+          - 0.1
+        - - -0.5
+          - 0.1
+        - - -0.4
+          - 0.1
+        - - -0.30000000000000004
+          - 0.1
+        - - -0.2
+          - 0.1
+        - - -0.1
+          - 0.1
+        - - 0.0
+          - 0.1
+        - - 0.1
+          - 0.1
+        - - 0.2
+          - 0.1
+        - - 0.30000000000000004
+          - 0.1
+        - - 0.4
+          - 0.1
+        - - 0.5
+          - 0.1
+        - - 0.6000000000000001
+          - 0.1
+        - - 0.7000000000000001
+          - 0.1
+        - - 0.8
+          - 0.1
+        - - -0.8
+          - 0.2
+        - - -0.7000000000000001
+          - 0.2
+        - - -0.6000000000000001
+          - 0.2
+        - - -0.5
+          - 0.2
+        - - -0.4
+          - 0.2
+        - - -0.30000000000000004
+          - 0.2
+        - - -0.2
+          - 0.2
+        - - -0.1
+          - 0.2
+        - - 0.0
+          - 0.2
+        - - 0.1
+          - 0.2
+        - - 0.2
+          - 0.2
+        - - 0.30000000000000004
+          - 0.2
+        - - 0.4
+          - 0.2
+        - - 0.5
+          - 0.2
+        - - 0.6000000000000001
+          - 0.2
+        - - 0.7000000000000001
+          - 0.2
+        - - 0.8
+          - 0.2
+        - - -0.8
+          - 0.30000000000000004
+        - - -0.7000000000000001
+          - 0.30000000000000004
+        - - -0.6000000000000001
+          - 0.30000000000000004
+        - - -0.5
+          - 0.30000000000000004
+        - - -0.4
+          - 0.30000000000000004
+        - - -0.30000000000000004
+          - 0.30000000000000004
+        - - -0.2
+          - 0.30000000000000004
+        - - -0.1
+          - 0.30000000000000004
+        - - 0.0
+          - 0.30000000000000004
+        - - 0.1
+          - 0.30000000000000004
+        - - 0.2
+          - 0.30000000000000004
+        - - 0.30000000000000004
+          - 0.30000000000000004
+        - - 0.4
+          - 0.30000000000000004
+        - - 0.5
+          - 0.30000000000000004
+        - - 0.6000000000000001
+          - 0.30000000000000004
+        - - 0.7000000000000001
+          - 0.30000000000000004
+        - - 0.8
+          - 0.30000000000000004
+        - - -0.8
+          - 0.4
+        - - -0.7000000000000001
+          - 0.4
+        - - -0.6000000000000001
+          - 0.4
+        - - -0.5
+          - 0.4
+        - - -0.4
+          - 0.4
+        - - -0.30000000000000004
+          - 0.4
+        - - -0.2
+          - 0.4
+        - - -0.1
+          - 0.4
+        - - 0.0
+          - 0.4
+        - - 0.1
+          - 0.4
+        - - 0.2
+          - 0.4
+        - - 0.30000000000000004
+          - 0.4
+        - - 0.4
+          - 0.4
+        - - 0.5
+          - 0.4
+        - - 0.6000000000000001
+          - 0.4
+        - - 0.7000000000000001
+          - 0.4
+        - - 0.8
+          - 0.4
+        - - -0.8
+          - 0.5
+        - - -0.7000000000000001
+          - 0.5
+        - - -0.6000000000000001
+          - 0.5
+        - - -0.5
+          - 0.5
+        - - -0.4
+          - 0.5
+        - - -0.30000000000000004
+          - 0.5
+        - - -0.2
+          - 0.5
+        - - -0.1
+          - 0.5
+        - - 0.0
+          - 0.5
+        - - 0.1
+          - 0.5
+        - - 0.2
+          - 0.5
+        - - 0.30000000000000004
+          - 0.5
+        - - 0.4
+          - 0.5
+        - - 0.5
+          - 0.5
+        - - 0.6000000000000001
+          - 0.5
+        - - 0.7000000000000001
+          - 0.5
+        - - 0.8
+          - 0.5
+        start_height_m: 0.6
+        end_depth_m: 1.0
+        alignment: yaw
+        output: height
+      attachment: root
+      scene_bindings:
+      - ground
+      sampling: completed_window
+      missing_data: fault
+  task:
+    state_requirements: []
+    action_schema: []
+    parameters: {}
+    max_episode_steps: 0
+    max_episode_duration_s: 20.0
+    reference_dt_s: 0.02
+    slot_fault_reward: -0.5
+    action_clip: 1.0
+    velocity_tracking_std: 0.5
+    yaw_rate_tracking_std: 0.5
+    gait_frequency_hz: 2.0
+    track_lin_vel_xy_weight: 0.03
+    track_ang_vel_z_weight: 0.015
+    lin_vel_z_l2_weight: -0.04
+    ang_vel_xy_l2_weight: -0.001
+    flat_orientation_l2_weight: 0.0
+    action_rate_l2_weight: -0.0002
+    dof_vel_l2_weight: 0.0
+    dof_acc_l2_weight: -5.0e-09
+    gait_phase_contact_weight: 0.0
+    heading_control_stiffness: 0.5
+    max_yaw_rate: 1.0
+    turn_start_distance: 0.5
+    turn_completion_tolerance: 0.1
+    command:
+      sampling: uniform_velocity
+      lateral_speed_min: -0.08
+      lateral_speed_max: 0.08
+      initial_speed_min: 0.25
+      initial_speed_max: 0.55
+      post_turn_speed_min: 0.25
+      post_turn_speed_max: 0.55
+      heading_delta_min: -3.141592653589793
+      heading_delta_max: 3.141592653589793
+      resampling_time_min_s: 20.0
+      resampling_time_max_s: 20.0
+      standing_probability: 0.0
+      heading_command: false
+      yaw_rate_min: -0.12
+      yaw_rate_max: 0.12
+      turn_in_place_probability: 0.0
+    curriculum:
+      window_episodes: 512
+      minimum_episodes: 128
+      promotion_success_rate: 0.6
+      velocity_error_threshold: 0.2
+    base_contact_force_threshold: 1.0
+    observation_noise:
+      lin_vel_b: 0.05
+      ang_vel_b: 0.1
+      gravity_b: 0.025
+      joint_pos_rel: 0.01
+      joint_vel: 0.05
+    events:
+      static_friction_min: 0.7
+      static_friction_max: 1.1
+      dynamic_friction_min: 0.5
+      dynamic_friction_max: 0.9
+      push_velocity_min_mps: -0.2
+      push_velocity_max_mps: 0.2
+      push_interval_min_s: 1.0
+      push_interval_max_s: 1.5
+  runner:
+    rollout_length: 24
+    max_iterations: 400
+    device: cpu
+    checkpoint: null
+    parameters:
+      experiment_name: phantomx_rough
+      run_name: phantomx_rough
+      hidden_dims:
+      - 512
+      - 256
+      - 128
+      activation: elu
+      learning_rate: 0.001
+      gamma: 0.99
+      lam: 0.95
+      save_interval: 25
+      init_std: 0.35
+      num_learning_epochs: 5
+      num_mini_batches: 4
+      clip_param: 0.2
+      entropy_coef: 0.01
+      obs_normalization: false
+      value_loss_coef: 1.0
+      use_clipped_value_loss: true
+      schedule: adaptive
+      desired_kl: 0.01
+      max_grad_norm: 1.0
+      obs_groups:
+        actor:
+        - policy
+        critic:
+        - critic
+      actor_class_name: rsl_rl.models.mlp_model:MLPModel
+      critic_class_name: rsl_rl.models.mlp_model:MLPModel
+      algorithm_class_name: kinegen.training.rsl_rl.time_aware_ppo:TimeAwarePPO
+      check_for_nan: true
+      rnd_cfg: null
+      symmetry_cfg: null
+  logging:
+    run_directory: e:/EmbodiedUE/.scratch/release_train/kinegen-phantomx-rough
+    save_metrics: true
+    enable_perf_log: false
+    parameters: {}
+  normalized_hash: 914d518d500b1f97b07669c56b223fd8f86ffafb846f6d2c638571dae6a6e403
+run_seed: 114107
+run_directory: e:/EmbodiedUE/.scratch/release_train/kinegen-phantomx-rough
+effective_worker_config:
+  num_slots: 1024
+  physics_dt: 0.005
+  decimation:
+  - 4
+  - 4
+  run_seed: '114107'
+  world_map: /Game/Go2Rough/L_Go2Rough
+  environment:
+    id: uerl.environment.authored_terrain_atlas
+    scalars:
+      atlas.allow_shared_static: 1
+      atlas.columns: 20
+      atlas.rows: 10
+      atlas.slot.0: 0
+      atlas.slot.1: 0
+      atlas.slot.10: 0
+      atlas.slot.100: 1
+      atlas.slot.1000: 19
+      atlas.slot.1001: 19
+      atlas.slot.1002: 19
+      atlas.slot.1003: 19
+      atlas.slot.1004: 19
+      atlas.slot.1005: 19
+      atlas.slot.1006: 19
+      atlas.slot.1007: 19
+      atlas.slot.1008: 19
+      atlas.slot.1009: 19
+      atlas.slot.101: 1
+      atlas.slot.1010: 19
+      atlas.slot.1011: 19
+      atlas.slot.1012: 19
+      atlas.slot.1013: 19
+      atlas.slot.1014: 19
+      atlas.slot.1015: 19
+      atlas.slot.1016: 19
+      atlas.slot.1017: 19
+      atlas.slot.1018: 19
+      atlas.slot.1019: 19
+      atlas.slot.102: 1
+      atlas.slot.1020: 19
+      atlas.slot.1021: 19
+      atlas.slot.1022: 19
+      atlas.slot.1023: 19
+      atlas.slot.103: 2
+      atlas.slot.104: 2
+      atlas.slot.105: 2
+      atlas.slot.106: 2
+      atlas.slot.107: 2
+      atlas.slot.108: 2
+      atlas.slot.109: 2
+      atlas.slot.11: 0
+      atlas.slot.110: 2
+      atlas.slot.111: 2
+      atlas.slot.112: 2
+      atlas.slot.113: 2
+      atlas.slot.114: 2
+      atlas.slot.115: 2
+      atlas.slot.116: 2
+      atlas.slot.117: 2
+      atlas.slot.118: 2
+      atlas.slot.119: 2
+      atlas.slot.12: 0
+      atlas.slot.120: 2
+      atlas.slot.121: 2
+      atlas.slot.122: 2
+      atlas.slot.123: 2
+      atlas.slot.124: 2
+      atlas.slot.125: 2
+      atlas.slot.126: 2
+      atlas.slot.127: 2
+      atlas.slot.128: 2
+      atlas.slot.129: 2
+      atlas.slot.13: 0
+      atlas.slot.130: 2
+      atlas.slot.131: 2
+      atlas.slot.132: 2
+      atlas.slot.133: 2
+      atlas.slot.134: 2
+      atlas.slot.135: 2
+      atlas.slot.136: 2
+      atlas.slot.137: 2
+      atlas.slot.138: 2
+      atlas.slot.139: 2
+      atlas.slot.14: 0
+      atlas.slot.140: 2
+      atlas.slot.141: 2
+      atlas.slot.142: 2
+      atlas.slot.143: 2
+      atlas.slot.144: 2
+      atlas.slot.145: 2
+      atlas.slot.146: 2
+      atlas.slot.147: 2
+      atlas.slot.148: 2
+      atlas.slot.149: 2
+      atlas.slot.15: 0
+      atlas.slot.150: 2
+      atlas.slot.151: 2
+      atlas.slot.152: 2
+      atlas.slot.153: 2
+      atlas.slot.154: 3
+      atlas.slot.155: 3
+      atlas.slot.156: 3
+      atlas.slot.157: 3
+      atlas.slot.158: 3
+      atlas.slot.159: 3
+      atlas.slot.16: 0
+      atlas.slot.160: 3
+      atlas.slot.161: 3
+      atlas.slot.162: 3
+      atlas.slot.163: 3
+      atlas.slot.164: 3
+      atlas.slot.165: 3
+      atlas.slot.166: 3
+      atlas.slot.167: 3
+      atlas.slot.168: 3
+      atlas.slot.169: 3
+      atlas.slot.17: 0
+      atlas.slot.170: 3
+      atlas.slot.171: 3
+      atlas.slot.172: 3
+      atlas.slot.173: 3
+      atlas.slot.174: 3
+      atlas.slot.175: 3
+      atlas.slot.176: 3
+      atlas.slot.177: 3
+      atlas.slot.178: 3
+      atlas.slot.179: 3
+      atlas.slot.18: 0
+      atlas.slot.180: 3
+      atlas.slot.181: 3
+      atlas.slot.182: 3
+      atlas.slot.183: 3
+      atlas.slot.184: 3
+      atlas.slot.185: 3
+      atlas.slot.186: 3
+      atlas.slot.187: 3
+      atlas.slot.188: 3
+      atlas.slot.189: 3
+      atlas.slot.19: 0
+      atlas.slot.190: 3
+      atlas.slot.191: 3
+      atlas.slot.192: 3
+      atlas.slot.193: 3
+      atlas.slot.194: 3
+      atlas.slot.195: 3
+      atlas.slot.196: 3
+      atlas.slot.197: 3
+      atlas.slot.198: 3
+      atlas.slot.199: 3
+      atlas.slot.2: 0
+      atlas.slot.20: 0
+      atlas.slot.200: 3
+      atlas.slot.201: 3
+      atlas.slot.202: 3
+      atlas.slot.203: 3
+      atlas.slot.204: 3
+      atlas.slot.205: 4
+      atlas.slot.206: 4
+      atlas.slot.207: 4
+      atlas.slot.208: 4
+      atlas.slot.209: 4
+      atlas.slot.21: 0
+      atlas.slot.210: 4
+      atlas.slot.211: 4
+      atlas.slot.212: 4
+      atlas.slot.213: 4
+      atlas.slot.214: 4
+      atlas.slot.215: 4
+      atlas.slot.216: 4
+      atlas.slot.217: 4
+      atlas.slot.218: 4
+      atlas.slot.219: 4
+      atlas.slot.22: 0
+      atlas.slot.220: 4
+      atlas.slot.221: 4
+      atlas.slot.222: 4
+      atlas.slot.223: 4
+      atlas.slot.224: 4
+      atlas.slot.225: 4
+      atlas.slot.226: 4
+      atlas.slot.227: 4
+      atlas.slot.228: 4
+      atlas.slot.229: 4
+      atlas.slot.23: 0
+      atlas.slot.230: 4
+      atlas.slot.231: 4
+      atlas.slot.232: 4
+      atlas.slot.233: 4
+      atlas.slot.234: 4
+      atlas.slot.235: 4
+      atlas.slot.236: 4
+      atlas.slot.237: 4
+      atlas.slot.238: 4
+      atlas.slot.239: 4
+      atlas.slot.24: 0
+      atlas.slot.240: 4
+      atlas.slot.241: 4
+      atlas.slot.242: 4
+      atlas.slot.243: 4
+      atlas.slot.244: 4
+      atlas.slot.245: 4
+      atlas.slot.246: 4
+      atlas.slot.247: 4
+      atlas.slot.248: 4
+      atlas.slot.249: 4
+      atlas.slot.25: 0
+      atlas.slot.250: 4
+      atlas.slot.251: 4
+      atlas.slot.252: 4
+      atlas.slot.253: 4
+      atlas.slot.254: 4
+      atlas.slot.255: 4
+      atlas.slot.256: 5
+      atlas.slot.257: 5
+      atlas.slot.258: 5
+      atlas.slot.259: 5
+      atlas.slot.26: 0
+      atlas.slot.260: 5
+      atlas.slot.261: 5
+      atlas.slot.262: 5
+      atlas.slot.263: 5
+      atlas.slot.264: 5
+      atlas.slot.265: 5
+      atlas.slot.266: 5
+      atlas.slot.267: 5
+      atlas.slot.268: 5
+      atlas.slot.269: 5
+      atlas.slot.27: 0
+      atlas.slot.270: 5
+      atlas.slot.271: 5
+      atlas.slot.272: 5
+      atlas.slot.273: 5
+      atlas.slot.274: 5
+      atlas.slot.275: 5
+      atlas.slot.276: 5
+      atlas.slot.277: 5
+      atlas.slot.278: 5
+      atlas.slot.279: 5
+      atlas.slot.28: 0
+      atlas.slot.280: 5
+      atlas.slot.281: 5
+      atlas.slot.282: 5
+      atlas.slot.283: 5
+      atlas.slot.284: 5
+      atlas.slot.285: 5
+      atlas.slot.286: 5
+      atlas.slot.287: 5
+      atlas.slot.288: 5
+      atlas.slot.289: 5
+      atlas.slot.29: 0
+      atlas.slot.290: 5
+      atlas.slot.291: 5
+      atlas.slot.292: 5
+      atlas.slot.293: 5
+      atlas.slot.294: 5
+      atlas.slot.295: 5
+      atlas.slot.296: 5
+      atlas.slot.297: 5
+      atlas.slot.298: 5
+      atlas.slot.299: 5
+      atlas.slot.3: 0
+      atlas.slot.30: 0
+      atlas.slot.300: 5
+      atlas.slot.301: 5
+      atlas.slot.302: 5
+      atlas.slot.303: 5
+      atlas.slot.304: 5
+      atlas.slot.305: 5
+      atlas.slot.306: 5
+      atlas.slot.307: 5
+      atlas.slot.308: 6
+      atlas.slot.309: 6
+      atlas.slot.31: 0
+      atlas.slot.310: 6
+      atlas.slot.311: 6
+      atlas.slot.312: 6
+      atlas.slot.313: 6
+      atlas.slot.314: 6
+      atlas.slot.315: 6
+      atlas.slot.316: 6
+      atlas.slot.317: 6
+      atlas.slot.318: 6
+      atlas.slot.319: 6
+      atlas.slot.32: 0
+      atlas.slot.320: 6
+      atlas.slot.321: 6
+      atlas.slot.322: 6
+      atlas.slot.323: 6
+      atlas.slot.324: 6
+      atlas.slot.325: 6
+      atlas.slot.326: 6
+      atlas.slot.327: 6
+      atlas.slot.328: 6
+      atlas.slot.329: 6
+      atlas.slot.33: 0
+      atlas.slot.330: 6
+      atlas.slot.331: 6
+      atlas.slot.332: 6
+      atlas.slot.333: 6
+      atlas.slot.334: 6
+      atlas.slot.335: 6
+      atlas.slot.336: 6
+      atlas.slot.337: 6
+      atlas.slot.338: 6
+      atlas.slot.339: 6
+      atlas.slot.34: 0
+      atlas.slot.340: 6
+      atlas.slot.341: 6
+      atlas.slot.342: 6
+      atlas.slot.343: 6
+      atlas.slot.344: 6
+      atlas.slot.345: 6
+      atlas.slot.346: 6
+      atlas.slot.347: 6
+      atlas.slot.348: 6
+      atlas.slot.349: 6
+      atlas.slot.35: 0
+      atlas.slot.350: 6
+      atlas.slot.351: 6
+      atlas.slot.352: 6
+      atlas.slot.353: 6
+      atlas.slot.354: 6
+      atlas.slot.355: 6
+      atlas.slot.356: 6
+      atlas.slot.357: 6
+      atlas.slot.358: 6
+      atlas.slot.359: 7
+      atlas.slot.36: 0
+      atlas.slot.360: 7
+      atlas.slot.361: 7
+      atlas.slot.362: 7
+      atlas.slot.363: 7
+      atlas.slot.364: 7
+      atlas.slot.365: 7
+      atlas.slot.366: 7
+      atlas.slot.367: 7
+      atlas.slot.368: 7
+      atlas.slot.369: 7
+      atlas.slot.37: 0
+      atlas.slot.370: 7
+      atlas.slot.371: 7
+      atlas.slot.372: 7
+      atlas.slot.373: 7
+      atlas.slot.374: 7
+      atlas.slot.375: 7
+      atlas.slot.376: 7
+      atlas.slot.377: 7
+      atlas.slot.378: 7
+      atlas.slot.379: 7
+      atlas.slot.38: 0
+      atlas.slot.380: 7
+      atlas.slot.381: 7
+      atlas.slot.382: 7
+      atlas.slot.383: 7
+      atlas.slot.384: 7
+      atlas.slot.385: 7
+      atlas.slot.386: 7
+      atlas.slot.387: 7
+      atlas.slot.388: 7
+      atlas.slot.389: 7
+      atlas.slot.39: 0
+      atlas.slot.390: 7
+      atlas.slot.391: 7
+      atlas.slot.392: 7
+      atlas.slot.393: 7
+      atlas.slot.394: 7
+      atlas.slot.395: 7
+      atlas.slot.396: 7
+      atlas.slot.397: 7
+      atlas.slot.398: 7
+      atlas.slot.399: 7
+      atlas.slot.4: 0
+      atlas.slot.40: 0
+      atlas.slot.400: 7
+      atlas.slot.401: 7
+      atlas.slot.402: 7
+      atlas.slot.403: 7
+      atlas.slot.404: 7
+      atlas.slot.405: 7
+      atlas.slot.406: 7
+      atlas.slot.407: 7
+      atlas.slot.408: 7
+      atlas.slot.409: 7
+      atlas.slot.41: 0
+      atlas.slot.410: 8
+      atlas.slot.411: 8
+      atlas.slot.412: 8
+      atlas.slot.413: 8
+      atlas.slot.414: 8
+      atlas.slot.415: 8
+      atlas.slot.416: 8
+      atlas.slot.417: 8
+      atlas.slot.418: 8
+      atlas.slot.419: 8
+      atlas.slot.42: 0
+      atlas.slot.420: 8
+      atlas.slot.421: 8
+      atlas.slot.422: 8
+      atlas.slot.423: 8
+      atlas.slot.424: 8
+      atlas.slot.425: 8
+      atlas.slot.426: 8
+      atlas.slot.427: 8
+      atlas.slot.428: 8
+      atlas.slot.429: 8
+      atlas.slot.43: 0
+      atlas.slot.430: 8
+      atlas.slot.431: 8
+      atlas.slot.432: 8
+      atlas.slot.433: 8
+      atlas.slot.434: 8
+      atlas.slot.435: 8
+      atlas.slot.436: 8
+      atlas.slot.437: 8
+      atlas.slot.438: 8
+      atlas.slot.439: 8
+      atlas.slot.44: 0
+      atlas.slot.440: 8
+      atlas.slot.441: 8
+      atlas.slot.442: 8
+      atlas.slot.443: 8
+      atlas.slot.444: 8
+      atlas.slot.445: 8
+      atlas.slot.446: 8
+      atlas.slot.447: 8
+      atlas.slot.448: 8
+      atlas.slot.449: 8
+      atlas.slot.45: 0
+      atlas.slot.450: 8
+      atlas.slot.451: 8
+      atlas.slot.452: 8
+      atlas.slot.453: 8
+      atlas.slot.454: 8
+      atlas.slot.455: 8
+      atlas.slot.456: 8
+      atlas.slot.457: 8
+      atlas.slot.458: 8
+      atlas.slot.459: 8
+      atlas.slot.46: 0
+      atlas.slot.460: 8
+      atlas.slot.461: 9
+      atlas.slot.462: 9
+      atlas.slot.463: 9
+      atlas.slot.464: 9
+      atlas.slot.465: 9
+      atlas.slot.466: 9
+      atlas.slot.467: 9
+      atlas.slot.468: 9
+      atlas.slot.469: 9
+      atlas.slot.47: 0
+      atlas.slot.470: 9
+      atlas.slot.471: 9
+      atlas.slot.472: 9
+      atlas.slot.473: 9
+      atlas.slot.474: 9
+      atlas.slot.475: 9
+      atlas.slot.476: 9
+      atlas.slot.477: 9
+      atlas.slot.478: 9
+      atlas.slot.479: 9
+      atlas.slot.48: 0
+      atlas.slot.480: 9
+      atlas.slot.481: 9
+      atlas.slot.482: 9
+      atlas.slot.483: 9
+      atlas.slot.484: 9
+      atlas.slot.485: 9
+      atlas.slot.486: 9
+      atlas.slot.487: 9
+      atlas.slot.488: 9
+      atlas.slot.489: 9
+      atlas.slot.49: 0
+      atlas.slot.490: 9
+      atlas.slot.491: 9
+      atlas.slot.492: 9
+      atlas.slot.493: 9
+      atlas.slot.494: 9
+      atlas.slot.495: 9
+      atlas.slot.496: 9
+      atlas.slot.497: 9
+      atlas.slot.498: 9
+      atlas.slot.499: 9
+      atlas.slot.5: 0
+      atlas.slot.50: 0
+      atlas.slot.500: 9
+      atlas.slot.501: 9
+      atlas.slot.502: 9
+      atlas.slot.503: 9
+      atlas.slot.504: 9
+      atlas.slot.505: 9
+      atlas.slot.506: 9
+      atlas.slot.507: 9
+      atlas.slot.508: 9
+      atlas.slot.509: 9
+      atlas.slot.51: 0
+      atlas.slot.510: 9
+      atlas.slot.511: 9
+      atlas.slot.512: 10
+      atlas.slot.513: 10
+      atlas.slot.514: 10
+      atlas.slot.515: 10
+      atlas.slot.516: 10
+      atlas.slot.517: 10
+      atlas.slot.518: 10
+      atlas.slot.519: 10
+      atlas.slot.52: 1
+      atlas.slot.520: 10
+      atlas.slot.521: 10
+      atlas.slot.522: 10
+      atlas.slot.523: 10
+      atlas.slot.524: 10
+      atlas.slot.525: 10
+      atlas.slot.526: 10
+      atlas.slot.527: 10
+      atlas.slot.528: 10
+      atlas.slot.529: 10
+      atlas.slot.53: 1
+      atlas.slot.530: 10
+      atlas.slot.531: 10
+      atlas.slot.532: 10
+      atlas.slot.533: 10
+      atlas.slot.534: 10
+      atlas.slot.535: 10
+      atlas.slot.536: 10
+      atlas.slot.537: 10
+      atlas.slot.538: 10
+      atlas.slot.539: 10
+      atlas.slot.54: 1
+      atlas.slot.540: 10
+      atlas.slot.541: 10
+      atlas.slot.542: 10
+      atlas.slot.543: 10
+      atlas.slot.544: 10
+      atlas.slot.545: 10
+      atlas.slot.546: 10
+      atlas.slot.547: 10
+      atlas.slot.548: 10
+      atlas.slot.549: 10
+      atlas.slot.55: 1
+      atlas.slot.550: 10
+      atlas.slot.551: 10
+      atlas.slot.552: 10
+      atlas.slot.553: 10
+      atlas.slot.554: 10
+      atlas.slot.555: 10
+      atlas.slot.556: 10
+      atlas.slot.557: 10
+      atlas.slot.558: 10
+      atlas.slot.559: 10
+      atlas.slot.56: 1
+      atlas.slot.560: 10
+      atlas.slot.561: 10
+      atlas.slot.562: 10
+      atlas.slot.563: 10
+      atlas.slot.564: 11
+      atlas.slot.565: 11
+      atlas.slot.566: 11
+      atlas.slot.567: 11
+      atlas.slot.568: 11
+      atlas.slot.569: 11
+      atlas.slot.57: 1
+      atlas.slot.570: 11
+      atlas.slot.571: 11
+      atlas.slot.572: 11
+      atlas.slot.573: 11
+      atlas.slot.574: 11
+      atlas.slot.575: 11
+      atlas.slot.576: 11
+      atlas.slot.577: 11
+      atlas.slot.578: 11
+      atlas.slot.579: 11
+      atlas.slot.58: 1
+      atlas.slot.580: 11
+      atlas.slot.581: 11
+      atlas.slot.582: 11
+      atlas.slot.583: 11
+      atlas.slot.584: 11
+      atlas.slot.585: 11
+      atlas.slot.586: 11
+      atlas.slot.587: 11
+      atlas.slot.588: 11
+      atlas.slot.589: 11
+      atlas.slot.59: 1
+      atlas.slot.590: 11
+      atlas.slot.591: 11
+      atlas.slot.592: 11
+      atlas.slot.593: 11
+      atlas.slot.594: 11
+      atlas.slot.595: 11
+      atlas.slot.596: 11
+      atlas.slot.597: 11
+      atlas.slot.598: 11
+      atlas.slot.599: 11
+      atlas.slot.6: 0
+      atlas.slot.60: 1
+      atlas.slot.600: 11
+      atlas.slot.601: 11
+      atlas.slot.602: 11
+      atlas.slot.603: 11
+      atlas.slot.604: 11
+      atlas.slot.605: 11
+      atlas.slot.606: 11
+      atlas.slot.607: 11
+      atlas.slot.608: 11
+      atlas.slot.609: 11
+      atlas.slot.61: 1
+      atlas.slot.610: 11
+      atlas.slot.611: 11
+      atlas.slot.612: 11
+      atlas.slot.613: 11
+      atlas.slot.614: 11
+      atlas.slot.615: 12
+      atlas.slot.616: 12
+      atlas.slot.617: 12
+      atlas.slot.618: 12
+      atlas.slot.619: 12
+      atlas.slot.62: 1
+      atlas.slot.620: 12
+      atlas.slot.621: 12
+      atlas.slot.622: 12
+      atlas.slot.623: 12
+      atlas.slot.624: 12
+      atlas.slot.625: 12
+      atlas.slot.626: 12
+      atlas.slot.627: 12
+      atlas.slot.628: 12
+      atlas.slot.629: 12
+      atlas.slot.63: 1
+      atlas.slot.630: 12
+      atlas.slot.631: 12
+      atlas.slot.632: 12
+      atlas.slot.633: 12
+      atlas.slot.634: 12
+      atlas.slot.635: 12
+      atlas.slot.636: 12
+      atlas.slot.637: 12
+      atlas.slot.638: 12
+      atlas.slot.639: 12
+      atlas.slot.64: 1
+      atlas.slot.640: 12
+      atlas.slot.641: 12
+      atlas.slot.642: 12
+      atlas.slot.643: 12
+      atlas.slot.644: 12
+      atlas.slot.645: 12
+      atlas.slot.646: 12
+      atlas.slot.647: 12
+      atlas.slot.648: 12
+      atlas.slot.649: 12
+      atlas.slot.65: 1
+      atlas.slot.650: 12
+      atlas.slot.651: 12
+      atlas.slot.652: 12
+      atlas.slot.653: 12
+      atlas.slot.654: 12
+      atlas.slot.655: 12
+      atlas.slot.656: 12
+      atlas.slot.657: 12
+      atlas.slot.658: 12
+      atlas.slot.659: 12
+      atlas.slot.66: 1
+      atlas.slot.660: 12
+      atlas.slot.661: 12
+      atlas.slot.662: 12
+      atlas.slot.663: 12
+      atlas.slot.664: 12
+      atlas.slot.665: 12
+      atlas.slot.666: 13
+      atlas.slot.667: 13
+      atlas.slot.668: 13
+      atlas.slot.669: 13
+      atlas.slot.67: 1
+      atlas.slot.670: 13
+      atlas.slot.671: 13
+      atlas.slot.672: 13
+      atlas.slot.673: 13
+      atlas.slot.674: 13
+      atlas.slot.675: 13
+      atlas.slot.676: 13
+      atlas.slot.677: 13
+      atlas.slot.678: 13
+      atlas.slot.679: 13
+      atlas.slot.68: 1
+      atlas.slot.680: 13
+      atlas.slot.681: 13
+      atlas.slot.682: 13
+      atlas.slot.683: 13
+      atlas.slot.684: 13
+      atlas.slot.685: 13
+      atlas.slot.686: 13
+      atlas.slot.687: 13
+      atlas.slot.688: 13
+      atlas.slot.689: 13
+      atlas.slot.69: 1
+      atlas.slot.690: 13
+      atlas.slot.691: 13
+      atlas.slot.692: 13
+      atlas.slot.693: 13
+      atlas.slot.694: 13
+      atlas.slot.695: 13
+      atlas.slot.696: 13
+      atlas.slot.697: 13
+      atlas.slot.698: 13
+      atlas.slot.699: 13
+      atlas.slot.7: 0
+      atlas.slot.70: 1
+      atlas.slot.700: 13
+      atlas.slot.701: 13
+      atlas.slot.702: 13
+      atlas.slot.703: 13
+      atlas.slot.704: 13
+      atlas.slot.705: 13
+      atlas.slot.706: 13
+      atlas.slot.707: 13
+      atlas.slot.708: 13
+      atlas.slot.709: 13
+      atlas.slot.71: 1
+      atlas.slot.710: 13
+      atlas.slot.711: 13
+      atlas.slot.712: 13
+      atlas.slot.713: 13
+      atlas.slot.714: 13
+      atlas.slot.715: 13
+      atlas.slot.716: 13
+      atlas.slot.717: 14
+      atlas.slot.718: 14
+      atlas.slot.719: 14
+      atlas.slot.72: 1
+      atlas.slot.720: 14
+      atlas.slot.721: 14
+      atlas.slot.722: 14
+      atlas.slot.723: 14
+      atlas.slot.724: 14
+      atlas.slot.725: 14
+      atlas.slot.726: 14
+      atlas.slot.727: 14
+      atlas.slot.728: 14
+      atlas.slot.729: 14
+      atlas.slot.73: 1
+      atlas.slot.730: 14
+      atlas.slot.731: 14
+      atlas.slot.732: 14
+      atlas.slot.733: 14
+      atlas.slot.734: 14
+      atlas.slot.735: 14
+      atlas.slot.736: 14
+      atlas.slot.737: 14
+      atlas.slot.738: 14
+      atlas.slot.739: 14
+      atlas.slot.74: 1
+      atlas.slot.740: 14
+      atlas.slot.741: 14
+      atlas.slot.742: 14
+      atlas.slot.743: 14
+      atlas.slot.744: 14
+      atlas.slot.745: 14
+      atlas.slot.746: 14
+      atlas.slot.747: 14
+      atlas.slot.748: 14
+      atlas.slot.749: 14
+      atlas.slot.75: 1
+      atlas.slot.750: 14
+      atlas.slot.751: 14
+      atlas.slot.752: 14
+      atlas.slot.753: 14
+      atlas.slot.754: 14
+      atlas.slot.755: 14
+      atlas.slot.756: 14
+      atlas.slot.757: 14
+      atlas.slot.758: 14
+      atlas.slot.759: 14
+      atlas.slot.76: 1
+      atlas.slot.760: 14
+      atlas.slot.761: 14
+      atlas.slot.762: 14
+      atlas.slot.763: 14
+      atlas.slot.764: 14
+      atlas.slot.765: 14
+      atlas.slot.766: 14
+      atlas.slot.767: 14
+      atlas.slot.768: 15
+      atlas.slot.769: 15
+      atlas.slot.77: 1
+      atlas.slot.770: 15
+      atlas.slot.771: 15
+      atlas.slot.772: 15
+      atlas.slot.773: 15
+      atlas.slot.774: 15
+      atlas.slot.775: 15
+      atlas.slot.776: 15
+      atlas.slot.777: 15
+      atlas.slot.778: 15
+      atlas.slot.779: 15
+      atlas.slot.78: 1
+      atlas.slot.780: 15
+      atlas.slot.781: 15
+      atlas.slot.782: 15
+      atlas.slot.783: 15
+      atlas.slot.784: 15
+      atlas.slot.785: 15
+      atlas.slot.786: 15
+      atlas.slot.787: 15
+      atlas.slot.788: 15
+      atlas.slot.789: 15
+      atlas.slot.79: 1
+      atlas.slot.790: 15
+      atlas.slot.791: 15
+      atlas.slot.792: 15
+      atlas.slot.793: 15
+      atlas.slot.794: 15
+      atlas.slot.795: 15
+      atlas.slot.796: 15
+      atlas.slot.797: 15
+      atlas.slot.798: 15
+      atlas.slot.799: 15
+      atlas.slot.8: 0
+      atlas.slot.80: 1
+      atlas.slot.800: 15
+      atlas.slot.801: 15
+      atlas.slot.802: 15
+      atlas.slot.803: 15
+      atlas.slot.804: 15
+      atlas.slot.805: 15
+      atlas.slot.806: 15
+      atlas.slot.807: 15
+      atlas.slot.808: 15
+      atlas.slot.809: 15
+      atlas.slot.81: 1
+      atlas.slot.810: 15
+      atlas.slot.811: 15
+      atlas.slot.812: 15
+      atlas.slot.813: 15
+      atlas.slot.814: 15
+      atlas.slot.815: 15
+      atlas.slot.816: 15
+      atlas.slot.817: 15
+      atlas.slot.818: 15
+      atlas.slot.819: 15
+      atlas.slot.82: 1
+      atlas.slot.820: 16
+      atlas.slot.821: 16
+      atlas.slot.822: 16
+      atlas.slot.823: 16
+      atlas.slot.824: 16
+      atlas.slot.825: 16
+      atlas.slot.826: 16
+      atlas.slot.827: 16
+      atlas.slot.828: 16
+      atlas.slot.829: 16
+      atlas.slot.83: 1
+      atlas.slot.830: 16
+      atlas.slot.831: 16
+      atlas.slot.832: 16
+      atlas.slot.833: 16
+      atlas.slot.834: 16
+      atlas.slot.835: 16
+      atlas.slot.836: 16
+      atlas.slot.837: 16
+      atlas.slot.838: 16
+      atlas.slot.839: 16
+      atlas.slot.84: 1
+      atlas.slot.840: 16
+      atlas.slot.841: 16
+      atlas.slot.842: 16
+      atlas.slot.843: 16
+      atlas.slot.844: 16
+      atlas.slot.845: 16
+      atlas.slot.846: 16
+      atlas.slot.847: 16
+      atlas.slot.848: 16
+      atlas.slot.849: 16
+      atlas.slot.85: 1
+      atlas.slot.850: 16
+      atlas.slot.851: 16
+      atlas.slot.852: 16
+      atlas.slot.853: 16
+      atlas.slot.854: 16
+      atlas.slot.855: 16
+      atlas.slot.856: 16
+      atlas.slot.857: 16
+      atlas.slot.858: 16
+      atlas.slot.859: 16
+      atlas.slot.86: 1
+      atlas.slot.860: 16
+      atlas.slot.861: 16
+      atlas.slot.862: 16
+      atlas.slot.863: 16
+      atlas.slot.864: 16
+      atlas.slot.865: 16
+      atlas.slot.866: 16
+      atlas.slot.867: 16
+      atlas.slot.868: 16
+      atlas.slot.869: 16
+      atlas.slot.87: 1
+      atlas.slot.870: 16
+      atlas.slot.871: 17
+      atlas.slot.872: 17
+      atlas.slot.873: 17
+      atlas.slot.874: 17
+      atlas.slot.875: 17
+      atlas.slot.876: 17
+      atlas.slot.877: 17
+      atlas.slot.878: 17
+      atlas.slot.879: 17
+      atlas.slot.88: 1
+      atlas.slot.880: 17
+      atlas.slot.881: 17
+      atlas.slot.882: 17
+      atlas.slot.883: 17
+      atlas.slot.884: 17
+      atlas.slot.885: 17
+      atlas.slot.886: 17
+      atlas.slot.887: 17
+      atlas.slot.888: 17
+      atlas.slot.889: 17
+      atlas.slot.89: 1
+      atlas.slot.890: 17
+      atlas.slot.891: 17
+      atlas.slot.892: 17
+      atlas.slot.893: 17
+      atlas.slot.894: 17
+      atlas.slot.895: 17
+      atlas.slot.896: 17
+      atlas.slot.897: 17
+      atlas.slot.898: 17
+      atlas.slot.899: 17
+      atlas.slot.9: 0
+      atlas.slot.90: 1
+      atlas.slot.900: 17
+      atlas.slot.901: 17
+      atlas.slot.902: 17
+      atlas.slot.903: 17
+      atlas.slot.904: 17
+      atlas.slot.905: 17
+      atlas.slot.906: 17
+      atlas.slot.907: 17
+      atlas.slot.908: 17
+      atlas.slot.909: 17
+      atlas.slot.91: 1
+      atlas.slot.910: 17
+      atlas.slot.911: 17
+      atlas.slot.912: 17
+      atlas.slot.913: 17
+      atlas.slot.914: 17
+      atlas.slot.915: 17
+      atlas.slot.916: 17
+      atlas.slot.917: 17
+      atlas.slot.918: 17
+      atlas.slot.919: 17
+      atlas.slot.92: 1
+      atlas.slot.920: 17
+      atlas.slot.921: 17
+      atlas.slot.922: 18
+      atlas.slot.923: 18
+      atlas.slot.924: 18
+      atlas.slot.925: 18
+      atlas.slot.926: 18
+      atlas.slot.927: 18
+      atlas.slot.928: 18
+      atlas.slot.929: 18
+      atlas.slot.93: 1
+      atlas.slot.930: 18
+      atlas.slot.931: 18
+      atlas.slot.932: 18
+      atlas.slot.933: 18
+      atlas.slot.934: 18
+      atlas.slot.935: 18
+      atlas.slot.936: 18
+      atlas.slot.937: 18
+      atlas.slot.938: 18
+      atlas.slot.939: 18
+      atlas.slot.94: 1
+      atlas.slot.940: 18
+      atlas.slot.941: 18
+      atlas.slot.942: 18
+      atlas.slot.943: 18
+      atlas.slot.944: 18
+      atlas.slot.945: 18
+      atlas.slot.946: 18
+      atlas.slot.947: 18
+      atlas.slot.948: 18
+      atlas.slot.949: 18
+      atlas.slot.95: 1
+      atlas.slot.950: 18
+      atlas.slot.951: 18
+      atlas.slot.952: 18
+      atlas.slot.953: 18
+      atlas.slot.954: 18
+      atlas.slot.955: 18
+      atlas.slot.956: 18
+      atlas.slot.957: 18
+      atlas.slot.958: 18
+      atlas.slot.959: 18
+      atlas.slot.96: 1
+      atlas.slot.960: 18
+      atlas.slot.961: 18
+      atlas.slot.962: 18
+      atlas.slot.963: 18
+      atlas.slot.964: 18
+      atlas.slot.965: 18
+      atlas.slot.966: 18
+      atlas.slot.967: 18
+      atlas.slot.968: 18
+      atlas.slot.969: 18
+      atlas.slot.97: 1
+      atlas.slot.970: 18
+      atlas.slot.971: 18
+      atlas.slot.972: 18
+      atlas.slot.973: 19
+      atlas.slot.974: 19
+      atlas.slot.975: 19
+      atlas.slot.976: 19
+      atlas.slot.977: 19
+      atlas.slot.978: 19
+      atlas.slot.979: 19
+      atlas.slot.98: 1
+      atlas.slot.980: 19
+      atlas.slot.981: 19
+      atlas.slot.982: 19
+      atlas.slot.983: 19
+      atlas.slot.984: 19
+      atlas.slot.985: 19
+      atlas.slot.986: 19
+      atlas.slot.987: 19
+      atlas.slot.988: 19
+      atlas.slot.989: 19
+      atlas.slot.99: 1
+      atlas.slot.990: 19
+      atlas.slot.991: 19
+      atlas.slot.992: 19
+      atlas.slot.993: 19
+      atlas.slot.994: 19
+      atlas.slot.995: 19
+      atlas.slot.996: 19
+      atlas.slot.997: 19
+      atlas.slot.998: 19
+      atlas.slot.999: 19
+  robot:
+    id: uerl.robot.skeletal_mesh
+    scalars: {}
+    actuators:
+    - index: 0
+      joint_index: 9
+      joint: c1_rf
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0
+    - index: 1
+      joint_index: 10
+      joint: thigh_rf
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0.15
+    - index: 2
+      joint_index: 11
+      joint: tibia_rf
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: -0.3
+    - index: 3
+      joint_index: 12
+      joint: c1_rm
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0
+    - index: 4
+      joint_index: 13
+      joint: thigh_rm
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0.15
+    - index: 5
+      joint_index: 14
+      joint: tibia_rm
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: -0.3
+    - index: 6
+      joint_index: 15
+      joint: c1_rr
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0
+    - index: 7
+      joint_index: 16
+      joint: thigh_rr
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0.15
+    - index: 8
+      joint_index: 17
+      joint: tibia_rr
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: -0.3
+    - index: 9
+      joint_index: 0
+      joint: c1_lf
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0
+    - index: 10
+      joint_index: 1
+      joint: thigh_lf
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0.15
+    - index: 11
+      joint_index: 2
+      joint: tibia_lf
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: -0.3
+    - index: 12
+      joint_index: 3
+      joint: c1_lm
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0
+    - index: 13
+      joint_index: 4
+      joint: thigh_lm
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0.15
+    - index: 14
+      joint_index: 5
+      joint: tibia_lm
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: -0.3
+    - index: 15
+      joint_index: 6
+      joint: c1_lr
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0
+    - index: 16
+      joint_index: 7
+      joint: thigh_lr
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: 0.15
+    - index: 17
+      joint_index: 8
+      joint: tibia_lr
+      coordinate: twist
+      coordinate_type: revolute
+      axis: x
+      unit: rad
+      target_mode: position
+      stiffness: 18
+      damping: 0.45
+      effort_limit: 2.8
+      default_pos: -0.3
+    reset_bindings:
+    - index: 0
+      name: root_pose:0
+      target_type: root_pose
+      joint_index: -1
+      component_index: 0
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 1
+      name: root_pose:1
+      target_type: root_pose
+      joint_index: -1
+      component_index: 1
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 2
+      name: root_pose:2
+      target_type: root_pose
+      joint_index: -1
+      component_index: 2
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 3
+      name: root_pose:3
+      target_type: root_pose
+      joint_index: -1
+      component_index: 3
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 4
+      name: root_pose:4
+      target_type: root_pose
+      joint_index: -1
+      component_index: 4
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 5
+      name: root_pose:5
+      target_type: root_pose
+      joint_index: -1
+      component_index: 5
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 6
+      name: root_pose:6
+      target_type: root_pose
+      joint_index: -1
+      component_index: 6
+      body_index: 0
+      coordinate: root
+      unit: m,quat_xyzw
+    - index: 7
+      name: joint_position:c1_rf
+      target_type: joint_position
+      joint_index: 9
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 8
+      name: joint_position:thigh_rf
+      target_type: joint_position
+      joint_index: 10
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 9
+      name: joint_position:tibia_rf
+      target_type: joint_position
+      joint_index: 11
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 10
+      name: joint_position:c1_rm
+      target_type: joint_position
+      joint_index: 12
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 11
+      name: joint_position:thigh_rm
+      target_type: joint_position
+      joint_index: 13
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 12
+      name: joint_position:tibia_rm
+      target_type: joint_position
+      joint_index: 14
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 13
+      name: joint_position:c1_rr
+      target_type: joint_position
+      joint_index: 15
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 14
+      name: joint_position:thigh_rr
+      target_type: joint_position
+      joint_index: 16
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 15
+      name: joint_position:tibia_rr
+      target_type: joint_position
+      joint_index: 17
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 16
+      name: joint_position:c1_lf
+      target_type: joint_position
+      joint_index: 0
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 17
+      name: joint_position:thigh_lf
+      target_type: joint_position
+      joint_index: 1
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 18
+      name: joint_position:tibia_lf
+      target_type: joint_position
+      joint_index: 2
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 19
+      name: joint_position:c1_lm
+      target_type: joint_position
+      joint_index: 3
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 20
+      name: joint_position:thigh_lm
+      target_type: joint_position
+      joint_index: 4
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 21
+      name: joint_position:tibia_lm
+      target_type: joint_position
+      joint_index: 5
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 22
+      name: joint_position:c1_lr
+      target_type: joint_position
+      joint_index: 6
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 23
+      name: joint_position:thigh_lr
+      target_type: joint_position
+      joint_index: 7
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    - index: 24
+      name: joint_position:tibia_lr
+      target_type: joint_position
+      joint_index: 8
+      component_index: 0
+      body_index: -1
+      coordinate: twist
+      unit: rad
+    asset_path: /Game/Robots/PhantomX/SK_PhantomX.SK_PhantomX
+  input_contract:
+    version: 1
+    requirements:
+    - spec:
+        name: height_map
+        provider_id: uerl.ray_ground
+        provider_version: 1
+        parameters:
+          offsets_m:
+          - - -0.8
+            - -0.5
+          - - -0.7000000000000001
+            - -0.5
+          - - -0.6000000000000001
+            - -0.5
+          - - -0.5
+            - -0.5
+          - - -0.4
+            - -0.5
+          - - -0.30000000000000004
+            - -0.5
+          - - -0.2
+            - -0.5
+          - - -0.1
+            - -0.5
+          - - 0
+            - -0.5
+          - - 0.1
+            - -0.5
+          - - 0.2
+            - -0.5
+          - - 0.30000000000000004
+            - -0.5
+          - - 0.4
+            - -0.5
+          - - 0.5
+            - -0.5
+          - - 0.6000000000000001
+            - -0.5
+          - - 0.7000000000000001
+            - -0.5
+          - - 0.8
+            - -0.5
+          - - -0.8
+            - -0.4
+          - - -0.7000000000000001
+            - -0.4
+          - - -0.6000000000000001
+            - -0.4
+          - - -0.5
+            - -0.4
+          - - -0.4
+            - -0.4
+          - - -0.30000000000000004
+            - -0.4
+          - - -0.2
+            - -0.4
+          - - -0.1
+            - -0.4
+          - - 0
+            - -0.4
+          - - 0.1
+            - -0.4
+          - - 0.2
+            - -0.4
+          - - 0.30000000000000004
+            - -0.4
+          - - 0.4
+            - -0.4
+          - - 0.5
+            - -0.4
+          - - 0.6000000000000001
+            - -0.4
+          - - 0.7000000000000001
+            - -0.4
+          - - 0.8
+            - -0.4
+          - - -0.8
+            - -0.30000000000000004
+          - - -0.7000000000000001
+            - -0.30000000000000004
+          - - -0.6000000000000001
+            - -0.30000000000000004
+          - - -0.5
+            - -0.30000000000000004
+          - - -0.4
+            - -0.30000000000000004
+          - - -0.30000000000000004
+            - -0.30000000000000004
+          - - -0.2
+            - -0.30000000000000004
+          - - -0.1
+            - -0.30000000000000004
+          - - 0
+            - -0.30000000000000004
+          - - 0.1
+            - -0.30000000000000004
+          - - 0.2
+            - -0.30000000000000004
+          - - 0.30000000000000004
+            - -0.30000000000000004
+          - - 0.4
+            - -0.30000000000000004
+          - - 0.5
+            - -0.30000000000000004
+          - - 0.6000000000000001
+            - -0.30000000000000004
+          - - 0.7000000000000001
+            - -0.30000000000000004
+          - - 0.8
+            - -0.30000000000000004
+          - - -0.8
+            - -0.2
+          - - -0.7000000000000001
+            - -0.2
+          - - -0.6000000000000001
+            - -0.2
+          - - -0.5
+            - -0.2
+          - - -0.4
+            - -0.2
+          - - -0.30000000000000004
+            - -0.2
+          - - -0.2
+            - -0.2
+          - - -0.1
+            - -0.2
+          - - 0
+            - -0.2
+          - - 0.1
+            - -0.2
+          - - 0.2
+            - -0.2
+          - - 0.30000000000000004
+            - -0.2
+          - - 0.4
+            - -0.2
+          - - 0.5
+            - -0.2
+          - - 0.6000000000000001
+            - -0.2
+          - - 0.7000000000000001
+            - -0.2
+          - - 0.8
+            - -0.2
+          - - -0.8
+            - -0.1
+          - - -0.7000000000000001
+            - -0.1
+          - - -0.6000000000000001
+            - -0.1
+          - - -0.5
+            - -0.1
+          - - -0.4
+            - -0.1
+          - - -0.30000000000000004
+            - -0.1
+          - - -0.2
+            - -0.1
+          - - -0.1
+            - -0.1
+          - - 0
+            - -0.1
+          - - 0.1
+            - -0.1
+          - - 0.2
+            - -0.1
+          - - 0.30000000000000004
+            - -0.1
+          - - 0.4
+            - -0.1
+          - - 0.5
+            - -0.1
+          - - 0.6000000000000001
+            - -0.1
+          - - 0.7000000000000001
+            - -0.1
+          - - 0.8
+            - -0.1
+          - - -0.8
+            - 0
+          - - -0.7000000000000001
+            - 0
+          - - -0.6000000000000001
+            - 0
+          - - -0.5
+            - 0
+          - - -0.4
+            - 0
+          - - -0.30000000000000004
+            - 0
+          - - -0.2
+            - 0
+          - - -0.1
+            - 0
+          - - 0
+            - 0
+          - - 0.1
+            - 0
+          - - 0.2
+            - 0
+          - - 0.30000000000000004
+            - 0
+          - - 0.4
+            - 0
+          - - 0.5
+            - 0
+          - - 0.6000000000000001
+            - 0
+          - - 0.7000000000000001
+            - 0
+          - - 0.8
+            - 0
+          - - -0.8
+            - 0.1
+          - - -0.7000000000000001
+            - 0.1
+          - - -0.6000000000000001
+            - 0.1
+          - - -0.5
+            - 0.1
+          - - -0.4
+            - 0.1
+          - - -0.30000000000000004
+            - 0.1
+          - - -0.2
+            - 0.1
+          - - -0.1
+            - 0.1
+          - - 0
+            - 0.1
+          - - 0.1
+            - 0.1
+          - - 0.2
+            - 0.1
+          - - 0.30000000000000004
+            - 0.1
+          - - 0.4
+            - 0.1
+          - - 0.5
+            - 0.1
+          - - 0.6000000000000001
+            - 0.1
+          - - 0.7000000000000001
+            - 0.1
+          - - 0.8
+            - 0.1
+          - - -0.8
+            - 0.2
+          - - -0.7000000000000001
+            - 0.2
+          - - -0.6000000000000001
+            - 0.2
+          - - -0.5
+            - 0.2
+          - - -0.4
+            - 0.2
+          - - -0.30000000000000004
+            - 0.2
+          - - -0.2
+            - 0.2
+          - - -0.1
+            - 0.2
+          - - 0
+            - 0.2
+          - - 0.1
+            - 0.2
+          - - 0.2
+            - 0.2
+          - - 0.30000000000000004
+            - 0.2
+          - - 0.4
+            - 0.2
+          - - 0.5
+            - 0.2
+          - - 0.6000000000000001
+            - 0.2
+          - - 0.7000000000000001
+            - 0.2
+          - - 0.8
+            - 0.2
+          - - -0.8
+            - 0.30000000000000004
+          - - -0.7000000000000001
+            - 0.30000000000000004
+          - - -0.6000000000000001
+            - 0.30000000000000004
+          - - -0.5
+            - 0.30000000000000004
+          - - -0.4
+            - 0.30000000000000004
+          - - -0.30000000000000004
+            - 0.30000000000000004
+          - - -0.2
+            - 0.30000000000000004
+          - - -0.1
+            - 0.30000000000000004
+          - - 0
+            - 0.30000000000000004
+          - - 0.1
+            - 0.30000000000000004
+          - - 0.2
+            - 0.30000000000000004
+          - - 0.30000000000000004
+            - 0.30000000000000004
+          - - 0.4
+            - 0.30000000000000004
+          - - 0.5
+            - 0.30000000000000004
+          - - 0.6000000000000001
+            - 0.30000000000000004
+          - - 0.7000000000000001
+            - 0.30000000000000004
+          - - 0.8
+            - 0.30000000000000004
+          - - -0.8
+            - 0.4
+          - - -0.7000000000000001
+            - 0.4
+          - - -0.6000000000000001
+            - 0.4
+          - - -0.5
+            - 0.4
+          - - -0.4
+            - 0.4
+          - - -0.30000000000000004
+            - 0.4
+          - - -0.2
+            - 0.4
+          - - -0.1
+            - 0.4
+          - - 0
+            - 0.4
+          - - 0.1
+            - 0.4
+          - - 0.2
+            - 0.4
+          - - 0.30000000000000004
+            - 0.4
+          - - 0.4
+            - 0.4
+          - - 0.5
+            - 0.4
+          - - 0.6000000000000001
+            - 0.4
+          - - 0.7000000000000001
+            - 0.4
+          - - 0.8
+            - 0.4
+          - - -0.8
+            - 0.5
+          - - -0.7000000000000001
+            - 0.5
+          - - -0.6000000000000001
+            - 0.5
+          - - -0.5
+            - 0.5
+          - - -0.4
+            - 0.5
+          - - -0.30000000000000004
+            - 0.5
+          - - -0.2
+            - 0.5
+          - - -0.1
+            - 0.5
+          - - 0
+            - 0.5
+          - - 0.1
+            - 0.5
+          - - 0.2
+            - 0.5
+          - - 0.30000000000000004
+            - 0.5
+          - - 0.4
+            - 0.5
+          - - 0.5
+            - 0.5
+          - - 0.6000000000000001
+            - 0.5
+          - - 0.7000000000000001
+            - 0.5
+          - - 0.8
+            - 0.5
+          start_height_m: 0.6
+          end_depth_m: 1
+          alignment: yaw
+          output: height
+        attachment: root
+        scene_bindings:
+        - ground
+        sampling: completed_window
+        missing_data: fault
+      fields:
+      - name: input.height_map.height
+        dtype: float32
+        unit: m
+        frame: world/z-relative
+        semantic: terrain_height
+        source: uerl.ray_ground
+        shape:
+        - 187
+build_identity:
+  ue_version: 5.8.3-58210709+++UE5+Release-5.8
+  project_name: UERLHost
+  project_version: 1.0.0.0
+  plugin_version: 0.1.0
+  build_id: ++UE5+Release-5.8-CL-58210709
+selected_protocol:
+  major: 2
+  minor: 0
+schema_hashes:
+  state: 2c94d1892ea91806456d318b8bedb31a39b8a50eb264c7f8dc66b7176e874bab
+  action: bcbde96830f2d104c339b47d516983de4f9dad79d5a3761bff5ef87aa15d721d
+layout_hashes:
+  initial_state: fd9c11792e48a1800fabd591f8e1ec577a8ffb113edd957a2a0b4da8b03b082d
+  step_action: 0a0cf586e30f8a59f8f9b93ee37ff6251c10d9b25d3c55228a48b4af4d89d3a4
+  step_result: d43f9c9db37ba850c99c601491c35fd2afb1ffe79f95b367073b4fa718b1288e
+  reset_request: 3006155b3cac796f76409171c7b15a8d4d93a705c36bef92edaebb0d45bfa825
+  reset_result: c91daca69aba8706880a841d0341f3c7e75e664b8e6f3f074ee5961757ff39ff
+seed_derivation_version: uerl.seed.v1
+git_identity:
+  commit: 27e97f50aa35036cbb2f135342263b007f48c5c3
+  ref: main
+  dirty: true

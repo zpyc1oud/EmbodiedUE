@@ -1,6 +1,8 @@
 #include "Chaos/UERLChaosSimCallback.h"
 
+#include "Async/ParallelFor.h"
 #include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/Framework/Parallel.h"
 #include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/ParticleHandle.h"
@@ -16,8 +18,11 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "UERLGenericRobotCommandApplier.h"
 #include "UERLGenericRobotKinematics.h"
 
+#include <atomic>
 #include <limits>
 
 namespace
@@ -192,6 +197,7 @@ namespace
 			SlotIsolationModes.Reset();
 			DriveActuators.Reset();
 			EffortActuators.Reset();
+			DriveBatchStarts.Reset();
 			LastAppliedDriveTargets.Reset();
 			Targets.Reset();
 			SlotTorqueScales.Reset();
@@ -229,6 +235,7 @@ namespace
 				SlotRequireGroundWhitelist = Input.SlotRequireGroundWhitelist;
 				SlotIsolationModes = Input.SlotIsolationModes;
 				DriveActuators = Input.DriveActuators;
+				BuildDriveBatchesPT();
 				EffortActuators = Input.EffortActuators;
 				LastAppliedDriveTargets.Init(std::numeric_limits<float>::quiet_NaN(), DriveActuators.Num());
 				bDriveParamsDirty = true;
@@ -271,10 +278,27 @@ namespace
 			}
 		}
 
-		void ApplyDrivesPT()
+		void BuildDriveBatchesPT()
+		{
+			// Drives are in slot order. Never split a robot across batches.
+			constexpr int32 MinDrivesPerBatch = 128;
+			DriveBatchStarts.Reset();
+			for (int32 Index = 0; Index < DriveActuators.Num();)
+			{
+				DriveBatchStarts.Add(Index);
+				Index += MinDrivesPerBatch;
+				while (Index < DriveActuators.Num() && DriveActuators[Index].SlotIdx == DriveActuators[Index - 1].SlotIdx)
+				{
+					++Index;
+				}
+			}
+			DriveBatchStarts.Add(DriveActuators.Num());
+		}
+
+		bool ApplyDriveRangePT(int32 Begin, int32 End)
 		{
 			bool bAllReady = true;
-			for (int32 DriveIdx = 0; DriveIdx < DriveActuators.Num(); ++DriveIdx)
+			for (int32 DriveIdx = Begin; DriveIdx < End; ++DriveIdx)
 			{
 				const FSimDriveActuator& Drive = DriveActuators[DriveIdx];
 				if (SlotInvalidatedPT.IsValidIndex(Drive.SlotIdx) && SlotInvalidatedPT[Drive.SlotIdx] != 0)
@@ -293,26 +317,53 @@ namespace
 				{
 					ApplyDriveParamsPT(*HandlePT, Drive, TorqueScale);
 				}
-				if (TorqueScale > 0.0f && Targets.IsValidIndex(Drive.FlatTargetIndex))
+				if (!(TorqueScale > 0.0f) || !Targets.IsValidIndex(Drive.FlatTargetIndex))
 				{
-					const float Target = Targets[Drive.FlatTargetIndex];
-					if (FMath::IsFinite(Target))
-					{
-						float& Cached = LastAppliedDriveTargets[DriveIdx];
-						if (bDriveParamsDirty || bTargetsDirty || !FMath::IsFinite(Cached) || Cached != Target)
-						{
-							Cached = Target;
-							HandlePT->SetAngularDrivePositionTarget(
-								FQuat(GenericJointCoordinateAxis(Drive.Coordinate), Target));
-							HandlePT->SetAngularDriveVelocityTarget(FVector::ZeroVector);
-						}
-						if (LatestJointTorques.IsValidIndex(Drive.FlatJointIndex))
-						{
-							LatestJointTorques[Drive.FlatJointIndex] = ComputeDriveAppliedTorquePT(
-								Drive, Target, TorqueScale);
-						}
-					}
+					continue;
 				}
+				const float Target = Targets[Drive.FlatTargetIndex];
+				if (!FMath::IsFinite(Target))
+				{
+					continue;
+				}
+				float& Cached = LastAppliedDriveTargets[DriveIdx];
+				if (bDriveParamsDirty || bTargetsDirty || !FMath::IsFinite(Cached) || Cached != Target)
+				{
+					Cached = Target;
+					HandlePT->SetAngularDrivePositionTarget(
+						FQuat(GenericJointCoordinateAxis(Drive.Coordinate), Target));
+					HandlePT->SetAngularDriveVelocityTarget(FVector::ZeroVector);
+				}
+				if (LatestJointTorques.IsValidIndex(Drive.FlatJointIndex))
+				{
+					LatestJointTorques[Drive.FlatJointIndex] = ComputeDriveAppliedTorquePT(
+						Drive, Target, TorqueScale);
+				}
+			}
+			return bAllReady;
+		}
+
+		void ApplyDrivesPT()
+		{
+			CSV_SCOPED_TIMING_STAT_GLOBAL(UERLJointDrives);
+			bool bAllReady;
+			const int32 BatchCount = DriveBatchStarts.Num() - 1;
+			// SetSettings can update the constraint graph, so parameter changes stay serial.
+			if (bDriveParamsDirty || BatchCount <= 1)
+			{
+				bAllReady = ApplyDriveRangePT(0, DriveActuators.Num());
+			}
+			else
+			{
+				std::atomic<bool> bMissingHandle{false};
+				Chaos::PhysicsParallelFor(BatchCount, [this, &bMissingHandle](int32 Batch)
+				{
+					if (!ApplyDriveRangePT(DriveBatchStarts[Batch], DriveBatchStarts[Batch + 1]))
+					{
+						bMissingHandle.store(true, std::memory_order_relaxed);
+					}
+				});
+				bAllReady = !bMissingHandle.load(std::memory_order_relaxed);
 			}
 			if (bAllReady)
 			{
@@ -424,6 +475,7 @@ namespace
 			Output.JointAppliedTorque = LatestJointTorques;
 
 			const int32 TotalBodies = NumSlots * BodiesPerSlot;
+			CSV_SCOPED_TIMING_STAT_GLOBAL(UERLPostSolveContacts);
 			Output.BodyImpulses.SetNumZeroed(TotalBodies);
 			Output.bBodyGroundSupported.SetNumZeroed(TotalBodies);
 			if (TotalBodies <= 0 || BodyProxies.Num() < TotalBodies)
@@ -432,12 +484,11 @@ namespace
 			}
 
 			const double InvCmDt = 1.0 / (100.0 * StepDt);
-			TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>> SlotParticles;
-			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+			ParallelFor(TEXT("UERLPostSolveContacts"), NumSlots, 16, [this, &Output, InvCmDt](int32 SlotIdx)
 			{
 				if (SlotInvalidatedPT.IsValidIndex(SlotIdx) && SlotInvalidatedPT[SlotIdx] != 0)
 				{
-					continue;
+					return;
 				}
 				const int32 SlotBase = SlotIdx * BodiesPerSlot;
 				const EUERLCollisionIsolationMode Mode = SlotIsolationModes.IsValidIndex(SlotIdx)
@@ -448,14 +499,12 @@ namespace
 					: FVector::UpVector;
 				const bool bRequireGroundWhitelist = SlotRequireGroundWhitelist.IsValidIndex(SlotIdx)
 					&& SlotRequireGroundWhitelist[SlotIdx] != 0;
-				SlotParticles.Reset();
+				TArray<Chaos::FGeometryParticleHandle*, TInlineAllocator<32>> SlotParticles;
+				SlotParticles.SetNumUninitialized(BodiesPerSlot);
 				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
 				{
 					FPhysicsActorHandle Proxy = BodyProxies[SlotBase + BodyIdx];
-					if (Chaos::FGeometryParticleHandle* Handle = Proxy ? Proxy->GetHandle_LowLevel() : nullptr)
-					{
-						SlotParticles.Add(Handle);
-					}
+					SlotParticles[BodyIdx] = Proxy ? Proxy->GetHandle_LowLevel() : nullptr;
 				}
 				TConstArrayView<Chaos::FUniqueIdx> SlotGroundIds;
 				if (SlotGroundOffsets.IsValidIndex(SlotIdx + 1))
@@ -471,8 +520,7 @@ namespace
 				}
 				for (int32 BodyIdx = 0; BodyIdx < BodiesPerSlot; ++BodyIdx)
 				{
-					FPhysicsActorHandle Proxy = BodyProxies[SlotBase + BodyIdx];
-					Chaos::FGeometryParticleHandle* Handle = Proxy ? Proxy->GetHandle_LowLevel() : nullptr;
+					Chaos::FGeometryParticleHandle* Handle = SlotParticles[BodyIdx];
 					Chaos::FPBDRigidParticleHandle* Rigid = Handle ? Handle->CastToRigidParticle() : nullptr;
 					FVector NetImpulse = FVector::ZeroVector;
 					bool bGroundSupported = false;
@@ -489,7 +537,7 @@ namespace
 					Output.BodyImpulses[SlotBase + BodyIdx] = NetImpulse;
 					Output.bBodyGroundSupported[SlotBase + BodyIdx] = bGroundSupported ? 1 : 0;
 				}
-			}
+			});
 		}
 
 		int32 NumSlots = 0;
@@ -510,6 +558,7 @@ namespace
 		TArray<EUERLCollisionIsolationMode> SlotIsolationModes;
 		TArray<FSimDriveActuator> DriveActuators;
 		TArray<FSimEffortActuator> EffortActuators;
+		TArray<int32> DriveBatchStarts;
 		TArray<float> LastAppliedDriveTargets;
 		TArray<float> Targets;
 		TArray<float> SlotTorqueScales;
@@ -585,8 +634,8 @@ namespace
 				Drive.JointProxy = JointProxy;
 				Drive.Child = ChildHandle;
 				Drive.Parent = ParentHandle;
-				Drive.ChildRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame1);
-				Drive.ParentRefFrame = Constraint->GetRefFrame(EConstraintFrame::Frame2);
+				Drive.ChildRefRotation = Constraint->GetRefFrame(EConstraintFrame::Frame1).GetRotation();
+				Drive.ParentRefRotation = Constraint->GetRefFrame(EConstraintFrame::Frame2).GetRotation();
 				Drive.Coordinate = Joint->Coordinate;
 				Drive.bTwist = Actuator.Coordinate == UERLJointCoordinateName(EUERLJointCoordinate::Twist);
 				Drive.Stiffness = EffStiffness;

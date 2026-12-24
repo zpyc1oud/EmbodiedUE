@@ -1,0 +1,1826 @@
+schema_version: 4
+task_id: KineGen-PhantomX-Rough
+robot_id: uerl.robot.skeletal_mesh
+observation_plan:
+  plan_version: 1
+  state_requirements:
+  - robot.body.base_link.body_pose
+  - robot.body.base_link.body_linear_velocity
+  - robot.body.base_link.body_angular_velocity
+  - input.height_map.height
+  - robot.body.tibia_rf.contact
+  - robot.body.tibia_rm.contact
+  - robot.body.tibia_rr.contact
+  - robot.body.tibia_lf.contact
+  - robot.body.tibia_lm.contact
+  - robot.body.tibia_lr.contact
+  - robot.joint.c1_rf.joint_position
+  - robot.joint.thigh_rf.joint_position
+  - robot.joint.tibia_rf.joint_position
+  - robot.joint.c1_rm.joint_position
+  - robot.joint.thigh_rm.joint_position
+  - robot.joint.tibia_rm.joint_position
+  - robot.joint.c1_rr.joint_position
+  - robot.joint.thigh_rr.joint_position
+  - robot.joint.tibia_rr.joint_position
+  - robot.joint.c1_lf.joint_position
+  - robot.joint.thigh_lf.joint_position
+  - robot.joint.tibia_lf.joint_position
+  - robot.joint.c1_lm.joint_position
+  - robot.joint.thigh_lm.joint_position
+  - robot.joint.tibia_lm.joint_position
+  - robot.joint.c1_lr.joint_position
+  - robot.joint.thigh_lr.joint_position
+  - robot.joint.tibia_lr.joint_position
+  - robot.joint.c1_rf.joint_velocity
+  - robot.joint.thigh_rf.joint_velocity
+  - robot.joint.tibia_rf.joint_velocity
+  - robot.joint.c1_rm.joint_velocity
+  - robot.joint.thigh_rm.joint_velocity
+  - robot.joint.tibia_rm.joint_velocity
+  - robot.joint.c1_rr.joint_velocity
+  - robot.joint.thigh_rr.joint_velocity
+  - robot.joint.tibia_rr.joint_velocity
+  - robot.joint.c1_lf.joint_velocity
+  - robot.joint.thigh_lf.joint_velocity
+  - robot.joint.tibia_lf.joint_velocity
+  - robot.joint.c1_lm.joint_velocity
+  - robot.joint.thigh_lm.joint_velocity
+  - robot.joint.tibia_lm.joint_velocity
+  - robot.joint.c1_lr.joint_velocity
+  - robot.joint.thigh_lr.joint_velocity
+  - robot.joint.tibia_lr.joint_velocity
+  ops:
+  - op: select
+    inputs: []
+    output: pose
+    width: 7
+    params:
+      field: robot.body.base_link.body_pose
+  - op: slice
+    inputs:
+    - pose
+    output: quat
+    width: 4
+    params:
+      start: 3
+      width: 4
+  - op: select
+    inputs: []
+    output: lin_vel_w
+    width: 3
+    params:
+      field: robot.body.base_link.body_linear_velocity
+  - op: rotate_inverse
+    inputs:
+    - quat
+    - lin_vel_w
+    output: lin_vel_b
+    width: 3
+    params: {}
+  - op: select
+    inputs: []
+    output: ang_vel_w
+    width: 3
+    params:
+      field: robot.body.base_link.body_angular_velocity
+  - op: rotate_inverse
+    inputs:
+    - quat
+    - ang_vel_w
+    output: ang_vel_b
+    width: 3
+    params: {}
+  - op: projected_gravity
+    inputs:
+    - quat
+    output: gravity_b
+    width: 3
+    params:
+      gravity:
+      - 0.0
+      - 0.0
+      - -1.0
+  - op: command
+    inputs: []
+    output: velocity_cmd
+    width: 3
+    params:
+      channel: velocity
+      width: 3
+  - op: select
+    inputs: []
+    output: terrain.core
+    width: 187
+    params:
+      field: input.height_map.height
+  - op: clip
+    inputs:
+    - terrain.core
+    output: terrain
+    width: 187
+    params:
+      low: -1.0
+      high: 1.0
+  - op: select
+    inputs: []
+    output: contact_tibia_rf
+    width: 1
+    params:
+      field: robot.body.tibia_rf.contact
+  - op: select
+    inputs: []
+    output: contact_tibia_rm
+    width: 1
+    params:
+      field: robot.body.tibia_rm.contact
+  - op: select
+    inputs: []
+    output: contact_tibia_rr
+    width: 1
+    params:
+      field: robot.body.tibia_rr.contact
+  - op: select
+    inputs: []
+    output: contact_tibia_lf
+    width: 1
+    params:
+      field: robot.body.tibia_lf.contact
+  - op: select
+    inputs: []
+    output: contact_tibia_lm
+    width: 1
+    params:
+      field: robot.body.tibia_lm.contact
+  - op: select
+    inputs: []
+    output: contact_tibia_lr
+    width: 1
+    params:
+      field: robot.body.tibia_lr.contact
+  - op: concat
+    inputs:
+    - contact_tibia_rf
+    - contact_tibia_rm
+    - contact_tibia_rr
+    - contact_tibia_lf
+    - contact_tibia_lm
+    - contact_tibia_lr
+    output: contacts
+    width: 6
+    params: {}
+  - op: select
+    inputs: []
+    output: jp_c1_rf
+    width: 1
+    params:
+      field: robot.joint.c1_rf.joint_position
+  - op: select
+    inputs: []
+    output: jp_thigh_rf
+    width: 1
+    params:
+      field: robot.joint.thigh_rf.joint_position
+  - op: select
+    inputs: []
+    output: jp_tibia_rf
+    width: 1
+    params:
+      field: robot.joint.tibia_rf.joint_position
+  - op: select
+    inputs: []
+    output: jp_c1_rm
+    width: 1
+    params:
+      field: robot.joint.c1_rm.joint_position
+  - op: select
+    inputs: []
+    output: jp_thigh_rm
+    width: 1
+    params:
+      field: robot.joint.thigh_rm.joint_position
+  - op: select
+    inputs: []
+    output: jp_tibia_rm
+    width: 1
+    params:
+      field: robot.joint.tibia_rm.joint_position
+  - op: select
+    inputs: []
+    output: jp_c1_rr
+    width: 1
+    params:
+      field: robot.joint.c1_rr.joint_position
+  - op: select
+    inputs: []
+    output: jp_thigh_rr
+    width: 1
+    params:
+      field: robot.joint.thigh_rr.joint_position
+  - op: select
+    inputs: []
+    output: jp_tibia_rr
+    width: 1
+    params:
+      field: robot.joint.tibia_rr.joint_position
+  - op: select
+    inputs: []
+    output: jp_c1_lf
+    width: 1
+    params:
+      field: robot.joint.c1_lf.joint_position
+  - op: select
+    inputs: []
+    output: jp_thigh_lf
+    width: 1
+    params:
+      field: robot.joint.thigh_lf.joint_position
+  - op: select
+    inputs: []
+    output: jp_tibia_lf
+    width: 1
+    params:
+      field: robot.joint.tibia_lf.joint_position
+  - op: select
+    inputs: []
+    output: jp_c1_lm
+    width: 1
+    params:
+      field: robot.joint.c1_lm.joint_position
+  - op: select
+    inputs: []
+    output: jp_thigh_lm
+    width: 1
+    params:
+      field: robot.joint.thigh_lm.joint_position
+  - op: select
+    inputs: []
+    output: jp_tibia_lm
+    width: 1
+    params:
+      field: robot.joint.tibia_lm.joint_position
+  - op: select
+    inputs: []
+    output: jp_c1_lr
+    width: 1
+    params:
+      field: robot.joint.c1_lr.joint_position
+  - op: select
+    inputs: []
+    output: jp_thigh_lr
+    width: 1
+    params:
+      field: robot.joint.thigh_lr.joint_position
+  - op: select
+    inputs: []
+    output: jp_tibia_lr
+    width: 1
+    params:
+      field: robot.joint.tibia_lr.joint_position
+  - op: concat
+    inputs:
+    - jp_c1_rf
+    - jp_thigh_rf
+    - jp_tibia_rf
+    - jp_c1_rm
+    - jp_thigh_rm
+    - jp_tibia_rm
+    - jp_c1_rr
+    - jp_thigh_rr
+    - jp_tibia_rr
+    - jp_c1_lf
+    - jp_thigh_lf
+    - jp_tibia_lf
+    - jp_c1_lm
+    - jp_thigh_lm
+    - jp_tibia_lm
+    - jp_c1_lr
+    - jp_thigh_lr
+    - jp_tibia_lr
+    output: joint_pos
+    width: 18
+    params: {}
+  - op: joint_pos_rel
+    inputs:
+    - joint_pos
+    output: joint_pos_rel
+    width: 18
+    params:
+      default:
+      - 0.0
+      - 0.15
+      - -0.3
+      - 0.0
+      - 0.15
+      - -0.3
+      - 0.0
+      - 0.15
+      - -0.3
+      - 0.0
+      - 0.15
+      - -0.3
+      - 0.0
+      - 0.15
+      - -0.3
+      - 0.0
+      - 0.15
+      - -0.3
+  - op: select
+    inputs: []
+    output: jv_c1_rf
+    width: 1
+    params:
+      field: robot.joint.c1_rf.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_thigh_rf
+    width: 1
+    params:
+      field: robot.joint.thigh_rf.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_tibia_rf
+    width: 1
+    params:
+      field: robot.joint.tibia_rf.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_c1_rm
+    width: 1
+    params:
+      field: robot.joint.c1_rm.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_thigh_rm
+    width: 1
+    params:
+      field: robot.joint.thigh_rm.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_tibia_rm
+    width: 1
+    params:
+      field: robot.joint.tibia_rm.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_c1_rr
+    width: 1
+    params:
+      field: robot.joint.c1_rr.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_thigh_rr
+    width: 1
+    params:
+      field: robot.joint.thigh_rr.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_tibia_rr
+    width: 1
+    params:
+      field: robot.joint.tibia_rr.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_c1_lf
+    width: 1
+    params:
+      field: robot.joint.c1_lf.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_thigh_lf
+    width: 1
+    params:
+      field: robot.joint.thigh_lf.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_tibia_lf
+    width: 1
+    params:
+      field: robot.joint.tibia_lf.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_c1_lm
+    width: 1
+    params:
+      field: robot.joint.c1_lm.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_thigh_lm
+    width: 1
+    params:
+      field: robot.joint.thigh_lm.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_tibia_lm
+    width: 1
+    params:
+      field: robot.joint.tibia_lm.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_c1_lr
+    width: 1
+    params:
+      field: robot.joint.c1_lr.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_thigh_lr
+    width: 1
+    params:
+      field: robot.joint.thigh_lr.joint_velocity
+  - op: select
+    inputs: []
+    output: jv_tibia_lr
+    width: 1
+    params:
+      field: robot.joint.tibia_lr.joint_velocity
+  - op: concat
+    inputs:
+    - jv_c1_rf
+    - jv_thigh_rf
+    - jv_tibia_rf
+    - jv_c1_rm
+    - jv_thigh_rm
+    - jv_tibia_rm
+    - jv_c1_rr
+    - jv_thigh_rr
+    - jv_tibia_rr
+    - jv_c1_lf
+    - jv_thigh_lf
+    - jv_tibia_lf
+    - jv_c1_lm
+    - jv_thigh_lm
+    - jv_tibia_lm
+    - jv_c1_lr
+    - jv_thigh_lr
+    - jv_tibia_lr
+    output: joint_vel.core
+    width: 18
+    params: {}
+  - op: scale
+    inputs:
+    - joint_vel.core
+    output: joint_vel
+    width: 18
+    params:
+      factor: 0.05
+  - op: previous_action
+    inputs: []
+    output: prev_action
+    width: 18
+    params:
+      width: 18
+  groups:
+    policy:
+    - lin_vel_b
+    - ang_vel_b
+    - gravity_b
+    - velocity_cmd
+    - joint_pos_rel
+    - joint_vel
+    - prev_action
+    - contacts
+    - terrain
+  group_widths:
+    policy: 259
+action_plan:
+  plan_version: 1
+  ops:
+  - op: policy_action
+    inputs: []
+    output: raw
+    width: 18
+    params:
+      width: 18
+  - op: slice
+    inputs:
+    - raw
+    output: c1_rf.raw
+    width: 1
+    params:
+      start: 0
+      width: 1
+  - op: clip
+    inputs:
+    - c1_rf.raw
+    output: c1_rf.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - c1_rf.clipped
+    output: c1_rf.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - c1_rf.scaled
+    output: c1_rf.offset
+    width: 1
+    params:
+      bias:
+      - 0.0
+  - op: scale
+    inputs:
+    - c1_rf.offset
+    output: robot.actuator.c1_rf
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: thigh_rf.raw
+    width: 1
+    params:
+      start: 1
+      width: 1
+  - op: clip
+    inputs:
+    - thigh_rf.raw
+    output: thigh_rf.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - thigh_rf.clipped
+    output: thigh_rf.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - thigh_rf.scaled
+    output: thigh_rf.offset
+    width: 1
+    params:
+      bias:
+      - 0.15
+  - op: scale
+    inputs:
+    - thigh_rf.offset
+    output: robot.actuator.thigh_rf
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: tibia_rf.raw
+    width: 1
+    params:
+      start: 2
+      width: 1
+  - op: clip
+    inputs:
+    - tibia_rf.raw
+    output: tibia_rf.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - tibia_rf.clipped
+    output: tibia_rf.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - tibia_rf.scaled
+    output: tibia_rf.offset
+    width: 1
+    params:
+      bias:
+      - -0.3
+  - op: scale
+    inputs:
+    - tibia_rf.offset
+    output: robot.actuator.tibia_rf
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: c1_rm.raw
+    width: 1
+    params:
+      start: 3
+      width: 1
+  - op: clip
+    inputs:
+    - c1_rm.raw
+    output: c1_rm.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - c1_rm.clipped
+    output: c1_rm.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - c1_rm.scaled
+    output: c1_rm.offset
+    width: 1
+    params:
+      bias:
+      - 0.0
+  - op: scale
+    inputs:
+    - c1_rm.offset
+    output: robot.actuator.c1_rm
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: thigh_rm.raw
+    width: 1
+    params:
+      start: 4
+      width: 1
+  - op: clip
+    inputs:
+    - thigh_rm.raw
+    output: thigh_rm.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - thigh_rm.clipped
+    output: thigh_rm.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - thigh_rm.scaled
+    output: thigh_rm.offset
+    width: 1
+    params:
+      bias:
+      - 0.15
+  - op: scale
+    inputs:
+    - thigh_rm.offset
+    output: robot.actuator.thigh_rm
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: tibia_rm.raw
+    width: 1
+    params:
+      start: 5
+      width: 1
+  - op: clip
+    inputs:
+    - tibia_rm.raw
+    output: tibia_rm.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - tibia_rm.clipped
+    output: tibia_rm.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - tibia_rm.scaled
+    output: tibia_rm.offset
+    width: 1
+    params:
+      bias:
+      - -0.3
+  - op: scale
+    inputs:
+    - tibia_rm.offset
+    output: robot.actuator.tibia_rm
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: c1_rr.raw
+    width: 1
+    params:
+      start: 6
+      width: 1
+  - op: clip
+    inputs:
+    - c1_rr.raw
+    output: c1_rr.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - c1_rr.clipped
+    output: c1_rr.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - c1_rr.scaled
+    output: c1_rr.offset
+    width: 1
+    params:
+      bias:
+      - 0.0
+  - op: scale
+    inputs:
+    - c1_rr.offset
+    output: robot.actuator.c1_rr
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: thigh_rr.raw
+    width: 1
+    params:
+      start: 7
+      width: 1
+  - op: clip
+    inputs:
+    - thigh_rr.raw
+    output: thigh_rr.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - thigh_rr.clipped
+    output: thigh_rr.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - thigh_rr.scaled
+    output: thigh_rr.offset
+    width: 1
+    params:
+      bias:
+      - 0.15
+  - op: scale
+    inputs:
+    - thigh_rr.offset
+    output: robot.actuator.thigh_rr
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: tibia_rr.raw
+    width: 1
+    params:
+      start: 8
+      width: 1
+  - op: clip
+    inputs:
+    - tibia_rr.raw
+    output: tibia_rr.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - tibia_rr.clipped
+    output: tibia_rr.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - tibia_rr.scaled
+    output: tibia_rr.offset
+    width: 1
+    params:
+      bias:
+      - -0.3
+  - op: scale
+    inputs:
+    - tibia_rr.offset
+    output: robot.actuator.tibia_rr
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: c1_lf.raw
+    width: 1
+    params:
+      start: 9
+      width: 1
+  - op: clip
+    inputs:
+    - c1_lf.raw
+    output: c1_lf.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - c1_lf.clipped
+    output: c1_lf.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - c1_lf.scaled
+    output: c1_lf.offset
+    width: 1
+    params:
+      bias:
+      - 0.0
+  - op: scale
+    inputs:
+    - c1_lf.offset
+    output: robot.actuator.c1_lf
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: thigh_lf.raw
+    width: 1
+    params:
+      start: 10
+      width: 1
+  - op: clip
+    inputs:
+    - thigh_lf.raw
+    output: thigh_lf.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - thigh_lf.clipped
+    output: thigh_lf.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - thigh_lf.scaled
+    output: thigh_lf.offset
+    width: 1
+    params:
+      bias:
+      - 0.15
+  - op: scale
+    inputs:
+    - thigh_lf.offset
+    output: robot.actuator.thigh_lf
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: tibia_lf.raw
+    width: 1
+    params:
+      start: 11
+      width: 1
+  - op: clip
+    inputs:
+    - tibia_lf.raw
+    output: tibia_lf.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - tibia_lf.clipped
+    output: tibia_lf.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - tibia_lf.scaled
+    output: tibia_lf.offset
+    width: 1
+    params:
+      bias:
+      - -0.3
+  - op: scale
+    inputs:
+    - tibia_lf.offset
+    output: robot.actuator.tibia_lf
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: c1_lm.raw
+    width: 1
+    params:
+      start: 12
+      width: 1
+  - op: clip
+    inputs:
+    - c1_lm.raw
+    output: c1_lm.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - c1_lm.clipped
+    output: c1_lm.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - c1_lm.scaled
+    output: c1_lm.offset
+    width: 1
+    params:
+      bias:
+      - 0.0
+  - op: scale
+    inputs:
+    - c1_lm.offset
+    output: robot.actuator.c1_lm
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: thigh_lm.raw
+    width: 1
+    params:
+      start: 13
+      width: 1
+  - op: clip
+    inputs:
+    - thigh_lm.raw
+    output: thigh_lm.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - thigh_lm.clipped
+    output: thigh_lm.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - thigh_lm.scaled
+    output: thigh_lm.offset
+    width: 1
+    params:
+      bias:
+      - 0.15
+  - op: scale
+    inputs:
+    - thigh_lm.offset
+    output: robot.actuator.thigh_lm
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: tibia_lm.raw
+    width: 1
+    params:
+      start: 14
+      width: 1
+  - op: clip
+    inputs:
+    - tibia_lm.raw
+    output: tibia_lm.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - tibia_lm.clipped
+    output: tibia_lm.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - tibia_lm.scaled
+    output: tibia_lm.offset
+    width: 1
+    params:
+      bias:
+      - -0.3
+  - op: scale
+    inputs:
+    - tibia_lm.offset
+    output: robot.actuator.tibia_lm
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: c1_lr.raw
+    width: 1
+    params:
+      start: 15
+      width: 1
+  - op: clip
+    inputs:
+    - c1_lr.raw
+    output: c1_lr.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - c1_lr.clipped
+    output: c1_lr.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - c1_lr.scaled
+    output: c1_lr.offset
+    width: 1
+    params:
+      bias:
+      - 0.0
+  - op: scale
+    inputs:
+    - c1_lr.offset
+    output: robot.actuator.c1_lr
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: thigh_lr.raw
+    width: 1
+    params:
+      start: 16
+      width: 1
+  - op: clip
+    inputs:
+    - thigh_lr.raw
+    output: thigh_lr.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - thigh_lr.clipped
+    output: thigh_lr.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - thigh_lr.scaled
+    output: thigh_lr.offset
+    width: 1
+    params:
+      bias:
+      - 0.15
+  - op: scale
+    inputs:
+    - thigh_lr.offset
+    output: robot.actuator.thigh_lr
+    width: 1
+    params:
+      factor: 1.0
+  - op: slice
+    inputs:
+    - raw
+    output: tibia_lr.raw
+    width: 1
+    params:
+      start: 17
+      width: 1
+  - op: clip
+    inputs:
+    - tibia_lr.raw
+    output: tibia_lr.clipped
+    width: 1
+    params:
+      low: -1.0
+      high: 1.0
+  - op: scale
+    inputs:
+    - tibia_lr.clipped
+    output: tibia_lr.scaled
+    width: 1
+    params:
+      factor: 0.445
+  - op: offset
+    inputs:
+    - tibia_lr.scaled
+    output: tibia_lr.offset
+    width: 1
+    params:
+      bias:
+      - -0.3
+  - op: scale
+    inputs:
+    - tibia_lr.offset
+    output: robot.actuator.tibia_lr
+    width: 1
+    params:
+      factor: 1.0
+  command_fields:
+  - robot.actuator.c1_rf
+  - robot.actuator.thigh_rf
+  - robot.actuator.tibia_rf
+  - robot.actuator.c1_rm
+  - robot.actuator.thigh_rm
+  - robot.actuator.tibia_rm
+  - robot.actuator.c1_rr
+  - robot.actuator.thigh_rr
+  - robot.actuator.tibia_rr
+  - robot.actuator.c1_lf
+  - robot.actuator.thigh_lf
+  - robot.actuator.tibia_lf
+  - robot.actuator.c1_lm
+  - robot.actuator.thigh_lm
+  - robot.actuator.tibia_lm
+  - robot.actuator.c1_lr
+  - robot.actuator.thigh_lr
+  - robot.actuator.tibia_lr
+  policy_width: 18
+input_contract:
+  version: 1
+  requirements:
+  - spec:
+      name: height_map
+      provider_id: uerl.ray_ground
+      provider_version: 1
+      parameters:
+        offsets_m:
+        - - -0.8
+          - -0.5
+        - - -0.7000000000000001
+          - -0.5
+        - - -0.6000000000000001
+          - -0.5
+        - - -0.5
+          - -0.5
+        - - -0.4
+          - -0.5
+        - - -0.30000000000000004
+          - -0.5
+        - - -0.2
+          - -0.5
+        - - -0.1
+          - -0.5
+        - - 0
+          - -0.5
+        - - 0.1
+          - -0.5
+        - - 0.2
+          - -0.5
+        - - 0.30000000000000004
+          - -0.5
+        - - 0.4
+          - -0.5
+        - - 0.5
+          - -0.5
+        - - 0.6000000000000001
+          - -0.5
+        - - 0.7000000000000001
+          - -0.5
+        - - 0.8
+          - -0.5
+        - - -0.8
+          - -0.4
+        - - -0.7000000000000001
+          - -0.4
+        - - -0.6000000000000001
+          - -0.4
+        - - -0.5
+          - -0.4
+        - - -0.4
+          - -0.4
+        - - -0.30000000000000004
+          - -0.4
+        - - -0.2
+          - -0.4
+        - - -0.1
+          - -0.4
+        - - 0
+          - -0.4
+        - - 0.1
+          - -0.4
+        - - 0.2
+          - -0.4
+        - - 0.30000000000000004
+          - -0.4
+        - - 0.4
+          - -0.4
+        - - 0.5
+          - -0.4
+        - - 0.6000000000000001
+          - -0.4
+        - - 0.7000000000000001
+          - -0.4
+        - - 0.8
+          - -0.4
+        - - -0.8
+          - -0.30000000000000004
+        - - -0.7000000000000001
+          - -0.30000000000000004
+        - - -0.6000000000000001
+          - -0.30000000000000004
+        - - -0.5
+          - -0.30000000000000004
+        - - -0.4
+          - -0.30000000000000004
+        - - -0.30000000000000004
+          - -0.30000000000000004
+        - - -0.2
+          - -0.30000000000000004
+        - - -0.1
+          - -0.30000000000000004
+        - - 0
+          - -0.30000000000000004
+        - - 0.1
+          - -0.30000000000000004
+        - - 0.2
+          - -0.30000000000000004
+        - - 0.30000000000000004
+          - -0.30000000000000004
+        - - 0.4
+          - -0.30000000000000004
+        - - 0.5
+          - -0.30000000000000004
+        - - 0.6000000000000001
+          - -0.30000000000000004
+        - - 0.7000000000000001
+          - -0.30000000000000004
+        - - 0.8
+          - -0.30000000000000004
+        - - -0.8
+          - -0.2
+        - - -0.7000000000000001
+          - -0.2
+        - - -0.6000000000000001
+          - -0.2
+        - - -0.5
+          - -0.2
+        - - -0.4
+          - -0.2
+        - - -0.30000000000000004
+          - -0.2
+        - - -0.2
+          - -0.2
+        - - -0.1
+          - -0.2
+        - - 0
+          - -0.2
+        - - 0.1
+          - -0.2
+        - - 0.2
+          - -0.2
+        - - 0.30000000000000004
+          - -0.2
+        - - 0.4
+          - -0.2
+        - - 0.5
+          - -0.2
+        - - 0.6000000000000001
+          - -0.2
+        - - 0.7000000000000001
+          - -0.2
+        - - 0.8
+          - -0.2
+        - - -0.8
+          - -0.1
+        - - -0.7000000000000001
+          - -0.1
+        - - -0.6000000000000001
+          - -0.1
+        - - -0.5
+          - -0.1
+        - - -0.4
+          - -0.1
+        - - -0.30000000000000004
+          - -0.1
+        - - -0.2
+          - -0.1
+        - - -0.1
+          - -0.1
+        - - 0
+          - -0.1
+        - - 0.1
+          - -0.1
+        - - 0.2
+          - -0.1
+        - - 0.30000000000000004
+          - -0.1
+        - - 0.4
+          - -0.1
+        - - 0.5
+          - -0.1
+        - - 0.6000000000000001
+          - -0.1
+        - - 0.7000000000000001
+          - -0.1
+        - - 0.8
+          - -0.1
+        - - -0.8
+          - 0
+        - - -0.7000000000000001
+          - 0
+        - - -0.6000000000000001
+          - 0
+        - - -0.5
+          - 0
+        - - -0.4
+          - 0
+        - - -0.30000000000000004
+          - 0
+        - - -0.2
+          - 0
+        - - -0.1
+          - 0
+        - - 0
+          - 0
+        - - 0.1
+          - 0
+        - - 0.2
+          - 0
+        - - 0.30000000000000004
+          - 0
+        - - 0.4
+          - 0
+        - - 0.5
+          - 0
+        - - 0.6000000000000001
+          - 0
+        - - 0.7000000000000001
+          - 0
+        - - 0.8
+          - 0
+        - - -0.8
+          - 0.1
+        - - -0.7000000000000001
+          - 0.1
+        - - -0.6000000000000001
+          - 0.1
+        - - -0.5
+          - 0.1
+        - - -0.4
+          - 0.1
+        - - -0.30000000000000004
+          - 0.1
+        - - -0.2
+          - 0.1
+        - - -0.1
+          - 0.1
+        - - 0
+          - 0.1
+        - - 0.1
+          - 0.1
+        - - 0.2
+          - 0.1
+        - - 0.30000000000000004
+          - 0.1
+        - - 0.4
+          - 0.1
+        - - 0.5
+          - 0.1
+        - - 0.6000000000000001
+          - 0.1
+        - - 0.7000000000000001
+          - 0.1
+        - - 0.8
+          - 0.1
+        - - -0.8
+          - 0.2
+        - - -0.7000000000000001
+          - 0.2
+        - - -0.6000000000000001
+          - 0.2
+        - - -0.5
+          - 0.2
+        - - -0.4
+          - 0.2
+        - - -0.30000000000000004
+          - 0.2
+        - - -0.2
+          - 0.2
+        - - -0.1
+          - 0.2
+        - - 0
+          - 0.2
+        - - 0.1
+          - 0.2
+        - - 0.2
+          - 0.2
+        - - 0.30000000000000004
+          - 0.2
+        - - 0.4
+          - 0.2
+        - - 0.5
+          - 0.2
+        - - 0.6000000000000001
+          - 0.2
+        - - 0.7000000000000001
+          - 0.2
+        - - 0.8
+          - 0.2
+        - - -0.8
+          - 0.30000000000000004
+        - - -0.7000000000000001
+          - 0.30000000000000004
+        - - -0.6000000000000001
+          - 0.30000000000000004
+        - - -0.5
+          - 0.30000000000000004
+        - - -0.4
+          - 0.30000000000000004
+        - - -0.30000000000000004
+          - 0.30000000000000004
+        - - -0.2
+          - 0.30000000000000004
+        - - -0.1
+          - 0.30000000000000004
+        - - 0
+          - 0.30000000000000004
+        - - 0.1
+          - 0.30000000000000004
+        - - 0.2
+          - 0.30000000000000004
+        - - 0.30000000000000004
+          - 0.30000000000000004
+        - - 0.4
+          - 0.30000000000000004
+        - - 0.5
+          - 0.30000000000000004
+        - - 0.6000000000000001
+          - 0.30000000000000004
+        - - 0.7000000000000001
+          - 0.30000000000000004
+        - - 0.8
+          - 0.30000000000000004
+        - - -0.8
+          - 0.4
+        - - -0.7000000000000001
+          - 0.4
+        - - -0.6000000000000001
+          - 0.4
+        - - -0.5
+          - 0.4
+        - - -0.4
+          - 0.4
+        - - -0.30000000000000004
+          - 0.4
+        - - -0.2
+          - 0.4
+        - - -0.1
+          - 0.4
+        - - 0
+          - 0.4
+        - - 0.1
+          - 0.4
+        - - 0.2
+          - 0.4
+        - - 0.30000000000000004
+          - 0.4
+        - - 0.4
+          - 0.4
+        - - 0.5
+          - 0.4
+        - - 0.6000000000000001
+          - 0.4
+        - - 0.7000000000000001
+          - 0.4
+        - - 0.8
+          - 0.4
+        - - -0.8
+          - 0.5
+        - - -0.7000000000000001
+          - 0.5
+        - - -0.6000000000000001
+          - 0.5
+        - - -0.5
+          - 0.5
+        - - -0.4
+          - 0.5
+        - - -0.30000000000000004
+          - 0.5
+        - - -0.2
+          - 0.5
+        - - -0.1
+          - 0.5
+        - - 0
+          - 0.5
+        - - 0.1
+          - 0.5
+        - - 0.2
+          - 0.5
+        - - 0.30000000000000004
+          - 0.5
+        - - 0.4
+          - 0.5
+        - - 0.5
+          - 0.5
+        - - 0.6000000000000001
+          - 0.5
+        - - 0.7000000000000001
+          - 0.5
+        - - 0.8
+          - 0.5
+        start_height_m: 0.6
+        end_depth_m: 1
+        alignment: yaw
+        output: height
+      attachment: root
+      scene_bindings:
+      - ground
+      sampling: completed_window
+      missing_data: fault
+    fields:
+    - name: input.height_map.height
+      shape:
+      - 187
+      dtype: float32
+      unit: m
+      frame: world/z-relative
+      semantic: terrain_height
+      source: uerl.ray_ground
+observation_group_widths:
+  policy: 259
+  critic: 259
+num_actions: 18
+control_interface:
+  kind: planar_locomotion
+  coordinate_frame: ue_left_handed_z_up
+  channels:
+  - name: velocity
+    width: 3
+    default_values:
+    - 0.0
+    - 0.0
+    - 0.0
+    recommended_min:
+    - -0.55
+    - -0.08
+    - -1.0
+    recommended_max:
+    - 0.55
+    - 0.08
+    - 1.0
+    units:
+    - m/s
+    - m/s
+    - rad/s
+  locomotion:
+    channel: velocity
+    forward_index: 0
+    lateral_index: 1
+    yaw_rate_index: 2
+robot_runtime:
+  actuators:
+  - index: 0
+    joint: c1_rf
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.0
+  - index: 1
+    joint: thigh_rf
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.15
+  - index: 2
+    joint: tibia_rf
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: -0.3
+  - index: 3
+    joint: c1_rm
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.0
+  - index: 4
+    joint: thigh_rm
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.15
+  - index: 5
+    joint: tibia_rm
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: -0.3
+  - index: 6
+    joint: c1_rr
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.0
+  - index: 7
+    joint: thigh_rr
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.15
+  - index: 8
+    joint: tibia_rr
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: -0.3
+  - index: 9
+    joint: c1_lf
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.0
+  - index: 10
+    joint: thigh_lf
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.15
+  - index: 11
+    joint: tibia_lf
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: -0.3
+  - index: 12
+    joint: c1_lm
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.0
+  - index: 13
+    joint: thigh_lm
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.15
+  - index: 14
+    joint: tibia_lm
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: -0.3
+  - index: 15
+    joint: c1_lr
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.0
+  - index: 16
+    joint: thigh_lr
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: 0.15
+  - index: 17
+    joint: tibia_lr
+    coordinate: twist
+    axis: x
+    target_mode: position
+    unit: rad
+    stiffness: 18.0
+    damping: 0.45
+    effort_limit: 2.8
+    default_position: -0.3
+timing:
+  physics_dt: 0.005
+  decimation_min: 4
+  decimation_max: 4
+actor:
+  class_name: rsl_rl.models.mlp_model:MLPModel
+  hidden_dims:
+  - 512
+  - 256
+  - 128
+  activation: elu
+  obs_normalization: false
+  obs_groups:
+  - policy
+binding_sha256: 80fa440f35b2445b32d509c443a4f5ed1d1ccd19c4caddcabca33512f456dadf
