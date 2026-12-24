@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 from kinegen.core.config import RslRlRunnerConfig, WorkerConfig
 from kinegen.core.config.entity import RobotEntityCfg
 from kinegen.core.config.models import DirectTaskConfig
-from kinegen.core.config.robot import ObsType, RobotSpec
+from kinegen.core.config.robot import ObservationConfig, ObsType, RobotSpec
 from kinegen.core.direct.task import DirectTaskCfg
 from kinegen.core.inputs import HeightMap
 from kinegen.core.mdp import lib as mdp
@@ -48,6 +48,7 @@ from kinegen.tasks.phantomx.config import (
     PHANTOMX_CONTROL_FRAME_DT_SCALE,
     PHANTOMX_FEET,
     PHANTOMX_JOINTS,
+    PHANTOMX_POSE_FIELD,
     PhantomXCommandSampling,
     PhantomXObservationNoiseConfig,
     PhantomXTaskConfig,
@@ -59,7 +60,6 @@ from kinegen.tasks.registry import TaskRegistration
 
 PHANTOMX_ROUGH_TASK_ID = "KineGen-PhantomX-Rough"
 PHANTOMX_ROUGH_SCAN = HeightMap().resolve("height_map")
-PHANTOMX_POSE_FIELD = "robot.body.base_link.body_pose"
 
 
 def build_phantomx_observation_cfg(
@@ -314,14 +314,14 @@ def create_phantomx_rough_task_config() -> PhantomXTaskConfig:
     return replace(
         base,
         slot_fault_reward=-0.5,
-        track_lin_vel_xy_weight=1.5 * 0.02,
-        track_ang_vel_z_weight=0.75 * 0.02,
-        lin_vel_z_l2_weight=-2.0 * 0.02,
-        ang_vel_xy_l2_weight=-0.05 * 0.02,
-        action_rate_l2_weight=-0.01 * 0.02,
-        dof_acc_l2_weight=-2.5e-7 * 0.02,
+        track_lin_vel_xy_weight=1.65,
+        track_ang_vel_z_weight=0.135,
+        lin_vel_z_l2_weight=-0.6,
+        ang_vel_xy_l2_weight=-0.021,
+        action_rate_l2_weight=-0.017,
+        dof_acc_l2_weight=-3.2e-7,
         velocity_tracking_std=0.5,
-        flat_orientation_l2_weight=0.0,
+        flat_orientation_l2_weight=-0.18,
         dof_vel_l2_weight=0.0,
         gait_phase_contact_weight=0.0,
         command=replace(
@@ -349,9 +349,10 @@ def create_phantomx_rough_worker_config() -> WorkerConfig:
     if robot is None:
         raise ValueError("PhantomX Rough requires robot semantics")
     actuators = tuple(replace(a, action_scale=0.445) for a in robot.actuators)
+    feet = tuple(ObservationConfig(ObsType.BODY_POSE, foot, "body") for foot in PHANTOMX_FEET)
     return replace(
         worker,
-        robot_semantics=replace(robot, actuators=actuators),
+        robot_semantics=replace(robot, actuators=actuators, observations=robot.observations + feet),
         environment_id=ATLAS_ID,
         environment_config=dict(ROUGH_ATLAS_ENV_CONFIG),
         inputs=(PHANTOMX_ROUGH_SCAN.spec,),

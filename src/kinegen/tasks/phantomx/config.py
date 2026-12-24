@@ -27,6 +27,7 @@ PHANTOMX_TASK_VERSION = "2.0.0"
 PHANTOMX_ENVIRONMENT_ID = "uerl.environment.shared_world"
 PHANTOMX_ROBOT_ID = "uerl.robot.skeletal_mesh"
 PHANTOMX_CONTROL_FRAME_DT_SCALE = 100.0
+PHANTOMX_POSE_FIELD = "robot.body.base_link.body_pose"
 
 PHANTOMX_COMMAND_FIELDS = (
     "task.command.initial_linear_velocity",

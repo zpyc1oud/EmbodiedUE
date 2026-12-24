@@ -4,6 +4,7 @@ from kinegen.core.config.atlas import AtlasRoutes
 from kinegen.core.mdp.lib.curriculum import MapTerrainLevels
 from kinegen.core.mdp.managers.curriculum import CurriculumStep
 from kinegen.tasks.phantomx import PHANTOMX_ROUGH_TASK_ID
+from kinegen.tasks.phantomx.gait import RoughGait
 from kinegen.tasks.registry import create_default_registry
 
 
@@ -84,3 +85,50 @@ def test_static_height_map_matches_yaw_and_preserves_misses() -> None:
     np.testing.assert_allclose(scan[0], [0.3, 0.2, 0.1], atol=1e-6)
     assert valid.tolist() == [[True, True, True], [True, True, False]]
     assert np.isnan(scan[1, 2])
+
+
+def test_rough_foot_slip_only_counts_continuous_support() -> None:
+    gait = RoughGait(3, torch.device("cpu"))
+    pose = torch.zeros(3, 6, 7)
+    pose[..., 6] = 1
+    support = torch.tensor([[1.0, 0.0, 1.0, 0.0, 1.0, 0.0]]).repeat(3, 1)
+    speed = torch.full((3,), 0.4)
+    tilt = torch.zeros(3, 3)
+    gait.reward(support, pose, speed, speed, tilt, 0.02)
+    pose[1, 0, 0] += 0.01
+    pose[2, 1, 0] += 0.01
+    reward = gait.reward(support, pose, speed, speed, tilt, 0.02)
+    assert reward[1] < reward[0] == reward[2]
+    gait.reset(torch.tensor([True, False, True]))
+    assert torch.all(gait.contacts[[0, 2]] == 0.5)
+    assert torch.equal(gait.contacts[1], support[1])
+    subset = torch.tensor([2, 0])
+    pose[2, :, 0] += 5
+    result = gait.reward(support[subset], pose[subset], speed[subset], speed[subset], tilt[subset], 0.02, subset)
+    assert result[0] == result[1]
+    assert torch.equal(gait.contacts[1], support[1])
+
+
+def test_rough_rewards_balanced_gait_and_stable_trunk() -> None:
+    gait = RoughGait(3, torch.device("cpu"))
+    pose = torch.zeros(3, 6, 7)
+    pose[..., 6] = 1.0
+    speed = torch.full((3,), 0.4)
+    tilt = torch.zeros(3, 3)
+    tilt[2, 0] = 1.0
+    total = torch.zeros(3)
+    for frame in range(100):
+        support = torch.tensor([[1.0, 0.0, 1.0, 0.0, 1.0, 0.0]]).repeat(3, 1)
+        if frame // 8 % 2:
+            support = 1 - support
+        support[1, 0] = 0.0
+        support[1, 1] = 1.0
+        total += gait.reward(support, pose, speed, speed, tilt, 0.02)
+    assert total[0] > total[1]
+    assert total[0] > total[2]
+
+
+def test_rough_tibia_rotation_moves_foot_point() -> None:
+    gait = RoughGait(1, torch.device("cpu"))
+    poses = torch.tensor([[[1.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0]]])
+    torch.testing.assert_close(gait.foot_xy(poses), torch.tensor([[[1.0, 1.977]]]))
