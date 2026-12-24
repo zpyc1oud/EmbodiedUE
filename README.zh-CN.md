@@ -5,18 +5,18 @@
 </p>
 
 <p>
-  <strong>在 Unreal Engine 5.8 Chaos 中训练物理机器人，导出单个 <code>.onnx</code> 文件，在游戏中原生运行，零 Python 依赖。</strong>
+  <strong>你决定追谁，脚下交给我。</strong>
 </p>
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-111318?style=flat-square&labelColor=0b0d10" alt="Apache 2.0 License"></a>
   <img src="https://img.shields.io/badge/Unreal%20Engine-5.8%20Chaos-111318?style=flat-square&logo=unrealengine&logoColor=c8ff00&labelColor=0b0d10" alt="Unreal Engine 5.8 Chaos">
-  <img src="https://img.shields.io/badge/Python-3.11%20%7C%20rsl--rl-111318?style=flat-square&logo=python&logoColor=c8ff00&labelColor=0b0d10" alt="Python 3.11 and rsl-rl">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-111318?style=flat-square&labelColor=0b0d10" alt="Windows x64">
   <a href="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml"><img src="https://github.com/zpyc1oud/KineGen/actions/workflows/static-checks.yml/badge.svg" alt="Static checks"></a>
 </p>
 
 <p>
+  <a href="#blueprint">蓝图接入</a> &nbsp;·&nbsp;
   <a href="#quickstart">快速开始</a> &nbsp;·&nbsp;
   <a href="#how-it-works">工作原理</a> &nbsp;·&nbsp;
   <a href="#train-your-own-policy">训练</a> &nbsp;·&nbsp;
@@ -33,15 +33,22 @@
 
 </div>
 
-预烘焙的行走动画一旦遇到角色被撞击、急转或踩上不平地面就会失真。KineGen 直接在 Unreal Engine 5.8 Chaos 中训练强化学习策略，训练所用的求解器就是游戏运行的求解器。
+让一只六足机器人跟随玩家、追逐鼠标，或去救援坠落的无人机。你的蓝图负责选目标、算路径、判定任务完成。KineGen 在 Unreal Engine 5.8 里根据移动指令控制关节，Chaos 实时求解每一步。
 
-## 特性
+**先玩一下。** 按[快速开始](#quickstart)打开示例工程，进入 `L_UERLQuickStart`，按 **Play** 后跑开。PhantomX 会追上来。示例自带模型，游戏运行时无需 Python。
 
-- **训练与上线共用同一个求解器。** 策略直接在游戏所用的 Chaos 物理中训练，采用固定物理步长与逐步可变 decimation。
-- **单文件部署。** `kinegen export` 导出标准 `.onnx` 文件，观测与动作布局、关节绑定、单位和时序写在 `metadata_props` 中，没有旁路文件。
-- **运行时零 Python。** `UERLEngine` 通过 `NNERuntimeORT` 在打包后的 Win64 游戏内推理，基于标准 `APawn`、`AIController`、NavMesh 与 Enhanced Input。
-- **Isaac-Lab 风格的纯 Python 训练。** 用 Python 3.11 定义任务，以 `rsl-rl` 训练，并可从外部包注册自定义机器人与任务。
-- **严格导入。** 编辑器导入器会拒绝缺失、重复或不匹配的部署元数据，且不会用错误文件覆盖已有的有效策略资产。
+**换个机器人试试。** 仓库里的 [G1](models/G1-Rough.onnx) 和 [Go2](models/Go2-Rough.onnx) 已在 UE 游戏模式下验证。导入后分别绑定 `SK_G1` 或 `SK_Go2`，在 `L_Go2Rough` 的已烘焙区域内测试。[查看接入说明和测试范围](models/README.md)。
+
+<a id="blueprint"></a>
+
+## 把机器人接进现有蓝图
+
+1. **导入行为。** 在启用了 `UERLEngine` 的工程里，选择 **Tools > KineGen (UERL) > Import ONNX Policy...**，选取由 KineGen 导出的 `.onnx`。打开 `/Game/Policies` 下的新资产，设置 **Target Mesh** 并保存。直接拖入内容浏览器会走 UE 通用导入流程。
+2. **创建机器人 Pawn。** 用 `AUERLRobotPawn` 创建蓝图，把 **Robot Mesh** 设成与策略匹配的骨骼网格。在 **Robot Movement → Default Behavior** 选中导入的资产，保留 **Standard Movement** 输入模式。
+3. **沿用移动输入。** 让 Player Controller 控制这个 Pawn。把 Enhanced Input 算出的世界方向和摇杆强度分别接到 **Add Movement Input** 的 **World Direction** 和 **Scale Value**。如果是 AI 队友，也可以让 AIController 通过 NavMesh 请求移动。
+4. **按 Play 验证。** 先试直行、转弯和松开摇杆，再试实际关卡。Rough 模型还需要覆盖活动区域的已烘焙 HeightField。改动地形碰撞后要重新烘焙。
+
+可以保留现有玩家角色，把机器人作为独立 Pawn 加进关卡。[物理步进设置](#from-training-to-gameplay)会影响整个项目，接入前请检查已有载具和物理道具。只有需要新行为时才需要[自己训练](#train-your-own-policy)。
 
 <a id="how-it-works"></a>
 ## 工作原理
@@ -138,10 +145,8 @@ uv run kinegen export --run $run --output "$run/phantomx.onnx"
 
 ## 部署到 Win64 游戏
 
-先在 QuickStart 中验证导出的文件，再打包：
-
-1. 选择 **Tools > KineGen (UERL) > Import ONNX Policy...**，打开 `phantomx.onnx`。在 `/Game/Policies` 中打开生成的策略资产，设置 **Target Mesh** 后保存。直接拖入内容浏览器走的是 Unreal 通用 ONNX 导入流程。
-2. 在 `L_UERLQuickStart` 中选中机器人，在其 **Physical Control** 组件上指定导入的 **Policy Asset**，保存资产和地图。
+1. 按[蓝图接入](#blueprint)导入模型并绑定到机器人 Pawn。
+2. 把这个 Pawn 放入测试关卡，确认输入或 AI 控制器已接好。
 3. 在 **Project Settings > Engine > Physics** 中关闭 **Tick Physics Async**，开启 **Substepping**，PhantomX 的 **Max Substep Delta Time** 设为 `0.005` 秒或更小。
 4. 在编辑器控制台运行 `UERL.CheckProject` 确认项目物理设置。
 5. 在 **Play In Editor** 中测试，将测试关卡设为 **Game Default Map**，打包 Win64，并在打包版本中重复相同的玩家操作。
